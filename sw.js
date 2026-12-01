@@ -6,7 +6,7 @@
  * which loads the same origin). Downloaded songs are handled separately by
  * src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.7-stream-startup-timeout';
+const VERSION = 'dtunes-shell-v1.5.8-stream-pipeline-fix';
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Same-origin shell assets (no query strings; lookups ignore the ?v= cache-buster).
@@ -55,7 +55,7 @@ const CDN_HOSTS = /(^|\.)(tailwindcss\.com|jsdelivr\.net|cloudflare\.com|fontawe
 // Audio streams: never cache (they are large and handled by the offline store).
 const NO_CACHE = /\.(m4a|mp3|aac|opus|webm|ogg|mp4|m4s|ts)(\?|$)/i;
 // Live data / API hosts: never cache.
-const NO_CACHE_HOSTS = /(saavn|jiosaavn|spotify|scdn|supabase\.co|groq|openai|vercel\.app)/i;
+const NO_CACHE_HOSTS = /(saavn|jiosaavn|spotify|scdn|supabase\.co|groq|openai|vercel\.app|trycloudflare\.com|googlevideo\.com)/i;
 
 async function precache() {
   const cache = await caches.open(VERSION);
@@ -107,7 +107,11 @@ function isCacheableSaavnImage(url, request) {
 
 function shouldSkip(url, request) {
   // Never intercept API calls, audio/video streams, or Range requests (breaks iOS Safari CoreMedia & background play)
-  if (url.pathname.startsWith('/api-v2/') || url.pathname.startsWith('/api/')) return true;
+  if (
+    url.pathname === '/api-v2' || url.pathname.startsWith('/api-v2/') ||
+    url.pathname === '/api' || url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/stream/')
+  ) return true;
   if (request && (request.destination === 'audio' || request.destination === 'video')) return true;
   if (request && request.headers && request.headers.has('range')) return true;
   if (NO_CACHE.test(url.pathname)) return true;
@@ -123,6 +127,8 @@ function shouldSkip(url, request) {
 // the cached shell while the network request continues in the background.
 async function networkFirst(request, fallbackKey) {
   const cache = await caches.open(VERSION);
+  const reqPath = new URL(request.url).pathname;
+  const cacheShellTarget = reqPath === '/' || reqPath === '/index.html';
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     const cached = (await cache.match(fallbackKey))
       || (await cache.match('/index.html'))
@@ -130,7 +136,7 @@ async function networkFirst(request, fallbackKey) {
     if (cached) return cached;
   }
   const network = fetch(request).then((response) => {
-    if (response && response.ok) cache.put(fallbackKey, response.clone());
+    if (response && response.ok && cacheShellTarget) cache.put(fallbackKey, response.clone());
     return response;
   });
   let timer;
@@ -198,12 +204,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
+  if (shouldSkip(url, request)) return;
+
   if (request.mode === 'navigate') {
     event.respondWith(networkFirst(request, '/index.html'));
     return;
   }
-
-  if (shouldSkip(url, request)) return;
 
   // Same-origin code/styles: cache-first with a background refresh so an
   // offline start is instant. A new shell version refreshes the cache on

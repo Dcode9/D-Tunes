@@ -697,7 +697,7 @@
                     state.equalizer[band.key] = preset.values[band.key] !== undefined ? preset.values[band.key] : 0;
                 });
                 localStorage.setItem('equalizerSettings', JSON.stringify(state.equalizer));
-                if (!isAudioContextInitialized && state.currentTrack) setupAudioContext();
+                if (!isAudioContextInitialized && state.currentTrack && !(typeof window !== 'undefined' && window._dtunesDisableWebAudioCorsFallback)) setupAudioContext();
                 ui.renderEqualizerSettings();
                 applyEqualizer();
             },
@@ -706,7 +706,7 @@
                 state.equalizer[band] = Number(value);
                 localStorage.setItem('equalizerSettings', JSON.stringify(state.equalizer));
                 ui.renderEqualizerSettings();
-                if (!isAudioContextInitialized && state.currentTrack && Object.values(state.equalizer).some(v => Number(v) !== 0)) setupAudioContext();
+                if (!isAudioContextInitialized && state.currentTrack && !(typeof window !== 'undefined' && window._dtunesDisableWebAudioCorsFallback) && Object.values(state.equalizer).some(v => Number(v) !== 0)) setupAudioContext();
                 applyEqualizer();
             },
             resetEqualizer: () => {
@@ -878,8 +878,21 @@
             showToast: (message, type = 'info', duration = 3000) => {
                 const container = document.getElementById('toast-container');
                 if (!container) return;
+                const msgKey = `${type}:${String(message || '')}`;
+                const now = Date.now();
+                if (ui._lastToastKey === msgKey && (now - (ui._lastToastAt || 0)) < 1500) {
+                    return;
+                }
+                ui._lastToastKey = msgKey;
+                ui._lastToastAt = now;
                 const toast = document.createElement('div');
-                const borderClass = type === 'error' ? 'border-red-500/40 bg-red-950/90 text-red-200' : (type === 'success' ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200' : 'border-white/15 bg-zinc-900/90 text-white');
+                const borderClass = type === 'error'
+                    ? 'border-red-500/40 bg-red-950/90 text-red-200'
+                    : (type === 'success'
+                        ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
+                        : (type === 'warning'
+                            ? 'border-amber-500/40 bg-amber-950/90 text-amber-100'
+                            : 'border-white/15 bg-zinc-900/90 text-white'));
                 const iconHtml = type === 'error'
                     ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>'
                     : (type === 'success'
@@ -1620,7 +1633,29 @@
                     return;
                 }
                 ui.showToast('Saving for offline…');
-                offlineStore.download(song)
+                (async () => {
+                    let songForDownload = song;
+                    try {
+                        const isYt = typeof mediaAPI !== 'undefined' && mediaAPI.isYouTubeVideoId && mediaAPI.isYouTubeVideoId(id)
+                            && (!mediaAPI.isLegacyJioSaavnTrack || !mediaAPI.isLegacyJioSaavnTrack(song));
+                        if (isYt) {
+                            if (mediaAPI.discoverStreamHost) {
+                                await mediaAPI.discoverStreamHost().catch(() => {});
+                            }
+                            let streamUrl = mediaAPI.getStreamUrl ? mediaAPI.getStreamUrl(id) : (song.url || '');
+                            if (streamUrl && streamUrl.startsWith('/') && typeof window !== 'undefined' && window.location && window.location.origin) {
+                                streamUrl = new URL(streamUrl, window.location.origin).href;
+                            }
+                            if (streamUrl) {
+                                songForDownload = { ...song, url: streamUrl, play_url: streamUrl };
+                            }
+                        } else if (song.url && String(song.url).startsWith('/') && typeof window !== 'undefined' && window.location && window.location.origin) {
+                            const absUrl = new URL(song.url, window.location.origin).href;
+                            songForDownload = { ...song, url: absUrl };
+                        }
+                    } catch (_) {}
+                    return offlineStore.download(songForDownload);
+                })()
                     .then(() => {
                         ui.showToast(`“${song.name || 'Track'}” saved for offline`, 'success');
                         ui.renderDownloads();
