@@ -769,3 +769,48 @@ test('D-Tunes API v2: sw.js never intercepts /api-v2/*, stream paths, trycloudfl
     assert.equal(intercepted, false, `sw.js must bypass ${c.url} (mode=${req.mode}, dest=${req.destination})`);
   }
 });
+
+test('D-Tunes API v2: searchSongs prewarms top 2 tracks via /api-v2/prewarm and deduplicates repeated queries', async () => {
+  const prewarmUrls = [];
+  const fetchImpl = async (url) => {
+    const strUrl = String(url);
+    if (strUrl.includes('/api-v2/config')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ stream_base_url: 'https://stream.example.com', stream_ready: true }),
+      };
+    }
+    if (strUrl.includes('/api-v2/search')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          results: [
+            { id: 'GX9x62kFsVU', title: 'Gehra Hua', artist: 'Arijit', artwork: '', duration: 231 },
+            { id: 'dQw4w9WgXcQ', title: 'Never Gonna Give You Up', artist: 'Rick', artwork: '', duration: 213 },
+            { id: 'JGwWNGJdvx8', title: 'Shape of You', artist: 'Ed Sheeran', artwork: '', duration: 263 },
+          ],
+        }),
+      };
+    }
+    if (strUrl.includes('/api-v2/prewarm')) {
+      prewarmUrls.push(strUrl);
+      return { ok: true, status: 202, json: async () => ({ queued: ['GX9x62kFsVU', 'dQw4w9WgXcQ'] }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const env = loadFrontendPipeline({ fetchImpl });
+  const results = await env.mediaAPI.searchSongs('gehra hua', 10);
+  assert.equal(results.length, 3);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(prewarmUrls, [
+    'https://stream.example.com/api-v2/prewarm?ids=GX9x62kFsVU%2CdQw4w9WgXcQ',
+  ]);
+
+  // Repeated search within 45 min must not spam /prewarm again for the same IDs
+  await env.mediaAPI.searchSongs('gehra hua', 10);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(prewarmUrls.length, 1);
+});

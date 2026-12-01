@@ -3,6 +3,7 @@
         // ============================================
         const API_V2_BASE = '/api-v2';
         const clientSearchCache = new Map();
+        const _prewarmedTracks = new Map();
         const LEGACY_MIGRATION_STORAGE_KEY = 'dtunes_yt_migration_map_v1';
         const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
@@ -216,6 +217,7 @@
                 if (clientSearchCache.has(cacheKey)) {
                     const cached = clientSearchCache.get(cacheKey).map(_refreshTrackStreamUrl);
                     clientSearchCache.set(cacheKey, cached);
+                    mediaAPI.prewarmTracks(cached.slice(0, 2).map(s => s && s.id));
                     return cached;
                 }
 
@@ -233,6 +235,7 @@
                         const oldest = clientSearchCache.keys().next().value;
                         if (oldest) clientSearchCache.delete(oldest);
                     }
+                    mediaAPI.prewarmTracks(deduped.slice(0, 2).map(s => s && s.id));
                     return deduped;
                 } catch (e) {
                     if (e && e.name === 'AbortError') return [];
@@ -306,7 +309,9 @@
                     ]);
                     const results = (data.results || []).map(r => mediaAPI.normalizeTrack(r)).filter(Boolean);
                     if (results.length > 0) {
-                        return (typeof utils !== 'undefined' && utils.deduplicateSongs) ? utils.deduplicateSongs(results).slice(0, limit) : results.slice(0, limit);
+                        const deduped = (typeof utils !== 'undefined' && utils.deduplicateSongs) ? utils.deduplicateSongs(results).slice(0, limit) : results.slice(0, limit);
+                        mediaAPI.prewarmTracks(deduped.slice(0, 2).map(s => s && s.id));
+                        return deduped;
                     }
                 } catch (_) {}
                 return await mediaAPI.searchSongs('Bollywood and global pop hits', limit);
@@ -320,7 +325,9 @@
                         _awaitStreamBase(2500)
                     ]);
                     if (Array.isArray(data)) {
-                        return data.map(r => mediaAPI.normalizeTrack(r)).filter(Boolean);
+                        const mapped = data.map(r => mediaAPI.normalizeTrack(r)).filter(Boolean);
+                        mediaAPI.prewarmTracks(mapped.slice(0, 1).map(s => s && s.id));
+                        return mapped;
                     }
                     return [];
                 } catch (e) {
@@ -493,6 +500,39 @@
                 if (!_streamBaseOrigin) _streamReady = false;
             },
 
+            prewarmTracks: (ids) => {
+                if (typeof fetch !== 'function' || isNetworkOffline()) return;
+                if (!mediaAPI.isStreamReady()) return;
+                const list = Array.isArray(ids) ? ids : [ids];
+                const now = Date.now();
+                const fresh = [];
+                for (let i = 0; i < list.length; i++) {
+                    const vid = String(list[i] || '').trim();
+                    if (!mediaAPI.isYouTubeVideoId(vid) || fresh.includes(vid)) continue;
+                    const lastAt = _prewarmedTracks.get(vid) || 0;
+                    if (now - lastAt < 45 * 60 * 1000) continue;
+                    _prewarmedTracks.set(vid, now);
+                    fresh.push(vid);
+                    if (fresh.length >= 2) break;
+                }
+                if (_prewarmedTracks.size > 300) {
+                    const cutoff = now - 45 * 60 * 1000;
+                    for (const [k, ts] of _prewarmedTracks.entries()) {
+                        if (ts < cutoff) _prewarmedTracks.delete(k);
+                    }
+                }
+                if (fresh.length === 0) return;
+                const base = mediaAPI.getStreamBaseUrl();
+                const url = `${base}/prewarm?ids=${encodeURIComponent(fresh.join(','))}`;
+                try {
+                    fetch(url, { cache: 'no-store', keepalive: false }).catch(() => {});
+                } catch (_) {}
+            },
+
+            prewarmTrack: (id) => {
+                mediaAPI.prewarmTracks([id]);
+            },
+
             probeStreamStatus: async (id, options = {}) => {
                 const strId = String(id || '').trim();
                 if (!strId) return { ok: false, code: 'invalid_id', error: 'Missing video ID' };
@@ -508,7 +548,7 @@
                 }
 
                 const resolveUrl = mediaAPI.getResolveUrl(strId, { refresh: Boolean(options.refresh) });
-                const timeoutMs = (options && Number(options.timeoutMs) > 0) ? Number(options.timeoutMs) : 20000;
+                const timeoutMs = (options && Number(options.timeoutMs) > 0) ? Number(options.timeoutMs) : 28000;
                 let timer = null;
                 try {
                     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -595,7 +635,7 @@
                 }
                 try {
                     await _discoverStreamBase();
-                    const data = await mediaAPI.fetchWithRetry(mediaAPI.getResolveUrl(strId), 1, null, { timeoutMs: 20000 });
+                    const data = await mediaAPI.fetchWithRetry(mediaAPI.getResolveUrl(strId), 1, null, { timeoutMs: 28000 });
                     return mediaAPI.normalizeTrack(data);
                 } catch (e) {
                     return null;
@@ -621,6 +661,8 @@
                     if (!data) return null;
                     const fallbackImg = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : '';
                     const rawImg = data.artwork || data.img || fallbackImg;
+                    const songs = (data.songs || []).map(s => mediaAPI.normalizeTrack(s)).filter(Boolean);
+                    mediaAPI.prewarmTracks(songs.slice(0, 2).map(s => s && s.id));
                     return {
                         id: data.id || id,
                         name: (typeof utils !== 'undefined' && utils.decodeHtml) ? utils.decodeHtml(data.name || data.title || 'Album') : (data.name || data.title || 'Album'),
@@ -629,7 +671,7 @@
                         artistId: data.artistId || '',
                         year: data.year || '',
                         img: (typeof sanitizeImageUrl === 'function') ? sanitizeImageUrl(rawImg) : rawImg,
-                        songs: (data.songs || []).map(s => mediaAPI.normalizeTrack(s)).filter(Boolean)
+                        songs
                     };
                 } catch (e) {
                     return null;
@@ -646,12 +688,14 @@
                     if (!data) return null;
                     const fallbackImg = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : '';
                     const rawImg = data.artwork || data.img || fallbackImg;
+                    const topSongs = (data.topSongs || []).map(s => mediaAPI.normalizeTrack(s)).filter(Boolean);
+                    mediaAPI.prewarmTracks(topSongs.slice(0, 2).map(s => s && s.id));
                     return {
                         id: data.id || id,
                         name: (typeof utils !== 'undefined' && utils.decodeHtml) ? utils.decodeHtml(data.name || 'Artist') : (data.name || 'Artist'),
                         img: (typeof sanitizeImageUrl === 'function') ? sanitizeImageUrl(rawImg) : rawImg,
                         subscribers: data.subscribers || '',
-                        topSongs: (data.topSongs || []).map(s => mediaAPI.normalizeTrack(s)).filter(Boolean),
+                        topSongs,
                         topAlbums: (data.topAlbums || []).map(a => ({
                             id: a.id,
                             name: a.name || a.title || 'Album',

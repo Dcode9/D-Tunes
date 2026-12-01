@@ -520,7 +520,7 @@
                                 : `/api-v2/stream/${encodeURIComponent(track.id)}?r=${Date.now()}`;
                             track.url = warmUrl;
                             track.play_url = warmUrl;
-                            if (await attemptNativeAudio(warmUrl, resumeTime, 15000, recoveryRequestId)) {
+                            if (await attemptNativeAudio(warmUrl, resumeTime, 25000, recoveryRequestId)) {
                                 finishRecoveredPlayback(track, recoveryRequestId);
                                 return;
                             }
@@ -545,7 +545,7 @@
                                 const refreshUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
                                     ? mediaAPI.getStreamUrl(track.id, { refresh: true, cacheBust: Date.now() })
                                     : `/api-v2/stream/${encodeURIComponent(track.id)}?refresh=1&r=${Date.now()}`;
-                                if (await attemptNativeAudio(refreshUrl, resumeTime, 15000, recoveryRequestId)) {
+                                if (await attemptNativeAudio(refreshUrl, resumeTime, 25000, recoveryRequestId)) {
                                     finishRecoveredPlayback(track, recoveryRequestId);
                                     return;
                                 }
@@ -556,7 +556,7 @@
                                 const retryUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
                                     ? mediaAPI.getStreamUrl(track.id, { cacheBust: Date.now() })
                                     : `/api-v2/stream/${encodeURIComponent(track.id)}?r=${Date.now()}`;
-                                if (await attemptNativeAudio(retryUrl, resumeTime, 15000, recoveryRequestId)) {
+                                if (await attemptNativeAudio(retryUrl, resumeTime, 25000, recoveryRequestId)) {
                                     finishRecoveredPlayback(track, recoveryRequestId);
                                     return;
                                 }
@@ -820,7 +820,7 @@
                             console.warn('[DTunes] Audio stream startup timeout; triggering recovery');
                             recoverFromAudioError();
                         }
-                    }, 15000);
+                    }, 25000);
 
                     try {
                         await audio.play();

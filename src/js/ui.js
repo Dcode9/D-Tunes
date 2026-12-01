@@ -3830,13 +3830,41 @@ const mPlayBtn = document.getElementById('m-icon-play');
             module.exports = { ui, aiReportManager, reviewsManager, mixFeedbackManager };
         }
 
-// Outside click dismiss for profile dropdown
+// Outside click dismiss for profile dropdown + intent-based stream prewarming
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    const _prewarmFromTarget = (target) => {
+        try {
+            if (!target || typeof target.closest !== 'function') return;
+            if (typeof mediaAPI === 'undefined' || !mediaAPI.prewarmTrack) return;
+            const trigger = target.closest('[onclick*="playSongById"]');
+            if (!trigger) return;
+            const attr = trigger.getAttribute('onclick') || '';
+            const m = attr.match(/playSongById\(\s*['"]([^'"]+)['"]\s*\)/);
+            if (!m || typeof songStore === 'undefined' || !songStore.get) return;
+            const song = songStore.get(m[1]);
+            if (song && song.id && !song.isOffline && mediaAPI.isYouTubeVideoId && mediaAPI.isYouTubeVideoId(song.id)) {
+                mediaAPI.prewarmTrack(song.id);
+            }
+        } catch (_) {}
+    };
+
+    let _hoverPrewarmTimer = null;
     document.addEventListener('pointerdown', (e) => {
         const acc = document.getElementById('header-account');
         const dd = document.getElementById('profile-dropdown');
         if (dd && !dd.classList.contains('hidden') && acc && !acc.contains(e.target)) {
             dd.classList.add('hidden');
         }
+        _prewarmFromTarget(e.target);
     });
-                        }
+    document.addEventListener('mouseover', (e) => {
+        if (!e.target || typeof e.target.closest !== 'function') return;
+        const trigger = e.target.closest('[onclick*="playSongById"]');
+        if (!trigger) return;
+        if (_hoverPrewarmTimer) clearTimeout(_hoverPrewarmTimer);
+        _hoverPrewarmTimer = setTimeout(() => {
+            _hoverPrewarmTimer = null;
+            _prewarmFromTarget(trigger);
+        }, 180);
+    });
+}

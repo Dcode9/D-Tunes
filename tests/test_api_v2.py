@@ -953,3 +953,40 @@ def test_extract_ytdlp_stream_handles_missing_and_none_bitrates(fake_cdn, monkey
     info = v2._extract_ytdlp_stream("dQw4w9WgXcQ", None, include_cookies=False)
     assert info.url.endswith("/good-webm")  # non-m4a beats unknown-bitrate (0 < 64) m4a fallback cleanly without TypeError
     assert info.probed is True
+
+
+def test_prewarm_endpoint_queues_valid_ids_and_populates_stream_cache(monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setattr(v2, "STREAM_BACKEND_URL", "")
+    monkeypatch.setattr(v2, "STREAM_PREWARM_ENABLED", True)
+
+    resolved_ids: list[str] = []
+
+    def fake_resolve(video_id: str):
+        resolved_ids.append(video_id)
+        return _info(f"https://cdn.example/{video_id}.m4a")
+
+    with patch.object(v2, "resolve_sync", side_effect=fake_resolve):
+        with TestClient(v2.app) as client:
+            res = client.get("/api-v2/prewarm?ids=dQw4w9WgXcQ,bad-id,GX9x62kFsVU,JGwWNGJdvx8,Umqb9KENgmk")
+            assert res.status_code == 202
+            assert res.json()["queued"] == ["dQw4w9WgXcQ", "GX9x62kFsVU", "JGwWNGJdvx8"]
+
+            # Poll briefly until background worker finishes
+            deadline = time.monotonic() + 2.0
+            while len(resolved_ids) < 3 and time.monotonic() < deadline:
+                time.sleep(0.02)
+
+            assert set(resolved_ids) == {"dQw4w9WgXcQ", "GX9x62kFsVU", "JGwWNGJdvx8"}
+            cached_res = client.get("/api-v2/resolve/GX9x62kFsVU")
+            assert cached_res.status_code == 200
+            assert cached_res.json()["cached"] is True
+            assert len(resolved_ids) == 3  # cache hit did not re-run resolve_sync
+
+    # When STREAM_BACKEND_URL is set on a serverless host, /prewarm 307-redirects to it.
+    monkeypatch.setattr(v2, "STREAM_BACKEND_URL", "https://stream.example.com")
+    monkeypatch.delenv("DTUNES_STREAM_HOST", raising=False)
+    with TestClient(v2.app) as client:
+        redir = client.get("/api-v2/prewarm?ids=dQw4w9WgXcQ", follow_redirects=False)
+        assert redir.status_code == 307
+        assert redir.headers["location"] == "https://stream.example.com/api-v2/prewarm?ids=dQw4w9WgXcQ"

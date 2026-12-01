@@ -6,7 +6,7 @@
  * which loads the same origin). Downloaded songs are handled separately by
  * src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.8-stream-pipeline-fix';
+const VERSION = 'dtunes-shell-v1.5.10-ttft-prewarm';
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Same-origin shell assets (no query strings; lookups ignore the ?v= cache-buster).
@@ -55,7 +55,7 @@ const CDN_HOSTS = /(^|\.)(tailwindcss\.com|jsdelivr\.net|cloudflare\.com|fontawe
 // Audio streams: never cache (they are large and handled by the offline store).
 const NO_CACHE = /\.(m4a|mp3|aac|opus|webm|ogg|mp4|m4s|ts)(\?|$)/i;
 // Live data / API hosts: never cache.
-const NO_CACHE_HOSTS = /(saavn|jiosaavn|spotify|scdn|supabase\.co|groq|openai|vercel\.app|trycloudflare\.com|googlevideo\.com)/i;
+const NO_CACHE_HOSTS = /(saavn|jiosaavn|spotify|scdn|supabase\.co|groq|openai|vercel\.app|trycloudflare\.com|onrender\.com|googlevideo\.com)/i;
 
 async function precache() {
   const cache = await caches.open(VERSION);

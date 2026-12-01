@@ -221,9 +221,11 @@ STREAM_RANGE_MAX_BYTES = int(os.environ.get("STREAM_RANGE_MAX_BYTES", str(_DEFAU
 # Upper bound for one full resolve() call across every fallback (seconds).
 RESOLVE_BUDGET_SECONDS = float(os.environ.get("RESOLVE_BUDGET_SECONDS", "40"))
 # Seconds to wait for the primary yt-dlp attempt before hedging InnerTube in parallel.
-RESOLVE_HEDGE_SECONDS = float(os.environ.get("RESOLVE_HEDGE_SECONDS", "0.8"))
+RESOLVE_HEDGE_SECONDS = float(os.environ.get("RESOLVE_HEDGE_SECONDS", "0.2"))
 # Verify every resolved URL with a 2-byte ranged GET before trusting/caching it (STREAM_PROBE=0 disables).
 PROBE_ENABLED = os.environ.get("STREAM_PROBE", "1").strip() != "0"
+# Idle-only single-worker stream pre-warm queue (set STREAM_PREWARM=0 to disable).
+STREAM_PREWARM_ENABLED = os.environ.get("STREAM_PREWARM", "1").strip() != "0"
 
 
 def _has_pot_provider() -> bool:
@@ -1761,6 +1763,8 @@ async def search(q: str = "", limit: int = 10) -> SearchResponse:
     cache_key = f"search:{q_str.lower()}:{limit_val}"
     cached = await search_cache.get(cache_key)
     if cached is not None:
+        if os.environ.get("DTUNES_STREAM_HOST") == "1" and STREAM_PREWARM_ENABLED:
+            _schedule_prewarm([t.id for t in cached], limit=2)
         return SearchResponse(results=cached, query=q_str, cached=True)
 
     try:
@@ -1773,14 +1777,98 @@ async def search(q: str = "", limit: int = 10) -> SearchResponse:
         )
 
     await search_cache.set(cache_key, results, SEARCH_TTL)
+    if os.environ.get("DTUNES_STREAM_HOST") == "1" and STREAM_PREWARM_ENABLED:
+        _schedule_prewarm([t.id for t in results], limit=2)
     return SearchResponse(results=results, query=q_str, cached=False)
 
 
 _http_client: Optional[httpx.AsyncClient] = None
 _resolve_locks: dict[str, asyncio.Lock] = {}
 _resolve_locks_guard = asyncio.Lock()
+_live_resolve_count: int = 0
+_prewarm_pending: list[str] = []
+_prewarm_task: Optional[asyncio.Task] = None
+_PREWARM_MAX_PENDING = 3
 
 _UPSTREAM_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+
+@asynccontextmanager
+async def _live_resolve_scope():
+    global _live_resolve_count
+    _live_resolve_count += 1
+    try:
+        yield
+    finally:
+        _live_resolve_count = max(0, _live_resolve_count - 1)
+
+
+async def _run_prewarm_worker() -> None:
+    global _prewarm_task
+    try:
+        while _prewarm_pending:
+            while _live_resolve_count > 0:
+                await asyncio.sleep(0.35)
+            if not _prewarm_pending:
+                break
+            vid = _prewarm_pending.pop(0)
+            try:
+                if await stream_cache.get(f"stream:{vid}") is not None:
+                    continue
+                lock = _resolve_locks.get(vid)
+                if lock is not None and lock.locked():
+                    continue
+                await _resolve_with_retry(vid)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.debug("Prewarm skipped for %s: %s", vid, exc)
+    finally:
+        _prewarm_task = None
+
+
+def _schedule_prewarm(video_ids: list[str], limit: int = 2) -> list[str]:
+    """Queue up to ``limit`` valid YouTube IDs for single-worker idle resolution."""
+    global _prewarm_task
+    if not STREAM_PREWARM_ENABLED:
+        return []
+    seen: set[str] = set()
+    picked: list[str] = []
+    for raw_id in video_ids:
+        vid = str(raw_id or "").strip()
+        if not is_valid_video_id(vid) or vid in seen:
+            continue
+        seen.add(vid)
+        picked.append(vid)
+        if len(picked) >= limit:
+            break
+    if not picked:
+        return []
+
+    # Prioritize newest requests while keeping queue bounded (avoids CPU backlog on 0.1 vCPU hosts).
+    merged = picked + [v for v in _prewarm_pending if v not in seen]
+    _prewarm_pending[:] = merged[:_PREWARM_MAX_PENDING]
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return picked
+    if _prewarm_task is None or _prewarm_task.done():
+        _prewarm_task = loop.create_task(_run_prewarm_worker())
+    return picked
+
+
+async def _close_prewarm_worker() -> None:
+    global _prewarm_task
+    _prewarm_pending.clear()
+    task = _prewarm_task
+    _prewarm_task = None
+    if task is not None and not task.done():
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):
+            pass
 
 
 def _get_http_client() -> httpx.AsyncClient:
@@ -1967,7 +2055,8 @@ async def stream(video_id: str, request: Request, refresh: bool = False) -> Resp
     if _effective_stream_backend_url():
         return _redirect_to_stream_backend(f"/api-v2/stream/{video_id}", request)
     try:
-        return await _stream_proxy(video_id, request, force_refresh=refresh)
+        async with _live_resolve_scope():
+            return await _stream_proxy(video_id, request, force_refresh=refresh)
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -1995,7 +2084,8 @@ async def stream_head(video_id: str, request: Request, refresh: bool = False) ->
     if _effective_stream_backend_url():
         return _redirect_to_stream_backend(f"/api-v2/stream/{video_id}", request)
     try:
-        info, was_cached = await _resolve_with_retry(video_id, force_refresh=refresh)
+        async with _live_resolve_scope():
+            info, was_cached = await _resolve_with_retry(video_id, force_refresh=refresh)
         headers: dict[str, str] = {
             "Content-Type": info.content_type,
             "Accept-Ranges": "bytes",
@@ -2029,7 +2119,8 @@ async def stream_head(video_id: str, request: Request, refresh: bool = False) ->
                 ) as peek:
                     if peek.status_code in (403, 410) and was_cached and not refresh:
                         await stream_cache.delete(f"stream:{video_id}")
-                        info, _ = await _resolve_with_retry(video_id, force_refresh=True)
+                        async with _live_resolve_scope():
+                            info, _ = await _resolve_with_retry(video_id, force_refresh=True)
                         headers["Content-Type"] = info.content_type
                         async with client.stream(
                             "GET",
@@ -2064,7 +2155,8 @@ async def resolve(video_id: str, request: Request, response: Response, refresh: 
     if _effective_stream_backend_url():
         return _redirect_to_stream_backend(f"/api-v2/resolve/{video_id}", request)
     try:
-        info, was_cached = await _resolve_with_retry(video_id, force_refresh=refresh)
+        async with _live_resolve_scope():
+            info, was_cached = await _resolve_with_retry(video_id, force_refresh=refresh)
     except Exception as exc:
         logger.warning("Resolve failed for %s: %s", video_id, exc)
         code = getattr(exc, "failure_code", "") or _failure_code(str(exc), "resolve_error")
@@ -2084,6 +2176,22 @@ async def resolve(video_id: str, request: Request, response: Response, refresh: 
         stream_url=info.url,
         ext=info.ext,
         cached=was_cached,
+    )
+
+
+@router.get("/prewarm")
+async def prewarm_endpoint(request: Request, ids: str = "") -> Response:
+    """Queue up to 3 YouTube video IDs for low-priority idle pre-resolution."""
+    if _effective_stream_backend_url():
+        return _redirect_to_stream_backend("/api-v2/prewarm", request)
+    raw_ids = [part.strip() for part in str(ids or "").split(",") if part.strip()]
+    queued: list[str] = []
+    if raw_ids and not os.environ.get("VERCEL"):
+        queued = _schedule_prewarm(raw_ids, limit=3)
+    return JSONResponse(
+        content={"queued": queued},
+        status_code=202,
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -2183,9 +2291,13 @@ async def related(video_id: str, limit: int = 20) -> list[Track]:
     cache_key = f"related:{video_id}:{limit_val}"
     cached = await search_cache.get(cache_key)
     if cached is not None:
+        if os.environ.get("DTUNES_STREAM_HOST") == "1" and STREAM_PREWARM_ENABLED:
+            _schedule_prewarm([t.id for t in cached], limit=2)
         return cached
     results: list[Track] = await asyncio.to_thread(related_sync, video_id, limit_val)
     await search_cache.set(cache_key, results, SEARCH_TTL)
+    if os.environ.get("DTUNES_STREAM_HOST") == "1" and STREAM_PREWARM_ENABLED:
+        _schedule_prewarm([t.id for t in results], limit=2)
     return results
 
 
@@ -2556,9 +2668,13 @@ async def trending_endpoint(country: str = "IN", limit: int = 25) -> SearchRespo
     cache_key = f"trending:{c_code}:{limit_val}"
     cached = await search_cache.get(cache_key)
     if cached is not None:
+        if os.environ.get("DTUNES_STREAM_HOST") == "1" and STREAM_PREWARM_ENABLED:
+            _schedule_prewarm([t.id for t in cached], limit=2)
         return SearchResponse(results=cached, query=f"trending:{c_code}", cached=True)
     results = await asyncio.to_thread(get_trending_sync, c_code, limit_val)
     await search_cache.set(cache_key, results, SEARCH_TTL)
+    if os.environ.get("DTUNES_STREAM_HOST") == "1" and STREAM_PREWARM_ENABLED:
+        _schedule_prewarm([t.id for t in results], limit=2)
     return SearchResponse(results=results, query=f"trending:{c_code}", cached=False)
 
 
@@ -2586,6 +2702,7 @@ async def _lifespan(_app: FastAPI):
     try:
         yield
     finally:
+        await _close_prewarm_worker()
         await _close_http_client()
 
 
