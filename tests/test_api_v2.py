@@ -715,3 +715,205 @@ def test_stream_and_resolve_errors_carry_a_machine_readable_reason():
     assert v2._failure_code("Upstream returned HTTP 403", "x") == "upstream_rejected"
     assert v2._failure_code("n challenge solving failed", "x") == "js_challenge_failed"
     assert v2._failure_code("Name or service not known", "x") == "network_unreachable"
+
+
+def test_client_plan_omits_unauthed_tv_and_avoids_duplicate_forced_client(monkeypatch):
+    monkeypatch.setattr(v2, "YTDLP_PLAYER_CLIENT", "")
+    plan_no_pot = v2._client_plan(False, has_cookies=False, has_js=True)
+    assert ["tv"] not in plan_no_pot
+    assert plan_no_pot == [None, ["visionos"], ["ios_producer"]]
+
+    monkeypatch.setattr(v2, "YTDLP_PLAYER_CLIENT", "web_safari")
+    plan_forced = v2._client_plan(False, has_cookies=False, has_js=False)
+    assert plan_forced[0] == ["web_safari"]
+    assert plan_forced[1] == []  # explicit yt-dlp defaults, not a duplicate of forced
+    default_opts = v2._base_opts(player_client=plan_forced[1], include_cookies=False)
+    assert "player_client" not in default_opts["extractor_args"]["youtube"]
+
+
+def test_hedged_resolve_returns_innertube_before_slow_ytdlp_finishes(fake_cdn, monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setattr(v2, "_resolve_cookies_path", lambda: None)
+    monkeypatch.setattr(v2, "_has_pot_provider", lambda: False)
+    monkeypatch.setattr(v2, "RESOLVE_HEDGE_SECONDS", 0.05)
+
+    def slow_bad_ytdlp(*a, **k):
+        time.sleep(0.8)
+        return _info(f"{fake_cdn}/bad-ytdlp")
+
+    monkeypatch.setattr(v2, "_extract_ytdlp_stream", slow_bad_ytdlp)
+    monkeypatch.setattr(v2, "_resolve_innertube_sync", lambda vid: (_info(f"{fake_cdn}/good-it"), None))
+
+    t0 = time.monotonic()
+    info = v2.resolve_sync("dQw4w9WgXcQ")
+    elapsed = time.monotonic() - t0
+    assert info.url.endswith("/good-it")
+    assert elapsed < 0.5
+
+
+def test_resolve_prefers_core_video_unavailable_over_mirror_bot_or_timeout(monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setattr(v2, "_resolve_cookies_path", lambda: None)
+    monkeypatch.setattr(v2, "_has_pot_provider", lambda: False)
+    monkeypatch.setattr(v2, "RESOLVE_HEDGE_SECONDS", 0.01)
+
+    yt_calls = {"n": 0}
+
+    def unavailable_yt(*a, **k):
+        yt_calls["n"] += 1
+        raise RuntimeError("ERROR: [youtube] i1o1p_DD6TU: Video unavailable. This video is not available")
+
+    monkeypatch.setattr(v2, "_extract_ytdlp_stream", unavailable_yt)
+    monkeypatch.setattr(v2, "_resolve_innertube_sync", lambda vid: (None, "IOS: UNPLAYABLE (This video is not available)"))
+    monkeypatch.setattr(v2, "_resolve_piped_sync", lambda vid: (None, "https://piped.example: HTTP 500 (SignInConfirmNotBotException)"))
+    monkeypatch.setattr(v2, "_resolve_invidious_sync", lambda vid: (None, "https://inv.example: The read operation timed out"))
+
+    with TestClient(v2.app) as client:
+        res = client.get("/api-v2/stream/i1o1p_DD6TU")
+    assert res.status_code == 502
+    assert res.json()["detail"]["code"] == "video_unavailable"
+    assert yt_calls["n"] == 1  # skipped redundant visionos/ios_producer retries once core confirmed unavailable
+
+
+def test_extract_ytdlp_stream_falls_back_within_formats_when_primary_403s(fake_cdn, monkeypatch):
+    fake_info = {
+        "title": "Test Track",
+        "uploader": "Test Artist",
+        "duration": 200,
+        "thumbnails": [],
+        "requested_formats": [
+            {"url": f"{fake_cdn}/bad-140", "ext": "m4a", "acodec": "mp4a.40.2", "protocol": "https", "tbr": 128}
+        ],
+        "formats": [
+            {"url": f"{fake_cdn}/bad-140", "ext": "m4a", "acodec": "mp4a.40.2", "protocol": "https", "vcodec": "none", "tbr": 128},
+            {"url": f"{fake_cdn}/good-251", "ext": "webm", "acodec": "opus", "protocol": "https", "vcodec": "none", "tbr": 130},
+        ],
+    }
+
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            return fake_info
+
+    monkeypatch.setattr(v2.yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(v2, "PROBE_ENABLED", True)
+    info = v2._extract_ytdlp_stream("dQw4w9WgXcQ", None, include_cookies=False)
+    assert info.url.endswith("/good-251")
+    assert info.probed is True
+
+
+def test_search_ytmusic_falls_back_to_videos_when_songs_empty():
+    calls = []
+
+    class FakeYTM:
+        def search(self, query, filter=None):
+            calls.append(filter)
+            if filter == "songs":
+                return []
+            return [
+                {
+                    "resultType": "video",
+                    "videoId": "GX9x62kFsVU",
+                    "title": "Gehra Hua",
+                    "artists": [{"name": "Arijit Singh"}],
+                    "duration": "3:51",
+                    "thumbnails": [],
+                }
+            ]
+
+    with patch.object(v2, "get_ytmusic", return_value=FakeYTM()):
+        tracks = v2.search_ytmusic("Gehra Hua", limit=5)
+    assert calls == ["songs", "videos"]
+    assert len(tracks) == 1 and tracks[0].id == "GX9x62kFsVU"
+
+
+def test_stream_head_falls_back_to_range_peek_when_upstream_head_403s():
+    resolve_calls = {"n": 0}
+
+    def fake_resolve(video_id: str):
+        resolve_calls["n"] += 1
+        return _info("https://cdn.example/ios_audio.m4a")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "HEAD":
+            return httpx.Response(403)
+        if request.method == "GET" and request.headers.get("range") == "bytes=0-0":
+            return httpx.Response(206, content=b"\x00", headers={"Content-Range": "bytes 0-0/3740331", "Content-Type": "audio/mp4"})
+        return httpx.Response(206, content=b"AB", headers={"Content-Range": "bytes 0-1/3740331", "Content-Type": "audio/mp4"})
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with patch.object(v2, "resolve_sync", side_effect=fake_resolve), \
+         patch.object(v2, "_get_http_client", return_value=mock_client):
+        with TestClient(v2.app) as client:
+            res = client.head("/api-v2/stream/GX9x62kFsVU")
+            assert res.status_code == 200
+            assert res.headers["content-length"] == "3740331"
+            assert resolve_calls["n"] == 1
+
+
+def test_stream_host_flag_prevents_self_redirect_and_config_is_no_store(monkeypatch):
+    monkeypatch.setattr(v2, "STREAM_BACKEND_URL", "https://stream.example.com")
+    monkeypatch.setenv("DTUNES_STREAM_HOST", "1")
+    with patch.object(v2, "resolve_sync", return_value=_info("https://cdn.example/a.m4a")):
+        mock_client = httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda req: httpx.Response(206, content=b"AB", headers={"Content-Range": "bytes 0-1/10", "Content-Type": "audio/mp4"}))
+        )
+        with patch.object(v2, "_get_http_client", return_value=mock_client):
+            with TestClient(v2.app) as client:
+                cfg = client.get("/api-v2/config")
+                assert cfg.status_code == 200
+                assert "no-store" in cfg.headers["cache-control"]
+                assert cfg.json()["stream_base_url"] is None
+
+                st = client.get("/api-v2/stream/dQw4w9WgXcQ", follow_redirects=False)
+                assert st.status_code == 206  # did NOT 307-redirect to itself
+
+                monkeypatch.delenv("DTUNES_STREAM_HOST", raising=False)
+                r_res = client.get("/api-v2/resolve/dQw4w9WgXcQ", headers={"Origin": "https://app.example"}, follow_redirects=False)
+                assert r_res.status_code == 307
+                assert "no-store" in r_res.headers["cache-control"]
+                assert r_res.headers["access-control-allow-origin"] == "*"
+
+
+def test_invidious_and_piped_resolve_relative_urls_and_send_browser_ua(monkeypatch):
+    seen_uas = []
+    real_client = httpx.Client
+
+    def inv_handler(request: httpx.Request) -> httpx.Response:
+        seen_uas.append(request.headers.get("user-agent"))
+        return httpx.Response(200, json={
+            "title": "Song", "author": "Artist", "lengthSeconds": 180,
+            "videoThumbnails": [],
+            "adaptiveFormats": [{"type": "audio/mp4", "url": "/videoplayback?id=rel1", "bitrate": 128000}],
+        })
+
+    monkeypatch.setattr(v2.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(inv_handler), **kw))
+    monkeypatch.setattr(v2, "INVIDIOUS_INSTANCES", ["https://inv.example"])
+    info, err = v2._resolve_invidious_sync("dQw4w9WgXcQ")
+    assert err is None and info is not None
+    assert info.url == "https://inv.example/videoplayback?id=rel1"
+    assert seen_uas == [v2._UPSTREAM_UA]
+
+
+def test_cap_range_header_respects_dynamic_stream_range_max_bytes(monkeypatch):
+    seen: list[str | None] = []
+    monkeypatch.setattr(v2, "STREAM_RANGE_MAX_BYTES", 1024)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("range"))
+        return httpx.Response(206, content=b"AUDIO", headers={"Content-Range": "bytes 0-4/99", "Content-Length": "5", "Content-Type": "audio/mp4"})
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with patch.object(v2, "resolve_sync", return_value=_info("https://cdn.example/a.m4a")), \
+         patch.object(v2, "_get_http_client", return_value=mock_client):
+        with TestClient(v2.app) as client:
+            assert client.get("/api-v2/stream/dQw4w9WgXcQ", headers={"Range": "bytes=0-"}).status_code == 206
+    assert seen == ["bytes=0-1023"]

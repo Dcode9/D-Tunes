@@ -74,3 +74,21 @@ def test_missing_runtime_is_reported_as_a_problem(tmp_path):
     out = _run({"YTDLP_JS_RUNTIMES": "", "PATH": str(Path(sys.executable).parent)})
     if out["runtime"]["selected"] is None:
         assert any("JavaScript runtime" in p for p in out["problems"])
+
+
+def test_ssl_cert_file_enables_no_certifi_compat_opt():
+    env = {**os.environ, "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt"}
+    code = textwrap.dedent(
+        """
+        import importlib.util, json, sys, yt_dlp
+        spec = importlib.util.spec_from_file_location("v2", "api/v2.py")
+        v2 = importlib.util.module_from_spec(spec); sys.modules["v2"] = v2; spec.loader.exec_module(v2)
+        opts = v2._base_opts(include_cookies=False)
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            print("COMPAT" + json.dumps(list(ydl.params.get("compat_opts") or [])))
+        """
+    )
+    proc = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    line = next(l for l in proc.stdout.splitlines() if l.startswith("COMPAT"))
+    assert "no-certifi" in json.loads(line[len("COMPAT"):])

@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait as wait_futures
 from contextlib import asynccontextmanager
 import functools
 import hashlib
@@ -23,12 +23,12 @@ import tempfile
 import threading
 import time
 from typing import Any, Optional
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, field_validator
 import yt_dlp
 
@@ -43,10 +43,16 @@ try:
     _ytmusic_local = threading.local()
 
     def get_ytmusic() -> YTMusic:
+        proxy = YTDLP_PROXY
         client = getattr(_ytmusic_local, "client", None)
-        if client is None:
-            client = YTMusic()
+        cached_proxy = getattr(_ytmusic_local, "proxy", None)
+        if client is None or cached_proxy != proxy:
+            kwargs: dict[str, Any] = {}
+            if proxy:
+                kwargs["proxies"] = {"http": proxy, "https": proxy}
+            client = YTMusic(**kwargs)
             _ytmusic_local.client = client
+            _ytmusic_local.proxy = proxy
         return client
 except Exception:
     get_ytmusic = None  # type: ignore
@@ -214,6 +220,8 @@ _DEFAULT_RANGE_MAX = 2 * 1024 * 1024 if os.environ.get("VERCEL") else 4 * 1024 *
 STREAM_RANGE_MAX_BYTES = int(os.environ.get("STREAM_RANGE_MAX_BYTES", str(_DEFAULT_RANGE_MAX)))
 # Upper bound for one full resolve() call across every fallback (seconds).
 RESOLVE_BUDGET_SECONDS = float(os.environ.get("RESOLVE_BUDGET_SECONDS", "40"))
+# Seconds to wait for the primary yt-dlp attempt before hedging InnerTube in parallel.
+RESOLVE_HEDGE_SECONDS = float(os.environ.get("RESOLVE_HEDGE_SECONDS", "0.8"))
 # Verify every resolved URL with a 2-byte ranged GET before trusting/caching it (STREAM_PROBE=0 disables).
 PROBE_ENABLED = os.environ.get("STREAM_PROBE", "1").strip() != "0"
 
@@ -225,18 +233,34 @@ def _has_pot_provider() -> bool:
     )
 
 
-def _client_plan(has_pot: bool) -> list[Optional[list[str]]]:
-    """Ordered yt-dlp player-client attempts. ``None`` means "yt-dlp's own maintained defaults".
+def _client_plan(
+    has_pot: bool,
+    *,
+    has_cookies: Optional[bool] = None,
+    has_js: Optional[bool] = None,
+) -> list[Optional[list[str]]]:
+    """Ordered yt-dlp player-client attempts. ``None``/``[]`` means "yt-dlp's own maintained defaults".
 
-    Clients that need a GVS PO token (web*, mweb, android*, ios) are only worth trying when a PO token or the
-    bgutil provider is configured; without one yt-dlp silently drops every one of their formats.
+    * Unauthenticated ``tv`` fails with "The page needs to be reloaded." so it is omitted.
+    * When a JS runtime is present, yt-dlp's default runs ``tv_samsung`` + ``visionos``, where ``tv_samsung``'s
+      format 140 can overshadow ``visionos`` and fail with HTTP 403; adding ``["visionos"]`` and
+      ``["ios_producer"]`` gives fast JSless/non-POT fallbacks.
+    * Clients that need a GVS PO token (``web_safari``, ``mweb``, ``android_vr``, ``ios``) are only tried
+      when a PO token or bgutil provider is configured.
     """
+    cookies_active = bool(_resolve_cookies_path()) if has_cookies is None else has_cookies
+    js_active = bool(_detect_js_runtimes()) if has_js is None else has_js
     plan: list[Optional[list[str]]] = []
     forced = [c.strip() for c in YTDLP_PLAYER_CLIENT.split(",") if c.strip()]
     if forced:
         plan.append(forced)
-    plan.append(None)
-    plan.append(["tv"])
+        plan.append([])  # Explicit yt-dlp defaults (avoid duplicating forced override when player_client=None)
+    else:
+        plan.append(None)
+    if js_active or cookies_active:
+        plan.append(["visionos"])
+    if not cookies_active:
+        plan.append(["ios_producer"])
     if has_pot:
         plan.append(["web_safari", "mweb"])
         plan.append(["android_vr", "ios"])
@@ -461,6 +485,9 @@ def _base_opts(player_client: Optional[list[str]] = None, include_cookies: bool 
     if not _has_ejs():
         # Safety net: fetch the challenge-solver script from GitHub when the yt-dlp-ejs package is missing.
         opts["remote_components"] = ["ejs:github"]
+    if os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE"):
+        # yt-dlp defaults to certifi; honor explicit system/gateway CA bundles when configured.
+        opts["compat_opts"] = ["no-certifi"]
     if YTDLP_PROXY:
         opts["proxy"] = YTDLP_PROXY
     return opts
@@ -606,20 +633,25 @@ def _normalize_ytm_track(item: dict, exclude_id: Optional[str] = None) -> Option
 
 
 def search_ytmusic(query: str, limit: int = 10) -> list[Track]:
-    """Search YouTube Music songs using ytmusicapi."""
+    """Search YouTube Music songs using ytmusicapi, falling back to music videos if the songs shelf is empty."""
     if not get_ytmusic:
         return []
     try:
         ytm = get_ytmusic()
-        raw = ytm.search(query, filter="songs")
         tracks: list[Track] = []
-        for item in raw:
-            if not isinstance(item, dict) or item.get("resultType") != "song":
-                continue
-            track = _normalize_ytm_track(item)
-            if track:
-                tracks.append(track)
-            if len(tracks) >= limit:
+        seen: set[str] = set()
+        for filt, allowed_types in (("songs", ("song",)), ("videos", ("song", "video"))):
+            raw = ytm.search(query, filter=filt) or []
+            for item in raw:
+                if not isinstance(item, dict) or item.get("resultType") not in allowed_types:
+                    continue
+                track = _normalize_ytm_track(item)
+                if track and track.id not in seen:
+                    seen.add(track.id)
+                    tracks.append(track)
+                if len(tracks) >= limit:
+                    return tracks[:limit]
+            if tracks:
                 break
         return tracks
     except Exception as exc:
@@ -755,7 +787,18 @@ def search_sync(query: str, limit: int = 10) -> list[Track]:
 
 
 class StreamInfo:
-    __slots__ = ("url", "ext", "content_type", "title", "artist", "artwork", "duration", "headers")
+    __slots__ = (
+        "url",
+        "ext",
+        "content_type",
+        "title",
+        "artist",
+        "artwork",
+        "duration",
+        "headers",
+        "probed",
+        "probe_detail",
+    )
 
     def __init__(
         self,
@@ -768,6 +811,8 @@ class StreamInfo:
         artwork: str,
         duration: Optional[int],
         headers: Optional[dict[str, str]] = None,
+        probed: bool = False,
+        probe_detail: str = "",
     ) -> None:
         self.url = url
         self.ext = ext
@@ -777,6 +822,8 @@ class StreamInfo:
         self.artwork = artwork
         self.duration = duration
         self.headers = dict(headers) if headers else {}
+        self.probed = probed
+        self.probe_detail = probe_detail
 
 
 _EXT_TO_CONTENT_TYPE: dict[str, str] = {
@@ -790,6 +837,39 @@ _EXT_TO_CONTENT_TYPE: dict[str, str] = {
 }
 
 
+def _run_mirror_race(instances: list[str], fetch_one: Any) -> tuple[Optional[StreamInfo], Optional[str]]:
+    """Query public API mirrors concurrently when multiple instances are configured."""
+    if not instances:
+        return None, "no instances configured"
+    if len(instances) == 1:
+        return fetch_one(instances[0])
+    errs: list[str] = []
+    pool = ThreadPoolExecutor(max_workers=len(instances))
+    try:
+        futures = [pool.submit(fetch_one, inst) for inst in instances]
+        for fut in as_completed(futures):
+            info, err = fut.result()
+            if info is not None:
+                return info, None
+            if err:
+                errs.append(err)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return None, "; ".join(errs)
+
+
+def _mirror_error_detail(res: httpx.Response) -> str:
+    try:
+        payload = res.json()
+        if isinstance(payload, dict):
+            msg = payload.get("error") or payload.get("message")
+            if msg:
+                return f"HTTP {res.status_code} ({str(msg)[:120]})"
+    except Exception:
+        pass
+    return f"HTTP {res.status_code}"
+
+
 _DEFAULT_INVIDIOUS_INSTANCES = [
     "https://yt.chocolatemoo53.com",
     "https://inv.tux.pizza",
@@ -800,24 +880,30 @@ INVIDIOUS_INSTANCES: list[str] = [
     if u.strip()
 ] or list(_DEFAULT_INVIDIOUS_INSTANCES)
 
+
 def _resolve_invidious_sync(video_id: str) -> tuple[Optional[StreamInfo], Optional[str]]:
-    errs = []
-    with httpx.Client(timeout=2.5, follow_redirects=True) as client:
-        for inst in INVIDIOUS_INSTANCES:
-            try:
-                res = client.get(f"{inst}/api/v1/videos/{video_id}")
+    client_kwargs: dict[str, Any] = {"timeout": 2.5, "follow_redirects": True}
+    if YTDLP_PROXY:
+        client_kwargs["proxy"] = YTDLP_PROXY
+
+    def _one(inst: str) -> tuple[Optional[StreamInfo], Optional[str]]:
+        try:
+            with httpx.Client(**client_kwargs) as client:
+                res = client.get(f"{inst}/api/v1/videos/{video_id}", headers={"User-Agent": _UPSTREAM_UA})
                 if res.status_code != 200:
-                    errs.append(f"{inst}: HTTP {res.status_code}")
-                    continue
+                    return None, f"{inst}: {_mirror_error_detail(res)}"
                 data = res.json()
-                formats = data.get("adaptiveFormats", []) + data.get("formatStreams", [])
+                if isinstance(data, dict) and data.get("error"):
+                    return None, f"{inst}: {str(data['error'])[:120]}"
+                formats = (data.get("adaptiveFormats") or []) + (data.get("formatStreams") or [])
                 audio = [f for f in formats if "audio" in f.get("type", "").lower() and f.get("url")]
                 if not audio:
-                    errs.append(f"{inst}: no audio stream")
-                    continue
+                    return None, f"{inst}: no audio stream"
                 m4a_audio = [a for a in audio if "mp4" in a.get("type", "").lower() or "m4a" in a.get("type", "").lower()]
                 best = max(m4a_audio or audio, key=lambda a: int(a.get("bitrate") or 0))
-                stream_url = best["url"]
+                stream_url = str(best["url"])
+                if not stream_url.startswith(("http://", "https://")):
+                    stream_url = urljoin(inst + "/", stream_url)
                 ext = "m4a" if "mp4" in best.get("type", "").lower() else "webm"
                 content_type = _EXT_TO_CONTENT_TYPE.get(ext, "audio/mp4")
                 title = data.get("title") or "Unknown"
@@ -833,10 +919,10 @@ def _resolve_invidious_sync(video_id: str) -> tuple[Optional[StreamInfo], Option
                     artwork=artwork,
                     duration=int(duration) if duration else None,
                 ), None)
-            except Exception as e:
-                errs.append(f"{inst}: {e}")
-                continue
-    return (None, "; ".join(errs))
+        except Exception as e:
+            return None, f"{inst}: {e}"
+
+    return _run_mirror_race(INVIDIOUS_INSTANCES, _one)
 
 
 _DEFAULT_PIPED_INSTANCES = [
@@ -852,27 +938,33 @@ PIPED_INSTANCES: list[str] = [
 
 
 def _resolve_piped_sync(video_id: str) -> tuple[Optional[StreamInfo], Optional[str]]:
-    errs = []
-    with httpx.Client(timeout=2.5, follow_redirects=True) as client:
-        for inst in PIPED_INSTANCES:
-            try:
-                res = client.get(f"{inst}/streams/{video_id}")
+    client_kwargs: dict[str, Any] = {"timeout": 2.5, "follow_redirects": True}
+    if YTDLP_PROXY:
+        client_kwargs["proxy"] = YTDLP_PROXY
+
+    def _one(inst: str) -> tuple[Optional[StreamInfo], Optional[str]]:
+        try:
+            with httpx.Client(**client_kwargs) as client:
+                res = client.get(f"{inst}/streams/{video_id}", headers={"User-Agent": _UPSTREAM_UA})
                 if res.status_code != 200:
-                    errs.append(f"{inst}: HTTP {res.status_code}")
-                    continue
+                    return None, f"{inst}: {_mirror_error_detail(res)}"
                 data = res.json()
+                if isinstance(data, dict) and data.get("error"):
+                    return None, f"{inst}: {str(data['error'])[:120]}"
                 streams = [s for s in (data.get("audioStreams") or []) if isinstance(s, dict) and s.get("url")]
                 if not streams:
-                    errs.append(f"{inst}: no audio stream")
-                    continue
+                    return None, f"{inst}: no audio stream"
                 m4a_streams = [s for s in streams if "mp4" in str(s.get("mimeType", "")).lower() or "m4a" in str(s.get("format", "")).lower()]
                 best = max(m4a_streams or streams, key=lambda s: int(s.get("bitrate") or 0))
+                stream_url = str(best["url"])
+                if not stream_url.startswith(("http://", "https://")):
+                    stream_url = urljoin(inst + "/", stream_url)
                 mime = str(best.get("mimeType") or "").lower()
                 ext = "m4a" if ("mp4" in mime or "m4a" in str(best.get("format") or "").lower()) else "webm"
                 content_type = _EXT_TO_CONTENT_TYPE.get(ext, "audio/mp4")
                 duration = data.get("duration")
                 return (StreamInfo(
-                    url=best["url"],
+                    url=stream_url,
                     ext=ext,
                     content_type=content_type,
                     title=data.get("title") or "Unknown",
@@ -880,10 +972,10 @@ def _resolve_piped_sync(video_id: str) -> tuple[Optional[StreamInfo], Optional[s
                     artwork=_normalize_artwork_url(data.get("thumbnailUrl") or ""),
                     duration=int(duration) if duration else None,
                 ), None)
-            except Exception as e:
-                errs.append(f"{inst}: {e}")
-                continue
-    return (None, "; ".join(errs))
+        except Exception as e:
+            return None, f"{inst}: {e}"
+
+    return _run_mirror_race(PIPED_INSTANCES, _one)
 
 
 _INNERTUBE_CLIENTS = [
@@ -925,7 +1017,10 @@ def _get_youtube_visitor_data() -> str:
         if val and now < exp:
             return val
     try:
-        with httpx.Client(timeout=1.4, follow_redirects=True) as client:
+        client_kwargs: dict[str, Any] = {"timeout": 1.2, "follow_redirects": True}
+        if YTDLP_PROXY:
+            client_kwargs["proxy"] = YTDLP_PROXY
+        with httpx.Client(**client_kwargs) as client:
             res = client.get("https://www.youtube.com/sw.js_data", headers={"User-Agent": _UPSTREAM_UA})
             if res.status_code == 200:
                 m = re.search(r'"(Cg[A-Za-z0-9%_-]{10,})"', res.text)
@@ -970,9 +1065,11 @@ def _resolve_innertube_sync(video_id: str) -> tuple[Optional[StreamInfo], Option
                     errs.append(f"{cfg['clientName']}: HTTP {res.status_code}")
                     continue
                 data = res.json()
-                status = (data.get("playabilityStatus") or {}).get("status")
+                ps = data.get("playabilityStatus") or {}
+                status = ps.get("status")
                 if status != "OK":
-                    errs.append(f"{cfg['clientName']}: {status}")
+                    reason = str(ps.get("reason") or "").strip()
+                    errs.append(f"{cfg['clientName']}: {status}" + (f" ({reason})" if reason else ""))
                     continue
                 streaming = data.get("streamingData") or {}
                 adaptive = streaming.get("adaptiveFormats") or []
@@ -985,15 +1082,29 @@ def _resolve_innertube_sync(video_id: str) -> tuple[Optional[StreamInfo], Option
                     continue
                 m4a_fmts = [f for f in audio_fmts if "audio/mp4" in str(f.get("mimeType", "")).lower()]
                 best = max(m4a_fmts or audio_fmts, key=lambda f: int(f.get("bitrate") or 0))
-                # Probe 1 byte so 403 PO-token-gated GVS links fail fast instead of getting cached
+                # Probe 2 bytes so 403 PO-token-gated or HTML GVS links fail fast instead of getting cached
+                probed_ok = False
+                probe_detail = ""
                 try:
                     probe = client.get(
                         best["url"],
-                        headers={"User-Agent": cfg["ua"], "Range": "bytes=0-0"},
+                        headers={"User-Agent": cfg["ua"], "Range": "bytes=0-1"},
                     )
                     if probe.status_code not in (200, 206):
                         errs.append(f"{cfg['clientName']}: stream HTTP {probe.status_code}")
                         continue
+                    probe_headers = getattr(probe, "headers", None)
+                    if probe_headers is not None:
+                        ctype = (probe_headers.get("content-type") or "").lower()
+                        if ctype.startswith(("text/", "application/json", "application/vnd.apple", "application/x-mpegurl", "application/dash")):
+                            errs.append(f"{cfg['clientName']}: non-audio content-type {ctype!r}")
+                            continue
+                        probe_content = getattr(probe, "content", b"")
+                        if not probe_content:
+                            errs.append(f"{cfg['clientName']}: empty body")
+                            continue
+                        probed_ok = True
+                        probe_detail = f"HTTP {probe.status_code} {ctype or 'unknown-type'}"
                 except Exception as probe_exc:
                     errs.append(f"{cfg['clientName']}: stream probe {probe_exc}")
                     continue
@@ -1013,6 +1124,8 @@ def _resolve_innertube_sync(video_id: str) -> tuple[Optional[StreamInfo], Option
                     artwork=artwork,
                     duration=int(dur_raw) if dur_raw and str(dur_raw).isdigit() else None,
                     headers={"User-Agent": cfg["ua"]},
+                    probed=probed_ok and PROBE_ENABLED,
+                    probe_detail=probe_detail,
                 ), None)
             except Exception as e:
                 errs.append(f"{cfg['clientName']}: {e}")
@@ -1050,45 +1163,8 @@ def _is_progressive_http(fmt: dict) -> bool:
     return ".m3u8" not in url and "/manifest/" not in url
 
 
-def _extract_ytdlp_stream(video_id: str, client_list: Optional[list[str]], *, include_cookies: bool) -> StreamInfo:
-    url = f"https://www.youtube.com/watch?v={video_id}"
-    log = _YDLLogger()
-    opts = _base_opts(player_client=client_list, include_cookies=include_cookies)
-    opts["format"] = YTDLP_FORMAT
-    opts["logger"] = log
-
-    try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
-    except Exception as exc:
-        raise RuntimeError(_ydl_failure_text(exc, log)) from exc
-
-    if not info:
-        raise RuntimeError("yt-dlp returned no info" + (" | " + " | ".join(log.lines[-3:]) if log.lines else ""))
-
-    requested_formats = info.get("requested_formats") or []
-    fmt = requested_formats[0] if requested_formats else info
-
-    if not _is_progressive_http(fmt):
-        candidates = [
-            f for f in (info.get("formats") or [])
-            if isinstance(f, dict) and f.get("vcodec") == "none" and _is_progressive_http(f)
-        ]
-        if not candidates:
-            raise RuntimeError(
-                "yt-dlp found no progressive HTTPS audio format (only HLS/DASH/SABR or none)"
-                + (" | " + " | ".join(item[:240] for item in log.lines[-3:]) if log.lines else "")
-            )
-        m4a_audio = [
-            f for f in candidates
-            if f.get("ext") == "m4a" or str(f.get("acodec") or "").startswith("mp4a")
-        ]
-        fmt = max(m4a_audio or candidates, key=lambda a: a.get("tbr") or a.get("abr") or 0)
-
+def _build_ytdlp_stream_info(fmt: dict, info: dict, *, probed: bool = False, probe_detail: str = "") -> StreamInfo:
     stream_url: str = fmt.get("url") or ""
-    if not stream_url:
-        raise RuntimeError("No stream URL in yt-dlp formats")
-
     ext: str = fmt.get("ext") or info.get("ext") or "m4a"
     content_type: str = _EXT_TO_CONTENT_TYPE.get(ext, "audio/mp4")
     title: str = info.get("title") or "Unknown"
@@ -1108,7 +1184,86 @@ def _extract_ytdlp_stream(video_id: str, client_list: Optional[list[str]], *, in
         artwork=artwork,
         duration=int(duration) if duration else None,
         headers=clean_headers,
+        probed=probed,
+        probe_detail=probe_detail,
     )
+
+
+def _extract_ytdlp_stream(video_id: str, client_list: Optional[list[str]], *, include_cookies: bool) -> StreamInfo:
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    log = _YDLLogger()
+    opts = _base_opts(player_client=client_list, include_cookies=include_cookies)
+    opts["format"] = YTDLP_FORMAT
+    opts["logger"] = log
+
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as exc:
+        raise RuntimeError(_ydl_failure_text(exc, log)) from exc
+
+    if not info:
+        raise RuntimeError("yt-dlp returned no info" + (" | " + " | ".join(log.lines[-3:]) if log.lines else ""))
+
+    requested_formats = info.get("requested_formats") or []
+    primary = requested_formats[0] if requested_formats else info
+
+    all_audio = [
+        f for f in (info.get("formats") or [])
+        if isinstance(f, dict) and f.get("vcodec") == "none" and _is_progressive_http(f)
+    ]
+
+    def _is_m4a(f: dict) -> bool:
+        return f.get("ext") == "m4a" or str(f.get("acodec") or "").startswith("mp4a")
+
+    candidates: list[dict] = []
+    seen_urls: set[str] = set()
+    if _is_progressive_http(primary) and primary.get("url"):
+        candidates.append(primary)
+        seen_urls.add(str(primary["url"]))
+
+    if all_audio:
+        m4a_sorted = sorted(
+            (f for f in all_audio if _is_m4a(f)),
+            key=lambda a: float(a.get("tbr") or a.get("abr") or 0),
+            reverse=True,
+        )
+        other_sorted = sorted(
+            (f for f in all_audio if not _is_m4a(f)),
+            key=lambda a: float(a.get("tbr") or a.get("abr") or 0),
+            reverse=True,
+        )
+        # Prefer >= 64kbps m4a, then non-m4a (e.g. opus/webm), then ultralow m4a (e.g. itag 139)
+        ordered = (
+            [f for f in m4a_sorted if float(f.get("tbr") or a.get("abr") if (a := f) else 0) >= 64]
+            + other_sorted
+            + [f for f in m4a_sorted if float(f.get("tbr") or a.get("abr") if (a := f) else 0) < 64]
+        )
+        for f in ordered:
+            u = str(f.get("url") or "")
+            if u and u not in seen_urls:
+                candidates.append(f)
+                seen_urls.add(u)
+
+    if not candidates:
+        raise RuntimeError(
+            "yt-dlp found no progressive HTTPS audio format (only HLS/DASH/SABR or none)"
+            + (" | " + " | ".join(item[:240] for item in log.lines[-3:]) if log.lines else "")
+        )
+
+    if not PROBE_ENABLED:
+        return _build_ytdlp_stream_info(candidates[0], info)
+
+    last_why = "unknown"
+    for cand in candidates[:3]:
+        stream_info = _build_ytdlp_stream_info(cand, info)
+        ok, why = _probe_stream(stream_info)
+        if ok:
+            stream_info.probed = True
+            stream_info.probe_detail = why
+            return stream_info
+        last_why = why
+    raise RuntimeError(f"stream rejected by upstream ({last_why})")
 
 
 def _has_cookies_or_pot() -> bool:
@@ -1157,9 +1312,14 @@ def _try_resolver(label: str, fn: Any, *args: Any) -> tuple[Optional[StreamInfo]
         return None, f"{label}: {type(exc).__name__}: {exc}"
     if info is None:
         return None, f"{label}: {err or 'no result'}"
+    if info.probed:
+        logger.info("resolved via %s (%s)", label, info.probe_detail or "probed")
+        return info, None
     ok, why = _probe_stream(info)
     if not ok:
         return None, f"{label}: stream rejected by upstream ({why})"
+    info.probed = True
+    info.probe_detail = why
     logger.info("resolved via %s (%s)", label, why)
     return info, None
 
@@ -1189,6 +1349,44 @@ def _client_label(client_list: Optional[list[str]], use_cookies: bool) -> str:
     return f"yt-dlp[{','.join(client_list) if client_list else 'default'}{'+cookies' if use_cookies else ''}]"
 
 
+def _extract_and_probe_ytdlp(
+    video_id: str,
+    client_list: Optional[list[str]],
+    use_cookies: bool,
+) -> tuple[Optional[StreamInfo], Optional[str]]:
+    try:
+        info = _extract_ytdlp_stream(video_id, client_list, include_cookies=use_cookies)
+        return info, None
+    except Exception as exc:
+        return None, str(exc)
+
+
+def _ytdlp_attempts(cookies: bool) -> list[tuple[Optional[list[str]], bool]]:
+    attempts: list[tuple[Optional[list[str]], bool]] = [(c, cookies) for c in _client_plan(_has_pot_provider(), has_cookies=cookies)]
+    if cookies:
+        # Stale or burned cookies can make things worse than anonymous access: always keep a cookie-less retry.
+        attempts.append((None, False))
+    return attempts
+
+
+def _run_ytdlp_attempts(
+    video_id: str,
+    attempts: list[tuple[Optional[list[str]], bool]],
+    errors: list[str],
+    deadline: float,
+) -> Optional[StreamInfo]:
+    for client_list, use_cookies in attempts:
+        label = _client_label(client_list, use_cookies)
+        if time.monotonic() > deadline:
+            errors.append(f"{label}: skipped, resolve time budget exhausted")
+            break
+        info, err = _try_resolver(label, _extract_and_probe_ytdlp, video_id, client_list, use_cookies)
+        if info:
+            return info
+        errors.append(str(err))
+    return None
+
+
 def _ytdlp_chain(
     video_id: str,
     errors: list[str],
@@ -1198,35 +1396,34 @@ def _ytdlp_chain(
 ) -> Optional[StreamInfo]:
     """Try yt-dlp with the client plan; every candidate URL must pass the upstream probe."""
     cookies = bool(_resolve_cookies_path())
-    attempts: list[tuple[Optional[list[str]], bool]] = [(c, cookies) for c in _client_plan(_has_pot_provider())]
-    if cookies:
-        # Stale or burned cookies can make things worse than anonymous access: always keep a cookie-less retry.
-        attempts.append((None, False))
-    if single_attempt:
-        attempts = [(None, False)]
-    for client_list, use_cookies in attempts:
-        label = _client_label(client_list, use_cookies)
-        if time.monotonic() > deadline:
-            errors.append(f"{label}: skipped, resolve time budget exhausted")
-            break
-        try:
-            info = _extract_ytdlp_stream(video_id, client_list, include_cookies=use_cookies)
-        except Exception as exc:
-            errors.append(f"{label}: {exc}")
-            continue
-        ok, why = _probe_stream(info)
-        if ok:
-            logger.info("resolved via %s (%s)", label, why)
-            return info
-        errors.append(f"{label}: stream rejected by upstream ({why})")
-    return None
+    attempts = [(None, False)] if single_attempt else _ytdlp_attempts(cookies)
+    return _run_ytdlp_attempts(video_id, attempts, errors, deadline)
+
+
+_PERMANENT_UNAVAILABLE_RE = re.compile(
+    r"Private video|This video has been removed|members-only|copyright|Video unavailable|This video is not available|UNPLAYABLE",
+    re.I,
+)
+
+
+def _is_definitive_unavailable(err_text: str) -> bool:
+    return bool(_PERMANENT_UNAVAILABLE_RE.search(err_text)) and "country" not in err_text.lower()
+
+
+class ResolveError(RuntimeError):
+    """RuntimeError subclass carrying the primary machine-readable failure code from core resolvers."""
+
+    def __init__(self, message: str, failure_code: str = "") -> None:
+        super().__init__(message)
+        self.failure_code = failure_code
 
 
 def resolve_sync(video_id: str) -> StreamInfo:
     if not is_valid_video_id(video_id):
         raise ValueError(f"Invalid video ID: {video_id!r}")
 
-    errors: list[str] = []
+    core_errors: list[str] = []
+    mirror_errors: list[str] = []
     deadline = time.monotonic() + RESOLVE_BUDGET_SECONDS
     is_vercel_unauthed = bool(os.environ.get("VERCEL")) and not _has_cookies_or_pot() and not YTDLP_PROXY
     innertube_job = ("innertube", _resolve_innertube_sync, (video_id,))
@@ -1234,23 +1431,82 @@ def resolve_sync(video_id: str) -> StreamInfo:
     invidious_job = ("invidious", _resolve_invidious_sync, (video_id,))
 
     if is_vercel_unauthed:
-        # Unauthenticated serverless: fast InnerTube first, one yt-dlp attempt, then the public API mirrors.
-        info = _run_resolvers([innertube_job], errors)
+        # Unauthenticated serverless: fast InnerTube first, then yt-dlp + public mirrors in parallel.
+        info = _run_resolvers([innertube_job], core_errors)
         if info:
             return info
-        info = _ytdlp_chain(video_id, errors, deadline, single_attempt=True)
+        ytdlp_job = ("yt-dlp[default]", _extract_and_probe_ytdlp, (video_id, None, False))
+        mixed_errors: list[str] = []
+        info = _run_resolvers([ytdlp_job, piped_job, invidious_job], mixed_errors, parallel=True)
+        for err in mixed_errors:
+            if err.startswith(("piped:", "invidious:")):
+                mirror_errors.append(err)
+            else:
+                core_errors.append(err)
         if info:
             return info
-        info = _run_resolvers([piped_job, invidious_job], errors, parallel=True)
     else:
-        # Dedicated host: yt-dlp is the primary resolver (JS challenge solving, cookies, PO tokens available).
-        info = _ytdlp_chain(video_id, errors, deadline)
-        if not info:
-            info = _run_resolvers([innertube_job, piped_job, invidious_job], errors)
-    if info:
-        return info
+        # Dedicated host: start yt-dlp primary and hedge InnerTube concurrently if primary takes > RESOLVE_HEDGE_SECONDS.
+        cookies = bool(_resolve_cookies_path())
+        attempts = _ytdlp_attempts(cookies)
+        first_client, first_cookies = attempts[0]
+        first_label = _client_label(first_client, first_cookies)
+        primary_err = ""
+        innertube_err = ""
 
-    raise RuntimeError(f"Could not resolve YouTube stream URL for {video_id}: " + " ; ".join(e[:420] for e in errors))
+        pool = ThreadPoolExecutor(max_workers=2)
+        try:
+            yt_fut = pool.submit(_try_resolver, first_label, _extract_and_probe_ytdlp, video_id, first_client, first_cookies)
+            hedge_delay = max(0.0, RESOLVE_HEDGE_SECONDS)
+            done, _ = wait_futures([yt_fut], timeout=hedge_delay, return_when=FIRST_COMPLETED)
+            if yt_fut in done:
+                info, err = yt_fut.result()
+                if info:
+                    return info
+                primary_err = str(err)
+                core_errors.append(primary_err)
+                if time.monotonic() <= deadline:
+                    info = _run_resolvers([innertube_job], core_errors)
+                    if info:
+                        return info
+                    innertube_err = core_errors[-1]
+            else:
+                in_fut = pool.submit(_try_resolver, "innertube", _resolve_innertube_sync, video_id)
+                for fut in as_completed([yt_fut, in_fut]):
+                    info, err = fut.result()
+                    if info:
+                        return info
+                    err_str = str(err)
+                    core_errors.append(err_str)
+                    if fut is yt_fut:
+                        primary_err = err_str
+                    else:
+                        innertube_err = err_str
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+        skip_extra_ytdlp = (
+            not cookies
+            and first_client is None
+            and _is_definitive_unavailable(primary_err)
+            and _is_definitive_unavailable(innertube_err)
+        )
+        if not skip_extra_ytdlp and len(attempts) > 1:
+            info = _run_ytdlp_attempts(video_id, attempts[1:], core_errors, deadline)
+            if info:
+                return info
+
+        if time.monotonic() <= deadline:
+            info = _run_resolvers([piped_job, invidious_job], mirror_errors, parallel=True)
+            if info:
+                return info
+
+    all_errors = core_errors + mirror_errors
+    code = _failure_code(" ; ".join(core_errors), "") or _failure_code(" ; ".join(all_errors), "")
+    raise ResolveError(
+        f"Could not resolve YouTube stream URL for {video_id}: " + " ; ".join(e[:420] for e in all_errors),
+        failure_code=code,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1328,7 +1584,7 @@ def _environment_report() -> dict[str, Any]:
         "pot_provider": {"configured": _has_pot_provider(), "reachable": pot_ok, "detail": pot_detail},
         "proxy_configured": bool(YTDLP_PROXY),
         "stream_backend_redirect": STREAM_BACKEND_URL or None,
-        "client_plan": ["default" if c is None else ",".join(c) for c in _client_plan(_has_pot_provider())],
+        "client_plan": ["default" if not c else ",".join(c) for c in _client_plan(_has_pot_provider())],
         "range_cap_bytes": STREAM_RANGE_MAX_BYTES,
         "probe_enabled": PROBE_ENABLED,
         "problems": _config_problems(),
@@ -1336,9 +1592,7 @@ def _environment_report() -> dict[str, Any]:
 
 
 _HINT_RULES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"Name or service not known|Temporary failure in name resolution|timed out|Connection refused|Network is unreachable", re.I),
-     "This server cannot reach YouTube/googlevideo at all (DNS or outbound network): check the host's DNS, firewall and proxy."),
-    (re.compile(r"confirm you.?re not a bot|sign in to confirm|HTTP Error 429|too many requests", re.I),
+    (re.compile(r"confirm you.?re not a bot|sign in to confirm|HTTP Error 429|too many requests|SignInConfirmNotBotException", re.I),
      "YouTube is bot-blocking this server's IP. Add cookies (YTDLP_COOKIES_B64) and/or route yt-dlp through a "
      "residential proxy (YTDLP_PROXY)."),
     (re.compile(r"n challenge|challenge solving failed|signature solving failed|yt-dlp-ejs", re.I),
@@ -1346,25 +1600,27 @@ _HINT_RULES: list[tuple[re.Pattern[str], str]] = [
      "(needs yt-dlp[default] and deno>=2.3 or node>=22)."),
     (re.compile(r"PO Token|po_token", re.I),
      "A client needs a GVS PO token: check that the bgutil POT provider is running, reachable and version-matched."),
+    (re.compile(r"Video unavailable|This video is not available|Private video|members-only|confirm your age|age[- ]restricted|age[- ]gated|inappropriate for some users|UNPLAYABLE", re.I),
+     "The video itself may be unavailable, private, region-locked or age-restricted (age-restricted needs cookies)."),
     (re.compile(r"stream rejected by upstream \(HTTP 40[13]\)|Upstream returned HTTP 40[13]", re.I),
      "googlevideo rejected the resolved URL (403): PO token missing/invalid, IP mismatch with the resolver (proxy?) "
      "or a stale client."),
     (re.compile(r"Requested format is not available|no progressive HTTPS", re.I),
      "The video has no progressive HTTPS audio for these clients (HLS/SABR only): update yt-dlp."),
-    (re.compile(r"Video unavailable|Private video|members-only|confirm your age|age[- ]restricted|age[- ]gated|inappropriate for some users", re.I),
-     "The video itself may be unavailable, private, region-locked or age-restricted (age-restricted needs cookies)."),
+    (re.compile(r"Name or service not known|Temporary failure in name resolution|timed out|Connection refused|Network is unreachable", re.I),
+     "This server cannot reach YouTube/googlevideo at all (DNS or outbound network): check the host's DNS, firewall and proxy."),
 ]
 
 
 # Machine-readable twin of _HINT_RULES (same order): lets /stream and /resolve say *why* they failed.
 _FAILURE_CODES: list[str] = [
-    "network_unreachable",
     "youtube_blocked",
     "js_challenge_failed",
     "po_token_required",
+    "video_unavailable",
     "upstream_rejected",
     "no_audio_format",
-    "video_unavailable",
+    "network_unreachable",
 ]
 assert len(_FAILURE_CODES) == len(_HINT_RULES)
 
@@ -1393,7 +1649,10 @@ def diagnose_sync(video_id: str) -> dict[str, Any]:
         entry: dict[str, Any] = {"step": label, "ok": False}
         try:
             info = fn()
-            ok, why = _probe_stream(info)
+            if info.probed:
+                ok, why = True, (info.probe_detail or "probed")
+            else:
+                ok, why = _probe_stream(info)
             entry.update(
                 ok=ok,
                 probe=why,
@@ -1410,7 +1669,7 @@ def diagnose_sync(video_id: str) -> dict[str, Any]:
         steps.append(entry)
 
     cookies = bool(_resolve_cookies_path())
-    for client_list in _client_plan(_has_pot_provider()):
+    for client_list in _client_plan(_has_pot_provider(), has_cookies=cookies):
         run(_client_label(client_list, cookies),
             lambda cl=client_list: _extract_ytdlp_stream(video_id, cl, include_cookies=cookies))
     if cookies:
@@ -1422,9 +1681,14 @@ def diagnose_sync(video_id: str) -> dict[str, Any]:
     working = [s["step"] for s in steps if s["ok"]]
     hints: list[str] = []
     if not working:
-        blob = " ".join(str(s.get("error", "")) for s in steps)
-        for pattern, hint in _HINT_RULES:
-            if pattern.search(blob) and hint not in hints:
+        core_blob = " ".join(
+            str(s.get("error", "")) for s in steps if s.get("step") not in ("piped", "invidious")
+        )
+        all_blob = " ".join(str(s.get("error", "")) for s in steps)
+        for (pattern, hint), code in zip(_HINT_RULES, _FAILURE_CODES):
+            # Shared Piped/Invidious mirrors can hit their own bot blocks or timeouts even when core resolvers reached YouTube.
+            target = core_blob if (code in ("network_unreachable", "youtube_blocked") and core_blob) else all_blob
+            if pattern.search(target) and hint not in hints:
                 hints.append(hint)
     return {
         "video_id": video_id,
@@ -1445,6 +1709,12 @@ def diagnose_sync(video_id: str) -> dict[str, Any]:
 
 router = APIRouter()
 
+def _effective_stream_backend_url() -> str:
+    if os.environ.get("DTUNES_STREAM_HOST") == "1":
+        return ""
+    return STREAM_BACKEND_URL
+
+
 @router.get("/health", response_model=HealthResponse)
 async def health(deep: bool = False) -> HealthResponse:
     """Liveness + configuration report. ``?deep=1`` also pings the PO-token provider."""
@@ -1455,7 +1725,7 @@ async def health(deep: bool = False) -> HealthResponse:
         status="ok" if v else "degraded",
         ytdlp_version=v,
         ytdlp_available=bool(v),
-        stream_base_url=STREAM_BACKEND_URL or None,
+        stream_base_url=_effective_stream_backend_url() or None,
         stream_ready=_is_stream_ready(),
         cookies_configured=bool(_resolve_cookies_path()),
         pot_configured=_has_pot_provider(),
@@ -1466,10 +1736,10 @@ async def health(deep: bool = False) -> HealthResponse:
 
 
 @router.get("/config")
-async def stream_config() -> dict[str, Any]:
+async def stream_config() -> JSONResponse:
     ready = _is_stream_ready()
     body: dict[str, Any] = {
-        "stream_base_url": STREAM_BACKEND_URL or None,
+        "stream_base_url": _effective_stream_backend_url() or None,
         "stream_ready": ready,
     }
     if not ready:
@@ -1478,7 +1748,7 @@ async def stream_config() -> dict[str, Any]:
             "stream host in the hosting provider's environment variables and redeploy (or configure cookies/proxy). "
             "This is a configuration gap: YouTube has not necessarily blocked anything yet."
         )
-    return body
+    return JSONResponse(content=body, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/search", response_model=SearchResponse)
@@ -1538,6 +1808,10 @@ async def _close_http_client() -> None:
 
 async def _get_resolve_lock(video_id: str) -> asyncio.Lock:
     async with _resolve_locks_guard:
+        if len(_resolve_locks) > 1000:
+            stale = [k for k, lk in _resolve_locks.items() if k != video_id and not lk.locked()]
+            for k in stale[:len(_resolve_locks) - 500]:
+                _resolve_locks.pop(k, None)
         lock = _resolve_locks.get(video_id)
         if lock is None:
             lock = asyncio.Lock()
@@ -1565,22 +1839,23 @@ async def _resolve_with_retry(video_id: str, force_refresh: bool = False) -> tup
         return info, False
 
 
-def _cap_range_header(range_header: Optional[str], max_bytes: int = STREAM_RANGE_MAX_BYTES) -> str:
+def _cap_range_header(range_header: Optional[str], max_bytes: Optional[int] = None) -> str:
     """Cap open-ended or oversized Range requests to max_bytes so serverless hosts and iOS Safari stream smoothly."""
-    if max_bytes <= 0:
+    cap = STREAM_RANGE_MAX_BYTES if max_bytes is None else max_bytes
+    if cap <= 0:
         return range_header or ""
     if not range_header:
-        return f"bytes=0-{max_bytes - 1}"
+        return f"bytes=0-{cap - 1}"
     m = re.match(r"^bytes=(\d+)-(\d*)$", range_header.strip(), re.IGNORECASE)
     if not m:
         return range_header
     start = int(m.group(1))
     end_str = m.group(2)
     if not end_str:
-        return f"bytes={start}-{start + max_bytes - 1}"
+        return f"bytes={start}-{start + cap - 1}"
     end = int(end_str)
-    if end - start + 1 > max_bytes:
-        end = start + max_bytes - 1
+    if end - start + 1 > cap:
+        end = start + cap - 1
     return f"bytes={start}-{end}"
 
 
@@ -1598,9 +1873,10 @@ def _build_upstream_headers(info: StreamInfo, range_header: Optional[str] = None
 
 
 def _redirect_to_stream_backend(path: str, request: Request) -> RedirectResponse:
+    base = _effective_stream_backend_url()
     qs = f"?{request.url.query}" if request.url.query else ""
     return RedirectResponse(
-        url=f"{STREAM_BACKEND_URL}{path}{qs}",
+        url=f"{base}{path}{qs}",
         status_code=307,
         headers={"Cache-Control": "no-store"},
     )
@@ -1612,7 +1888,7 @@ async def _stream_proxy(
     allow_re_resolve: bool = True,
     force_refresh: bool = False,
 ) -> StreamingResponse:
-    info, _ = await _resolve_with_retry(video_id, force_refresh=force_refresh)
+    info, was_cached = await _resolve_with_retry(video_id, force_refresh=force_refresh)
 
     raw_range = request.headers.get("range")
     # Always cap: googlevideo throttles/rejects big un-chunked ranges, and a missing Range header is
@@ -1629,6 +1905,9 @@ async def _stream_proxy(
             stream=True,
         )
     except Exception as exc:
+        if was_cached and allow_re_resolve:
+            await stream_cache.delete(f"stream:{video_id}")
+            return await _stream_proxy(video_id, request, allow_re_resolve=False, force_refresh=True)
         raise RuntimeError(str(exc)) from exc
 
     if upstream.status_code in (403, 410) and allow_re_resolve:
@@ -1687,7 +1966,7 @@ async def stream(video_id: str, request: Request, refresh: bool = False) -> Resp
             detail={"error": "Invalid video ID format", "code": "invalid_id"},
             headers={"Cache-Control": "no-store"},
         )
-    if STREAM_BACKEND_URL:
+    if _effective_stream_backend_url():
         return _redirect_to_stream_backend(f"/api-v2/stream/{video_id}", request)
     try:
         return await _stream_proxy(video_id, request, force_refresh=refresh)
@@ -1699,25 +1978,26 @@ async def stream(video_id: str, request: Request, refresh: bool = False) -> Resp
         )
     except Exception as exc:
         logger.warning("Upstream proxy failed for %s: %s", video_id, exc)
+        code = getattr(exc, "failure_code", "") or _failure_code(str(exc), "proxy_error")
         raise HTTPException(
             status_code=502,
-            detail={"error": "Upstream audio stream unavailable", "code": _failure_code(str(exc), "proxy_error")},
+            detail={"error": "Upstream audio stream unavailable", "code": code},
             headers={"Cache-Control": "no-store"},
         )
 
 
 @router.head("/stream/{video_id}")
-async def stream_head(video_id: str, request: Request) -> Response:
+async def stream_head(video_id: str, request: Request, refresh: bool = False) -> Response:
     if not is_valid_video_id(video_id):
         raise HTTPException(
             status_code=400,
             detail={"error": "Invalid video ID format", "code": "invalid_id"},
             headers={"Cache-Control": "no-store"},
         )
-    if STREAM_BACKEND_URL:
+    if _effective_stream_backend_url():
         return _redirect_to_stream_backend(f"/api-v2/stream/{video_id}", request)
     try:
-        info, _ = await _resolve_with_retry(video_id)
+        info, was_cached = await _resolve_with_retry(video_id, force_refresh=refresh)
         headers: dict[str, str] = {
             "Content-Type": info.content_type,
             "Accept-Ranges": "bytes",
@@ -1732,38 +2012,71 @@ async def stream_head(video_id: str, request: Request) -> Response:
                 upstream_ct = (head_res.headers.get("content-type") or "").strip()
                 if upstream_ct and "octet-stream" not in upstream_ct.lower():
                     headers["Content-Type"] = upstream_ct
+            else:
+                # Some googlevideo clients (e.g. c=IOS, tv_samsung) reject HEAD with 403/405/500 even for playable URLs.
+                def _apply_peek_headers(peek_res: httpx.Response) -> None:
+                    if peek_res.status_code == 206:
+                        m_cr = re.search(r"/(\d+)$", (peek_res.headers.get("content-range") or "").strip())
+                        if m_cr:
+                            headers["Content-Length"] = m_cr.group(1)
+                        upstream_ct = (peek_res.headers.get("content-type") or "").strip()
+                        if upstream_ct and "octet-stream" not in upstream_ct.lower():
+                            headers["Content-Type"] = upstream_ct
+
+                async with client.stream(
+                    "GET",
+                    info.url,
+                    headers=_build_upstream_headers(info, range_header="bytes=0-0"),
+                    timeout=5.0,
+                ) as peek:
+                    if peek.status_code in (403, 410) and was_cached and not refresh:
+                        await stream_cache.delete(f"stream:{video_id}")
+                        info, _ = await _resolve_with_retry(video_id, force_refresh=True)
+                        headers["Content-Type"] = info.content_type
+                        async with client.stream(
+                            "GET",
+                            info.url,
+                            headers=_build_upstream_headers(info, range_header="bytes=0-0"),
+                            timeout=5.0,
+                        ) as peek2:
+                            _apply_peek_headers(peek2)
+                    else:
+                        _apply_peek_headers(peek)
         except Exception:
             pass
         return Response(status_code=200, headers=headers)
     except Exception as exc:
         logger.warning("HEAD stream failed for %s: %s", video_id, exc)
+        code = getattr(exc, "failure_code", "") or _failure_code(str(exc), "proxy_error")
         raise HTTPException(
             status_code=502,
-            detail={"error": "Unable to resolve stream metadata", "code": "proxy_error"},
+            detail={"error": "Unable to resolve stream metadata", "code": code},
             headers={"Cache-Control": "no-store"},
         )
 
 
 @router.get("/resolve/{video_id}", response_model=ResolveResponse)
-async def resolve(video_id: str, request: Request, refresh: bool = False) -> Any:
+async def resolve(video_id: str, request: Request, response: Response, refresh: bool = False) -> Any:
     if not is_valid_video_id(video_id):
         raise HTTPException(
             status_code=400,
             detail={"error": "Invalid video ID format", "code": "invalid_id"},
             headers={"Cache-Control": "no-store"},
         )
-    if STREAM_BACKEND_URL:
+    if _effective_stream_backend_url():
         return _redirect_to_stream_backend(f"/api-v2/resolve/{video_id}", request)
     try:
         info, was_cached = await _resolve_with_retry(video_id, force_refresh=refresh)
     except Exception as exc:
         logger.warning("Resolve failed for %s: %s", video_id, exc)
+        code = getattr(exc, "failure_code", "") or _failure_code(str(exc), "resolve_error")
         raise HTTPException(
             status_code=502,
-            detail={"error": "Unable to resolve audio stream", "code": _failure_code(str(exc), "resolve_error")},
+            detail={"error": "Unable to resolve audio stream", "code": code},
             headers={"Cache-Control": "no-store"},
         )
 
+    response.headers["Cache-Control"] = "no-store"
     return ResolveResponse(
         id=video_id,
         title=info.title,
@@ -2291,7 +2604,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "HEAD", "OPTIONS"],
     allow_headers=["*"],
-    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length"],
+    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "Content-Type"],
 )
 
 # Support /api-v2/*, /api/v2/*, /api/*, and direct /* routes seamlessly

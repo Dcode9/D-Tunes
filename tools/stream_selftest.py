@@ -25,6 +25,8 @@ DEFAULT_VIDEO_ID = "dQw4w9WgXcQ"
 def main(argv: list[str]) -> int:
     if "--verbose" not in argv:
         logging.getLogger("dtunes.api_v2").setLevel(logging.ERROR)  # yt-dlp chatter is already in the report
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        logging.getLogger("httpcore").setLevel(logging.WARNING)
     args = [a for a in argv[1:] if not a.startswith("--")]
     video_id = args[0] if args else DEFAULT_VIDEO_ID
     report = v2.diagnose_sync(video_id)
