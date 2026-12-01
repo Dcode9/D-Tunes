@@ -1,9 +1,11 @@
 services:
   pot-provider:
-    image: brainicism/bgutil-ytdlp-pot-provider:latest
+    # Keep this tag equal to bgutil-ytdlp-pot-provider==<version> pinned in the Dockerfile.
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
     container_name: dtunes-pot-provider
     restart: unless-stopped
     init: true
+    # Intentionally no `ports:`: only stream-api needs it. The provider is unauthenticated, never publish it.
 
   stream-api:
     build:
@@ -16,8 +18,26 @@ services:
     ports:
       - "${PORT:-8000}:8000"
     env_file:
-      - .env
+      - path: .env
+        required: false   # compose used to refuse to start when .env did not exist
     environment:
       PORT: 8000
       YTDLP_POT_PROVIDER_URL: http://pot-provider:4416
-      YTDLP_JS_RUNTIMES: node
+      YTDLP_JS_RUNTIMES: deno
+      # This IS the stream host: it must never redirect /stream and /resolve to itself.
+      STREAM_BACKEND_URL: ""
+      DTUNES_STREAM_HOST: "1"
+
+  # Optional: publish this stack through a Cloudflare Tunnel so it can run on a HOME connection (residential IPs are
+  # rarely bot-blocked, unlike VPS/datacenter IPs) without opening any router ports.
+  #   docker compose --profile tunnel up -d --build     (needs TUNNEL_TOKEN in .env, see README)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: dtunes-cloudflared
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    depends_on:
+      - stream-api
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}

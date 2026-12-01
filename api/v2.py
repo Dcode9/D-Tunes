@@ -10,24 +10,33 @@ import base64
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import asynccontextmanager
+import functools
 import hashlib
+import importlib.metadata
+import importlib.util
 import logging
 import os
 import re
+import secrets
 import shutil
 import tempfile
 import threading
 import time
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from pydantic import BaseModel, field_validator
 import yt_dlp
 
 logger = logging.getLogger("dtunes.api_v2")
+if not logging.getLogger().handlers:
+    # Under uvicorn the root logger has no handler; without this our INFO/WARNING lines never reach `docker logs`.
+    logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 try:
     from ytmusicapi import YTMusic
@@ -77,6 +86,9 @@ class HealthResponse(BaseModel):
     stream_ready: bool = True
     cookies_configured: bool = False
     pot_configured: bool = False
+    js_runtime: Optional[str] = None
+    ejs_installed: bool = False
+    problems: list[str] = []
 
 
 class ResolveResponse(BaseModel):
@@ -160,6 +172,9 @@ def is_valid_browse_id(browse_id: str) -> bool:
 
 def _normalize_stream_backend_url(raw: str) -> str:
     url = (raw or "").strip().rstrip("/")
+    if url and "://" not in url:
+        # "stream.example.com" would otherwise become a *relative* redirect target and silently go nowhere.
+        url = "https://" + url.lstrip("/")
     for suffix in ("/api-v2", "/api/v2", "/api"):
         if url.endswith(suffix):
             url = url[: -len(suffix)].rstrip("/")
@@ -182,27 +197,51 @@ YTDLP_POT_PROVIDER_URL: str = (
 YTDLP_JS_RUNTIMES: Optional[str] = os.environ.get("YTDLP_JS_RUNTIMES")
 YTDLP_FORMAT: str = os.environ.get(
     "YTDLP_FORMAT",
-    "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[ext=mp3]/bestaudio/best",
+    # Progressive HTTPS audio only. The byte-range proxy cannot relay HLS/DASH manifests or SABR streams.
+    "bestaudio[protocol=https][ext=m4a]"
+    "/bestaudio[protocol=https][acodec^=mp4a]"
+    "/bestaudio[protocol=https]"
+    "/bestaudio[protocol=http]",
 )
-YTDLP_PLAYER_CLIENT: str = os.environ.get("YTDLP_PLAYER_CLIENT", "visionos,android,tv_samsung")
+# Empty (default) = let yt-dlp use its own maintained client list (currently tv_samsung + visionos, or
+# tv_samsung + web_embedded + web when cookies are loaded). Set e.g. "web_safari,mweb" to force the FIRST attempt.
+YTDLP_PLAYER_CLIENT: str = os.environ.get("YTDLP_PLAYER_CLIENT", "").strip()
 
 _DEFAULT_RANGE_MAX = 2 * 1024 * 1024 if os.environ.get("VERCEL") else 4 * 1024 * 1024
+# Open-ended / oversized Range requests are capped to this many bytes. googlevideo throttles or rejects large
+# un-chunked ranges (yt-dlp itself downloads YouTube in 10 MB chunks); browsers just ask for the next range.
+# Set to 0 to disable capping.
 STREAM_RANGE_MAX_BYTES = int(os.environ.get("STREAM_RANGE_MAX_BYTES", str(_DEFAULT_RANGE_MAX)))
+# Upper bound for one full resolve() call across every fallback (seconds).
+RESOLVE_BUDGET_SECONDS = float(os.environ.get("RESOLVE_BUDGET_SECONDS", "40"))
+# Verify every resolved URL with a 2-byte ranged GET before trusting/caching it (STREAM_PROBE=0 disables).
+PROBE_ENABLED = os.environ.get("STREAM_PROBE", "1").strip() != "0"
 
-CLIENT_CANDIDATES: list[list[str]] = [
-    ["ios"],
-    ["android_vr"],
-    ["visionos"],
-    ["android"],
-    ["tv_samsung"],
-]
 
-AUTH_CLIENT_CANDIDATES: list[list[str]] = [
-    ["tv_embedded"],
-    ["mweb"],
-    ["web_safari"],
-    ["web"],
-]
+def _has_pot_provider() -> bool:
+    return bool(
+        (os.environ.get("YTDLP_PO_TOKEN") or YTDLP_PO_TOKEN or "").strip()
+        or (os.environ.get("YTDLP_POT_PROVIDER_URL") or os.environ.get("BGUTIL_POT_URL") or YTDLP_POT_PROVIDER_URL or "").strip()
+    )
+
+
+def _client_plan(has_pot: bool) -> list[Optional[list[str]]]:
+    """Ordered yt-dlp player-client attempts. ``None`` means "yt-dlp's own maintained defaults".
+
+    Clients that need a GVS PO token (web*, mweb, android*, ios) are only worth trying when a PO token or the
+    bgutil provider is configured; without one yt-dlp silently drops every one of their formats.
+    """
+    plan: list[Optional[list[str]]] = []
+    forced = [c.strip() for c in YTDLP_PLAYER_CLIENT.split(",") if c.strip()]
+    if forced:
+        plan.append(forced)
+    plan.append(None)
+    plan.append(["tv"])
+    if has_pot:
+        plan.append(["web_safari", "mweb"])
+        plan.append(["android_vr", "ios"])
+    return plan
+
 
 _cookies_lock = threading.Lock()
 _cookies_hash: Optional[str] = None
@@ -251,30 +290,141 @@ def _resolve_cookies_path() -> Optional[str]:
     return None
 
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+_RUNTIME_EXE = {"quickjs": "qjs"}
+_JS_RUNTIME_PREFERENCE = ("deno", "node", "bun", "quickjs")
+
+
+def _has_ejs() -> bool:
+    """True when the yt-dlp-ejs challenge-solver package is installed (it ships with ``yt-dlp[default]``)."""
+    try:
+        return importlib.util.find_spec("yt_dlp_ejs") is not None
+    except Exception:
+        return False
+
+
+def _runtime_check(name: str, path: Optional[str] = None) -> tuple[bool, str]:
+    """(usable, detail) for a JS runtime according to yt-dlp's own minimum-version rules."""
+    exe = path or shutil.which(_RUNTIME_EXE.get(name, name))
+    if not exe:
+        return False, "not installed"
+    try:
+        from yt_dlp.utils import _jsruntime as jsr
+    except Exception:
+        return True, f"{name} (version unverified)"
+    cls = {
+        "deno": getattr(jsr, "DenoJsRuntime", None),
+        "node": getattr(jsr, "NodeJsRuntime", None),
+        "bun": getattr(jsr, "BunJsRuntime", None),
+        "quickjs": getattr(jsr, "QuickJsRuntime", None),
+    }.get(name)
+    if cls is None:
+        return False, f"unknown runtime {name!r}"
+    try:
+        info = cls(path=exe).info
+    except Exception:
+        return True, f"{name} (version unverified)"
+    if info is None:
+        return False, "could not be executed"
+    if not getattr(info, "supported", True):
+        return False, f"{info.name} {info.version} is older than yt-dlp's minimum supported version"
+    return True, f"{info.name} {info.version}"
+
+
+@functools.lru_cache(maxsize=16)
+def _select_js_runtime(raw: str, _path_env: str) -> tuple[Optional[tuple[str, str]], str, tuple[str, ...]]:
+    """Pick the JS runtime yt-dlp uses to solve YouTube's signature / n-parameter challenges.
+
+    Returns ((name, path-or-empty) | None, detail, notes). Runtimes older than yt-dlp's minimum (for example the
+    apt ``nodejs`` 18/20 in Debian images vs yt-dlp's ``node>=22``) are rejected here, because yt-dlp silently
+    ignores them and then cannot solve challenges (throttled/403 streams, missing formats).
+    """
+    notes: list[str] = []
+    requested: list[tuple[str, str]] = []
+    for part in raw.split(","):
+        item = part.strip()
+        if not item:
+            continue
+        name, _, path = item.partition(":")
+        requested.append((name.strip().lower(), path.strip()))
+    for name, path in requested:
+        ok, detail = _runtime_check(name, path or None)
+        if ok:
+            return (name, path), detail, tuple(notes)
+        notes.append(f"configured JS runtime {name!r} is unusable: {detail}")
+    tried = {n for n, _ in requested}
+    for name in _JS_RUNTIME_PREFERENCE:
+        if name in tried:
+            continue
+        ok, detail = _runtime_check(name)
+        if ok:
+            if requested:
+                notes.append(f"falling back to {detail}")
+            for note in notes:
+                logger.warning("JS runtime: %s", note)
+            return (name, ""), detail, tuple(notes)
+    notes.append("no supported JavaScript runtime found (install deno>=2.3 or node>=22)")
+    for note in notes:
+        logger.warning("JS runtime: %s", note)
+    return None, "none", tuple(notes)
+
+
 def _detect_js_runtimes() -> Optional[dict[str, dict[str, str]]]:
     raw = (os.environ.get("YTDLP_JS_RUNTIMES") or YTDLP_JS_RUNTIMES or "").strip()
-    if raw:
-        runtimes: dict[str, dict[str, str]] = {}
-        for part in raw.split(","):
-            item = part.strip()
-            if not item:
-                continue
-            if ":" in item:
-                name, path = item.split(":", 1)
-                runtimes[name.strip()] = {"path": path.strip()} if path.strip() else {}
-            else:
-                runtimes[item] = {}
-        if runtimes:
-            return runtimes
-    for candidate in ("deno", "node"):
-        if shutil.which(candidate):
-            return {candidate: {}}
-    return None
+    chosen, _detail, _notes = _select_js_runtime(raw, os.environ.get("PATH", ""))
+    if not chosen:
+        return None
+    name, path = chosen
+    return {name: ({"path": path} if path else {})}
+
+
+def js_runtime_status() -> dict[str, Any]:
+    raw = (os.environ.get("YTDLP_JS_RUNTIMES") or YTDLP_JS_RUNTIMES or "").strip()
+    chosen, detail, notes = _select_js_runtime(raw, os.environ.get("PATH", ""))
+    return {
+        "selected": chosen[0] if chosen else None,
+        "detail": detail,
+        "notes": list(notes),
+        "ejs_installed": _has_ejs(),
+    }
+
+
+class _YDLLogger:
+    """Routes yt-dlp's messages into Python logging and keeps warnings/errors for failure reports.
+
+    yt-dlp's warnings are where the real reason for a failure lives ("n challenge solving failed", "formats
+    skipped as they are missing a GVS PO Token", "Sign in to confirm you're not a bot", ...).
+    """
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def debug(self, msg: str) -> None:
+        logger.debug("yt-dlp: %s", msg)
+
+    def info(self, msg: str) -> None:
+        logger.debug("yt-dlp: %s", msg)
+
+    def warning(self, msg: str) -> None:
+        clean = _ANSI_RE.sub("", str(msg)).strip()
+        self.lines.append(clean)
+        logger.warning("yt-dlp: %s", clean)
+
+    def error(self, msg: str) -> None:
+        clean = _ANSI_RE.sub("", str(msg)).strip()
+        self.lines.append(clean)
+        logger.warning("yt-dlp error: %s", clean)
 
 
 def _base_opts(player_client: Optional[list[str]] = None, include_cookies: bool = True) -> dict:
-    clients = player_client or [c.strip() for c in YTDLP_PLAYER_CLIENT.split(",") if c.strip()]
-    youtube_args: dict[str, Any] = {"player_client": clients}
+    # None -> env override (default: empty); [] -> yt-dlp defaults; ["a", "b"] -> force those clients.
+    if player_client is not None:
+        clients = [c for c in player_client if c]
+    else:
+        clients = [c.strip() for c in YTDLP_PLAYER_CLIENT.split(",") if c.strip()]
+    youtube_args: dict[str, Any] = {}
+    if clients:
+        youtube_args["player_client"] = clients
     po_token_raw = (os.environ.get("YTDLP_PO_TOKEN") or YTDLP_PO_TOKEN or "").strip()
     if po_token_raw:
         tokens = [t.strip() for t in re.split(r"[\s,]+", po_token_raw) if t.strip()]
@@ -293,10 +443,12 @@ def _base_opts(player_client: Optional[list[str]] = None, include_cookies: bool 
 
     opts: dict[str, Any] = {
         "quiet": True,
-        "no_warnings": True,
+        "no_warnings": False,  # warnings are routed through _YDLLogger when a logger is attached
         "skip_download": True,
         "noplaylist": True,
         "cachedir": "/tmp/ytdlp-cache",
+        "socket_timeout": 20,
+        "extractor_retries": 1,
         "extractor_args": extractor_args,
     }
     if include_cookies:
@@ -306,6 +458,9 @@ def _base_opts(player_client: Optional[list[str]] = None, include_cookies: bool 
     js_runtimes = _detect_js_runtimes()
     if js_runtimes:
         opts["js_runtimes"] = js_runtimes
+    if not _has_ejs():
+        # Safety net: fetch the challenge-solver script from GitHub when the yt-dlp-ejs package is missing.
+        opts["remote_components"] = ["ejs:github"]
     if YTDLP_PROXY:
         opts["proxy"] = YTDLP_PROXY
     return opts
@@ -467,7 +622,8 @@ def search_ytmusic(query: str, limit: int = 10) -> list[Track]:
             if len(tracks) >= limit:
                 break
         return tracks
-    except Exception:
+    except Exception as exc:
+        logger.warning("YouTube Music search failed for %r: %s: %s", query, type(exc).__name__, exc)
         return []
 
 
@@ -492,30 +648,33 @@ def _calculate_token_coverage(query: str, title: str, artist: str = "") -> float
     return len(matched) / len(q_tokens)
 
 def search_ytdlp(query: str, limit: int = 10) -> list[Track]:
-    """Search full YouTube catalog via yt-dlp across client candidates."""
-    for client_list in CLIENT_CANDIDATES:
-        try:
-            opts = _base_opts(player_client=client_list)
-            opts.update({
-                "extract_flat": "in_playlist",
-                "playlist_items": f"1-{limit}",
-            })
-            url = f"ytsearch{limit}:{query}"
-            results: list[Track] = []
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=False)
-                entries = (info or {}).get("entries") or []
-                for entry in entries:
-                    if not entry:
-                        continue
-                    track = _normalize_entry(entry)
-                    if track:
-                        results.append(track)
-            if results:
-                return results
-        except Exception:
-            continue
-    return []
+    """Search the full YouTube catalog via yt-dlp.
+
+    Flat extraction only: no player client, JS runtime or PO token is involved, so there is nothing to gain
+    from retrying across clients (the old loop just multiplied latency when the first attempt failed).
+    """
+    log = _YDLLogger()
+    try:
+        opts = _base_opts(player_client=[], include_cookies=False)
+        opts.update({
+            "extract_flat": "in_playlist",
+            "playlist_items": f"1-{limit}",
+            "logger": log,
+        })
+        results: list[Track] = []
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch{limit}:{query}", download=False)
+            for entry in (info or {}).get("entries") or []:
+                if not entry:
+                    continue
+                track = _normalize_entry(entry)
+                if track:
+                    results.append(track)
+        return results
+    except Exception as exc:
+        logger.warning("yt-dlp search failed for %r: %s", query, _ydl_failure_text(exc, log))
+        return []
+
 
 def search_sync(query: str, limit: int = 10) -> list[Track]:
     """Intelligent hybrid search combining YouTube Music (API 1) and full YouTube yt-dlp (API 2).
@@ -860,31 +1019,73 @@ def _resolve_innertube_sync(video_id: str) -> tuple[Optional[StreamInfo], Option
     return (None, "; ".join(errs))
 
 
-def _extract_ytdlp_stream(video_id: str, client_list: list[str], *, include_cookies: bool) -> StreamInfo:
+def _ydl_failure_text(exc: BaseException, log: Optional["_YDLLogger"] = None) -> str:
+    """Readable failure text: the exception plus the yt-dlp warnings that explain it."""
+    base = _ANSI_RE.sub("", str(exc)).strip().replace("\n", " ")
+    seen: set[str] = set()
+    extra: list[str] = []
+    if log is not None:
+        for line in log.lines:
+            clean = line.replace("\n", " ").strip()
+            # Skip retry chatter and anything that repeats the headline (yt-dlp prefixes it with "ERROR: ")
+            # or an earlier warning.
+            if not clean or "Retrying (" in clean or clean[:70] in base or clean[:70] in seen:
+                continue
+            seen.add(clean[:70])
+            extra.append(clean)
+    text = base[:300]
+    if extra:
+        text += " | " + " | ".join(item[:240] for item in extra[-3:])
+    return text
+
+
+def _is_progressive_http(fmt: dict) -> bool:
+    """True for a plain byte-range-able HTTP(S) media URL (not HLS/DASH manifests, fragments or SABR)."""
+    url = str(fmt.get("url") or "")
+    if not url or fmt.get("fragments"):
+        return False
+    proto = str(fmt.get("protocol") or "").lower()
+    if proto and proto not in ("https", "http"):
+        return False
+    return ".m3u8" not in url and "/manifest/" not in url
+
+
+def _extract_ytdlp_stream(video_id: str, client_list: Optional[list[str]], *, include_cookies: bool) -> StreamInfo:
     url = f"https://www.youtube.com/watch?v={video_id}"
+    log = _YDLLogger()
     opts = _base_opts(player_client=client_list, include_cookies=include_cookies)
     opts["format"] = YTDLP_FORMAT
+    opts["logger"] = log
 
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as exc:
+        raise RuntimeError(_ydl_failure_text(exc, log)) from exc
 
     if not info:
-        raise RuntimeError("Empty yt-dlp info")
+        raise RuntimeError("yt-dlp returned no info" + (" | " + " | ".join(log.lines[-3:]) if log.lines else ""))
 
     requested_formats = info.get("requested_formats") or []
     fmt = requested_formats[0] if requested_formats else info
 
+    if not _is_progressive_http(fmt):
+        candidates = [
+            f for f in (info.get("formats") or [])
+            if isinstance(f, dict) and f.get("vcodec") == "none" and _is_progressive_http(f)
+        ]
+        if not candidates:
+            raise RuntimeError(
+                "yt-dlp found no progressive HTTPS audio format (only HLS/DASH/SABR or none)"
+                + (" | " + " | ".join(item[:240] for item in log.lines[-3:]) if log.lines else "")
+            )
+        m4a_audio = [
+            f for f in candidates
+            if f.get("ext") == "m4a" or str(f.get("acodec") or "").startswith("mp4a")
+        ]
+        fmt = max(m4a_audio or candidates, key=lambda a: a.get("tbr") or a.get("abr") or 0)
+
     stream_url: str = fmt.get("url") or ""
-    if not stream_url:
-        formats = info.get("formats") or []
-        audio_formats = [f for f in formats if f.get("vcodec") == "none" and f.get("url")]
-        if audio_formats:
-            m4a_audio = [
-                f for f in audio_formats
-                if f.get("ext") == "m4a" or str(f.get("acodec") or "").startswith("mp4a")
-            ]
-            fmt = max(m4a_audio or audio_formats, key=lambda a: a.get("tbr") or a.get("abr") or 0)
-            stream_url = fmt.get("url") or ""
     if not stream_url:
         raise RuntimeError("No stream URL in yt-dlp formats")
 
@@ -911,78 +1112,331 @@ def _extract_ytdlp_stream(video_id: str, client_list: list[str], *, include_cook
 
 
 def _has_cookies_or_pot() -> bool:
-    has_pot = bool(
-        (os.environ.get("YTDLP_PO_TOKEN") or YTDLP_PO_TOKEN or "").strip()
-        or (os.environ.get("YTDLP_POT_PROVIDER_URL") or os.environ.get("BGUTIL_POT_URL") or YTDLP_POT_PROVIDER_URL or "").strip()
-    )
-    return bool(_resolve_cookies_path() or has_pot)
+    return bool(_resolve_cookies_path() or _has_pot_provider())
 
 
 def _is_stream_ready() -> bool:
     return bool(STREAM_BACKEND_URL or _has_cookies_or_pot() or YTDLP_PROXY or not os.environ.get("VERCEL"))
 
 
+def _probe_stream(info: StreamInfo) -> tuple[bool, str]:
+    """Verify a resolved URL really serves audio (2-byte ranged GET, same headers/proxy as the byte proxy).
+
+    Without this a resolver can "succeed" with a URL that googlevideo rejects (403 for a missing PO token,
+    IP/UA mismatch, expired signature). The old chain returned the first URL it got, cached it for 55 minutes
+    and never reached the working fallbacks.
+    """
+    if not PROBE_ENABLED:
+        return True, "probe disabled"
+    headers = _build_upstream_headers(info, range_header="bytes=0-1")
+    try:
+        with httpx.Client(
+            timeout=httpx.Timeout(6.0, connect=4.0),
+            follow_redirects=True,
+            proxy=YTDLP_PROXY or None,  # googlevideo URLs are bound to the IP that resolved them
+        ) as client:
+            with client.stream("GET", info.url, headers=headers) as res:
+                if res.status_code not in (200, 206):
+                    return False, f"HTTP {res.status_code}"
+                ctype = (res.headers.get("content-type") or "").lower()
+                if ctype.startswith(("text/", "application/json", "application/vnd.apple", "application/x-mpegurl", "application/dash")):
+                    return False, f"non-audio content-type {ctype!r}"
+                first = next(res.iter_bytes(2), b"")
+                if not first:
+                    return False, "empty body"
+                return True, f"HTTP {res.status_code} {ctype or 'unknown-type'}"
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _try_resolver(label: str, fn: Any, *args: Any) -> tuple[Optional[StreamInfo], Optional[str]]:
+    """Run one resolver and probe its result. Returns (info, None) on success or (None, error text)."""
+    try:
+        info, err = fn(*args)
+    except Exception as exc:
+        return None, f"{label}: {type(exc).__name__}: {exc}"
+    if info is None:
+        return None, f"{label}: {err or 'no result'}"
+    ok, why = _probe_stream(info)
+    if not ok:
+        return None, f"{label}: stream rejected by upstream ({why})"
+    logger.info("resolved via %s (%s)", label, why)
+    return info, None
+
+
+def _run_resolvers(jobs: list[tuple[str, Any, tuple]], errors: list[str], parallel: bool = False) -> Optional[StreamInfo]:
+    if parallel and len(jobs) > 1:
+        pool = ThreadPoolExecutor(max_workers=len(jobs))
+        try:
+            futures = [pool.submit(_try_resolver, label, fn, *args) for label, fn, args in jobs]
+            for fut in as_completed(futures):
+                info, err = fut.result()
+                if info:
+                    return info
+                errors.append(str(err))
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        return None
+    for label, fn, args in jobs:
+        info, err = _try_resolver(label, fn, *args)
+        if info:
+            return info
+        errors.append(str(err))
+    return None
+
+
+def _client_label(client_list: Optional[list[str]], use_cookies: bool) -> str:
+    return f"yt-dlp[{','.join(client_list) if client_list else 'default'}{'+cookies' if use_cookies else ''}]"
+
+
+def _ytdlp_chain(
+    video_id: str,
+    errors: list[str],
+    deadline: float,
+    *,
+    single_attempt: bool = False,
+) -> Optional[StreamInfo]:
+    """Try yt-dlp with the client plan; every candidate URL must pass the upstream probe."""
+    cookies = bool(_resolve_cookies_path())
+    attempts: list[tuple[Optional[list[str]], bool]] = [(c, cookies) for c in _client_plan(_has_pot_provider())]
+    if cookies:
+        # Stale or burned cookies can make things worse than anonymous access: always keep a cookie-less retry.
+        attempts.append((None, False))
+    if single_attempt:
+        attempts = [(None, False)]
+    for client_list, use_cookies in attempts:
+        label = _client_label(client_list, use_cookies)
+        if time.monotonic() > deadline:
+            errors.append(f"{label}: skipped, resolve time budget exhausted")
+            break
+        try:
+            info = _extract_ytdlp_stream(video_id, client_list, include_cookies=use_cookies)
+        except Exception as exc:
+            errors.append(f"{label}: {exc}")
+            continue
+        ok, why = _probe_stream(info)
+        if ok:
+            logger.info("resolved via %s (%s)", label, why)
+            return info
+        errors.append(f"{label}: stream rejected by upstream ({why})")
+    return None
+
+
 def resolve_sync(video_id: str) -> StreamInfo:
     if not is_valid_video_id(video_id):
         raise ValueError(f"Invalid video ID: {video_id!r}")
 
-    last_err: Optional[Exception] = None
-    has_auth = _has_cookies_or_pot()
-    is_vercel_unauthed = bool(os.environ.get("VERCEL")) and not has_auth and not YTDLP_PROXY
+    errors: list[str] = []
+    deadline = time.monotonic() + RESOLVE_BUDGET_SECONDS
+    is_vercel_unauthed = bool(os.environ.get("VERCEL")) and not _has_cookies_or_pot() and not YTDLP_PROXY
+    innertube_job = ("innertube", _resolve_innertube_sync, (video_id,))
+    piped_job = ("piped", _resolve_piped_sync, (video_id,))
+    invidious_job = ("invidious", _resolve_invidious_sync, (video_id,))
 
-    # When cookies / PO-token provider are configured (dedicated host), prefer authenticated yt-dlp first
-    if has_auth:
-        for client_list in AUTH_CLIENT_CANDIDATES:
-            try:
-                return _extract_ytdlp_stream(video_id, client_list, include_cookies=True)
-            except Exception as exc:
-                last_err = exc
-                continue
-
-    # Direct InnerTube IOS / ANDROID_VR resolver (strictly YouTube, fast M4A for iOS Safari)
-    it_info, it_err = _resolve_innertube_sync(video_id)
-    if it_info:
-        return it_info
-
-    # yt-dlp across mobile/VR client candidates
-    ytdlp_candidates = CLIENT_CANDIDATES[:2] if is_vercel_unauthed else CLIENT_CANDIDATES
-    for client_list in ytdlp_candidates:
-        try:
-            return _extract_ytdlp_stream(video_id, client_list, include_cookies=False)
-        except Exception as exc:
-            last_err = exc
-            continue
-
-    # Piped & Invidious pure-YouTube API fallbacks (race concurrently when on serverless)
-    piped_err: Optional[str] = None
-    inv_err: Optional[str] = None
     if is_vercel_unauthed:
-        pool = ThreadPoolExecutor(max_workers=2)
-        try:
-            piped_fut = pool.submit(_resolve_piped_sync, video_id)
-            inv_fut = pool.submit(_resolve_invidious_sync, video_id)
-            for fut in as_completed([piped_fut, inv_fut]):
-                info, err = fut.result()
-                if fut is piped_fut:
-                    piped_err = err
-                else:
-                    inv_err = err
-                if info:
-                    return info
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+        # Unauthenticated serverless: fast InnerTube first, one yt-dlp attempt, then the public API mirrors.
+        info = _run_resolvers([innertube_job], errors)
+        if info:
+            return info
+        info = _ytdlp_chain(video_id, errors, deadline, single_attempt=True)
+        if info:
+            return info
+        info = _run_resolvers([piped_job, invidious_job], errors, parallel=True)
     else:
-        piped_info, piped_err = _resolve_piped_sync(video_id)
-        if piped_info:
-            return piped_info
+        # Dedicated host: yt-dlp is the primary resolver (JS challenge solving, cookies, PO tokens available).
+        info = _ytdlp_chain(video_id, errors, deadline)
+        if not info:
+            info = _run_resolvers([innertube_job, piped_job, invidious_job], errors)
+    if info:
+        return info
 
-        fallback_info, inv_err = _resolve_invidious_sync(video_id)
-        if fallback_info:
-            return fallback_info
+    raise RuntimeError(f"Could not resolve YouTube stream URL for {video_id}: " + " ; ".join(e[:420] for e in errors))
 
-    raise RuntimeError(
-        f"Could not resolve YouTube stream URL for {video_id}: innertube=[{it_err}]; ytdlp=[{last_err}]; piped=[{piped_err}]; invidious=[{inv_err}]"
-    )
+
+# ---------------------------------------------------------------------------
+# Diagnostics (health problems + per-stage self test)
+# ---------------------------------------------------------------------------
+
+def _plugin_version() -> Optional[str]:
+    try:
+        return importlib.metadata.version("bgutil-ytdlp-pot-provider")
+    except Exception:
+        return None
+
+
+def _pot_provider_url() -> str:
+    return (
+        os.environ.get("YTDLP_POT_PROVIDER_URL")
+        or os.environ.get("BGUTIL_POT_URL")
+        or YTDLP_POT_PROVIDER_URL
+        or ""
+    ).strip().rstrip("/")
+
+
+def _pot_provider_ping(timeout: float = 2.0) -> tuple[Optional[bool], str]:
+    url = _pot_provider_url()
+    if not url:
+        return None, "not configured"
+    try:
+        res = httpx.get(f"{url}/ping", timeout=timeout)
+        if res.status_code != 200:
+            return False, f"HTTP {res.status_code}"
+        try:
+            data = res.json()
+        except Exception:
+            data = {}
+        return True, str((data or {}).get("version") or "ok")
+    except Exception as exc:
+        return False, f"{type(exc).__name__}: {exc}"
+
+
+def _config_problems(deep: bool = False) -> list[str]:
+    """Human-readable misconfigurations that make YouTube streaming fail. ``deep`` also pings the POT provider."""
+    problems: list[str] = []
+    rt = js_runtime_status()
+    if not rt["selected"]:
+        problems.append(
+            "No supported JavaScript runtime: yt-dlp needs deno>=2.3 (or node>=22) to solve YouTube's "
+            "signature/n challenges. Streams will be throttled, 403 or missing."
+        )
+    problems.extend(str(n) for n in rt["notes"] if "unusable" in str(n))
+    if not rt["ejs_installed"]:
+        problems.append("yt-dlp-ejs is not installed (install yt-dlp[default]); yt-dlp has no challenge solver.")
+    if _pot_provider_url() and _plugin_version() is None:
+        problems.append("A POT provider URL is set but the bgutil-ytdlp-pot-provider plugin is not installed.")
+    if deep:
+        ok, detail = _pot_provider_ping()
+        if ok is False:
+            problems.append(f"POT provider at {_pot_provider_url()} is unreachable: {detail}")
+        elif ok and _plugin_version() and detail not in ("ok", _plugin_version()):
+            problems.append(
+                f"POT provider server is {detail} but the yt-dlp plugin is {_plugin_version()}; pin both to the same version."
+            )
+    if STREAM_BACKEND_URL and os.environ.get("DTUNES_STREAM_HOST") == "1":
+        problems.append("STREAM_BACKEND_URL is set on the stream host itself: /stream and /resolve would redirect to themselves.")
+    return problems
+
+
+def _environment_report() -> dict[str, Any]:
+    pot_ok, pot_detail = _pot_provider_ping()
+    return {
+        "yt_dlp": get_ytdlp_version(),
+        "ytmusicapi": bool(get_ytmusic),
+        "js_runtime": js_runtime_status(),
+        "cookies_configured": bool(_resolve_cookies_path()),
+        "pot_plugin_version": _plugin_version(),
+        "pot_provider": {"configured": _has_pot_provider(), "reachable": pot_ok, "detail": pot_detail},
+        "proxy_configured": bool(YTDLP_PROXY),
+        "stream_backend_redirect": STREAM_BACKEND_URL or None,
+        "client_plan": ["default" if c is None else ",".join(c) for c in _client_plan(_has_pot_provider())],
+        "range_cap_bytes": STREAM_RANGE_MAX_BYTES,
+        "probe_enabled": PROBE_ENABLED,
+        "problems": _config_problems(),
+    }
+
+
+_HINT_RULES: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"Name or service not known|Temporary failure in name resolution|timed out|Connection refused|Network is unreachable", re.I),
+     "This server cannot reach YouTube/googlevideo at all (DNS or outbound network): check the host's DNS, firewall and proxy."),
+    (re.compile(r"confirm you.?re not a bot|sign in to confirm|HTTP Error 429|too many requests", re.I),
+     "YouTube is bot-blocking this server's IP. Add cookies (YTDLP_COOKIES_B64) and/or route yt-dlp through a "
+     "residential proxy (YTDLP_PROXY)."),
+    (re.compile(r"n challenge|challenge solving failed|signature solving failed|yt-dlp-ejs", re.I),
+     "JavaScript challenge solving failed: check js_runtime / ejs_installed in the environment block "
+     "(needs yt-dlp[default] and deno>=2.3 or node>=22)."),
+    (re.compile(r"PO Token|po_token", re.I),
+     "A client needs a GVS PO token: check that the bgutil POT provider is running, reachable and version-matched."),
+    (re.compile(r"stream rejected by upstream \(HTTP 40[13]\)|Upstream returned HTTP 40[13]", re.I),
+     "googlevideo rejected the resolved URL (403): PO token missing/invalid, IP mismatch with the resolver (proxy?) "
+     "or a stale client."),
+    (re.compile(r"Requested format is not available|no progressive HTTPS", re.I),
+     "The video has no progressive HTTPS audio for these clients (HLS/SABR only): update yt-dlp."),
+    (re.compile(r"Video unavailable|Private video|members-only|confirm your age|age[- ]restricted|age[- ]gated|inappropriate for some users", re.I),
+     "The video itself may be unavailable, private, region-locked or age-restricted (age-restricted needs cookies)."),
+]
+
+
+# Machine-readable twin of _HINT_RULES (same order): lets /stream and /resolve say *why* they failed.
+_FAILURE_CODES: list[str] = [
+    "network_unreachable",
+    "youtube_blocked",
+    "js_challenge_failed",
+    "po_token_required",
+    "upstream_rejected",
+    "no_audio_format",
+    "video_unavailable",
+]
+assert len(_FAILURE_CODES) == len(_HINT_RULES)
+
+
+def _failure_code(message: str, default: str) -> str:
+    for (pattern, _hint), code in zip(_HINT_RULES, _FAILURE_CODES):
+        if pattern.search(message or ""):
+            return code
+    return default
+
+
+def diagnose_sync(video_id: str) -> dict[str, Any]:
+    """Run every resolver independently (no short-circuit) and report exactly which stage fails and why."""
+    if not is_valid_video_id(video_id):
+        raise ValueError(f"Invalid video ID: {video_id!r}")
+    steps: list[dict[str, Any]] = []
+
+    def unwrap(result: tuple[Optional[StreamInfo], Optional[str]]) -> StreamInfo:
+        info, err = result
+        if info is None:
+            raise RuntimeError(err or "no result")
+        return info
+
+    def run(label: str, fn: Any) -> None:
+        t0 = time.monotonic()
+        entry: dict[str, Any] = {"step": label, "ok": False}
+        try:
+            info = fn()
+            ok, why = _probe_stream(info)
+            entry.update(
+                ok=ok,
+                probe=why,
+                host=urlparse(info.url).hostname or "?",
+                ext=info.ext,
+                content_type=info.content_type,
+                duration=info.duration,
+            )
+            if not ok:
+                entry["error"] = f"stream rejected by upstream ({why})"
+        except Exception as exc:
+            entry["error"] = f"{type(exc).__name__}: {exc}"[:900]
+        entry["ms"] = int((time.monotonic() - t0) * 1000)
+        steps.append(entry)
+
+    cookies = bool(_resolve_cookies_path())
+    for client_list in _client_plan(_has_pot_provider()):
+        run(_client_label(client_list, cookies),
+            lambda cl=client_list: _extract_ytdlp_stream(video_id, cl, include_cookies=cookies))
+    if cookies:
+        run(_client_label(None, False), lambda: _extract_ytdlp_stream(video_id, None, include_cookies=False))
+    run("innertube", lambda: unwrap(_resolve_innertube_sync(video_id)))
+    run("piped", lambda: unwrap(_resolve_piped_sync(video_id)))
+    run("invidious", lambda: unwrap(_resolve_invidious_sync(video_id)))
+
+    working = [s["step"] for s in steps if s["ok"]]
+    hints: list[str] = []
+    if not working:
+        blob = " ".join(str(s.get("error", "")) for s in steps)
+        for pattern, hint in _HINT_RULES:
+            if pattern.search(blob) and hint not in hints:
+                hints.append(hint)
+    return {
+        "video_id": video_id,
+        "environment": _environment_report(),
+        "steps": steps,
+        "working": working,
+        "verdict": (
+            f"OK: first working resolver is {working[0]}" if working
+            else "FAILED: no resolver produced a playable stream"
+        ),
+        "hints": hints,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -992,12 +1446,11 @@ def resolve_sync(video_id: str) -> StreamInfo:
 router = APIRouter()
 
 @router.get("/health", response_model=HealthResponse)
-async def health() -> HealthResponse:
+async def health(deep: bool = False) -> HealthResponse:
+    """Liveness + configuration report. ``?deep=1`` also pings the PO-token provider."""
     v = get_ytdlp_version()
-    has_pot = bool(
-        (os.environ.get("YTDLP_PO_TOKEN") or YTDLP_PO_TOKEN or "").strip()
-        or (os.environ.get("YTDLP_POT_PROVIDER_URL") or os.environ.get("BGUTIL_POT_URL") or YTDLP_POT_PROVIDER_URL or "").strip()
-    )
+    rt = js_runtime_status()
+    problems = await asyncio.to_thread(_config_problems, deep)
     return HealthResponse(
         status="ok" if v else "degraded",
         ytdlp_version=v,
@@ -1005,16 +1458,27 @@ async def health() -> HealthResponse:
         stream_base_url=STREAM_BACKEND_URL or None,
         stream_ready=_is_stream_ready(),
         cookies_configured=bool(_resolve_cookies_path()),
-        pot_configured=has_pot,
+        pot_configured=_has_pot_provider(),
+        js_runtime=rt["detail"] if rt["selected"] else None,
+        ejs_installed=bool(rt["ejs_installed"]),
+        problems=problems,
     )
 
 
 @router.get("/config")
 async def stream_config() -> dict[str, Any]:
-    return {
+    ready = _is_stream_ready()
+    body: dict[str, Any] = {
         "stream_base_url": STREAM_BACKEND_URL or None,
-        "stream_ready": _is_stream_ready(),
+        "stream_ready": ready,
     }
+    if not ready:
+        body["hint"] = (
+            "This serverless deployment has no streaming backend. Set STREAM_BACKEND_URL to your dedicated "
+            "stream host in the hosting provider's environment variables and redeploy (or configure cookies/proxy). "
+            "This is a configuration gap: YouTube has not necessarily blocked anything yet."
+        )
+    return body
 
 
 @router.get("/search", response_model=SearchResponse)
@@ -1103,6 +1567,8 @@ async def _resolve_with_retry(video_id: str, force_refresh: bool = False) -> tup
 
 def _cap_range_header(range_header: Optional[str], max_bytes: int = STREAM_RANGE_MAX_BYTES) -> str:
     """Cap open-ended or oversized Range requests to max_bytes so serverless hosts and iOS Safari stream smoothly."""
+    if max_bytes <= 0:
+        return range_header or ""
     if not range_header:
         return f"bytes=0-{max_bytes - 1}"
     m = re.match(r"^bytes=(\d+)-(\d*)$", range_header.strip(), re.IGNORECASE)
@@ -1149,13 +1615,9 @@ async def _stream_proxy(
     info, _ = await _resolve_with_retry(video_id, force_refresh=force_refresh)
 
     raw_range = request.headers.get("range")
-    is_serverless = bool(os.environ.get("VERCEL")) or os.environ.get("STREAM_FORCE_RANGE_CAP") == "1"
-    if raw_range:
-        range_header: Optional[str] = _cap_range_header(raw_range)
-    elif is_serverless:
-        range_header = _cap_range_header(None)
-    else:
-        range_header = None
+    # Always cap: googlevideo throttles/rejects big un-chunked ranges, and a missing Range header is
+    # answered with the first chunk (browsers follow up with further ranges).
+    range_header: Optional[str] = (_cap_range_header(raw_range) or None) if STREAM_RANGE_MAX_BYTES > 0 else raw_range
     if_range = request.headers.get("if-range")
 
     headers_to_upstream = _build_upstream_headers(info, range_header=range_header, if_range=if_range)
@@ -1173,6 +1635,13 @@ async def _stream_proxy(
         await upstream.aclose()
         await stream_cache.delete(f"stream:{video_id}")
         return await _stream_proxy(video_id, request, allow_re_resolve=False, force_refresh=True)
+
+    if upstream.status_code == 416:
+        unsatisfiable: dict[str, str] = {"Accept-Ranges": "bytes", "Cache-Control": "no-store"}
+        if "content-range" in upstream.headers:
+            unsatisfiable["Content-Range"] = upstream.headers["content-range"]
+        await upstream.aclose()
+        return Response(status_code=416, headers=unsatisfiable)
 
     if upstream.status_code not in (200, 206):
         status_code = upstream.status_code
@@ -1232,7 +1701,7 @@ async def stream(video_id: str, request: Request, refresh: bool = False) -> Resp
         logger.warning("Upstream proxy failed for %s: %s", video_id, exc)
         raise HTTPException(
             status_code=502,
-            detail={"error": "Upstream audio stream unavailable", "code": "proxy_error"},
+            detail={"error": "Upstream audio stream unavailable", "code": _failure_code(str(exc), "proxy_error")},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -1291,7 +1760,7 @@ async def resolve(video_id: str, request: Request, refresh: bool = False) -> Any
         logger.warning("Resolve failed for %s: %s", video_id, exc)
         raise HTTPException(
             status_code=502,
-            detail={"error": "Unable to resolve audio stream", "code": "resolve_error"},
+            detail={"error": "Unable to resolve audio stream", "code": _failure_code(str(exc), "resolve_error")},
             headers={"Cache-Control": "no-store"},
         )
 
@@ -1305,6 +1774,19 @@ async def resolve(video_id: str, request: Request, refresh: bool = False) -> Any
         ext=info.ext,
         cached=was_cached,
     )
+
+
+@router.get("/diag/{video_id}")
+async def diag_endpoint(video_id: str, token: str = "") -> dict[str, Any]:
+    """Per-stage streaming self test. Disabled unless DTUNES_DIAG_TOKEN is set; call with ?token=<that value>."""
+    expected = (os.environ.get("DTUNES_DIAG_TOKEN") or "").strip()
+    if not expected:
+        raise HTTPException(status_code=404, detail={"error": "Not found", "code": "not_found"})
+    if not secrets.compare_digest(token.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=403, detail={"error": "Forbidden", "code": "forbidden"})
+    if not is_valid_video_id(video_id):
+        raise HTTPException(status_code=400, detail={"error": "Invalid video ID format", "code": "invalid_id"})
+    return await asyncio.to_thread(diagnose_sync, video_id)
 
 
 def related_sync(video_id: str, limit: int = 20) -> list[Track]:

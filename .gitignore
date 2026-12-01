@@ -12,3 +12,4 @@ browserless-automation/
 data/
 __pycache__/
 *.pyc
+!.env.example

@@ -430,3 +430,288 @@ def test_stream_ready_reflects_vercel_config(monkeypatch):
 
     monkeypatch.setattr(v2, "YTDLP_PROXY", "http://user:pass@proxy.example:8080")
     assert v2._is_stream_ready() is True
+
+
+# ---------------------------------------------------------------------------
+# Streaming-backend regression tests (resolver chain, probing, proxy behaviour)
+# ---------------------------------------------------------------------------
+import json  # noqa: E402
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+
+
+class _FakeCDN(BaseHTTPRequestHandler):
+    """Mimics googlevideo: /bad* -> 403 (missing PO token), /good* -> ranged audio, /html -> HTML page."""
+
+    def log_message(self, *args):  # silence test output
+        pass
+
+    def do_GET(self):  # noqa: N802
+        if self.path.startswith("/bad"):
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path.startswith("/html"):
+            body = b"<html>consent</html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        body = b"AB"
+        self.send_response(206)
+        self.send_header("Content-Type", "audio/mp4")
+        self.send_header("Content-Range", "bytes 0-1/1000")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture()
+def fake_cdn():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _FakeCDN)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def _info(url: str):
+    return v2.StreamInfo(url=url, ext="m4a", content_type="audio/mp4", title="T", artist="A", artwork="", duration=200)
+
+
+def test_client_plan_never_uses_removed_clients_and_is_pot_aware():
+    no_pot = v2._client_plan(False)
+    with_pot = v2._client_plan(True)
+    flat = [c for plan in (no_pot, with_pot) for entry in plan for c in (entry or [])]
+    assert "tv_embedded" not in flat  # removed from yt-dlp; used to be silently skipped
+    assert no_pot[0] is None  # yt-dlp's own maintained defaults come first
+    assert not any(c in ("web", "web_safari", "mweb", "ios", "android", "android_vr") for e in no_pot for c in (e or []))
+    assert ["web_safari", "mweb"] in with_pot and ["android_vr", "ios"] in with_pot
+
+
+def test_is_progressive_http_rejects_manifests_and_fragments():
+    assert v2._is_progressive_http({"url": "https://rr1.googlevideo.com/videoplayback?x=1", "protocol": "https"})
+    assert not v2._is_progressive_http({"url": "https://manifest.googlevideo.com/api/manifest/hls_playlist/x", "protocol": "m3u8_native"})
+    assert not v2._is_progressive_http({"url": "https://x/y.m3u8", "protocol": "https"})
+    assert not v2._is_progressive_http({"url": "https://x/y", "protocol": "http_dash_segments", "fragments": [{}]})
+    assert not v2._is_progressive_http({"protocol": "https"})
+
+
+def test_probe_stream_accepts_audio_and_rejects_403_and_html(fake_cdn):
+    ok, why = v2._probe_stream(_info(f"{fake_cdn}/good"))
+    assert ok, why
+    ok, why = v2._probe_stream(_info(f"{fake_cdn}/bad"))
+    assert not ok and "403" in why
+    ok, why = v2._probe_stream(_info(f"{fake_cdn}/html"))
+    assert not ok and "content-type" in why
+
+
+def test_resolve_skips_urls_googlevideo_rejects_and_uses_next_resolver(fake_cdn, monkeypatch):
+    """Regression: the old chain returned the first URL it got (a 403 PO-token URL) and never reached the rest."""
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setattr(v2, "_resolve_cookies_path", lambda: None)
+    monkeypatch.setattr(v2, "_has_pot_provider", lambda: False)
+    monkeypatch.setattr(v2, "_extract_ytdlp_stream", lambda *a, **k: _info(f"{fake_cdn}/bad-ytdlp"))
+    monkeypatch.setattr(v2, "_resolve_innertube_sync", lambda vid: (_info(f"{fake_cdn}/bad-innertube"), None))
+    monkeypatch.setattr(v2, "_resolve_piped_sync", lambda vid: (_info(f"{fake_cdn}/good-piped"), None))
+    info = v2.resolve_sync("dQw4w9WgXcQ")
+    assert info.url.endswith("/good-piped")
+
+
+def test_resolve_error_names_every_failed_stage(fake_cdn, monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setattr(v2, "_resolve_cookies_path", lambda: None)
+    monkeypatch.setattr(v2, "_has_pot_provider", lambda: False)
+
+    def boom(*a, **k):
+        raise RuntimeError("Sign in to confirm you're not a bot")
+
+    monkeypatch.setattr(v2, "_extract_ytdlp_stream", boom)
+    monkeypatch.setattr(v2, "_resolve_innertube_sync", lambda vid: (None, "IOS: LOGIN_REQUIRED"))
+    monkeypatch.setattr(v2, "_resolve_piped_sync", lambda vid: (None, "dead"))
+    monkeypatch.setattr(v2, "_resolve_invidious_sync", lambda vid: (None, "dead"))
+    with pytest.raises(RuntimeError) as err:
+        v2.resolve_sync("dQw4w9WgXcQ")
+    text = str(err.value)
+    assert "yt-dlp[default]" in text and "not a bot" in text and "innertube" in text and "IOS: LOGIN_REQUIRED" in text
+
+
+def test_cookie_retry_is_added_without_cookies(monkeypatch, fake_cdn):
+    seen = []
+
+    def fake_extract(video_id, client_list, *, include_cookies):
+        seen.append((client_list, include_cookies))
+        raise RuntimeError("nope")
+
+    monkeypatch.setattr(v2, "_resolve_cookies_path", lambda: "/tmp/cookies.txt")
+    monkeypatch.setattr(v2, "_has_pot_provider", lambda: False)
+    monkeypatch.setattr(v2, "_extract_ytdlp_stream", fake_extract)
+    errors: list[str] = []
+    assert v2._ytdlp_chain("dQw4w9WgXcQ", errors, time.monotonic() + 30) is None
+    assert seen[-1] == (None, False) and all(c for _, c in seen[:-1])
+
+
+def test_invidious_resolver_has_no_name_error(monkeypatch):
+    """Regression: `thumbnails` was undefined, so every Invidious resolve died with a NameError (swallowed)."""
+    real_client = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={
+            "title": "Song", "author": "Artist", "lengthSeconds": 200,
+            "videoThumbnails": [{"url": "/vi/abc/maxres.jpg", "width": 1280, "height": 720}],
+            "adaptiveFormats": [{"type": 'audio/mp4; codecs="mp4a.40.2"', "url": "https://cdn.example/a.m4a", "bitrate": 128000}],
+        })
+
+    monkeypatch.setattr(v2.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(v2, "INVIDIOUS_INSTANCES", ["https://inv.example"])
+    info, err = v2._resolve_invidious_sync("dQw4w9WgXcQ")
+    assert err is None and info is not None
+    assert info.url == "https://cdn.example/a.m4a"
+
+
+def test_ytdlp_failure_text_includes_the_warnings_that_explain_it():
+    log = v2._YDLLogger()
+    log.warning("\x1b[0;33mWARNING:\x1b[0m [youtube] n challenge solving failed: Some formats may be missing")
+    text = v2._ydl_failure_text(RuntimeError("Requested format is not available"), log)
+    assert "Requested format is not available" in text and "n challenge solving failed" in text and "\x1b" not in text
+
+
+def test_stream_always_caps_range_even_on_dedicated_host(monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    monkeypatch.setattr(v2, "STREAM_RANGE_MAX_BYTES", 4 * 1024 * 1024)
+    seen: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("range"))
+        return httpx.Response(206, content=b"AUDIO", headers={"Content-Range": "bytes 0-4/99", "Content-Length": "5", "Content-Type": "audio/mp4"})
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with patch.object(v2, "resolve_sync", return_value=_info("https://cdn.example/a.m4a")), \
+         patch.object(v2, "_get_http_client", return_value=mock_client):
+        with TestClient(v2.app) as client:
+            assert client.get("/api-v2/stream/dQw4w9WgXcQ", headers={"Range": "bytes=0-"}).status_code == 206
+            assert client.get("/api-v2/stream/dQw4w9WgXcQ").status_code == 206
+    assert seen == ["bytes=0-4194303", "bytes=0-4194303"]
+
+
+def test_upstream_416_is_passed_through_not_502(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(416, headers={"Content-Range": "bytes */1000"})
+
+    mock_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with patch.object(v2, "resolve_sync", return_value=_info("https://cdn.example/a.m4a")), \
+         patch.object(v2, "_get_http_client", return_value=mock_client):
+        with TestClient(v2.app) as client:
+            res = client.get("/api-v2/stream/dQw4w9WgXcQ", headers={"Range": "bytes=999999-"})
+    assert res.status_code == 416 and res.headers["content-range"] == "bytes */1000"
+
+
+def test_probe_goes_through_the_resolver_proxy(monkeypatch):
+    """googlevideo URLs are bound to the IP that resolved them: when yt-dlp uses YTDLP_PROXY the probe must too."""
+    captured: dict = {}
+    real_client = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(206, content=b"AB", headers={"Content-Type": "audio/mp4"})
+
+    def fake_client(**kwargs):
+        captured.update(kwargs)
+        kwargs.pop("proxy", None)
+        return real_client(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(v2, "YTDLP_PROXY", "http://user:pw@proxy.example:8080")
+    monkeypatch.setattr(v2.httpx, "Client", fake_client)
+    ok, why = v2._probe_stream(_info("https://rr1---sn-abc.googlevideo.com/videoplayback?x=1"))
+    assert ok, why
+    assert captured["proxy"] == "http://user:pw@proxy.example:8080"
+
+
+def test_health_reports_config_problems_and_diag_is_gated(monkeypatch):
+    with TestClient(v2.app) as client:
+        body = client.get("/api-v2/health").json()
+        assert isinstance(body["problems"], list) and "ejs_installed" in body and "js_runtime" in body
+
+        monkeypatch.delenv("DTUNES_DIAG_TOKEN", raising=False)
+        assert client.get("/api-v2/diag/dQw4w9WgXcQ").status_code == 404
+
+        monkeypatch.setenv("DTUNES_DIAG_TOKEN", "s3cret")
+        assert client.get("/api-v2/diag/dQw4w9WgXcQ?token=wrong").status_code == 403
+        with patch.object(v2, "diagnose_sync", return_value={"verdict": "OK", "steps": []}):
+            ok = client.get("/api-v2/diag/dQw4w9WgXcQ?token=s3cret")
+        assert ok.status_code == 200 and ok.json()["verdict"] == "OK"
+
+
+def test_diagnose_reports_each_stage_and_hints(fake_cdn, monkeypatch):
+    monkeypatch.setattr(v2, "_resolve_cookies_path", lambda: None)
+    monkeypatch.setattr(v2, "_has_pot_provider", lambda: False)
+    monkeypatch.setattr(v2, "_extract_ytdlp_stream", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Sign in to confirm you're not a bot")))
+    monkeypatch.setattr(v2, "_resolve_innertube_sync", lambda vid: (_info(f"{fake_cdn}/bad"), None))
+    for name in ("_resolve_piped_sync", "_resolve_invidious_sync"):
+        monkeypatch.setattr(v2, name, lambda vid: (None, "dead"))
+    report = v2.diagnose_sync("dQw4w9WgXcQ")
+    assert report["working"] == [] and report["verdict"].startswith("FAILED")
+    steps = {s["step"]: s for s in report["steps"]}
+    assert "not a bot" in steps["yt-dlp[default]"]["error"]
+    assert "403" in steps["innertube"]["error"]
+    assert any("bot-blocking" in h for h in report["hints"])
+    assert "jiosaavn" not in json.dumps(report) and "audius" not in json.dumps(report)  # strictly YouTube
+
+
+def test_failure_text_dedupes_and_hints_do_not_match_page_or_usage():
+    log = v2._YDLLogger()
+    msg = "[youtube] abc: Unable to download webpage: boom"
+    log.warning(msg)
+    log.warning("[youtube] Retrying (1/1)...")
+    text = v2._ydl_failure_text(RuntimeError("ERROR: " + msg), log)
+    assert text.count("Unable to download webpage") == 1 and "Retrying" not in text
+    blob = "Unable to download API page: HTTPSConnection failed (usage limit)"
+    assert not any(p.search(blob) for p, h in v2._HINT_RULES if "age-restricted" in h)
+    assert any(p.search("Name or service not known") for p, h in v2._HINT_RULES if "cannot reach YouTube" in h)
+
+
+# ---------------------------------------------------------------------------
+# "YouTube blocked audio streaming from this cloud server" = deployment gap, not (yet) a YouTube block
+# ---------------------------------------------------------------------------
+def test_config_explains_a_serverless_deployment_without_stream_backend(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setattr(v2, "STREAM_BACKEND_URL", "")
+    monkeypatch.setattr(v2, "YTDLP_PROXY", None)
+    monkeypatch.setattr(v2, "_resolve_cookies_path", lambda: None)
+    monkeypatch.setattr(v2, "_has_pot_provider", lambda: False)
+    with TestClient(v2.app) as client:
+        cfg = client.get("/api-v2/config").json()
+        assert cfg["stream_ready"] is False and cfg["stream_base_url"] is None
+        assert "STREAM_BACKEND_URL" in cfg["hint"]
+
+        monkeypatch.setattr(v2, "STREAM_BACKEND_URL", "https://stream.example.com")
+        cfg = client.get("/api-v2/config").json()
+        assert cfg["stream_ready"] is True and "hint" not in cfg
+
+
+def test_stream_backend_url_without_scheme_is_not_a_relative_redirect():
+    assert v2._normalize_stream_backend_url("stream.d-verse.in") == "https://stream.d-verse.in"
+    assert v2._normalize_stream_backend_url("stream.d-verse.in/api-v2/") == "https://stream.d-verse.in"
+    assert v2._normalize_stream_backend_url("https://stream.d-verse.in/") == "https://stream.d-verse.in"
+    assert v2._normalize_stream_backend_url("") == ""
+
+
+def test_stream_and_resolve_errors_carry_a_machine_readable_reason():
+    bot = RuntimeError("yt-dlp[default]: Sign in to confirm you're not a bot")
+    with TestClient(v2.app) as client:
+        with patch.object(v2, "resolve_sync", side_effect=bot):
+            stream = client.get("/api-v2/stream/dQw4w9WgXcQ")
+            resolve = client.get("/api-v2/resolve/dQw4w9WgXcQ")
+        assert stream.status_code == 502 and stream.json()["detail"]["code"] == "youtube_blocked"
+        assert resolve.status_code == 502 and resolve.json()["detail"]["code"] == "youtube_blocked"
+
+        with patch.object(v2, "resolve_sync", side_effect=RuntimeError("something odd")):
+            assert client.get("/api-v2/stream/dQw4w9WgXcQ").json()["detail"]["code"] == "proxy_error"
+            assert client.get("/api-v2/resolve/dQw4w9WgXcQ").json()["detail"]["code"] == "resolve_error"
+
+    assert v2._failure_code("Upstream returned HTTP 403", "x") == "upstream_rejected"
+    assert v2._failure_code("n challenge solving failed", "x") == "js_challenge_failed"
+    assert v2._failure_code("Name or service not known", "x") == "network_unreachable"

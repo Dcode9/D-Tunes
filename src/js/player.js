@@ -369,7 +369,7 @@
                         const retryUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
                             ? mediaAPI.getStreamUrl(track.id, { refresh: true, cacheBust: Date.now() })
                             : `/api-v2/stream/${encodeURIComponent(track.id)}?refresh=1&r=${Date.now()}`;
-                        if (await attemptNativeAudio(retryUrl, resumeTime, 8000, recoveryRequestId)) {
+                        if (await attemptNativeAudio(retryUrl, resumeTime, 15000, recoveryRequestId)) {
                             state._audioRetryCount = 0;
                             _consecutiveStreamFailures = 0;
                             state.playing = true;
@@ -421,10 +421,15 @@
                     state.loading = false;
                     ui.setPlayerLoading(false);
                     ui.updatePlayBtn();
+                    // isStreamReady() is false only when /api-v2/config said "serverless host, no stream backend":
+                    // a deployment/config gap (STREAM_BACKEND_URL missing), not proof that YouTube blocked anything.
                     const isBlockedServer = track.source === 'youtube' && mediaAPI?.isStreamReady && !mediaAPI.isStreamReady();
+                    if (isBlockedServer) {
+                        console.warn('[DTunes] /api-v2/config reported stream_ready=false and no stream_base_url. Set STREAM_BACKEND_URL on the host (Vercel env) to the dedicated stream server and redeploy.');
+                    }
                     if (window.ui && ui.showToast) {
                         const msg = isBlockedServer
-                            ? 'YouTube blocked audio streaming from this cloud server.'
+                            ? 'No streaming server is connected to this site yet.'
                             : 'Unable to load audio stream for this track.';
                         ui.showToast(msg, 'warning', isBlockedServer ? 4500 : 3000);
                     }
@@ -607,7 +612,7 @@
                         state.loading = false;
                         ui.setPlayerLoading(false);
                     }
-                }, 8000);
+                }, 15000);
 
                 const setupAndStartPlayback = async (urlToPlay) => {
                     if (_streamStartupTimer) { clearTimeout(_streamStartupTimer); _streamStartupTimer = null; }
@@ -630,7 +635,7 @@
                             console.warn('[DTunes] Audio stream startup timeout; triggering recovery');
                             recoverFromAudioError();
                         }
-                    }, 9000);
+                    }, 15000);
 
                     try {
                         await audio.play();
