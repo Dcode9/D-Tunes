@@ -917,3 +917,39 @@ def test_cap_range_header_respects_dynamic_stream_range_max_bytes(monkeypatch):
         with TestClient(v2.app) as client:
             assert client.get("/api-v2/stream/dQw4w9WgXcQ", headers={"Range": "bytes=0-"}).status_code == 206
     assert seen == ["bytes=0-1023"]
+
+
+def test_extract_ytdlp_stream_handles_missing_and_none_bitrates(fake_cdn, monkeypatch):
+    fake_info = {
+        "title": "Test Track",
+        "uploader": "Test Artist",
+        "duration": 200,
+        "thumbnails": [],
+        "requested_formats": [
+            {"url": f"{fake_cdn}/bad-140", "ext": "m4a", "acodec": "mp4a.40.2", "protocol": "https", "tbr": None, "abr": None}
+        ],
+        "formats": [
+            {"url": f"{fake_cdn}/bad-140", "ext": "m4a", "acodec": "mp4a.40.2", "protocol": "https", "vcodec": "none", "tbr": None, "abr": None},
+            {"url": f"{fake_cdn}/good-m4a", "ext": "m4a", "acodec": "mp4a.40.2", "protocol": "https", "vcodec": "none"},
+            {"url": f"{fake_cdn}/good-webm", "ext": "webm", "acodec": "opus", "protocol": "https", "vcodec": "none", "tbr": None},
+        ],
+    }
+
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, url, download=False):
+            return fake_info
+
+    monkeypatch.setattr(v2.yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(v2, "PROBE_ENABLED", True)
+    info = v2._extract_ytdlp_stream("dQw4w9WgXcQ", None, include_cookies=False)
+    assert info.url.endswith("/good-webm")  # non-m4a beats unknown-bitrate (0 < 64) m4a fallback cleanly without TypeError
+    assert info.probed is True

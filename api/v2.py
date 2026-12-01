@@ -1216,6 +1216,12 @@ def _extract_ytdlp_stream(video_id: str, client_list: Optional[list[str]], *, in
     def _is_m4a(f: dict) -> bool:
         return f.get("ext") == "m4a" or str(f.get("acodec") or "").startswith("mp4a")
 
+    def _fmt_bitrate(f: dict) -> float:
+        try:
+            return float(f.get("tbr") or f.get("abr") or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
     candidates: list[dict] = []
     seen_urls: set[str] = set()
     if _is_progressive_http(primary) and primary.get("url"):
@@ -1223,21 +1229,13 @@ def _extract_ytdlp_stream(video_id: str, client_list: Optional[list[str]], *, in
         seen_urls.add(str(primary["url"]))
 
     if all_audio:
-        m4a_sorted = sorted(
-            (f for f in all_audio if _is_m4a(f)),
-            key=lambda a: float(a.get("tbr") or a.get("abr") or 0),
-            reverse=True,
-        )
-        other_sorted = sorted(
-            (f for f in all_audio if not _is_m4a(f)),
-            key=lambda a: float(a.get("tbr") or a.get("abr") or 0),
-            reverse=True,
-        )
+        m4a_sorted = sorted((f for f in all_audio if _is_m4a(f)), key=_fmt_bitrate, reverse=True)
+        other_sorted = sorted((f for f in all_audio if not _is_m4a(f)), key=_fmt_bitrate, reverse=True)
         # Prefer >= 64kbps m4a, then non-m4a (e.g. opus/webm), then ultralow m4a (e.g. itag 139)
         ordered = (
-            [f for f in m4a_sorted if float(f.get("tbr") or a.get("abr") if (a := f) else 0) >= 64]
+            [f for f in m4a_sorted if _fmt_bitrate(f) >= 64]
             + other_sorted
-            + [f for f in m4a_sorted if float(f.get("tbr") or a.get("abr") if (a := f) else 0) < 64]
+            + [f for f in m4a_sorted if _fmt_bitrate(f) < 64]
         )
         for f in ordered:
             u = str(f.get("url") or "")
