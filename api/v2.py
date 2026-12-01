@@ -180,28 +180,35 @@ YTDLP_POT_PROVIDER_URL: str = (
     or ""
 ).strip().rstrip("/")
 YTDLP_JS_RUNTIMES: Optional[str] = os.environ.get("YTDLP_JS_RUNTIMES")
+# Only direct progressive HTTPS formats can be byte-range proxied. HLS (m3u8) and
+# DASH-segment formats would return a manifest, which <audio> cannot play.
 YTDLP_FORMAT: str = os.environ.get(
     "YTDLP_FORMAT",
-    "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[ext=mp3]/bestaudio/best",
+    "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]/best[protocol=https]",
 )
-YTDLP_PLAYER_CLIENT: str = os.environ.get("YTDLP_PLAYER_CLIENT", "visionos,android,tv_samsung")
+YTDLP_PLAYER_CLIENT: str = os.environ.get("YTDLP_PLAYER_CLIENT", "visionos,tv_samsung")
+RESOLVE_TIMEOUT_S: float = float(os.environ.get("RESOLVE_TIMEOUT_S", "25"))
 
 _DEFAULT_RANGE_MAX = 2 * 1024 * 1024 if os.environ.get("VERCEL") else 4 * 1024 * 1024
 STREAM_RANGE_MAX_BYTES = int(os.environ.get("STREAM_RANGE_MAX_BYTES", str(_DEFAULT_RANGE_MAX)))
 
+# One yt-dlp run with several clients shares the webpage/player download and merges
+# formats, and tolerates a single client failing. visionos needs neither a PO token nor
+# a JS runtime; tv_samsung needs a JS runtime (deno / node>=22 + yt-dlp-ejs).
 CLIENT_CANDIDATES: list[list[str]] = [
-    ["ios"],
-    ["android_vr"],
-    ["visionos"],
-    ["android"],
-    ["tv_samsung"],
+    ["visionos", "tv_samsung"],
 ]
 
+# ios / android_vr / android require a GVS PO token for https formats; only try them
+# when a PO token or provider is configured.
+POT_CLIENT_CANDIDATES: list[list[str]] = [
+    ["ios", "android_vr", "android"],
+]
+
+# Cookie-authenticated clients (visionos/ios/android do not support cookies).
 AUTH_CLIENT_CANDIDATES: list[list[str]] = [
-    ["tv_embedded"],
-    ["mweb"],
-    ["web_safari"],
-    ["web"],
+    ["tv_samsung", "web_embedded", "web"],
+    ["mweb", "web_safari"],
 ]
 
 _cookies_lock = threading.Lock()
@@ -493,9 +500,9 @@ def _calculate_token_coverage(query: str, title: str, artist: str = "") -> float
 
 def search_ytdlp(query: str, limit: int = 10) -> list[Track]:
     """Search full YouTube catalog via yt-dlp across client candidates."""
-    for client_list in CLIENT_CANDIDATES:
+    for client_list in CLIENT_CANDIDATES[:1]:
         try:
-            opts = _base_opts(player_client=client_list)
+            opts = _base_opts(player_client=client_list, include_cookies=False)
             opts.update({
                 "extract_flat": "in_playlist",
                 "playlist_items": f"1-{limit}",
@@ -596,7 +603,7 @@ def search_sync(query: str, limit: int = 10) -> list[Track]:
 
 
 class StreamInfo:
-    __slots__ = ("url", "ext", "content_type", "title", "artist", "artwork", "duration", "headers")
+    __slots__ = ("url", "ext", "content_type", "title", "artist", "artwork", "duration", "headers", "resolved_at", "chunk_size")
 
     def __init__(
         self,
@@ -609,7 +616,10 @@ class StreamInfo:
         artwork: str,
         duration: Optional[int],
         headers: Optional[dict[str, str]] = None,
+        chunk_size: Optional[int] = None,
     ) -> None:
+        self.resolved_at = time.monotonic()
+        self.chunk_size = chunk_size
         self.url = url
         self.ext = ext
         self.content_type = content_type
@@ -865,8 +875,28 @@ def _extract_ytdlp_stream(video_id: str, client_list: list[str], *, include_cook
     opts = _base_opts(player_client=client_list, include_cookies=include_cookies)
     opts["format"] = YTDLP_FORMAT
 
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    # yt-dlp rewrites its cookiefile on exit; concurrent extractions sharing one file
+    # can truncate/corrupt it, so each run gets a private copy.
+    private_cookies: Optional[str] = None
+    if opts.get("cookiefile"):
+        try:
+            fd, private_cookies = tempfile.mkstemp(prefix="ytdlp_ck_", dir="/tmp")
+            os.close(fd)
+            shutil.copyfile(opts["cookiefile"], private_cookies)
+            os.chmod(private_cookies, 0o600)
+            opts["cookiefile"] = private_cookies
+        except Exception as exc:
+            logger.warning("Could not create private cookie copy: %s", exc)
+            private_cookies = None
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    finally:
+        if private_cookies:
+            try:
+                os.unlink(private_cookies)
+            except OSError:
+                pass
 
     if not info:
         raise RuntimeError("Empty yt-dlp info")
@@ -897,6 +927,8 @@ def _extract_ytdlp_stream(video_id: str, client_list: list[str], *, include_cook
 
     raw_headers = fmt.get("http_headers") or info.get("http_headers") or {}
     clean_headers = {str(k): str(v) for k, v in raw_headers.items() if k and v} if isinstance(raw_headers, dict) else {}
+    dl_opts = fmt.get("downloader_options") or {}
+    chunk_size = dl_opts.get("http_chunk_size") if isinstance(dl_opts, dict) else None
 
     return StreamInfo(
         url=stream_url,
@@ -907,6 +939,14 @@ def _extract_ytdlp_stream(video_id: str, client_list: list[str], *, include_cook
         artwork=artwork,
         duration=int(duration) if duration else None,
         headers=clean_headers,
+        chunk_size=int(chunk_size) if chunk_size else None,
+    )
+
+
+def _has_pot() -> bool:
+    return bool(
+        (os.environ.get("YTDLP_PO_TOKEN") or YTDLP_PO_TOKEN or "").strip()
+        or (os.environ.get("YTDLP_POT_PROVIDER_URL") or os.environ.get("BGUTIL_POT_URL") or YTDLP_POT_PROVIDER_URL or "").strip()
     )
 
 
@@ -939,13 +979,16 @@ def resolve_sync(video_id: str) -> StreamInfo:
                 last_err = exc
                 continue
 
-    # Direct InnerTube IOS / ANDROID_VR resolver (strictly YouTube, fast M4A for iOS Safari)
-    it_info, it_err = _resolve_innertube_sync(video_id)
-    if it_info:
-        return it_info
+    # Raw InnerTube IOS / ANDROID_VR requests need a PO token on googlevideo, so they
+    # nearly always 403 without one. Opt-in only (DTUNES_RAW_INNERTUBE=1).
+    it_err: Optional[str] = "disabled"
+    if os.environ.get("DTUNES_RAW_INNERTUBE") == "1":
+        it_info, it_err = _resolve_innertube_sync(video_id)
+        if it_info:
+            return it_info
 
-    # yt-dlp across mobile/VR client candidates
-    ytdlp_candidates = CLIENT_CANDIDATES[:2] if is_vercel_unauthed else CLIENT_CANDIDATES
+    # PO-token clients first when a token/provider exists, then token-free clients
+    ytdlp_candidates = (POT_CLIENT_CANDIDATES if _has_pot() else []) + CLIENT_CANDIDATES
     for client_list in ytdlp_candidates:
         try:
             return _extract_ytdlp_stream(video_id, client_list, include_cookies=False)
@@ -1083,6 +1126,7 @@ async def _get_resolve_lock(video_id: str) -> asyncio.Lock:
 
 async def _resolve_with_retry(video_id: str, force_refresh: bool = False) -> tuple[StreamInfo, bool]:
     cache_key = f"stream:{video_id}"
+    requested_at = time.monotonic()
     if not force_refresh:
         cached: Optional[StreamInfo] = await stream_cache.get(cache_key)
         if cached is not None:
@@ -1091,12 +1135,15 @@ async def _resolve_with_retry(video_id: str, force_refresh: bool = False) -> tup
     # Single-flight lock so concurrent requests for the same track share one extraction
     lock = await _get_resolve_lock(video_id)
     async with lock:
-        if not force_refresh:
-            cached = await stream_cache.get(cache_key)
-            if cached is not None:
-                return cached, True
+        # A refresh that queued behind an in-flight resolve must reuse that fresh result
+        # instead of restarting a slow extraction from scratch.
+        cached = await stream_cache.get(cache_key)
+        if cached is not None and (not force_refresh or getattr(cached, "resolved_at", 0) >= requested_at):
+            return cached, True
 
-        info: StreamInfo = await asyncio.to_thread(resolve_sync, video_id)
+        info: StreamInfo = await asyncio.wait_for(
+            asyncio.to_thread(resolve_sync, video_id), timeout=RESOLVE_TIMEOUT_S
+        )
         await stream_cache.set(cache_key, info, STREAM_TTL)
         return info, False
 
@@ -1150,10 +1197,11 @@ async def _stream_proxy(
 
     raw_range = request.headers.get("range")
     is_serverless = bool(os.environ.get("VERCEL")) or os.environ.get("STREAM_FORCE_RANGE_CAP") == "1"
+    cap = info.chunk_size or STREAM_RANGE_MAX_BYTES
     if raw_range:
-        range_header: Optional[str] = _cap_range_header(raw_range)
-    elif is_serverless:
-        range_header = _cap_range_header(None)
+        range_header: Optional[str] = _cap_range_header(raw_range, cap)
+    elif is_serverless or info.chunk_size:
+        range_header = _cap_range_header(None, cap)
     else:
         range_header = None
     if_range = request.headers.get("if-range")
@@ -1726,15 +1774,18 @@ def get_trending_sync(country: str = "IN", limit: int = 25) -> list[Track]:
         try:
             ytm = get_ytmusic()
             charts = ytm.get_charts(country=country) or {}
-            for section_key in ("songs", "trending", "videos"):
-                sec = charts.get(section_key)
-                items = sec.get("items") if isinstance(sec, dict) else (sec if isinstance(sec, list) else [])
-                for item in items or []:
-                    if not isinstance(item, dict):
-                        continue
-                    _add(_normalize_ytm_track(item))
+            # ytmusicapi>=1.x: charts["videos"] is a list of chart *playlists*
+            # ({title, playlistId}); tracks come from get_playlist().
+            playlists = [p for p in (charts.get("videos") or []) if isinstance(p, dict) and p.get("playlistId")]
+            for pl in playlists[:2]:
+                data = ytm.get_playlist(pl["playlistId"], limit=max(limit, 25)) or {}
+                for item in data.get("tracks") or []:
+                    if isinstance(item, dict):
+                        _add(_normalize_ytm_track(item))
                     if len(tracks) >= limit:
                         return tracks[:limit]
+                if tracks:
+                    break
         except Exception as exc:
             logger.warning("YTMusic get_charts(%s) failed: %s", country, exc)
 

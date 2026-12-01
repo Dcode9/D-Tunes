@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 
 
@@ -284,15 +285,17 @@ def test_legacy_saavn_migration_route():
 
 
 def test_trending_filters_spotify_charts():
-    fake_charts = {
-        "songs": {
-            "items": [
-                {"videoId": "11111111111", "title": "Spotify Top 50 Global Chart", "artists": [{"name": "Chart Mix"}]},
-                {"videoId": "4NRXx6U8ABQ", "title": "Blinding Lights", "artists": [{"name": "The Weeknd"}], "duration": "3:20"},
-            ]
-        }
-    }
-    fake_ytm = types.SimpleNamespace(get_charts=lambda country="IN": fake_charts)
+    # Real ytmusicapi>=1.x shape: charts["videos"] is a list of chart playlists.
+    fake_charts = {"videos": [{"title": "Daily Top", "playlistId": "PLchart", "thumbnails": []}]}
+    playlist = {"tracks": [
+        {"videoId": "11111111111", "title": "Spotify Top 50 Global Chart", "artists": [{"name": "Chart Mix"}]},
+        {"videoId": "4NRXx6U8ABQ", "title": "Blinding Lights", "artists": [{"name": "The Weeknd"}], "duration": "3:20"},
+    ]}
+    fake_ytm = types.SimpleNamespace(
+        get_charts=lambda country="IN": fake_charts,
+        get_playlist=lambda pid, limit=100: playlist,
+        search=lambda *a, **k: [],
+    )
     with patch.object(v2, "get_ytmusic", return_value=fake_ytm):
         with TestClient(v2.app) as client:
             res = client.get("/api-v2/trending?country=IN&limit=10")
@@ -300,6 +303,80 @@ def test_trending_filters_spotify_charts():
             items = res.json()["results"]
             assert len(items) == 1
             assert items[0]["id"] == "4NRXx6U8ABQ"
+
+
+def test_refresh_retry_reuses_inflight_resolution():
+    import asyncio, time
+    calls = []
+
+    def slow_resolve(vid):
+        calls.append(vid); time.sleep(0.3)
+        return v2.StreamInfo(url="http://x/a", ext="m4a", content_type="audio/mp4",
+                             title="t", artist="a", artwork="", duration=1)
+
+    async def run():
+        await v2.stream_cache.delete("stream:abcdefghijk")
+        t1 = asyncio.create_task(v2._resolve_with_retry("abcdefghijk"))
+        await asyncio.sleep(0.05)
+        t2 = asyncio.create_task(v2._resolve_with_retry("abcdefghijk", force_refresh=True))
+        await asyncio.gather(t1, t2)
+
+    with patch.object(v2, "resolve_sync", slow_resolve):
+        asyncio.run(run())
+    assert len(calls) == 1
+
+
+def test_default_format_only_selects_direct_https_audio():
+    assert "protocol=https" in v2.YTDLP_FORMAT
+    assert "tv_embedded" not in sum(v2.AUTH_CLIENT_CANDIDATES, [])
+    assert v2.CLIENT_CANDIDATES[0][0] in ("visionos", "tv_samsung")
+
+
+def _fake_upstream_app():
+    R = Response
+    data = bytes(range(256)) * 4096  # 1 MiB
+    up = FastAPI()
+    state = {"hits": 0, "expired": True}
+
+    @up.get("/audio")
+    async def audio(request: Request):
+        state["hits"] += 1
+        if state["expired"]:
+            state["expired"] = False
+            return R(status_code=403)
+        rng = request.headers.get("range")
+        if rng:
+            a, b = rng.replace("bytes=", "").split("-")
+            a = int(a); b = min(int(b) if b else len(data) - 1, len(data) - 1)
+            return R(data[a:b + 1], status_code=206, media_type="audio/mp4",
+                     headers={"Content-Range": f"bytes {a}-{b}/{len(data)}"})
+        return R(data, media_type="audio/mp4")
+    return up, data, state
+
+
+def test_stream_proxy_range_and_403_reresolve(monkeypatch):
+    import httpx
+    up, data, state = _fake_upstream_app()
+    transport = httpx.ASGITransport(app=up)
+    client = httpx.AsyncClient(transport=transport, base_url="http://up")
+    monkeypatch.setattr(v2, "_get_http_client", lambda: client)
+    monkeypatch.setattr(v2, "STREAM_BACKEND_URL", "")
+    resolves = []
+
+    def fake_resolve(vid):
+        resolves.append(vid)
+        return v2.StreamInfo(url="http://up/audio", ext="m4a", content_type="audio/mp4",
+                             title="t", artist="a", artwork="", duration=1)
+    monkeypatch.setattr(v2, "resolve_sync", fake_resolve)
+    with TestClient(v2.app) as tc:
+        r = tc.get("/api-v2/stream/abcdefghijk", headers={"Range": "bytes=0-1"})
+        assert r.status_code == 206
+        assert r.headers["content-range"] == f"bytes 0-1/{len(data)}"
+        assert r.content == data[:2]
+        assert len(resolves) == 2  # first upstream 403 forced exactly one re-resolve
+        r2 = tc.get("/api-v2/stream/abcdefghijk", headers={"Range": "bytes=1000-"})
+        assert r2.status_code == 206 and r2.content == data[1000:1000 + v2.STREAM_RANGE_MAX_BYTES][:len(r2.content)]
+        assert r2.headers["accept-ranges"] == "bytes"
 
 
 def test_format_timed_lyrics_converts_ms_to_lrc():

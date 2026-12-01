@@ -353,7 +353,7 @@ function proxyApiV2(req, res, url) {
     port: targetPort,
     path: targetPath,
     method: req.method,
-    headers: { ...req.headers, host: `${targetHost}:${targetPort}` },
+    headers: { ...req.headers, host: `${targetHost}:${targetPort}`, connection: 'close' },
   };
   const proxyReq = http.request(options, (proxyRes) => {
     if (!res.headersSent) {
@@ -361,8 +361,10 @@ function proxyApiV2(req, res, url) {
     }
     proxyRes.pipe(res);
   });
-  req.on('close', () => {
-    if (!res.writableEnded) proxyReq.destroy();
+  // NOTE: req 'close' fires once the request body is consumed (Node >= 16), which would
+  // abort every proxied request. Abort upstream only if the *client* goes away early.
+  res.on('close', () => {
+    if (!res.writableFinished) proxyReq.destroy();
   });
   proxyReq.on('error', (err) => {
     if (res.headersSent) {

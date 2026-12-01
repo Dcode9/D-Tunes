@@ -4,7 +4,7 @@ Deploy this service on a non-blocked host (VPS, Railway, Render, or Fly.io) so `
 
 ## Quick Start (Docker Compose)
 
-1. Copy `.env.example` to `.env` in this folder and add `YTDLP_COOKIES_B64` (optional, recommended).
+1. (Optional) copy `.env.example` to `.env` in this folder and add `YTDLP_COOKIES_B64`.
 2. From `deploy/stream-backend`, run:
    ```bash
    docker compose up -d --build
