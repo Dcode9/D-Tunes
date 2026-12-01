@@ -26,41 +26,76 @@
             return '';
         })();
         let _streamConfigPromise = null;
+        let _streamConfigResolved = Boolean(_streamBaseOrigin);
         let _streamReady = _streamBaseOrigin ? true : null;
+        let _streamConfigHint = '';
+        let _streamConfigError = null;
 
-        const _discoverStreamBase = async () => {
-            if (_streamBaseOrigin) {
+        const _discoverStreamBase = async (options = {}) => {
+            const force = Boolean(options && options.force);
+            if (_streamBaseOrigin && !force) {
                 _streamReady = true;
+                _streamConfigResolved = true;
                 return _streamBaseOrigin;
             }
-            if (isNetworkOffline() || typeof fetch !== 'function') return '';
+            if (_streamConfigResolved && !force) {
+                return _streamBaseOrigin;
+            }
+            if (isNetworkOffline() || typeof fetch !== 'function') return _streamBaseOrigin;
             if (!_streamConfigPromise) {
                 _streamConfigPromise = (async () => {
                     let timer = null;
                     try {
                         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-                        if (ctrl) timer = setTimeout(() => ctrl.abort(), 2500);
+                        if (ctrl) timer = setTimeout(() => ctrl.abort(), 5000);
                         const res = await fetch(`${API_V2_BASE}/config`, {
                             cache: 'no-store',
                             signal: ctrl ? ctrl.signal : undefined,
                         });
                         if (res && res.ok) {
-                            const data = await res.json();
-                            if (data && data.stream_base_url) {
-                                _streamBaseOrigin = _normalizeStreamBase(data.stream_base_url);
+                            const data = await res.json().catch(() => null);
+                            if (data && typeof data === 'object') {
+                                _streamConfigResolved = true;
+                                _streamConfigError = null;
+                                _streamBaseOrigin = data.stream_base_url ? _normalizeStreamBase(data.stream_base_url) : '';
+                                _streamConfigHint = typeof data.hint === 'string' ? data.hint : '';
+                                if (typeof data.stream_ready === 'boolean') {
+                                    _streamReady = Boolean(_streamBaseOrigin) || data.stream_ready;
+                                } else if (_streamBaseOrigin) {
+                                    _streamReady = true;
+                                }
                             }
-                            if (data && typeof data.stream_ready === 'boolean') {
-                                _streamReady = Boolean(_streamBaseOrigin) || data.stream_ready;
-                            }
+                        } else if (res) {
+                            _streamConfigError = `HTTP ${res.status}`;
                         }
-                    } catch (_) {
+                    } catch (err) {
+                        _streamConfigError = (err && err.message) ? err.message : 'config fetch failed';
                     } finally {
                         if (timer) clearTimeout(timer);
+                        // Clear in-flight promise so transient cold-start timeouts/failures can retry later.
+                        _streamConfigPromise = null;
                     }
                     return _streamBaseOrigin;
                 })();
             }
             return _streamConfigPromise;
+        };
+
+        const _awaitStreamBase = async (maxWaitMs = 2500) => {
+            if (_streamBaseOrigin || _streamConfigResolved) return _streamBaseOrigin;
+            const discovery = _discoverStreamBase().catch(() => _streamBaseOrigin);
+            if (!maxWaitMs || maxWaitMs <= 0) return await discovery;
+            let timer = null;
+            try {
+                return await Promise.race([
+                    discovery,
+                    new Promise((resolve) => {
+                        timer = setTimeout(() => resolve(_streamBaseOrigin), maxWaitMs);
+                    })
+                ]);
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
         };
 
         const _loadMigrationMap = () => {
@@ -103,14 +138,29 @@
             return typeof navigator !== 'undefined' && !navigator.onLine;
         };
 
+        const _refreshTrackStreamUrl = (track) => {
+            if (!track || typeof track !== 'object' || track.isOffline) return track;
+            if (!track.id || !mediaAPI.isYouTubeVideoId(track.id) || mediaAPI.isLegacyJioSaavnTrack(track)) {
+                return track;
+            }
+            const expected = mediaAPI.getStreamUrl(track.id);
+            if (track.url === expected && track.play_url === expected) return track;
+            // Upgrade relative /api-v2/stream/... or stale stream-host URLs once config is known.
+            if (!track.url || String(track.url).includes('/api-v2/stream/')) {
+                return { ...track, url: expected, play_url: expected, source: track.source || 'youtube' };
+            }
+            return track;
+        };
+
         const mediaAPI = {
-            fetchWithRetry: async (url, retries = 2, customSignal = null) => {
+            fetchWithRetry: async (url, retries = 2, customSignal = null, options = {}) => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) {
                     throw new Error('Offline');
                 }
                 if (isNetworkOffline()) {
                     throw new Error('Offline');
                 }
+                const timeoutMs = (options && Number(options.timeoutMs) > 0) ? Number(options.timeoutMs) : 10000;
                 for (let i = 0; i < retries; i++) {
                     if (isNetworkOffline()) {
                         throw new Error('Offline');
@@ -118,22 +168,39 @@
                     let timeoutId = null;
                     try {
                         const controller = new AbortController();
-                        timeoutId = setTimeout(() => controller.abort(), 10000);
+                        timeoutId = setTimeout(() => controller.abort(), timeoutMs);
                         
                         // Combine customSignal with timeout controller if provided
                         let fetchSignal = controller.signal;
                         if (customSignal) {
-                            if (customSignal.aborted) throw new DOMException('Aborted', 'AbortError');
+                            if (customSignal.aborted) {
+                                throw (typeof DOMException === 'function'
+                                    ? new DOMException('Aborted', 'AbortError')
+                                    : Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+                            }
                             customSignal.addEventListener('abort', () => controller.abort(), { once: true });
                         }
 
                         const response = await fetch(url, { signal: fetchSignal });
                         if (timeoutId) clearTimeout(timeoutId);
-                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        if (!response.ok) {
+                            const err = new Error(`HTTP ${response.status}`);
+                            err.status = response.status;
+                            try {
+                                const body = await response.json();
+                                const detail = (body && typeof body.detail === 'object') ? body.detail : body;
+                                if (detail && typeof detail.code === 'string') err.code = detail.code;
+                                if (detail && typeof detail.error === 'string') err.detailError = detail.error;
+                            } catch (_) {}
+                            if (response.status >= 400 && response.status < 500) {
+                                err.noRetry = true;
+                            }
+                            throw err;
+                        }
                         return await response.json();
                     } catch (error) {
                         if (timeoutId) clearTimeout(timeoutId);
-                        if (error && error.name === 'AbortError') throw error;
+                        if (error && (error.name === 'AbortError' || error.noRetry)) throw error;
                         if (isNetworkOffline()) throw error;
                         if (i === retries - 1) throw error;
                         await new Promise(r => setTimeout(r, 400));
@@ -146,12 +213,19 @@
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return [];
                 const cacheKey = `${normalizedQ}:${limit}`;
-                if (clientSearchCache.has(cacheKey)) return clientSearchCache.get(cacheKey);
+                if (clientSearchCache.has(cacheKey)) {
+                    const cached = clientSearchCache.get(cacheKey).map(_refreshTrackStreamUrl);
+                    clientSearchCache.set(cacheKey, cached);
+                    return cached;
+                }
 
                 const signal = options && options.signal ? options.signal : null;
 
                 try {
-                    const data = await mediaAPI.fetchWithRetry(`${API_V2_BASE}/search?q=${encodeURIComponent(query)}&limit=${limit}`, 2, signal);
+                    const [data] = await Promise.all([
+                        mediaAPI.fetchWithRetry(`${API_V2_BASE}/search?q=${encodeURIComponent(query)}&limit=${limit}`, 2, signal),
+                        _awaitStreamBase(2500)
+                    ]);
                     const results = (data.results || []).map(r => mediaAPI.normalizeTrack(r)).filter(Boolean);
                     const deduped = (typeof utils !== 'undefined' && utils.deduplicateSongs) ? utils.deduplicateSongs(results) : results;
                     clientSearchCache.set(cacheKey, deduped);
@@ -226,7 +300,10 @@
                 if (typeof navigator !== 'undefined' && !navigator.onLine) return [];
                 if (isNetworkOffline()) return [];
                 try {
-                    const data = await mediaAPI.fetchWithRetry(`${API_V2_BASE}/trending?country=${encodeURIComponent(country)}&limit=${limit}`);
+                    const [data] = await Promise.all([
+                        mediaAPI.fetchWithRetry(`${API_V2_BASE}/trending?country=${encodeURIComponent(country)}&limit=${limit}`),
+                        _awaitStreamBase(2500)
+                    ]);
                     const results = (data.results || []).map(r => mediaAPI.normalizeTrack(r)).filter(Boolean);
                     if (results.length > 0) {
                         return (typeof utils !== 'undefined' && utils.deduplicateSongs) ? utils.deduplicateSongs(results).slice(0, limit) : results.slice(0, limit);
@@ -238,7 +315,10 @@
             getSongSuggestions: async (id, limit = 20) => {
                 if (!id || isNetworkOffline()) return [];
                 try {
-                    const data = await mediaAPI.fetchWithRetry(`${API_V2_BASE}/related/${encodeURIComponent(id)}?limit=${limit}`);
+                    const [data] = await Promise.all([
+                        mediaAPI.fetchWithRetry(`${API_V2_BASE}/related/${encodeURIComponent(id)}?limit=${limit}`),
+                        _awaitStreamBase(2500)
+                    ]);
                     if (Array.isArray(data)) {
                         return data.map(r => mediaAPI.normalizeTrack(r)).filter(Boolean);
                     }
@@ -293,23 +373,26 @@
                     return await mediaAPI.getSong(track);
                 }
                 if (!mediaAPI.isLegacyJioSaavnTrack(track)) {
-                    return track;
+                    await _awaitStreamBase(2500);
+                    return _refreshTrackStreamUrl(track);
                 }
                 const legacyId = String(track.saavn_id || track.legacy_id || track.id || '').trim();
                 if (legacyId) {
                     const cached = mediaAPI.getCachedMigration(legacyId);
                     if (cached) {
+                        await _awaitStreamBase(2500);
+                        const refreshed = _refreshTrackStreamUrl(cached);
                         return {
                             ...track,
-                            ...cached,
-                            id: cached.id,
-                            url: cached.url,
-                            play_url: cached.url,
+                            ...refreshed,
+                            id: refreshed.id,
+                            url: refreshed.url,
+                            play_url: refreshed.url,
                             source: 'youtube',
                             legacy_id: legacyId,
                             saavn_id: legacyId,
-                            img: cached.img || track.img,
-                            artwork: cached.artwork || track.artwork || track.img,
+                            img: refreshed.img || track.img,
+                            artwork: refreshed.artwork || track.artwork || track.img,
                         };
                     }
                 }
@@ -342,23 +425,27 @@
                 // Last resort for bare legacy IDs with no title/artist: ask backend migration bridge
                 if (!matched && legacyId && !mediaAPI.isYouTubeVideoId(legacyId)) {
                     try {
-                        const data = await mediaAPI.fetchWithRetry(`${API_V2_BASE}/migrate/saavn/${encodeURIComponent(legacyId)}`);
+                        const [data] = await Promise.all([
+                            mediaAPI.fetchWithRetry(`${API_V2_BASE}/migrate/saavn/${encodeURIComponent(legacyId)}`),
+                            _awaitStreamBase(2500)
+                        ]);
                         if (data && data.id) matched = mediaAPI.normalizeTrack(data);
                     } catch (_) {}
                 }
 
                 if (!matched) return null;
+                const refreshedMatch = _refreshTrackStreamUrl(matched);
                 const migrated = {
                     ...track,
-                    ...matched,
-                    id: matched.id,
-                    url: matched.url,
-                    play_url: matched.url,
+                    ...refreshedMatch,
+                    id: refreshedMatch.id,
+                    url: refreshedMatch.url,
+                    play_url: refreshedMatch.url,
                     source: 'youtube',
                     legacy_id: legacyId || undefined,
                     saavn_id: legacyId || undefined,
-                    img: matched.img || track.img,
-                    artwork: matched.artwork || track.artwork || track.img,
+                    img: refreshedMatch.img || track.img,
+                    artwork: refreshedMatch.artwork || track.artwork || track.img,
                 };
                 if (legacyId) _saveMigrationEntry(legacyId, migrated);
                 return migrated;
@@ -387,6 +474,16 @@
 
             discoverStreamHost: _discoverStreamBase,
 
+            getStreamConfig: () => ({
+                streamBaseOrigin: _streamBaseOrigin,
+                streamReady: mediaAPI.isStreamReady(),
+                configResolved: _streamConfigResolved,
+                hint: _streamConfigHint,
+                error: _streamConfigError,
+            }),
+
+            refreshTrackStreamUrl: _refreshTrackStreamUrl,
+
             isStreamReady: () => {
                 if (_streamBaseOrigin) return true;
                 return _streamReady !== false;
@@ -396,14 +493,95 @@
                 if (!_streamBaseOrigin) _streamReady = false;
             },
 
+            probeStreamStatus: async (id, options = {}) => {
+                const strId = String(id || '').trim();
+                if (!strId) return { ok: false, code: 'invalid_id', error: 'Missing video ID' };
+                if (isNetworkOffline()) return { ok: false, code: 'offline', error: 'Device is offline' };
+
+                await _discoverStreamBase({ force: Boolean(options.forceConfig || (!_streamBaseOrigin && !_streamConfigResolved)) });
+                if (!mediaAPI.isStreamReady()) {
+                    return {
+                        ok: false,
+                        code: 'stream_not_configured',
+                        error: _streamConfigHint || 'No streaming server is connected to this site yet.',
+                    };
+                }
+
+                const resolveUrl = mediaAPI.getResolveUrl(strId, { refresh: Boolean(options.refresh) });
+                const timeoutMs = (options && Number(options.timeoutMs) > 0) ? Number(options.timeoutMs) : 20000;
+                let timer = null;
+                try {
+                    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                    if (ctrl) timer = setTimeout(() => ctrl.abort(), timeoutMs);
+                    const res = await fetch(resolveUrl, {
+                        cache: 'no-store',
+                        signal: ctrl ? ctrl.signal : undefined,
+                    });
+                    let body = null;
+                    try { body = await res.json(); } catch (_) {}
+
+                    if (res.ok && body && (body.stream_url || body.id)) {
+                        return {
+                            ok: true,
+                            status: res.status,
+                            cached: Boolean(body.cached),
+                            ext: body.ext || 'm4a',
+                            track: mediaAPI.normalizeTrack(body),
+                            raw: body,
+                        };
+                    }
+
+                    const detail = (body && typeof body.detail === 'object') ? body.detail : body;
+                    const topError = (body && typeof body.error === 'string') ? body.error : '';
+                    let code = (detail && typeof detail.code === 'string' && detail.code) ? detail.code : '';
+                    if (!code) {
+                        if ((res.status === 502 || res.status === 503 || res.status === 504) && (!detail || topError.includes('Failed to connect to yt-dlp backend'))) {
+                            code = 'stream_host_unreachable';
+                        } else if (res.status >= 500) {
+                            code = 'resolve_error';
+                        } else {
+                            code = 'invalid_request';
+                        }
+                    }
+                    const error = (detail && typeof detail.error === 'string' && detail.error)
+                        ? detail.error
+                        : (topError || `HTTP ${res.status}`);
+                    return { ok: false, status: res.status, code, error, detail };
+                } catch (err) {
+                    if (err && err.name === 'AbortError') {
+                        return { ok: false, code: 'resolve_timeout', error: 'Stream resolution timed out' };
+                    }
+                    if (_streamBaseOrigin) {
+                        return {
+                            ok: false,
+                            code: 'stream_host_unreachable',
+                            error: (err && err.message) ? err.message : 'Streaming server unreachable',
+                        };
+                    }
+                    return {
+                        ok: false,
+                        code: 'network_error',
+                        error: (err && err.message) ? err.message : 'Network request failed',
+                    };
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            },
+
             getSong: async (id) => {
                 if (!id) return null;
                 const strId = String(id).trim();
                 if (!mediaAPI.isYouTubeVideoId(strId)) {
                     const cached = mediaAPI.getCachedMigration(strId);
-                    if (cached) return cached;
+                    if (cached) {
+                        await _awaitStreamBase(2500);
+                        return _refreshTrackStreamUrl(cached);
+                    }
                     try {
-                        const data = await mediaAPI.fetchWithRetry(`${API_V2_BASE}/migrate/saavn/${encodeURIComponent(strId)}`);
+                        const [data] = await Promise.all([
+                            mediaAPI.fetchWithRetry(`${API_V2_BASE}/migrate/saavn/${encodeURIComponent(strId)}`),
+                            _awaitStreamBase(2500)
+                        ]);
                         const normalized = mediaAPI.normalizeTrack(data);
                         if (normalized) {
                             normalized.legacy_id = strId;
@@ -417,7 +595,7 @@
                 }
                 try {
                     await _discoverStreamBase();
-                    const data = await mediaAPI.fetchWithRetry(mediaAPI.getResolveUrl(strId));
+                    const data = await mediaAPI.fetchWithRetry(mediaAPI.getResolveUrl(strId), 1, null, { timeoutMs: 20000 });
                     return mediaAPI.normalizeTrack(data);
                 } catch (e) {
                     return null;
@@ -426,14 +604,20 @@
 
             getSongDetails: async (track) => {
                 if (!track) return null;
-                if (track.url && mediaAPI.isStreamingUrl(track.url)) return track;
+                if (track.url && mediaAPI.isStreamingUrl(track.url)) {
+                    await _awaitStreamBase(1500);
+                    return _refreshTrackStreamUrl(track);
+                }
                 return await mediaAPI.getSong(track.id);
             },
 
             getAlbum: async (id) => {
                 if (!id || isNetworkOffline()) return null;
                 try {
-                    const data = await mediaAPI.fetchWithRetry(`${API_V2_BASE}/album/${encodeURIComponent(id)}`);
+                    const [data] = await Promise.all([
+                        mediaAPI.fetchWithRetry(`${API_V2_BASE}/album/${encodeURIComponent(id)}`),
+                        _awaitStreamBase(2500)
+                    ]);
                     if (!data) return null;
                     const fallbackImg = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : '';
                     const rawImg = data.artwork || data.img || fallbackImg;
@@ -455,7 +639,10 @@
             getArtist: async (id) => {
                 if (!id || isNetworkOffline()) return null;
                 try {
-                    const data = await mediaAPI.fetchWithRetry(`${API_V2_BASE}/artist/${encodeURIComponent(id)}`);
+                    const [data] = await Promise.all([
+                        mediaAPI.fetchWithRetry(`${API_V2_BASE}/artist/${encodeURIComponent(id)}`),
+                        _awaitStreamBase(2500)
+                    ]);
                     if (!data) return null;
                     const fallbackImg = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : '';
                     const rawImg = data.artwork || data.img || fallbackImg;
@@ -479,8 +666,9 @@
             },
 
             normalizeTrack: (item) => {
-                if (!item) return null;
-                const id = item.id;
+                if (!item || !item.id) return null;
+                const id = String(item.id).trim();
+                if (!id) return null;
                 const title = (typeof utils !== 'undefined' && utils.decodeHtml) ? utils.decodeHtml(item.title || item.name || 'Unknown') : (item.title || item.name || 'Unknown');
                 const artist = (typeof utils !== 'undefined' && utils.decodeHtml) ? utils.decodeHtml(item.artist || item.uploader || 'Unknown Artist') : (item.artist || item.uploader || 'Unknown Artist');
                 const fallbackImg = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : '';

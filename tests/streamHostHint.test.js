@@ -15,3 +15,14 @@ test('compose: optional cloudflared tunnel profile exists for residential hostin
   assert.ok(compose.includes('cloudflared') && compose.includes('profiles: ["tunnel"]'));
   assert.ok(compose.includes('STREAM_BACKEND_URL: ""'), 'stream host must never redirect to itself');
 });
+
+test('player and api diagnose unreachable stream host and backend detail codes without throwing away cache first', () => {
+  const api = fs.readFileSync(path.join(__dirname, '../src/js/api.js'), 'utf8');
+  const player = fs.readFileSync(path.join(__dirname, '../src/js/player.js'), 'utf8');
+
+  assert.ok(api.includes('probeStreamStatus'), 'api.js must expose probeStreamStatus to surface backend detail.code');
+  assert.ok(api.includes('stream_host_unreachable'), 'api.js must detect unreachable dedicated stream hosts');
+  assert.ok(player.includes('probeStreamStatus'), 'player.js must probe /resolve before discarding newly-cached streams');
+  assert.ok(player.includes('js_challenge_failed') && player.includes('po_token_required'), 'player.js must handle structured backend error codes');
+  assert.ok(!player.includes('switchToNextApi'), 'player.js must not call removed switchToNextApi helper');
+});

@@ -3,14 +3,32 @@
         // ============================================
         const audio = document.getElementById('audio-el');
         const isMobileDevice = /Mobi|Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        const applyAudioCorsPolicy = (el) => {
+        let _disableWebAudioForCorsFallback = false;
+        const applyAudioCorsPolicy = (el, options = {}) => {
             if (!el) return;
-            if (!isMobileDevice) {
+            const disableCors = Boolean((options && options.disableCors) || _disableWebAudioForCorsFallback || isMobileDevice);
+            if (!disableCors) {
                 el.crossOrigin = 'anonymous';
                 el.setAttribute('crossorigin', 'anonymous');
             } else {
                 el.removeAttribute('crossorigin');
             }
+        };
+        const ensureAudioContext = () => {
+            if (isMobileDevice || _disableWebAudioForCorsFallback) return;
+            if (typeof window !== 'undefined' && window._dtunesDisableWebAudioCorsFallback) return;
+            if (!isAudioContextInitialized) setupAudioContext();
+            if (audioContext && audioContext.state === 'suspended') {
+                audioContext.resume().catch(() => {});
+            }
+        };
+        const isYouTubeTrack = (track) => {
+            if (!track || track.isOffline || !track.id) return false;
+            if (track.source === 'youtube') return true;
+            if (typeof mediaAPI !== 'undefined' && mediaAPI.isYouTubeVideoId && mediaAPI.isYouTubeVideoId(track.id)) {
+                return !mediaAPI.isLegacyJioSaavnTrack || !mediaAPI.isLegacyJioSaavnTrack(track);
+            }
+            return false;
         };
         applyAudioCorsPolicy(audio);
         audio.setAttribute('playsinline', '');
@@ -23,6 +41,9 @@
         }
         let isPlaybackPending = false;
         let isAudioRecoveryPending = false;
+        let activeRecoveryToken = 0;
+        let activeRecoveryPromise = null;
+        let activeRecoveryRequestId = -1;
         let playRequestId = 0;
 
         // Pure native <audio> playback engine (supports iOS background playback, MediaSession & desktop SMTC)
@@ -107,27 +128,40 @@
             if (!nextTrack?.id || state.nextTrackPreloadId === nextTrack.id) return;
             state.nextTrackPreloadId = nextTrack.id;
             try {
-                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextTrack.id))
-                    ? await offlineStore.getPlayUrl(nextTrack.id).catch(() => null)
+                const offlineId = nextTrack.saavn_id || nextTrack.id;
+                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId))
+                    ? await offlineStore.getPlayUrl(offlineId).catch(() => null)
                     : null;
                 if (!offlineUrl && typeof mediaAPI !== 'undefined' && mediaAPI.discoverStreamHost) {
                     await mediaAPI.discoverStreamHost().catch(() => {});
                 }
-                const ytStreamFallback = (nextTrack.source === 'youtube' && nextTrack.id)
+                if (state.nextTrackPreloadId !== nextTrack.id) return;
+                const ytTrack = isYouTubeTrack(nextTrack);
+                const ytStreamUrl = (ytTrack && nextTrack.id)
                     ? (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl
                         ? mediaAPI.getStreamUrl(nextTrack.id)
                         : `/api-v2/stream/${encodeURIComponent(nextTrack.id)}`)
                     : '';
-                const freshDetails = nextTrack.url || offlineUrl ? null : await jiosaavnAPI.getSong(nextTrack.id);
-                const playUrl = offlineUrl || freshDetails?.url || nextTrack.url || ytStreamFallback;
+                const freshDetails = (ytTrack || nextTrack.url || offlineUrl) ? null : await jiosaavnAPI.getSong(nextTrack.id);
+                const playUrl = offlineUrl || ytStreamUrl || freshDetails?.url || nextTrack.url;
                 if (!playUrl || state.nextTrackPreloadId !== nextTrack.id) return;
                 if (freshDetails) Object.assign(nextTrack, freshDetails, { url: playUrl });
-                // Pre-warm backend audio stream cache so next track plays instantly
-                if (!offlineUrl && nextTrack.source === 'youtube' && nextTrack.id && !isNetworkOffline()) {
+                else if (ytStreamUrl) {
+                    nextTrack.url = ytStreamUrl;
+                    nextTrack.play_url = ytStreamUrl;
+                }
+                // Pre-warm backend audio stream cache first, then prime desktop <audio> element once resolved.
+                if (!offlineUrl && ytTrack && nextTrack.id && !isNetworkOffline()) {
+                    if (typeof mediaAPI !== 'undefined' && mediaAPI.isStreamReady && !mediaAPI.isStreamReady()) {
+                        return;
+                    }
                     const resolveUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getResolveUrl)
                         ? mediaAPI.getResolveUrl(nextTrack.id)
                         : `/api-v2/resolve/${encodeURIComponent(nextTrack.id)}`;
-                    fetch(resolveUrl).catch(() => {});
+                    const resolvedOk = await fetch(resolveUrl, { cache: 'no-store' })
+                        .then((r) => Boolean(r && r.ok))
+                        .catch(() => false);
+                    if (!resolvedOk || state.nextTrackPreloadId !== nextTrack.id) return;
                 }
                 if (preloadAudio) {
                     applyAudioCorsPolicy(preloadAudio);
@@ -178,13 +212,14 @@
         const requestPlay = async () => {
             if (!state.loaded && !state.currentTrack) return;
             state.userPaused = false;
-            if (state.currentTrack && (!audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:')))) {
+            if (state.currentTrack && (audio.error || !audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:')))) {
                 await player.playDirect(state.currentTrack);
                 return;
             }
             try {
-                if (!isAudioContextInitialized) setupAudioContext();
-                if (audioContext && audioContext.state === 'suspended') {
+                if (audio.readyState >= 2) {
+                    ensureAudioContext();
+                } else if (audioContext && audioContext.state === 'suspended') {
                     try { await audioContext.resume(); } catch (acErr) {}
                 }
                 if (typeof viz !== 'undefined' && viz.start) viz.start();
@@ -231,10 +266,7 @@
                 context: recommendationEvents.contextForTrack(track),
             });
 
-            if (!isAudioContextInitialized) setupAudioContext();
-            if (audioContext && audioContext.state === 'suspended') {
-                audioContext.resume().catch(err => console.warn('[DTunes] Could not resume audioContext in playDirect:', err));
-            }
+            ensureAudioContext();
             applyEqualizer();
 
             ui.updateMetadata(state.currentTrack);
@@ -263,16 +295,21 @@
             persist.save();
         };
 
-        const attemptNativeAudio = (url, resumeTime = 0, timeoutMs = 6000, requestId = playRequestId) => {
+        const attemptNativeAudio = (url, resumeTime = 0, timeoutMs = 6000, requestId = playRequestId, options = {}) => {
             return new Promise((resolve) => {
-                if (!url || requestId !== playRequestId) { resolve(false); return; }
+                if (!url || requestId !== playRequestId || state.userPaused) { resolve(false); return; }
                 let settled = false;
                 let timer = null;
+                const applyResume = () => {
+                    if (requestId !== playRequestId || !(resumeTime > 0)) return;
+                    try { audio.currentTime = resumeTime; } catch (_) {}
+                };
                 const cleanup = () => {
                     if (timer) { clearTimeout(timer); timer = null; }
                     audio.removeEventListener('playing', onSuccess);
                     audio.removeEventListener('canplay', onSuccess);
                     audio.removeEventListener('error', onFail);
+                    audio.removeEventListener('loadedmetadata', applyResume);
                 };
                 const finish = (ok) => {
                     if (settled) return;
@@ -289,13 +326,17 @@
                 audio.addEventListener('playing', onSuccess, { once: true });
                 audio.addEventListener('canplay', onSuccess, { once: true });
                 audio.addEventListener('error', onFail, { once: true });
+                if (resumeTime > 0) {
+                    audio.addEventListener('loadedmetadata', applyResume, { once: true });
+                }
                 timer = setTimeout(() => finish(false), timeoutMs);
 
-                applyAudioCorsPolicy(audio);
+                const hadErrorOrSameSrc = Boolean(audio.error || audio.src === url);
+                applyAudioCorsPolicy(audio, options);
                 audio.src = url;
-                if (!isMobileDevice) audio.load();
-                if (resumeTime > 0) {
-                    try { audio.currentTime = resumeTime; } catch (_) {}
+                if (!isMobileDevice || hadErrorOrSameSrc) audio.load();
+                if (resumeTime > 0 && audio.readyState >= 1) {
+                    applyResume();
                 }
                 if (state.playing || !state.userPaused) {
                     const playPromise = audio.play();
@@ -306,6 +347,89 @@
                     }
                 }
             });
+        };
+
+        const describeStreamFailure = (failureInfo, track) => {
+            const code = failureInfo && failureInfo.code ? String(failureInfo.code) : '';
+            const isConfigGap = code === 'stream_not_configured' ||
+                (isYouTubeTrack(track) && typeof mediaAPI !== 'undefined' && mediaAPI?.isStreamReady && !mediaAPI.isStreamReady());
+            if (isConfigGap) {
+                return {
+                    code: 'stream_not_configured',
+                    message: 'No streaming server is connected to this site yet.',
+                    duration: 4500,
+                    shouldSkip: false,
+                    consoleWarn: '[DTunes] /api-v2/config reported stream_ready=false and no stream_base_url. Set STREAM_BACKEND_URL on the host (Vercel env) to the dedicated stream server and redeploy.'
+                };
+            }
+            const map = {
+                stream_host_unreachable: {
+                    message: 'Streaming server is unreachable or offline right now.',
+                    duration: 4500,
+                    shouldSkip: false
+                },
+                youtube_blocked: {
+                    message: 'YouTube bot-check blocked the stream server — check cookies or proxy.',
+                    duration: 4500,
+                    shouldSkip: false
+                },
+                js_challenge_failed: {
+                    message: 'Stream server could not solve YouTube JS challenge.',
+                    duration: 4500,
+                    shouldSkip: false
+                },
+                po_token_required: {
+                    message: 'Stream server requires a YouTube PO token.',
+                    duration: 4500,
+                    shouldSkip: false
+                },
+                network_unreachable: {
+                    message: 'Stream server cannot reach YouTube right now.',
+                    duration: 4000,
+                    shouldSkip: false
+                },
+                upstream_rejected: {
+                    message: 'YouTube rejected the audio stream request (403).',
+                    duration: 3500,
+                    shouldSkip: false
+                },
+                no_audio_format: {
+                    message: 'No playable audio format was found for this track.',
+                    duration: 3500,
+                    shouldSkip: true
+                },
+                video_unavailable: {
+                    message: 'This track is unavailable, private, or region-restricted.',
+                    duration: 3500,
+                    shouldSkip: true
+                },
+                invalid_id: {
+                    message: 'This track has an invalid YouTube video ID.',
+                    duration: 3500,
+                    shouldSkip: true
+                }
+            };
+            if (code && map[code]) {
+                return { code, ...map[code] };
+            }
+            return {
+                code: code || 'unknown',
+                message: 'Unable to load audio stream for this track.',
+                duration: 3000,
+                shouldSkip: true
+            };
+        };
+
+        const finishRecoveredPlayback = (track, recoveryRequestId) => {
+            state._audioRetryCount = 0;
+            _consecutiveStreamFailures = 0;
+            state.playing = true;
+            state.wasPlayingBeforeHidden = true;
+            ui.updatePlayBtn();
+            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+            updateMediaPosition();
+            if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
+            finalizeTrackPlayback(track, recoveryRequestId);
         };
 
         const recoverFromAudioError = async () => {
@@ -342,40 +466,101 @@
             }
 
             isAudioRecoveryPending = true;
+            const myRecoveryToken = ++activeRecoveryToken;
+            const recoveryRequestId = playRequestId;
+            activeRecoveryRequestId = recoveryRequestId;
+            const isStaleRecovery = () => (recoveryRequestId !== playRequestId || myRecoveryToken !== activeRecoveryToken);
             state.loading = true;
             ui.setPlayerLoading(true);
 
-            const recoveryRequestId = playRequestId;
             const track = state.currentTrack;
             const resumeTime = Math.max(0, audio.currentTime || 0);
             state._audioRetryCount = (state._audioRetryCount || 0) + 1;
+            let failureInfo = null;
 
+            const runRecovery = async () => {
             try {
                 // Attempt 0: an offline copy is always preferred over the network
-                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(track.id)) {
-                    const offlineUrl = await offlineStore.getPlayUrl(track.id).catch(() => null);
+                const offlineId = track.saavn_id || track.id;
+                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId)) {
+                    const offlineUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
+                    if (isStaleRecovery()) return;
                     if (offlineUrl && await attemptNativeAudio(offlineUrl, resumeTime, 5000, recoveryRequestId)) {
-                        finalizeTrackPlayback(track, recoveryRequestId);
+                        finishRecoveredPlayback(track, recoveryRequestId);
                         return;
                     }
                 }
 
-                // Attempt 1: For YouTube tracks, retry native stream once with fresh backend resolution
-                if (track.source === 'youtube' && !track.isOffline && track.id) {
+                // Attempt 1: For YouTube tracks, diagnose via /api-v2/resolve/{id} before discarding cache
+                if (isYouTubeTrack(track)) {
+                    if (typeof mediaAPI !== 'undefined' && mediaAPI.discoverStreamHost) {
+                        const base = mediaAPI.getStreamBaseUrl ? mediaAPI.getStreamBaseUrl() : '';
+                        if (!base || !base.startsWith('http')) {
+                            await mediaAPI.discoverStreamHost({ force: true }).catch(() => {});
+                        }
+                    }
+                    if (isStaleRecovery()) return;
+
                     const streamAllowed = !mediaAPI?.isStreamReady || mediaAPI.isStreamReady();
-                    if (streamAllowed && !track._nativeStreamFailed && state._audioRetryCount === 1) {
-                        await new Promise(r => setTimeout(r, 250));
-                        if (recoveryRequestId !== playRequestId) return;
-                        const retryUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
-                            ? mediaAPI.getStreamUrl(track.id, { refresh: true, cacheBust: Date.now() })
-                            : `/api-v2/stream/${encodeURIComponent(track.id)}?refresh=1&r=${Date.now()}`;
-                        if (await attemptNativeAudio(retryUrl, resumeTime, 15000, recoveryRequestId)) {
-                            state._audioRetryCount = 0;
-                            _consecutiveStreamFailures = 0;
-                            state.playing = true;
-                            ui.updatePlayBtn();
-                            finalizeTrackPlayback(track, recoveryRequestId);
-                            return;
+                    if (!streamAllowed) {
+                        failureInfo = { code: 'stream_not_configured' };
+                        track._nativeStreamFailed = true;
+                    } else if (!track._nativeStreamFailed && state._audioRetryCount <= 2) {
+                        const probe = (typeof mediaAPI !== 'undefined' && mediaAPI.probeStreamStatus)
+                            ? await mediaAPI.probeStreamStatus(track.id)
+                            : { ok: true, cached: false };
+                        if (isStaleRecovery()) return;
+
+                        if (probe && probe.ok) {
+                            await new Promise(r => setTimeout(r, 200));
+                            if (isStaleRecovery()) return;
+
+                            const warmUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
+                                ? mediaAPI.getStreamUrl(track.id, { cacheBust: Date.now() })
+                                : `/api-v2/stream/${encodeURIComponent(track.id)}?r=${Date.now()}`;
+                            track.url = warmUrl;
+                            track.play_url = warmUrl;
+                            if (await attemptNativeAudio(warmUrl, resumeTime, 15000, recoveryRequestId)) {
+                                finishRecoveredPlayback(track, recoveryRequestId);
+                                return;
+                            }
+                            if (isStaleRecovery()) return;
+
+                            // If backend resolved OK but desktop <audio> failed before WebAudio attached, retry without CORS
+                            if (!isMobileDevice && !isAudioContextInitialized && audio.crossOrigin) {
+                                _disableWebAudioForCorsFallback = true;
+                                if (typeof window !== 'undefined') window._dtunesDisableWebAudioCorsFallback = true;
+                                const noCorsUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
+                                    ? mediaAPI.getStreamUrl(track.id, { cacheBust: Date.now() })
+                                    : `/api-v2/stream/${encodeURIComponent(track.id)}?r=${Date.now()}`;
+                                if (await attemptNativeAudio(noCorsUrl, resumeTime, 12000, recoveryRequestId, { disableCors: true })) {
+                                    finishRecoveredPlayback(track, recoveryRequestId);
+                                    return;
+                                }
+                                if (isStaleRecovery()) return;
+                            }
+
+                            // Only force ?refresh=1 if the cached upstream URL itself failed playback
+                            if (probe.cached) {
+                                const refreshUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
+                                    ? mediaAPI.getStreamUrl(track.id, { refresh: true, cacheBust: Date.now() })
+                                    : `/api-v2/stream/${encodeURIComponent(track.id)}?refresh=1&r=${Date.now()}`;
+                                if (await attemptNativeAudio(refreshUrl, resumeTime, 15000, recoveryRequestId)) {
+                                    finishRecoveredPlayback(track, recoveryRequestId);
+                                    return;
+                                }
+                            }
+                        } else if (probe) {
+                            failureInfo = probe;
+                            if (probe.code === 'resolve_timeout' && state._audioRetryCount === 1) {
+                                const retryUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
+                                    ? mediaAPI.getStreamUrl(track.id, { cacheBust: Date.now() })
+                                    : `/api-v2/stream/${encodeURIComponent(track.id)}?r=${Date.now()}`;
+                                if (await attemptNativeAudio(retryUrl, resumeTime, 15000, recoveryRequestId)) {
+                                    finishRecoveredPlayback(track, recoveryRequestId);
+                                    return;
+                                }
+                            }
                         }
                     }
 
@@ -384,73 +569,69 @@
 
                 if (state._audioRetryCount <= 2 && track.url && !track._nativeStreamFailed) {
                     await new Promise(r => setTimeout(r, 300));
-                    if (recoveryRequestId !== playRequestId) return;
+                    if (isStaleRecovery()) return;
                     if (await attemptNativeAudio(track.url, resumeTime, 6000, recoveryRequestId)) {
-                        finalizeTrackPlayback(track, recoveryRequestId);
+                        finishRecoveredPlayback(track, recoveryRequestId);
                         return;
                     }
                 }
 
-                // Refresh song details from API for non-YouTube or stale URLs
-                if (!track._nativeStreamFailed) {
+                // Refresh song details from API for non-YouTube tracks
+                if (!track._nativeStreamFailed && typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI.getSong) {
                     const refreshed = await jiosaavnAPI.getSong(track.id);
-                    if (recoveryRequestId !== playRequestId) return;
+                    if (isStaleRecovery()) return;
                     if (refreshed?.url) {
                         track.url = refreshed.url;
                         if (await attemptNativeAudio(refreshed.url, resumeTime, 6000, recoveryRequestId)) {
-                            finalizeTrackPlayback(track, recoveryRequestId);
+                            finishRecoveredPlayback(track, recoveryRequestId);
                             return;
-                        }
-                    }
-                    if (switchToNextApi()) {
-                        const retried = await jiosaavnAPI.getSong(track.id);
-                        if (recoveryRequestId !== playRequestId) return;
-                        if (retried?.url) {
-                            track.url = retried.url;
-                            if (await attemptNativeAudio(retried.url, resumeTime, 6000, recoveryRequestId)) {
-                                finalizeTrackPlayback(track, recoveryRequestId);
-                                return;
-                            }
                         }
                     }
                 }
 
-                if (recoveryRequestId === playRequestId) {
+                if (!isStaleRecovery()) {
                     _consecutiveStreamFailures += 1;
                     state.playing = false;
                     state.loading = false;
                     ui.setPlayerLoading(false);
                     ui.updatePlayBtn();
-                    // isStreamReady() is false only when /api-v2/config said "serverless host, no stream backend":
-                    // a deployment/config gap (STREAM_BACKEND_URL missing), not proof that YouTube blocked anything.
-                    const isBlockedServer = track.source === 'youtube' && mediaAPI?.isStreamReady && !mediaAPI.isStreamReady();
-                    if (isBlockedServer) {
-                        console.warn('[DTunes] /api-v2/config reported stream_ready=false and no stream_base_url. Set STREAM_BACKEND_URL on the host (Vercel env) to the dedicated stream server and redeploy.');
+                    const report = describeStreamFailure(failureInfo, track);
+                    if (report.consoleWarn) {
+                        console.warn(report.consoleWarn);
+                    } else if (failureInfo && failureInfo.error) {
+                        console.warn(`[DTunes] Stream error (${report.code}):`, failureInfo.error);
                     }
-                    if (window.ui && ui.showToast) {
-                        const msg = isBlockedServer
-                            ? 'No streaming server is connected to this site yet.'
-                            : 'Unable to load audio stream for this track.';
-                        ui.showToast(msg, 'warning', isBlockedServer ? 4500 : 3000);
+                    const showToastFn = (typeof window !== 'undefined' && window.ui && window.ui.showToast)
+                        ? window.ui.showToast
+                        : (typeof ui !== 'undefined' && ui && ui.showToast ? ui.showToast : null);
+                    if (showToastFn) {
+                        showToastFn(report.message, 'warning', report.duration);
                     }
-                    if (!isBlockedServer && state.queue && state.queue.length > 1 && state._audioRetryCount <= 2 && _consecutiveStreamFailures < 2) {
+                    if (report.shouldSkip && state.queue && state.queue.length > 1 && state._audioRetryCount <= 2 && _consecutiveStreamFailures < 2) {
                         player.next();
                     }
                 }
             } catch (e) {
                 console.warn('[DTunes] Recovery failed:', e);
-                if (recoveryRequestId === playRequestId) {
+                if (!isStaleRecovery()) {
                     state.playing = false;
                     ui.updatePlayBtn();
                 }
             } finally {
-                isAudioRecoveryPending = false;
-                if (recoveryRequestId === playRequestId) {
+                if (myRecoveryToken === activeRecoveryToken) {
+                    isAudioRecoveryPending = false;
+                    activeRecoveryPromise = null;
+                    activeRecoveryRequestId = -1;
+                }
+                if (!isStaleRecovery()) {
                     isPlaybackPending = false;
                     state.loading = false;
                     ui.setPlayerLoading(false);
                 }
             }
+            };
+            activeRecoveryPromise = runRecovery();
+            return activeRecoveryPromise;
         };
 
         // Offline safety net: a track that is not saved on this device can never
@@ -588,6 +769,9 @@
                     return;
                 }
                 const currentRequestId = ++playRequestId;
+                isAudioRecoveryPending = false;
+                activeRecoveryToken += 1;
+                state._audioRetryCount = 0;
                 recommendationEvents.maybeRecordSkip();
                 isPlaybackPending = true;
                 
@@ -607,20 +791,21 @@
                 persist.save();
                 
                 const safetyTimer = setTimeout(() => {
-                    if (currentRequestId === playRequestId && isPlaybackPending) {
+                    if (currentRequestId === playRequestId && isPlaybackPending && !isAudioRecoveryPending) {
                         isPlaybackPending = false;
                         state.loading = false;
                         ui.setPlayerLoading(false);
                     }
-                }, 15000);
+                }, 30000);
 
                 const setupAndStartPlayback = async (urlToPlay) => {
                     if (_streamStartupTimer) { clearTimeout(_streamStartupTimer); _streamStartupTimer = null; }
                     if (typeof window !== 'undefined') window._dtunesActiveEngine = 'audio';
+                    const hadErrorOrSameSrc = Boolean(audio.error || audio.src === urlToPlay);
                     applyAudioCorsPolicy(audio);
                     audio.preload = 'auto';
                     audio.src = urlToPlay;
-                    if (!isMobileDevice) {
+                    if (!isMobileDevice || hadErrorOrSameSrc) {
                         audio.load();
                     }
 
@@ -640,18 +825,36 @@
                     try {
                         await audio.play();
                     } catch (playErr) {
-                        if (audio.crossOrigin) {
-                            console.warn('[DTunes] Retrying audio play without crossOrigin:', playErr);
-                            audio.removeAttribute('crossorigin');
-                            audio.load();
-                            await audio.play();
-                        } else if (currentRequestId === playRequestId && !state.userPaused && playErr?.name !== 'AbortError') {
+                        if (currentRequestId !== playRequestId) {
+                            return false;
+                        }
+                        if (isAudioRecoveryPending && activeRecoveryRequestId === currentRequestId && activeRecoveryPromise) {
+                            await activeRecoveryPromise;
+                            return false;
+                        }
+                        if (isAudioRecoveryPending || playErr?.name === 'AbortError') {
+                            return false;
+                        }
+                        if (playErr?.name === 'NotAllowedError') {
+                            if (_streamStartupTimer) { clearTimeout(_streamStartupTimer); _streamStartupTimer = null; }
+                            state.playing = false;
+                            state.loading = false;
+                            state.userPaused = true;
+                            isPlaybackPending = false;
+                            ui.setPlayerLoading(false);
+                            ui.updatePlayBtn();
+                            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
+                            if (window.ui && ui.showToast) {
+                                ui.showToast('Tap play to start audio playback.', 'info', 3000);
+                            }
+                            return false;
+                        }
+                        if (!state.userPaused) {
                             if (_streamStartupTimer) { clearTimeout(_streamStartupTimer); _streamStartupTimer = null; }
                             await recoverFromAudioError();
                             return false;
-                        } else {
-                            throw playErr;
                         }
+                        throw playErr;
                     }
                     if (_streamStartupTimer) { clearTimeout(_streamStartupTimer); _streamStartupTimer = null; }
                     if (currentRequestId !== playRequestId) return false;
@@ -727,18 +930,20 @@
 
                     // Native HTML5 <audio> streaming via dedicated stream host or /api-v2/stream/{id}
                     // (supports iOS background play, lock-screen controls, EQ & live visualizer).
-                    if (track.source === 'youtube' && !track.isOffline && track.id) {
+                    if (isYouTubeTrack(track)) {
+                        if (typeof mediaAPI !== 'undefined' && mediaAPI.discoverStreamHost) {
+                            await mediaAPI.discoverStreamHost().catch(() => {});
+                        }
+                        if (currentRequestId !== playRequestId) return;
                         state._audioRetryCount = 0;
                         track._nativeStreamFailed = false;
-                        const preferredStreamUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
+                        const nativeStreamUrl = (typeof mediaAPI !== 'undefined' && mediaAPI.getStreamUrl)
                             ? mediaAPI.getStreamUrl(track.id)
                             : `/api-v2/stream/${encodeURIComponent(track.id)}`;
-                        const nativeStreamUrl = (track.url && String(track.url).includes('/api-v2/stream/') && preferredStreamUrl.startsWith('/api-v2/'))
-                            ? track.url
-                            : preferredStreamUrl;
+                        track.source = 'youtube';
                         track.url = nativeStreamUrl;
                         track.play_url = nativeStreamUrl;
-                        state.currentTrack = { ...state.currentTrack, url: nativeStreamUrl, play_url: nativeStreamUrl };
+                        state.currentTrack = { ...state.currentTrack, source: 'youtube', url: nativeStreamUrl, play_url: nativeStreamUrl };
                         await setupAndStartPlayback(nativeStreamUrl);
                         return;
                     }
@@ -1289,9 +1494,9 @@
             updateMediaPosition();
             if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
 
-            // Ensure AudioContext and Visualizer animate smoothly on external/system play
-            if (!isAudioContextInitialized) setupAudioContext();
-            if (audioContext && audioContext.state === 'suspended') {
+            if (audio.readyState >= 2) {
+                ensureAudioContext();
+            } else if (audioContext && audioContext.state === 'suspended') {
                 audioContext.resume().catch(() => {});
             }
             if (typeof viz !== 'undefined' && viz.start) viz.start();
@@ -1321,6 +1526,7 @@
             _consecutiveStreamFailures = 0;
             state.playing = true;
             state.loading = false;
+            ensureAudioContext();
             ui.setPlayerLoading(false);
             ui.updatePlayBtn();
             if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
@@ -1379,13 +1585,25 @@
                     ui.showToast('Connection restored! Resuming music...', 'success', 3000);
                 }
                 try {
+                    if (isYouTubeTrack(state.currentTrack) && typeof mediaAPI !== 'undefined') {
+                        if (mediaAPI.discoverStreamHost) await mediaAPI.discoverStreamHost({ force: true }).catch(() => {});
+                        if (mediaAPI.getStreamUrl) {
+                            const refreshedUrl = mediaAPI.getStreamUrl(state.currentTrack.id);
+                            state.currentTrack.url = refreshedUrl;
+                            state.currentTrack.play_url = refreshedUrl;
+                        }
+                    }
                     if (state.currentTrack.url) {
                         applyAudioCorsPolicy(audio);
                         audio.src = state.currentTrack.url;
-                        if (!isMobileDevice) audio.load();
                         if (resumePos > 0) {
-                            try { audio.currentTime = resumePos; } catch (_) {}
+                            const applyResume = () => {
+                                try { audio.currentTime = resumePos; } catch (_) {}
+                            };
+                            if (audio.readyState >= 1) applyResume();
+                            else audio.addEventListener('loadedmetadata', applyResume, { once: true });
                         }
+                        if (!isMobileDevice || audio.error) audio.load();
                         await audio.play();
                         state.playing = true;
                         ui.updatePlayBtn();
