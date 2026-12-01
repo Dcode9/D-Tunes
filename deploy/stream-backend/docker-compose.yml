@@ -16,8 +16,9 @@ services:
     ports:
       - "${PORT:-8000}:8000"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       PORT: 8000
       YTDLP_POT_PROVIDER_URL: http://pot-provider:4416
-      YTDLP_JS_RUNTIMES: node
+      YTDLP_JS_RUNTIMES: deno
