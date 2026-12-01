@@ -28,6 +28,7 @@ stream backend connected. Fix it in this order:
    If it shows `null`: Vercel -> Project -> Settings -> Environment Variables -> add `STREAM_BACKEND_URL` for **Production**
    (a full `https://...` URL) and **redeploy**. Env vars only reach new deployments.
 2. `curl -s "https://<stream host>/api-v2/health?deep=1"` must show `"problems": []`.
+   (If `curl` reports `Could not resolve host` / `NXDOMAIN`, the stream host or quick `*.trycloudflare.com` tunnel died — see reliable hosting below.)
 3. `curl -s -o /dev/null -w "%{http_code}\n" -H "Range: bytes=0-1" https://<stream host>/api-v2/stream/dQw4w9WgXcQ` must print `206`.
    Anything else returns JSON whose `detail.code` says why:
 
@@ -41,19 +42,35 @@ stream backend connected. Fix it in this order:
 | `no_audio_format` | only HLS/SABR formats were offered | update yt-dlp (restart the container) |
 | `video_unavailable` | private, removed, region-locked or age-restricted | try another track; age-restricted needs cookies |
 
-## If YouTube really blocks your server: other ways, best first
+## Vercel Production vs Preview setup (avoiding `404 NOT_FOUND` and `307` gaps)
 
-1. **Run the stream backend from a home connection through a Cloudflare Tunnel (free).** Residential IPs are rarely
-   bot-checked, and a tunnel needs no open router ports. Needs a Cloudflare account with the domain's DNS on Cloudflare.
+- **Production (`tunes.d-verse.in`) deploys from `main`.** If `yt-backend` (`api/v2.py` and the `/api-v2/*` rewrites in `vercel.json`) has not been merged/deployed to `main`, `https://tunes.d-verse.in/api-v2/config` returns `404 NOT_FOUND` (`x-vercel-error: NOT_FOUND`).
+- **Scope `STREAM_BACKEND_URL` properly in Vercel -> Project -> Settings -> Environment Variables:**
+  - Set `STREAM_BACKEND_URL=https://<your-permanent-stream-host>` for **Production** AND for **All Preview** (scoping it only to `Preview (yt-backend)` leaves other preview branches with `stream_ready: false, stream_base_url: null`).
+  - Redeploy after changing env vars so new serverless builds pick them up.
+- **How Vercel interacts with `STREAM_BACKEND_URL`:**
+  - Metadata/search endpoints (`/api-v2/config`, `/api-v2/search`, `/api-v2/trending`, `/api-v2/album/*`, `/api-v2/artist/*`, `/api-v2/related/*`, `/api-v2/lyrics/*`) run in Vercel Python (`api/v2.py`, `maxDuration: 60` in `vercel.json`).
+  - `/api-v2/stream/{id}` and `/api-v2/resolve/{id}` return `307` (`Cache-Control: no-store`) to `STREAM_BACKEND_URL`, and the frontend also reads `/api-v2/config` to connect straight to `STREAM_BACKEND_URL` without an extra redirect hop.
+  - Note: Vercel Preview deployments with Deployment Protection (SSO) return `302` to `vercel.com/sso-api` for unauthenticated `curl` calls; use `vercel curl` or an authenticated browser session when verifying protected previews.
+
+## Reliable hosting (why quick `trycloudflare.com` URLs die)
+
+Quick tunnels (`*.trycloudflare.com`, such as `toxic-asthma-contains-urls.trycloudflare.com`) are **ephemeral**: Cloudflare tears down the random hostname as soon as the `cloudflared` process exits, restarts, or loses connectivity, causing immediate `NXDOMAIN` failures. Never put a `trycloudflare.com` URL into Production `STREAM_BACKEND_URL`.
+
+For reliable hosting, pick one of:
+
+1. **Named Cloudflare Tunnel on an always-on home/residential host or Raspberry Pi (free, rarely bot-blocked):**
    - Cloudflare Zero Trust -> Networks -> Tunnels -> Create tunnel (Cloudflared) -> copy the token.
-   - Public hostname `stream.d-verse.in` -> Service `http://stream-api:8000`.
+   - Public hostname `stream.d-verse.in` -> Service `http://stream-api:8000` (needs the domain's DNS on Cloudflare).
    - In `.env` set `TUNNEL_TOKEN=<token>`, then `docker compose --profile tunnel up -d --build`.
-   - Vercel: `STREAM_BACKEND_URL=https://stream.d-verse.in`, redeploy. The PC (or a Raspberry Pi) must stay on.
-   - Quick test without an account or domain: `cloudflared tunnel --url http://localhost:8000` prints a temporary
-     `https://<random>.trycloudflare.com` URL you can put into `STREAM_BACKEND_URL` to prove the path works.
-2. **Cookies** from a throwaway YouTube account (`YTDLP_COOKIES_B64`). Quick, but cookies expire and accounts used from
-   datacenter IPs can get flagged.
-3. **A residential proxy** (`YTDLP_PROXY`). Paid, but keeps the VPS. The byte proxy fetches audio through it too.
+   - Set Vercel `STREAM_BACKEND_URL=https://stream.d-verse.in` and redeploy.
+   - *(Temporary smoke test only — expires on stop/restart)*: `docker compose --profile quick-tunnel up -d --build && docker compose logs cloudflared-quick` (or host `cloudflared tunnel --url http://localhost:8000`).
+2. **Always-on VPS / PaaS (Railway, Render, Fly.io) with custom HTTPS domain (Caddy / Nginx / platform TLS):**
+   - Build from repo root using `deploy/stream-backend/Dockerfile` alongside `pot-provider` (`brainicism/bgutil-ytdlp-pot-provider:2.0.2`, matching `bgutil-ytdlp-pot-provider==2.0.2` in the Dockerfile).
+   - If the datacenter IP is bot-checked, add `YTDLP_COOKIES_B64` or `YTDLP_PROXY` (residential proxy).
+3. **Local Node dev server (`node server.js`):**
+   - Run `uvicorn api.v2:app --host 127.0.0.1 --port 8000` alongside `node server.js`.
+   - `server.js` proxies `/api-v2/*` to `YTDLP_API_HOST:YTDLP_API_PORT` (`127.0.0.1:8000` by default; override with `YTDLP_API_URL` or `YTDLP_PROXY_TIMEOUT_MS`).
 4. **Last resort: YouTube's own iframe player** plays from the listener's IP, so server blocks do not matter. The cost is
    no reliable iOS background playback, ads and no audio-only control, which is why it was removed. It could return
    as an automatic fallback only when `detail.code` is `youtube_blocked`.

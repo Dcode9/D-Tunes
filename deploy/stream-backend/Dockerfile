@@ -29,9 +29,10 @@ COPY tools/stream_selftest.py /app/tools/stream_selftest.py
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=45s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${PORT:-8000}/api-v2/health" || exit 1
 
 # YouTube breaks yt-dlp every few weeks: refresh it on every start (set YTDLP_AUTO_UPDATE=0 to pin).
 # Inline CMD instead of an entrypoint script so Windows CRLF checkouts cannot break it.
-CMD ["sh", "-c", "if [ \"${YTDLP_AUTO_UPDATE:-1}\" = \"1\" ]; then pip install --no-cache-dir -q -U 'yt-dlp[default]' || echo 'yt-dlp update failed, continuing with the built-in version'; fi; exec uvicorn api.v2:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers"]
+# Trust forwarded headers from sidecar/reverse proxies (e.g., cloudflared) and align keep-alive above 60s.
+CMD ["sh", "-c", "if [ \"${YTDLP_AUTO_UPDATE:-1}\" = \"1\" ]; then pip install --no-cache-dir --upgrade-strategy only-if-needed -q -U 'yt-dlp[default]' || echo 'yt-dlp update failed, continuing with the built-in version'; fi; exec uvicorn api.v2:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --forwarded-allow-ips='*' --timeout-keep-alive 65"]

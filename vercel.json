@@ -1,5 +1,13 @@
 {
   "version": 2,
+  "functions": {
+    "api/v2.py": {
+      "maxDuration": 60
+    },
+    "api/index.js": {
+      "maxDuration": 30
+    }
+  },
   "rewrites": [
     {
       "source": "/about",
@@ -66,11 +74,19 @@
         },
         {
           "key": "Access-Control-Allow-Headers",
-          "value": "Range, If-Range, Content-Type, Authorization, X-Requested-With"
+          "value": "Range, If-Range, Content-Type, Authorization, X-Requested-With, Cache-Control"
         },
         {
           "key": "Access-Control-Expose-Headers",
-          "value": "Content-Range, Accept-Ranges, Content-Length"
+          "value": "Content-Range, Accept-Ranges, Content-Length, Content-Type"
+        },
+        {
+          "key": "Access-Control-Max-Age",
+          "value": "86400"
+        },
+        {
+          "key": "Vary",
+          "value": "Origin"
         },
         {
           "key": "Cache-Control",
@@ -91,11 +107,19 @@
         },
         {
           "key": "Access-Control-Allow-Headers",
-          "value": "Range, If-Range, Content-Type, Authorization, X-Requested-With"
+          "value": "Range, If-Range, Content-Type, Authorization, X-Requested-With, Cache-Control"
         },
         {
           "key": "Access-Control-Expose-Headers",
           "value": "Content-Range, Accept-Ranges, Content-Length, Content-Type"
+        },
+        {
+          "key": "Access-Control-Max-Age",
+          "value": "86400"
+        },
+        {
+          "key": "Vary",
+          "value": "Origin, Range"
         }
       ]
     },
@@ -117,6 +141,10 @@
         {
           "key": "Access-Control-Max-Age",
           "value": "86400"
+        },
+        {
+          "key": "Vary",
+          "value": "Origin"
         },
         {
           "key": "Cache-Control",

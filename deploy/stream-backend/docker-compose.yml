@@ -26,18 +26,36 @@ services:
       YTDLP_JS_RUNTIMES: deno
       # This IS the stream host: it must never redirect /stream and /resolve to itself.
       STREAM_BACKEND_URL: ""
+      YTDLP_STREAM_BACKEND_URL: ""
       DTUNES_STREAM_HOST: "1"
 
-  # Optional: publish this stack through a Cloudflare Tunnel so it can run on a HOME connection (residential IPs are
-  # rarely bot-blocked, unlike VPS/datacenter IPs) without opening any router ports.
-  #   docker compose --profile tunnel up -d --build     (needs TUNNEL_TOKEN in .env, see README)
+  # Permanent hosting: publish this stack through a named Cloudflare Tunnel so it can run on a HOME connection
+  # (residential IPs are rarely bot-blocked, unlike VPS/datacenter IPs) without opening any router ports.
+  #   docker compose --profile tunnel up -d --build     (requires TUNNEL_TOKEN in .env, see README)
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: dtunes-cloudflared
     restart: unless-stopped
     profiles: ["tunnel"]
+    env_file:
+      - path: .env
+        required: false
     depends_on:
-      - stream-api
+      stream-api:
+        condition: service_healthy
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+
+  # Temporary smoke test only (no Cloudflare account/domain needed): prints a random https://*.trycloudflare.com URL.
+  #   docker compose --profile quick-tunnel up -d --build && docker compose logs -f cloudflared-quick
+  # WARNING: Quick tunnel hostnames die (NXDOMAIN) as soon as the container stops/restarts — never use for Production.
+  cloudflared-quick:
+    image: cloudflare/cloudflared:latest
+    container_name: dtunes-cloudflared-quick
+    restart: "no"
+    profiles: ["quick-tunnel"]
+    depends_on:
+      stream-api:
+        condition: service_healthy
+    command: tunnel --no-autoupdate --url http://stream-api:8000

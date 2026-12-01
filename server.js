@@ -1,4 +1,5 @@
 const http = require('node:http');
+const https = require('node:https');
 const fs = require('node:fs');
 const path = require('node:path');
 const { getRecommendations, PLAYLIST_TYPES } = require('./lib/recommendationEngine');
@@ -17,13 +18,33 @@ const {
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_ROOT = __dirname;
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
+const DEFAULT_YTDLP_PROXY_TIMEOUT_MS = 60000;
+const HOP_BY_HOP_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'trailers',
+  'transfer-encoding',
+  'upgrade',
+]);
+const proxyHttpAgent = new http.Agent({ keepAlive: false });
+const proxyHttpsAgent = new https.Agent({ keepAlive: false });
 const ALLOWED_EVENT_TYPES = new Set([
   'play_start', 'play_complete', 'skip', 'like', 'unlike',
   'search_play', 'playlist_add', 'repeat', 'queue_add',
 ]);
 
-function sendJson(res, status, body) {
-  res.writeHead(status, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
+function sendJson(res, status, body, extraHeaders = {}) {
+  if (res.headersSent || res.writableEnded || res.destroyed) return;
+  res.writeHead(status, {
+    'content-type': 'application/json',
+    'access-control-allow-origin': '*',
+    ...extraHeaders,
+  });
   res.end(JSON.stringify(body));
 }
 
@@ -324,73 +345,276 @@ async function handleApi(req, res, url) {
 }
 
 function serveStatic(req, res, url) {
-  const ALIASES = { '/download': '/downloads/index.html', '/downloads': '/downloads/index.html' };
-  const requested = url.pathname === '/'
+  const ALIASES = {
+    '/about': '/about/index.html',
+    '/auth': '/auth.html',
+    '/download': '/downloads/index.html',
+    '/downloads': '/downloads/index.html',
+  };
+  let decodedPathname;
+  try {
+    decodedPathname = decodeURIComponent(url.pathname);
+  } catch (_) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    return res.end('Bad Request');
+  }
+  const requested = decodedPathname === '/'
     ? '/index.html'
-    : (ALIASES[url.pathname] || decodeURIComponent(url.pathname));
+    : (ALIASES[decodedPathname] || decodedPathname);
   let filePath = path.normalize(path.join(PUBLIC_ROOT, requested));
-  if (!filePath.startsWith(PUBLIC_ROOT)) {
+  if (filePath !== PUBLIC_ROOT && !filePath.startsWith(PUBLIC_ROOT + path.sep)) {
     res.writeHead(403); return res.end('Forbidden');
+  }
+  const relSegments = path.relative(PUBLIC_ROOT, filePath).split(path.sep).filter(Boolean);
+  if (relSegments.some((seg) => seg.startsWith('.') && seg !== '.well-known')) {
+    res.writeHead(404); return res.end('Not found');
   }
   if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
     filePath = path.join(filePath, 'index.html');
   }
   fs.readFile(filePath, (error, data) => {
     if (error) { res.writeHead(404); return res.end('Not found'); }
-    const ext = path.extname(filePath);
-    const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
-    res.writeHead(200, { 'content-type': types[ext] || 'application/octet-stream' });
-    res.end(data);
+    const ext = path.extname(filePath).toLowerCase();
+    const types = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'text/javascript; charset=utf-8',
+      '.mjs': 'text/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.json': 'application/json; charset=utf-8',
+      '.webmanifest': 'application/manifest+json; charset=utf-8',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.ico': 'image/x-icon',
+      '.txt': 'text/plain; charset=utf-8',
+      '.xml': 'application/xml; charset=utf-8',
+      '.woff': 'font/woff',
+      '.woff2': 'font/woff2',
+    };
+    const headers = {
+      'content-type': types[ext] || 'application/octet-stream',
+      'permissions-policy': 'autoplay=*',
+    };
+    if (decodedPathname === '/sw.js') {
+      headers['cache-control'] = 'no-cache, no-store, must-revalidate';
+      headers['service-worker-allowed'] = '/';
+    }
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : data);
   });
 }
 
+/** Parse a positive integer within [1, max], returning fallback on invalid/empty input. */
+function parsePositiveInt(raw, fallback, max = Number.MAX_SAFE_INTEGER) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const parsed = Number.parseInt(String(raw), 10);
+  return Number.isInteger(parsed) && parsed > 0 && parsed <= max ? parsed : fallback;
+}
+
+/** Return a shallow header map with RFC 7230 hop-by-hop headers removed. */
+function stripHopByHopHeaders(headers) {
+  const cleaned = {};
+  if (!headers || typeof headers !== 'object') return cleaned;
+  const connectionTokens = new Set();
+  if (typeof headers.connection === 'string') {
+    for (const token of headers.connection.split(',')) {
+      const normalized = token.trim().toLowerCase();
+      if (normalized) connectionTokens.add(normalized);
+    }
+  }
+  for (const [key, value] of Object.entries(headers)) {
+    if (value === undefined) continue;
+    const lower = key.toLowerCase();
+    if (HOP_BY_HOP_HEADERS.has(lower) || connectionTokens.has(lower)) continue;
+    cleaned[key] = value;
+  }
+  return cleaned;
+}
+
+/** Resolve the upstream API v2 backend target from YTDLP_API_URL or YTDLP_API_HOST/PORT. */
+function resolveApiV2Target() {
+  const rawUrl = (process.env.YTDLP_API_URL || '').trim();
+  const rawHost = (process.env.YTDLP_API_HOST || '').trim();
+  const urlCandidate = rawUrl || (/^https?:\/\//i.test(rawHost) ? rawHost : '');
+  if (urlCandidate) {
+    const parsed = new URL(urlCandidate);
+    const isHttps = parsed.protocol === 'https:';
+    const defaultPort = isHttps ? 443 : 80;
+    const port = parsePositiveInt(parsed.port, defaultPort, 65535);
+    const basePath = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '';
+    return {
+      protocol: isHttps ? 'https:' : 'http:',
+      hostname: parsed.hostname || '127.0.0.1',
+      port,
+      basePath,
+      isDefaultPort: port === defaultPort,
+    };
+  }
+
+  let hostname = rawHost || '127.0.0.1';
+  let port = parsePositiveInt(process.env.YTDLP_API_PORT, 8000, 65535);
+  if (hostname.startsWith('[') && hostname.endsWith(']')) {
+    hostname = hostname.slice(1, -1);
+  } else {
+    const hostPortMatch = hostname.match(/^([^:]+):(\d+)$/);
+    if (hostPortMatch) {
+      hostname = hostPortMatch[1];
+      if (!process.env.YTDLP_API_PORT) {
+        port = parsePositiveInt(hostPortMatch[2], port, 65535);
+      }
+    }
+  }
+  return {
+    protocol: 'http:',
+    hostname,
+    port,
+    basePath: '',
+    isDefaultPort: port === 80,
+  };
+}
+
+/** Proxy /api-v2/* requests (including Range, HEAD, 206, and 307 redirects) to the Python backend. */
 function proxyApiV2(req, res, url) {
-  const targetHost = process.env.YTDLP_API_HOST || '127.0.0.1';
-  const targetPort = Number(process.env.YTDLP_API_PORT || 8000);
-  const targetPath = url.pathname.replace(/^\/api-v2/, '/api') + url.search;
+  let target;
+  try {
+    target = resolveApiV2Target();
+  } catch (err) {
+    return sendJson(
+      res,
+      502,
+      { error: 'Invalid yt-dlp backend configuration', details: err.message },
+      { 'cache-control': 'no-store' }
+    );
+  }
+
+  const targetPath = `${target.basePath}${url.pathname}${url.search}`;
+  const formattedHost = target.hostname.includes(':') ? `[${target.hostname}]` : target.hostname;
+  const hostHeader = target.isDefaultPort ? formattedHost : `${formattedHost}:${target.port}`;
+  const forwardHeaders = stripHopByHopHeaders(req.headers);
+  forwardHeaders.host = hostHeader;
+  if (!forwardHeaders['x-forwarded-host'] && req.headers.host) {
+    forwardHeaders['x-forwarded-host'] = req.headers.host;
+  }
+  if (!forwardHeaders['x-forwarded-proto']) {
+    forwardHeaders['x-forwarded-proto'] = req.socket && req.socket.encrypted ? 'https' : 'http';
+  }
+  if (req.socket && req.socket.remoteAddress) {
+    const existing = forwardHeaders['x-forwarded-for'];
+    forwardHeaders['x-forwarded-for'] = existing
+      ? `${existing}, ${req.socket.remoteAddress}`
+      : req.socket.remoteAddress;
+  }
+
+  const isHttps = target.protocol === 'https:';
+  const transport = isHttps ? https : http;
+  const timeoutMs = parsePositiveInt(process.env.YTDLP_PROXY_TIMEOUT_MS, DEFAULT_YTDLP_PROXY_TIMEOUT_MS);
   const options = {
-    hostname: targetHost,
-    port: targetPort,
+    hostname: target.hostname,
+    port: target.port,
     path: targetPath,
     method: req.method,
-    headers: { ...req.headers, host: `${targetHost}:${targetPort}` },
+    headers: forwardHeaders,
+    agent: isHttps ? proxyHttpsAgent : proxyHttpAgent,
   };
-  const proxyReq = http.request(options, (proxyRes) => {
-    if (!res.headersSent) {
-      res.writeHead(proxyRes.statusCode, proxyRes.headers);
-    }
-    proxyRes.pipe(res);
-  });
-  req.on('close', () => {
-    if (!res.writableEnded) proxyReq.destroy();
-  });
-  proxyReq.on('error', (err) => {
-    if (res.headersSent) {
-      res.destroy();
+
+  let proxyResRef = null;
+  let clientClosed = false;
+  let timedOut = false;
+
+  const abortUpstream = (err) => {
+    clientClosed = true;
+    req.unpipe(proxyReq);
+    if (proxyResRef && !proxyResRef.destroyed) proxyResRef.destroy(err);
+    if (!proxyReq.destroyed) proxyReq.destroy(err);
+  };
+
+  const proxyReq = transport.request(options, (proxyRes) => {
+    proxyResRef = proxyRes;
+    if (clientClosed || res.destroyed || res.writableEnded) {
+      proxyRes.destroy();
       return;
     }
-    sendJson(res, 502, { error: 'Failed to connect to yt-dlp backend', details: err.message });
+    const responseHeaders = stripHopByHopHeaders(proxyRes.headers);
+    if (!res.headersSent) {
+      res.writeHead(proxyRes.statusCode || 502, responseHeaders);
+    }
+    proxyRes.on('error', (err) => {
+      if (!res.destroyed) res.destroy(err);
+    });
+    proxyRes.pipe(res);
   });
-  req.pipe(proxyReq);
+
+  proxyReq.setTimeout(timeoutMs, () => {
+    timedOut = true;
+    const timeoutErr = new Error(`yt-dlp backend timed out after ${timeoutMs}ms`);
+    timeoutErr.code = 'ETIMEDOUT';
+    proxyReq.destroy(timeoutErr);
+  });
+
+  // Track response close (not req 'close', which fires immediately after bodyless GETs on Node 18+/22).
+  res.on('close', () => {
+    if (!res.writableEnded) abortUpstream();
+  });
+  res.on('error', () => abortUpstream());
+  req.on('error', (err) => abortUpstream(err));
+
+  proxyReq.on('error', (err) => {
+    if (proxyResRef && !proxyResRef.destroyed) proxyResRef.destroy(err);
+    if (clientClosed || res.destroyed || res.writableEnded) return;
+    if (res.headersSent) {
+      res.destroy(err);
+      return;
+    }
+    const status = timedOut || err.code === 'ETIMEDOUT' ? 504 : 502;
+    const errorMsg = status === 504
+      ? 'yt-dlp backend timed out'
+      : 'Failed to connect to yt-dlp backend';
+    sendJson(res, status, { error: errorMsg, details: err.message }, { 'cache-control': 'no-store' });
+  });
+
+  const hasBody = Boolean(req.headers['transfer-encoding']) || Number(req.headers['content-length'] || 0) > 0;
+  if (!hasBody && (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || req.method === 'DELETE')) {
+    req.resume();
+    proxyReq.end();
+  } else {
+    req.pipe(proxyReq);
+  }
+}
+
+/** Dispatch incoming local HTTP requests across /api-v2, /api/*, and static assets. */
+async function handleHttpRequest(req, res) {
+  try {
+    const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
+    let url;
+    try {
+      url = new URL(req.url || '/', `http://${host}`);
+    } catch (_) {
+      return sendJson(res, 400, { error: 'Invalid request URL' });
+    }
+    if (url.pathname.startsWith('/api-v2') && (url.pathname.length === 7 || url.pathname[7] === '/')) {
+      return proxyApiV2(req, res, url);
+    }
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    return serveStatic(req, res, url);
+  } catch (error) {
+    const status = error && error.status === 413 ? 413 : 500;
+    return sendJson(res, status, { error: error.message });
+  }
+}
+
+function createAppServer() {
+  return http.createServer(handleHttpRequest);
 }
 
 if (require.main === module) {
-  http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host}`);
-    try {
-      if (url.pathname.startsWith('/api-v2')) return proxyApiV2(req, res, url);
-      if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
-      return serveStatic(req, res, url);
-    } catch (error) {
-      const status = error && error.status === 413 ? 413 : 500;
-      return sendJson(res, status, { error: error.message });
-    }
-  }).listen(PORT, '0.0.0.0', () => {
+  createAppServer().listen(PORT, '0.0.0.0', () => {
     console.log(`D'Tunes listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-module.exports = async (req, res) => {
+async function serverlessHandler(req, res) {
   try {
     const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
     const protocol = req.headers['x-forwarded-proto'] || 'https';
@@ -400,4 +624,11 @@ module.exports = async (req, res) => {
     const status = error && error.status === 413 ? 413 : 500;
     return sendJson(res, status, { error: error.message });
   }
-};
+}
+
+serverlessHandler.proxyApiV2 = proxyApiV2;
+serverlessHandler.handleHttpRequest = handleHttpRequest;
+serverlessHandler.createAppServer = createAppServer;
+serverlessHandler.resolveApiV2Target = resolveApiV2Target;
+
+module.exports = serverlessHandler;
