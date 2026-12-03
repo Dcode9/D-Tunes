@@ -1,7 +1,10 @@
 {
   "version": 2,
   "rewrites": [
-    { "source": "/about", "destination": "/about/index.html" },
+    {
+      "source": "/about",
+      "destination": "/about/index.html"
+    },
     {
       "source": "/auth",
       "destination": "/auth.html"
@@ -9,6 +12,14 @@
     {
       "source": "/download",
       "destination": "/downloads/index.html"
+    },
+    {
+      "source": "/wrapped",
+      "destination": "/wrapped/index.html"
+    },
+    {
+      "source": "/wrapped/",
+      "destination": "/wrapped/index.html"
     },
     {
       "source": "/api/(.*)",
@@ -32,24 +43,53 @@
     {
       "source": "/sw.js",
       "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
-        { "key": "Service-Worker-Allowed", "value": "/" }
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        }
       ]
     },
     {
       "source": "/api/(.*)",
       "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Access-Control-Allow-Methods", "value": "GET,POST,OPTIONS" },
-        { "key": "Access-Control-Allow-Headers", "value": "Content-Type, Authorization, X-Requested-With" },
-        { "key": "Access-Control-Max-Age", "value": "86400" },
-        { "key": "Cache-Control", "value": "no-store, private" }
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "GET,POST,OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type, Authorization, X-Requested-With"
+        },
+        {
+          "key": "Access-Control-Max-Age",
+          "value": "86400"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store, private"
+        }
       ]
     }
   ],
   "redirects": [
-    { "source": "/landing", "destination": "/about", "permanent": true },
-    { "source": "/landing/", "destination": "/about/", "permanent": true },
+    {
+      "source": "/landing",
+      "destination": "/about",
+      "permanent": true
+    },
+    {
+      "source": "/landing/",
+      "destination": "/about/",
+      "permanent": true
+    },
     {
       "source": "/windows",
       "destination": "https://apps.microsoft.com/detail/9P4W2JHQ03N1",
@@ -63,7 +103,10 @@
     {
       "source": "/:path*",
       "has": [
-        { "type": "host", "value": "tunes.dverse.fun" }
+        {
+          "type": "host",
+          "value": "tunes.dverse.fun"
+        }
       ],
       "destination": "https://tunes.d-verse.in/:path*",
       "permanent": true

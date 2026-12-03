@@ -1491,6 +1491,75 @@
     return data || [];
   }
 
+  async function fetchWrappedData(year = 2026) {
+    if (!client) return null;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return null;
+    const userId = session.user.id;
+    const startIso = `${year}-01-01T00:00:00.000Z`;
+    const endIso = `${year}-12-31T23:59:59.999Z`;
+    const startDay = `${year}-01-01`;
+    const endDay = `${year}-12-31`;
+
+    async function fetchYearHistory() {
+      const all = [];
+      const pageSize = 1000;
+      for (let page = 0; page < 5; page++) {
+        const from = page * pageSize;
+        const to = from + pageSize - 1;
+        const { data, error } = await client
+          .from('dtunes_history')
+          .select('played_at, duration_ms, track_id, dtunes_tracks(*)')
+          .eq('user_id', userId)
+          .gte('played_at', startIso)
+          .lte('played_at', endIso)
+          .order('played_at', { ascending: false })
+          .range(from, to);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        all.push(...data);
+        if (data.length < pageSize) break;
+      }
+      return all;
+    }
+
+    const [historyRes, statsRes, dailyRes, likesRes, playlistsRes, profileRes] = await Promise.allSettled([
+      fetchYearHistory(),
+      client
+        .from('dtunes_listening_stats')
+        .select('play_count, total_duration_ms, last_played_at, track_id, dtunes_tracks(*)')
+        .eq('user_id', userId)
+        .order('play_count', { ascending: false })
+        .limit(500),
+      client
+        .from('dtunes_listening_daily')
+        .select('day, play_count, total_duration_ms')
+        .eq('user_id', userId)
+        .gte('day', startDay)
+        .lte('day', endDay)
+        .order('day', { ascending: true })
+        .limit(370),
+      client
+        .from('dtunes_likes')
+        .select('track_id', { count: 'exact', head: true })
+        .eq('user_id', userId),
+      client
+        .from('dtunes_playlists')
+        .select('id', { count: 'exact', head: true })
+        .eq('user_id', userId),
+      fetchProfile(userId)
+    ]);
+
+    return {
+      history: historyRes.status === 'fulfilled' ? (historyRes.value || []) : [],
+      listeningStats: statsRes.status === 'fulfilled' ? (statsRes.value?.data || []) : [],
+      listeningDaily: dailyRes.status === 'fulfilled' ? (dailyRes.value?.data || []) : [],
+      likesCount: likesRes.status === 'fulfilled' ? (likesRes.value?.count || 0) : 0,
+      playlistsCount: playlistsRes.status === 'fulfilled' ? (playlistsRes.value?.count || 0) : 0,
+      profile: profileRes.status === 'fulfilled' ? profileRes.value : null
+    };
+  }
+
   async function fetchProfile(userId = null) {
     if (!client) return null;
     const session = currentSession || await getSession();
@@ -1612,6 +1681,7 @@
       savePlaybackStateFast,
       fetchListeningStats,
       fetchListeningDaily,
+      fetchWrappedData,
       fetchProfile,
       updateProfile
     }

@@ -982,6 +982,57 @@
                 </div>
             </section>
 
+            <!-- D'Tunes Wrapped 2026 Banner -->
+            <div id="wrapped-2026-banner" class="hidden mx-4 md:mx-8 mb-6 p-4 md:p-5 rounded-3xl bg-gradient-to-r from-indigo-500/20 via-fuchsia-500/15 to-amber-500/15 border border-white/15 mezzotint-surface shadow-2xl relative overflow-hidden">
+                <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="flex items-center gap-3.5 min-w-0">
+                        <div class="w-12 h-12 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center flex-shrink-0 shadow-lg">
+                            <img src="DTunes.svg" alt="D'Tunes Wrapped" class="w-7 h-7 object-contain">
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] uppercase tracking-widest font-extrabold text-white bg-white/15 border border-white/20 px-2.5 py-0.5 rounded-full">Wrapped 2026</span>
+                                <span class="text-xs text-zinc-300 font-medium hidden sm:inline">Your Year in Sound</span>
+                            </div>
+                            <h3 class="text-base md:text-lg font-bold text-white mt-1 truncate">Your 2026 D'Tunes Wrapped is ready</h3>
+                            <p class="text-xs text-zinc-300/90 mt-0.5">See your top songs, top artists, total minutes, and shareable card.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        <a href="/wrapped" class="px-5 py-2.5 rounded-full bg-white text-black text-xs md:text-sm font-extrabold hover:bg-zinc-200 active:scale-95 transition shadow-lg inline-flex items-center gap-1.5">
+                            <span>Open Wrapped</span>
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                        </a>
+                        <button type="button" id="wrapped-2026-dismiss" class="p-2 rounded-full bg-white/8 hover:bg-white/15 text-zinc-300 hover:text-white transition cursor-pointer" aria-label="Dismiss Wrapped banner" title="Dismiss">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <script>
+            (function () {
+                try {
+                    var banner = document.getElementById('wrapped-2026-banner');
+                    if (!banner) return;
+                    var now = new Date();
+                    var params = new URLSearchParams(window.location.search || '');
+                    var forceShow = params.get('wrapped') === '1' || localStorage.getItem('dtunes_force_wrapped') === 'true';
+                    var dismissed = localStorage.getItem('dtunes_wrapped_2026_dismissed') === 'true';
+                    var inSeason = now >= new Date('2026-12-01T00:00:00+05:30') && now < new Date('2027-01-16T00:00:00+05:30');
+                    if ((inSeason && !dismissed) || forceShow) {
+                        banner.classList.remove('hidden');
+                    }
+                    var dismissBtn = document.getElementById('wrapped-2026-dismiss');
+                    if (dismissBtn) {
+                        dismissBtn.addEventListener('click', function () {
+                            banner.classList.add('hidden');
+                            try { localStorage.setItem('dtunes_wrapped_2026_dismissed', 'true'); } catch (_) {}
+                        });
+                    }
+                } catch (_) {}
+            })();
+            </script>
+
             <!-- AI Recommendation Engine Section -->
             <section id="section-ai-hub" class="mb-10">
                 <div id="ai-hub-container"></div>

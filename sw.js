@@ -6,7 +6,7 @@
  * which loads the same origin). Downloaded songs are handled separately by
  * src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.4.15-mobile-smooth-sheet';
+const VERSION = 'dtunes-shell-v1.4.16-wrapped-2026';
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Same-origin shell assets (no query strings; lookups ignore the ?v= cache-buster).
@@ -40,7 +40,11 @@ const SHELL = [
   '/src/js/ai-hub.js',
   '/src/js/ms-store.js',
   '/src/js/main.js',
-  '/src/js/desktop.js'
+  '/src/js/desktop.js',
+  '/wrapped/index.html',
+  '/src/css/wrapped.css',
+  '/src/js/wrappedEngine.js',
+  '/src/js/wrapped.js'
 ];
 
 // CDN libraries the app boots with; cached so a cold offline start still works.
