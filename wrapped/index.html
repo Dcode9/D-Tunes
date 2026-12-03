@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>D'Tunes Wrapped 2026 — Your Year in Sound</title>
-  <meta name="description" content="Unwrap your 2026 on D'Tunes — your top songs, top artists, listening minutes, monthly rhythm, and shareable summary card.">
-  <meta name="theme-color" content="#050505">
+  <meta name="description" content="Unwrap your 2026 on D'Tunes — your top songs, top artists, listening minutes, monthly rhythm, and shareable summary poster.">
+  <meta name="theme-color" content="#050506">
   <link rel="canonical" href="https://tunes.d-verse.in/wrapped">
   <meta property="og:site_name" content="D'Tunes">
   <meta property="og:type" content="website">
@@ -16,34 +16,45 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="../DTunes.svg">
   <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../src/css/wrapped.css?v=1.0.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../src/css/wrapped.css?v=2.0.0">
 </head>
 <body>
-  <div class="wrapped-grain" aria-hidden="true"></div>
+  <!-- True SVG Mezzotint Noise Filter -->
+  <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
+    <filter id="wrapped-noise">
+      <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
+      <feColorMatrix type="saturate" values="0" />
+    </filter>
+  </svg>
 
-  <main class="wrapped-stage">
+  <main class="wrapped-stage" data-theme="intro">
     <button type="button" id="nav-prev" class="side-nav prev hidden" aria-label="Previous slide">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
     </button>
 
-    <section id="story-shell" class="story-shell" aria-label="D'Tunes Wrapped 2026">
-      <div class="story-ambient" aria-hidden="true"></div>
+    <section id="story-shell" class="story-shell" data-theme="intro" aria-label="D'Tunes Wrapped 2026">
+      <!-- Dynamic per-slide kinetic backdrop -->
+      <div id="slide-backdrop" class="slide-backdrop" aria-hidden="true"></div>
+      <div class="mezzotint-grain" aria-hidden="true"></div>
 
       <header class="story-hud">
         <div id="story-progress" class="story-progress hidden" role="progressbar" aria-label="Story progress"></div>
         <div class="story-topbar">
           <a href="/" class="brand-pill">
             <img src="../DTunes.svg" alt="D'Tunes">
-            <span>D'Tunes Wrapped</span>
-            <span id="demo-badge" class="demo-tag hidden">Demo</span>
+            <span class="brand-word">D'Tunes</span>
+            <span class="brand-year">26</span>
+            <span id="demo-badge" class="demo-tag hidden">DEMO</span>
           </a>
           <div class="hud-actions">
             <button type="button" id="btn-pause" class="hud-btn hidden" aria-label="Pause story">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
             </button>
             <a href="/" class="hud-btn" aria-label="Close Wrapped">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </a>
           </div>
         </div>
@@ -52,16 +63,16 @@
       <div id="state-screen" class="story-viewport"></div>
       <div id="story-viewport" class="story-viewport hidden"></div>
 
-      <footer id="tap-hint" class="story-hud hidden" style="padding-top:0;">
+      <footer id="tap-hint" class="story-footer hidden">
         <div class="tap-hint">
-          <span>Tap left / right or hold to pause</span>
-          <span id="tap-hint-counter">1 / 9</span>
+          <span>TAP SIDES TO SKIP • HOLD TO PAUSE</span>
+          <span id="tap-hint-counter" class="mono-counter">01 / 09</span>
         </div>
       </footer>
     </section>
 
     <button type="button" id="nav-next" class="side-nav next hidden" aria-label="Next slide">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
     </button>
   </main>
 
@@ -70,6 +81,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../src/js/dverseClient.js?v=1.7.0"></script>
   <script src="../src/js/wrappedEngine.js?v=1.0.0"></script>
-  <script src="../src/js/wrapped.js?v=1.0.0"></script>
+  <script src="../src/js/wrapped.js?v=2.0.0"></script>
 </body>
 </html>
