@@ -120,3 +120,54 @@ test('Wrapped routes, Home banner, service worker, and D-Tunes-only branding are
   assert.ok(!/jiosaavn|youtube/i.test(wrappedHtml), 'Wrapped HTML must keep third-party providers hidden');
   assert.ok(!/jiosaavn|youtube/i.test(wrappedJs), 'Wrapped JS must keep third-party providers hidden');
 });
+
+const { generateWrappedPersona } = require('../lib/wrappedPersonaService.js');
+
+test('Wrapped LLM persona service returns sanitized custom archetype when AI succeeds', async () => {
+  const res = await generateWrappedPersona(
+    {
+      year: 2026,
+      totalMinutes: 4200,
+      totalPlays: 980,
+      uniqueTracks: 190,
+      uniqueArtists: 45,
+      repeatRatio: 5.1,
+      longestStreakDays: 14,
+      peakMonth: 'November',
+      peakPeriod: 'night',
+      topSongs: [{ title: 'Midnight Reverie', artist: 'Arijit Singh', playCount: 68 }],
+      topArtists: [{ name: 'Arijit Singh', playCount: 140, sharePct: 32 }]
+    },
+    {
+      callAI: async () => ({
+        title: 'Velvet Midnight Architect',
+        badge: 'late-night devotee',
+        tagline: 'You turned 2 AM replays of Arijit Singh into a whole personal cinema.',
+        traits: ['Velvet acoustics', 'Replay loyalist', 'After-hours flow']
+      })
+    }
+  );
+  assert.equal(res.source, 'ai');
+  assert.equal(res.persona.title, 'Velvet Midnight Architect');
+  assert.equal(res.persona.badge, 'LATE-NIGHT DEVOTEE');
+  assert.equal(res.persona.traits.length, 3);
+  assert.equal(res.persona.aiGenerated, true);
+});
+
+test('Wrapped LLM persona service falls back cleanly when AI fails or returns invalid JSON', async () => {
+  const res = await generateWrappedPersona(
+    { year: 2026, totalPlays: 50, peakPeriod: 'night', repeatRatio: 2.0 },
+    { callAI: async () => { throw new Error('timeout'); } }
+  );
+  assert.equal(res.source, 'fallback');
+  assert.equal(res.persona.title, 'Midnight Cruiser');
+  assert.ok(Array.isArray(res.persona.traits) && res.persona.traits.length === 3);
+});
+
+test('Server exposes /api/music/wrapped-persona and wrapped.js prefetches it in background', () => {
+  const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+  assert.ok(serverSrc.includes("'/api/music/wrapped-persona'"));
+  const wrappedJs = fs.readFileSync(path.join(ROOT, 'src/js/wrapped.js'), 'utf8');
+  assert.ok(wrappedJs.includes('prefetchAiPersona'));
+  assert.ok(wrappedJs.includes('/api/music/wrapped-persona'));
+});
