@@ -15,7 +15,9 @@
     slideStartedAt: 0,
     elapsedBeforePause: 0,
     session: null,
-    savedPlaylist: false
+    savedPlaylist: false,
+    personaPromise: null,
+    personaLoading: false
   };
 
   function $(id) {
@@ -766,8 +768,84 @@
     }
   }
 
+  function buildPersonaFingerprint(w) {
+    const topS = (w.topSongs || []).slice(0, 3).map((s) => s.title).join('|');
+    const topA = (w.topArtists || []).slice(0, 3).map((a) => a.name).join('|');
+    return `${w.year}:${w.totalPlays}:${topS}:${topA}`;
+  }
+
+  function applyUpdatedPersonaIfVisible() {
+    const slide = appState.slides[appState.currentIndex];
+    if (!slide) return;
+    if (slide.theme === 'persona' || slide.theme === 'finale') {
+      const viewport = $('story-viewport');
+      if (viewport) {
+        viewport.innerHTML = `<div class="slide-enter">${slide.render()}</div>`;
+        bindSlideButtons();
+      }
+    }
+  }
+
+  function prefetchAiPersona(w) {
+    if (!w || !w.hasData) return;
+    const fp = buildPersonaFingerprint(w);
+    const cacheKey = `dtunes_wrapped_persona_v1:${fp}`;
+    try {
+      const cachedRaw = localStorage.getItem(cacheKey);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && cached.title && cached.tagline) {
+          w.persona = { ...w.persona, ...cached, aiGenerated: true };
+          return;
+        }
+      }
+    } catch (_) {}
+
+    appState.personaLoading = true;
+    const payload = {
+      year: w.year,
+      totalMinutes: w.totalMinutes,
+      totalPlays: w.totalPlays,
+      uniqueTracks: w.uniqueTracks,
+      uniqueArtists: w.uniqueArtists,
+      repeatRatio: w.repeatRatio,
+      longestStreakDays: w.longestStreakDays,
+      peakMonth: w.peakMonth ? w.peakMonth.fullLabel : '',
+      peakPeriod: w.listeningClock?.peakPeriod || 'evening',
+      topSongs: (w.topSongs || []).slice(0, 5).map((s) => ({
+        title: s.title,
+        artist: s.artist,
+        playCount: s.playCount
+      })),
+      topArtists: (w.topArtists || []).slice(0, 5).map((a) => ({
+        name: a.name,
+        playCount: a.playCount,
+        sharePct: a.sharePct
+      }))
+    };
+
+    appState.personaPromise = fetch('/api/music/wrapped-persona', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.persona && data.source === 'ai' && data.persona.title) {
+          w.persona = { ...w.persona, ...data.persona, aiGenerated: true };
+          try { localStorage.setItem(cacheKey, JSON.stringify(data.persona)); } catch (_) {}
+          applyUpdatedPersonaIfVisible();
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        appState.personaLoading = false;
+      });
+  }
+
   function showStory(wrappedData, startSlideIndex = 0) {
     appState.wrapped = wrappedData;
+    prefetchAiPersona(wrappedData);
     appState.slides = buildSlides(wrappedData);
     appState.currentIndex = 0;
     appState.paused = false;

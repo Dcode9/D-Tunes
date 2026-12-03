@@ -6,6 +6,7 @@ const { deduplicateSongs } = require('./lib/deduplication');
 const store = require('./lib/jsonStore');
 const { verifySupabaseJwt, isAuthRequired, normalizeUserId } = require('./lib/apiSecurity');
 const lyricsService = require('./lib/lyricsService');
+const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   recommendationDeps,
   buildAutoplay,
@@ -168,6 +169,12 @@ async function handleApi(req, res, url) {
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = userId;
     return sendJson(res, 200, await buildMixes(body, { accessToken: bearerToken(req) }));
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/music/wrapped-persona') {
+    const body = await parseBodyAllowInvalid(req);
+    const result = await generateWrappedPersona(body || {});
+    return sendJson(res, 200, result);
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/feedback') {
