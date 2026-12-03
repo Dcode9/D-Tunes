@@ -982,6 +982,57 @@
                 </div>
             </section>
 
+            <!-- D'Tunes Wrapped 2026 Banner -->
+            <div id="wrapped-2026-banner" class="hidden mx-4 md:mx-8 mb-6 p-5 md:p-6 rounded-[1.75rem] bg-[#0a0a0e] border border-white/15 mezzotint-surface shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] relative overflow-hidden group">
+                <div class="pointer-events-none absolute -top-12 -left-10 w-56 h-56 rounded-full bg-[#d4ff00]/15 blur-3xl"></div>
+                <div class="pointer-events-none absolute -bottom-16 right-16 w-52 h-52 rounded-full bg-fuchsia-500/15 blur-3xl"></div>
+                <div class="pointer-events-none absolute right-6 -bottom-6 font-black text-[110px] leading-none tracking-tighter text-transparent select-none hidden sm:block" style="-webkit-text-stroke: 1.5px rgba(255,255,255,0.08);">26</div>
+                <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="flex items-center gap-4 min-w-0">
+                        <div class="w-12 h-12 rounded-2xl bg-[#d4ff00] text-black flex items-center justify-center flex-shrink-0 shadow-lg font-black text-base tracking-tighter">26</div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="text-[10px] uppercase tracking-[0.16em] font-extrabold text-[#d4ff00] font-mono">D'Tunes Wrapped // 2026</span>
+                            </div>
+                            <h3 class="text-lg md:text-xl font-extrabold text-white mt-0.5 tracking-tight truncate">Your 2026 in sound is ready.</h3>
+                            <p class="text-xs text-zinc-400 mt-0.5">Top songs, top artists, listening persona, and your shareable poster.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        <a href="/wrapped" class="px-5 py-2.5 rounded-full bg-[#d4ff00] text-black text-xs md:text-sm font-extrabold hover:brightness-110 active:scale-95 transition shadow-lg inline-flex items-center gap-1.5">
+                            <span>Open Wrapped</span>
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                        </a>
+                        <button type="button" id="wrapped-2026-dismiss" class="p-2.5 rounded-full bg-white/8 hover:bg-white/15 text-zinc-400 hover:text-white transition cursor-pointer" aria-label="Dismiss Wrapped banner" title="Dismiss">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <script>
+            (function () {
+                try {
+                    var banner = document.getElementById('wrapped-2026-banner');
+                    if (!banner) return;
+                    var now = new Date();
+                    var params = new URLSearchParams(window.location.search || '');
+                    var forceShow = params.get('wrapped') === '1' || localStorage.getItem('dtunes_force_wrapped') === 'true';
+                    var dismissed = localStorage.getItem('dtunes_wrapped_2026_dismissed') === 'true';
+                    var inSeason = now >= new Date('2026-12-01T00:00:00+05:30') && now < new Date('2027-01-16T00:00:00+05:30');
+                    if ((inSeason && !dismissed) || forceShow) {
+                        banner.classList.remove('hidden');
+                    }
+                    var dismissBtn = document.getElementById('wrapped-2026-dismiss');
+                    if (dismissBtn) {
+                        dismissBtn.addEventListener('click', function () {
+                            banner.classList.add('hidden');
+                            try { localStorage.setItem('dtunes_wrapped_2026_dismissed', 'true'); } catch (_) {}
+                        });
+                    }
+                } catch (_) {}
+            })();
+            </script>
+
             <!-- AI Recommendation Engine Section -->
             <section id="section-ai-hub" class="mb-10">
                 <div id="ai-hub-container"></div>

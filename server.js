@@ -324,7 +324,7 @@ async function handleApi(req, res, url) {
 }
 
 function serveStatic(req, res, url) {
-  const ALIASES = { '/download': '/downloads/index.html', '/downloads': '/downloads/index.html' };
+  const ALIASES = { '/download': '/downloads/index.html', '/downloads': '/downloads/index.html', '/wrapped': '/wrapped/index.html', '/wrapped/': '/wrapped/index.html' };
   const requested = url.pathname === '/'
     ? '/index.html'
     : (ALIASES[url.pathname] || decodeURIComponent(url.pathname));
