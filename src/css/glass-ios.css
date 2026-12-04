@@ -1,12 +1,13 @@
 /* ============================================================
    D'Tunes - iOS Liquid Glass (branch: ios-glass-redesign)
-   Applies only when html[data-os="ios"] is set by the inline
-   detector in index.html. Android + desktop keep the classic UI.
+   Applies when html[data-os="ios"] or html[data-os="android"] is set
+   by the inline detector in index.html. Desktop keeps the classic UI.
    Recipe adapted from ReactBits GlassSurface (on Safari it renders
    its backdrop-filter fallback path): translucent fill, heavy blur
    + saturation, hairline light border, inset specular highlights.
    ============================================================ */
 
+html[data-os="android"][data-ui-mode="mobile"],
 html[data-os="ios"] {
     --ios-glass-fill: rgba(255, 255, 255, 0.09);
     --ios-glass-deep: rgba(22, 22, 28, 0.55);
@@ -21,6 +22,7 @@ html[data-os="ios"] {
 }
 
 /* Ambient colour wash so the glass has light to bend */
+html[data-os="android"][data-ui-mode="mobile"] body,
 html[data-os="ios"] body {
     background:
         radial-gradient(130% 55% at 50% -12%, color-mix(in srgb, var(--accent-color, #22d3ee) 16%, transparent), transparent 62%),
@@ -30,6 +32,7 @@ html[data-os="ios"] body {
 }
 
 /* Every glass panel gets the brighter iOS material */
+html[data-os="android"][data-ui-mode="mobile"] .glass-panel,
 html[data-os="ios"] .glass-panel {
     background: var(--ios-glass-fill);
     backdrop-filter: var(--ios-glass-fx);
@@ -39,10 +42,15 @@ html[data-os="ios"] .glass-panel {
 }
 
 /* Specular top-light shared by the floating chrome */
+html[data-os="android"][data-ui-mode="mobile"] header.glass-panel::after,
 html[data-os="ios"] header.glass-panel::after,
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav::after,
 html[data-os="ios"] #mobile-nav::after,
+html[data-os="android"][data-ui-mode="mobile"] #player-card::after,
 html[data-os="ios"] #player-card::after,
+html[data-os="android"][data-ui-mode="mobile"] #info-island::after,
 html[data-os="ios"] #info-island::after,
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::after,
 html[data-os="ios"] #queue-preview-pill::after {
     content: '';
     position: absolute;
@@ -56,6 +64,7 @@ html[data-os="ios"] #queue-preview-pill::after {
 }
 
 /* ---- Header ---- */
+html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
 html[data-os="ios"] header.glass-panel {
     background: var(--ios-glass-deep);
     backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
@@ -65,6 +74,7 @@ html[data-os="ios"] header.glass-panel {
 }
 
 /* Phone: lift the header off the edges into a floating island */
+html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
 html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
     top: calc(8px + env(safe-area-inset-top)) !important;
     left: 12px !important;
@@ -77,6 +87,7 @@ html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
 }
 
 /* ---- Bottom nav -> floating glass pill ---- */
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
 html[data-os="ios"] #mobile-nav {
     background: var(--ios-glass-deep);
     backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
@@ -85,6 +96,7 @@ html[data-os="ios"] #mobile-nav {
     box-shadow: var(--ios-glass-hi), var(--ios-glass-drop);
 }
 
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
 html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
     left: 14px !important;
     right: 14px !important;
@@ -94,22 +106,27 @@ html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
     background: var(--ios-glass-deep) !important;
 }
 
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav {
     transform: translateY(calc(100% + 20px)) !important;
 }
 
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button,
 html[data-os="ios"] #mobile-nav button {
     transition: transform 0.14s ease, color 0.2s ease;
 }
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:active,
 html[data-os="ios"] #mobile-nav button:active {
     transform: scale(0.9);
 }
 
 /* ---- Compact player ---- */
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer,
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
     bottom: calc(88px + env(safe-area-inset-bottom)) !important;
 }
 
+html[data-os="android"][data-ui-mode="mobile"] #player-card,
 html[data-os="ios"] #player-card {
     position: relative;
     border-radius: 26px;
@@ -120,6 +137,7 @@ html[data-os="ios"] #player-card {
     box-shadow: var(--ios-glass-hi), 0 20px 44px rgba(0, 0, 0, 0.5);
 }
 
+html[data-os="android"][data-ui-mode="mobile"] #info-island,
 html[data-os="ios"] #info-island {
     position: relative;
     border-radius: 22px;
@@ -130,6 +148,7 @@ html[data-os="ios"] #info-island {
     box-shadow: var(--ios-glass-hi), var(--ios-glass-drop);
 }
 
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill,
 html[data-os="ios"] #queue-preview-pill {
     position: relative;
     background: rgba(255, 255, 255, 0.10);
@@ -140,35 +159,43 @@ html[data-os="ios"] #queue-preview-pill {
 }
 
 /* Play button keeps its white disc, gains a glassy lift */
+html[data-os="android"][data-ui-mode="mobile"] #btn-play,
 html[data-os="ios"] #btn-play {
     box-shadow: 0 10px 28px rgba(255, 255, 255, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 /* ---- Fullscreen mobile player ---- */
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer {
     background: radial-gradient(circle at 50% 8%, color-mix(in srgb, var(--accent-color, #7cc0ff) 26%, #14141c), #06060a 72%) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
 }
 
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 24px !important;
 }
 
 /* Segmented tabs (Playing / Queue / History / Lyrics) */
+html[data-os="android"][data-ui-mode="mobile"] .mobile-player-tabs,
 html[data-os="ios"] .mobile-player-tabs {
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.16) !important;
     backdrop-filter: blur(16px) saturate(1.6);
     -webkit-backdrop-filter: blur(16px) saturate(1.6);
 }
+html[data-os="android"][data-ui-mode="mobile"] .mobile-tab-btn.active,
 html[data-os="ios"] .mobile-tab-btn.active {
     box-shadow: 0 2px 12px color-mix(in srgb, var(--accent-color) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 /* Round glass buttons in the expanded player header */
+html[data-os="android"][data-ui-mode="mobile"] .mobile-player-header > button,
 html[data-os="ios"] .mobile-player-header > button {
     background: rgba(255, 255, 255, 0.10);
     border: 1px solid rgba(255, 255, 255, 0.18);
@@ -177,7 +204,9 @@ html[data-os="ios"] .mobile-player-header > button {
 }
 
 /* ---- Menus & modals ---- */
+html[data-os="android"][data-ui-mode="mobile"] #profile-dropdown,
 html[data-os="ios"] #profile-dropdown,
+html[data-os="android"][data-ui-mode="mobile"] #context-menu,
 html[data-os="ios"] #context-menu {
     background: rgba(24, 24, 30, 0.62);
     backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
@@ -187,10 +216,15 @@ html[data-os="ios"] #context-menu {
     box-shadow: var(--ios-glass-hi), 0 18px 44px rgba(0, 0, 0, 0.52);
 }
 
+html[data-os="android"][data-ui-mode="mobile"] #profile-modal .glass-panel,
 html[data-os="ios"] #profile-modal .glass-panel,
+html[data-os="android"][data-ui-mode="mobile"] #playlist-modal .glass-panel,
 html[data-os="ios"] #playlist-modal .glass-panel,
+html[data-os="android"][data-ui-mode="mobile"] #playlist-selector-modal .glass-panel,
 html[data-os="ios"] #playlist-selector-modal .glass-panel,
+html[data-os="android"][data-ui-mode="mobile"] #equalizer-modal .glass-panel,
 html[data-os="ios"] #equalizer-modal .glass-panel,
+html[data-os="android"][data-ui-mode="mobile"] #spotify-modal .glass-panel,
 html[data-os="ios"] #spotify-modal .glass-panel {
     background: rgba(24, 24, 30, 0.60);
     backdrop-filter: blur(28px) saturate(1.8) brightness(1.2);
@@ -201,6 +235,7 @@ html[data-os="ios"] #spotify-modal .glass-panel {
 }
 
 /* ---- Search (mobile shell + dropdown) ---- */
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open #search-shell,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
     background: rgba(22, 22, 28, 0.60);
     backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
@@ -209,6 +244,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell
     box-shadow: var(--ios-glass-hi);
 }
 
+html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg,
 html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
     background: rgba(16, 16, 22, 0.72);
     backdrop-filter: blur(26px) saturate(1.8) brightness(1.2);
@@ -217,6 +253,7 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
     border-radius: 1.5rem;
 }
 
+html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-results-content,
 html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
     background: rgba(16, 16, 22, 0.78);
     backdrop-filter: blur(26px) saturate(1.8) brightness(1.15);
@@ -227,12 +264,19 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-cont
 
 /* Respect reduced transparency */
 @media (prefers-reduced-transparency: reduce) {
+    html[data-os="android"][data-ui-mode="mobile"] .glass-panel,
     html[data-os="ios"] .glass-panel,
+    html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
     html[data-os="ios"] header.glass-panel,
+    html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
     html[data-os="ios"] #mobile-nav,
+    html[data-os="android"][data-ui-mode="mobile"] #player-card,
     html[data-os="ios"] #player-card,
+    html[data-os="android"][data-ui-mode="mobile"] #info-island,
     html[data-os="ios"] #info-island,
+    html[data-os="android"][data-ui-mode="mobile"] #profile-dropdown,
     html[data-os="ios"] #profile-dropdown,
+    html[data-os="android"][data-ui-mode="mobile"] #context-menu,
     html[data-os="ios"] #context-menu {
         background: rgba(16, 16, 22, 0.97);
         backdrop-filter: none;
@@ -241,9 +285,11 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-cont
 }
 
 /* Ensure iOS expanded mobile player keeps clean transparent controls & rounded-square art */
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card,
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
     display: none !important;
 }
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card {
     background: transparent !important;
     border: none !important;
@@ -252,13 +298,19 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card 
     -webkit-backdrop-filter: none !important;
     border-radius: 0 !important;
 }
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after {
     display: none !important;
 }
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper img,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper img,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 26px !important;
 }

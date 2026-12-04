@@ -106,7 +106,7 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     assert.ok(html.includes('aria-label="Back to Library"'), 'Playlist view must expose a mobile-visible Back button');
     assert.ok(html.includes('aria-label="Go back"'), 'Album view must expose a mobile-visible Back button');
     assert.ok(html.includes('style="--seg-count:3;"'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
-    assert.ok(sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
+    assert.ok(sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
 });
 
 test('Mobile Motion & Search Cleanup: sliding dock pill, FLIP player morph & clean search header', () => {
@@ -140,4 +140,17 @@ test('Mobile Quick Search, Mezzotint Album View & Playlist Creator Redesign', ()
     assert.ok(html.includes('class="album-hero-card'), 'Album detail view must use Mezzotint album-hero-card');
     assert.ok(ui.includes("document.getElementById('album-hero-ambient')"), 'openAlbum must sync ambient album backdrop');
     assert.ok(html.includes('mezzotint-modal-card') && html.includes('id="playlist-modal"'), 'Playlist creator modal must use Mezzotint modal card');
+});
+
+test('Android mobile browsers receive the liquid glass mobile redesign', () => {
+    const html = read('index.html');
+    const glass = read('src/css/glass-ios.css');
+    const sw = read('sw.js');
+
+    assert.ok(html.includes("var isAndroid = /Android/i.test(ua);"), 'index.html must detect Android user agents');
+    assert.ok(html.includes("document.documentElement.setAttribute('data-os', 'android')"), 'index.html must set data-os=android for Android browsers');
+    assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] header.glass-panel'), 'glass-ios.css must style floating header for Android mobile browsers');
+    assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #mobile-nav'), 'glass-ios.css must style floating bottom dock for Android mobile browsers');
+    assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #player-card'), 'glass-ios.css must style floating mini-player card for Android mobile browsers');
+    assert.ok(sw.includes("'/src/css/glass-ios.css'"), 'sw.js must precache glass-ios.css');
 });

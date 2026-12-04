@@ -159,12 +159,14 @@
         try {
           var ua = navigator.userAgent || '';
           var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+          var isAndroid = /Android/i.test(ua);
           var preview = /[?&#]ios-glass/.test((location.search || '') + (location.hash || ''));
           if (isIOS || preview) document.documentElement.setAttribute('data-os', 'ios');
+          else if (isAndroid) document.documentElement.setAttribute('data-os', 'android');
         } catch (_) {}
       })();
     </script>
-    <link rel="stylesheet" href="src/css/glass-ios.css?v=1.0.2">
+    <link rel="stylesheet" href="src/css/glass-ios.css?v=1.0.3">
 
 </head>
 <body>

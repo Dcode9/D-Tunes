@@ -6,7 +6,7 @@
  * which loads the same origin). Downloaded songs are handled separately by
  * src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.4.16-wrapped-2026';
+const VERSION = 'dtunes-shell-v1.4.17-android-browser-redesign';
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Same-origin shell assets (no query strings; lookups ignore the ?v= cache-buster).
@@ -20,6 +20,7 @@ const SHELL = [
   '/assets/favicon.png',
   '/assets/apple-touch-icon.png',
   '/src/css/styles.css',
+  '/src/css/glass-ios.css',
   '/src/js/preload.js',
   '/src/js/dverseClient.js',
   '/src/js/ai.js',
