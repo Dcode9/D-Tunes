@@ -17,7 +17,7 @@
       -webkit-tap-highlight-color: transparent;
     }
     body {
-      background-color: #000;
+      background-color: #000000;
       color: #f4f4f5;
       font-family: 'J', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       min-height: 100vh;
@@ -30,17 +30,17 @@
       -webkit-font-smoothing: antialiased;
     }
     .card {
-      background: rgba(24, 24, 30, 0.6);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 1.25rem;
-      padding: 2.5rem 2rem;
-      max-width: 420px;
+      background: rgba(18, 18, 22, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 1.5rem;
+      padding: 2.25rem 1.75rem;
+      max-width: 400px;
       width: 100%;
       text-align: center;
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      animation: fadeIn 0.4s cubic-bezier(0.2, 0, 0, 1);
+      box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.85);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      animation: fadeIn 0.35s cubic-bezier(0.2, 0, 0, 1);
     }
     @keyframes fadeIn {
       from { opacity: 0; transform: scale(0.96) translateY(8px); }
@@ -48,9 +48,9 @@
     }
     .icon-wrapper {
       position: relative;
-      width: 72px;
-      height: 72px;
-      margin: 0 auto 1.5rem;
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 1.4rem;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -59,33 +59,33 @@
       position: absolute;
       inset: -6px;
       border-radius: 50%;
-      border: 2px solid rgba(120, 180, 255, 0.32);
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
       animation: pulse 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
     }
     @keyframes pulse {
-      0%, 100% { transform: scale(1); opacity: 0.8; }
-      50% { transform: scale(1.15); opacity: 0.2; }
+      0%, 100% { transform: scale(1); opacity: 0.75; }
+      50% { transform: scale(1.14); opacity: 0.18; }
     }
     .icon-circle {
       width: 100%;
       height: 100%;
       border-radius: 50%;
-      background: rgba(120, 180, 255, 0.12);
-      border: 1px solid rgba(120, 180, 255, 0.32);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #7cc0ff;
-      font-size: 32px;
+      color: #ffffff;
+      font-size: 28px;
     }
     .error .pulse-ring { display: none; }
     .error .icon-circle {
       color: #fca5a5;
-      background: rgba(248, 113, 113, 0.1);
+      background: rgba(248, 113, 113, 0.12);
       border-color: rgba(248, 113, 113, 0.35);
     }
     h1 {
-      font-size: 1.3rem;
+      font-size: 1.25rem;
       font-weight: 700;
       margin-bottom: 0.5rem;
       color: #ffffff;
@@ -93,31 +93,46 @@
     }
     p {
       color: #a1a1aa;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
       line-height: 1.5;
-      margin-bottom: 1.75rem;
+      margin-bottom: 1.5rem;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
     }
     .btn {
-      display: block;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
       width: 100%;
-      padding: 0.9rem 1.5rem;
-      background: #fff;
-      color: #000;
+      padding: 0.88rem 1.4rem;
+      background: #ffffff;
+      color: #000000;
       font-weight: 700;
-      font-size: 1rem;
+      font-size: 0.95rem;
       border-radius: 9999px;
       text-decoration: none;
-      transition: filter 0.15s ease;
+      transition: transform 0.15s ease, opacity 0.15s ease;
       cursor: pointer;
       border: none;
     }
-    .btn:hover { filter: brightness(1.08); }
-    .btn:active { filter: brightness(0.95); }
+    .btn:hover { opacity: 0.92; }
+    .btn:active { transform: scale(0.98); }
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: #e4e4e7;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-weight: 600;
+    }
     .btn[hidden] { display: none; }
     .hint {
-      margin-top: 1.25rem;
+      margin-top: 1.15rem;
       font-size: 0.78rem;
       color: #71717a;
+      line-height: 1.4;
     }
   </style>
 </head>
@@ -125,12 +140,15 @@
   <main class="card" id="card">
     <div class="icon-wrapper">
       <div class="pulse-ring"></div>
-      <div class="icon-circle" id="icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></div>
+      <div class="icon-circle" id="icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></div>
     </div>
-    <h1 id="title">Signed in</h1>
-    <p id="desc">Returning you to the D'Tunes app…</p>
-    <a id="open-app-btn" class="btn" href="#">Open D'Tunes</a>
-    <div class="hint" id="hint">If the app didn't open, tap the button above.</div>
+    <h1 id="title">Signing you in…</h1>
+    <p id="desc">Checking your D'Verse session…</p>
+    <div class="actions">
+      <a id="open-app-btn" class="btn" href="#" hidden>Open D'Tunes</a>
+      <a id="continue-web-btn" class="btn btn-secondary" href="/" hidden>Continue on Web</a>
+    </div>
+    <div class="hint" id="hint">Your D'Verse account syncs across web and Android.</div>
   </main>
 
   <script>
@@ -138,8 +156,19 @@
       var PACKAGE = 'com.dcode9.dtunes';
       var SUPABASE_URL = window.DVERSE_SUPABASE_URL || 'https://gmwieijbrrztukqpfwkg.supabase.co';
       var SUPABASE_ANON_KEY = window.DVERSE_SUPABASE_ANON_KEY || 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE';
+      var DVERSE_TOKENS_COOKIE = 'dverse_auth_tokens';
 
-      var AUTH_START_URL = window.location.origin + '/auth.html?start=1';
+      var searchParams = new URLSearchParams(window.location.search);
+      var hash = window.location.hash ? window.location.hash.replace(/^#\/?/, '') : '';
+      var hashParams = new URLSearchParams(hash.charAt(0) === '?' ? hash.slice(1) : hash);
+
+      var desktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+      var switchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
+      var isAndroid = /Android/i.test(navigator.userAgent || '');
+
+      var AUTH_START_URL = window.location.origin + '/auth.html?start=1'
+        + (desktopAuth ? '&desktop_auth=1' : '')
+        + (switchAccount ? '&switch_account=1' : '');
 
       function base64UrlDecode(value) {
         try {
@@ -164,26 +193,62 @@
         }
       }
 
-      var searchParams = new URLSearchParams(window.location.search);
-      var hash = window.location.hash ? window.location.hash.replace(/^#\/?/, '') : '';
-      var hashParams = new URLSearchParams(hash.charAt(0) === '?' ? hash.slice(1) : hash);
+      function getCookie(name) {
+        try {
+          var match = document.cookie.match(new RegExp('(?:^|;\\s*)' + encodeURIComponent(name) + '=([^;]*)'));
+          return match ? decodeURIComponent(match[1]) : null;
+        } catch (_) {
+          return null;
+        }
+      }
 
-      // App flows (Android / desktop) opt into the deep-link hand-off explicitly.
-      // Plain web sign-ins stay on the web player.
-      var desktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+      function setCrossSubdomainCookie(payload) {
+        try {
+          var serialized = JSON.stringify({
+            access_token: payload.access_token || '',
+            refresh_token: payload.refresh_token,
+            expires_at: payload.expires_at || null,
+            user_id: payload.user_id || null,
+            email: payload.email || null
+          });
+          if (serialized.length > 3500) return;
+          var isSecure = window.location.protocol === 'https:';
+          var domainAttr = window.location.hostname.endsWith('d-verse.in') ? '; domain=.d-verse.in' : '';
+          document.cookie = DVERSE_TOKENS_COOKIE + '=' + encodeURIComponent(serialized)
+            + '; max-age=31536000; path=/' + domainAttr + '; SameSite=Lax' + (isSecure ? '; Secure' : '');
+        } catch (_) {}
+      }
+
+      function readStoredBrowserTokens() {
+        try {
+          var rawCookie = getCookie(DVERSE_TOKENS_COOKIE);
+          if (rawCookie) {
+            var parsedCookie = JSON.parse(rawCookie);
+            if (parsedCookie && parsedCookie.refresh_token) return parsedCookie;
+          }
+        } catch (_) {}
+        try {
+          var rawLs = localStorage.getItem('dverse_session_cache') || localStorage.getItem(DVERSE_TOKENS_COOKIE);
+          if (rawLs) {
+            var parsedLs = JSON.parse(rawLs);
+            if (parsedLs && parsedLs.refresh_token) return parsedLs;
+          }
+        } catch (_) {}
+        return null;
+      }
 
       var allParams = new URLSearchParams();
       searchParams.forEach(function (val, key) { allParams.set(key, val); });
       hashParams.forEach(function (val, key) { allParams.set(key, val); });
       allParams.delete('desktop_auth');
+      allParams.delete('switch_account');
 
       var card = document.getElementById('card');
       var btn = document.getElementById('open-app-btn');
+      var webBtn = document.getElementById('continue-web-btn');
       var hintEl = document.getElementById('hint');
 
       function cleanBrowserUrl() {
-        // Tokens must not linger in the address bar or browser history. Only run after
-        // the values above have been captured so nothing needed for the exchange is lost.
         try { window.history.replaceState(null, document.title, window.location.pathname); } catch (_) {}
       }
 
@@ -192,22 +257,20 @@
         document.getElementById('icon').textContent = '!';
         document.getElementById('title').textContent = "Sign-in didn't finish";
         document.getElementById('desc').textContent = message;
-        hintEl.textContent = 'Go back to D\'Tunes and tap "Sign In with Google" again.';
+        hintEl.textContent = "Go back to D'Tunes and tap Continue with Google again.";
         btn.hidden = true;
+        webBtn.hidden = true;
         cleanBrowserUrl();
       }
 
       function showRetry(message) {
         showError(message);
         btn.hidden = false;
-        btn.textContent = 'Try again';
-        btn.href = AUTH_START_URL + (desktopAuth ? '&desktop_auth=1' : '');
-        hintEl.textContent = 'Tap "Try again" to reopen the Google account picker.';
+        btn.textContent = 'Try again with Google';
+        btn.href = AUTH_START_URL;
+        hintEl.textContent = 'Tap above to reopen the Google account picker.';
       }
 
-      // The Supabase SDK is loaded with `defer`, so it is undefined while this inline
-      // script runs. Anything that needs it must wait for DOMContentLoaded (deferred
-      // scripts execute before that event).
       function whenSupabaseReady(callback) {
         if (window.supabase && typeof window.supabase.createClient === 'function') {
           callback();
@@ -220,74 +283,39 @@
         }
       }
 
-      function startGoogleSignIn() {
-        function begin() {
-          if (!window.supabase || typeof window.supabase.createClient !== 'function') {
-            showRetry('The sign-in service could not be loaded. Check your connection and try again.');
-            return;
+      function createSupabaseClient() {
+        return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: {
+            flowType: 'pkce',
+            detectSessionInUrl: false,
+            persistSession: true,
+            autoRefreshToken: false
           }
-          document.getElementById('title').textContent = 'Choosing your Google account…';
-          document.getElementById('desc').textContent = 'Opening the Google account picker so you can choose which account to use.';
-          hintEl.textContent = 'Use the account picker to switch between Google accounts.';
-          try {
-            var supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-              auth: {
-                flowType: 'pkce',
-                detectSessionInUrl: false,
-                persistSession: true,
-                autoRefreshToken: false
-              }
-            });
-            supabase.auth.signInWithOAuth({
-              provider: 'google',
-              options: {
-                queryParams: { prompt: 'select_account', access_type: 'online' },
-                redirectTo: window.location.origin + '/auth.html' + (desktopAuth ? '?desktop_auth=1' : ''),
-                skipBrowserRedirect: false
-              }
-            }).then(function (result) {
-              if (result && result.error) showRetry(result.error.message || 'Google sign-in could not be started.');
-            }).catch(function (error) {
-              showRetry((error && error.message) || 'Google sign-in could not be started.');
-            });
-          } catch (error) {
-            showRetry((error && error.message) || 'Google sign-in could not be started.');
-          }
-        }
-        if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', begin, { once: true });
-        } else {
-          begin();
-        }
+        });
       }
 
-      var providerError = allParams.get('error_description') || allParams.get('error');
-      if (providerError) {
-        showRetry(providerError.replace(/\+/g, ' '));
-        return;
-      }
-
-      var dverseSession = allParams.get('dverse_session');
-      var decoded = dverseSession ? base64UrlDecode(dverseSession) : null;
-      var code = allParams.get('code');
-      var accessToken = allParams.get('access_token') || (decoded && decoded.access_token) || null;
-      var refreshToken = allParams.get('refresh_token') || (decoded && decoded.refresh_token) || null;
-      var expiresIn = allParams.get('expires_in') || (decoded && decoded.expires_in) || null;
-      var tokenType = allParams.get('token_type') || (decoded && decoded.token_type) || 'bearer';
-      var returnedUserId = (decoded && decoded.user_id) || null;
-      var returnedEmail = (decoded && decoded.email) || null;
-      var hasReturnedAuth = Boolean(code || accessToken || decoded);
-
-      // Normally ?start=1 launches OAuth. If Supabase fell back to the start URL and still
-      // appended a session/code to it, finish that return leg instead of starting over.
-      if (searchParams.get('start') === '1' && !hasReturnedAuth) {
-        startGoogleSignIn();
-        return;
-      }
-
-      if (!hasReturnedAuth) {
-        showRetry('No session was returned from Google. Please sign in again.');
-        return;
+      function buildAppDeepLinks(payload) {
+        // Put tokens in the URL fragment (#) so they are never logged in HTTP/proxy access logs.
+        var handoffParams = new URLSearchParams();
+        handoffParams.set('dverse_session', base64UrlEncode(JSON.stringify(payload)));
+        handoffParams.set('access_token', payload.access_token);
+        handoffParams.set('refresh_token', payload.refresh_token);
+        handoffParams.set('expires_in', String(payload.expires_in));
+        handoffParams.set('token_type', payload.token_type);
+        var frag = handoffParams.toString();
+        var dtunesUrl = 'dtunes://auth#' + frag;
+        var intentUrl = 'intent://auth#' + frag +
+          ';#Intent;scheme=dtunes;package=' + PACKAGE +
+          ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
+        // Standard Chrome Intent URI puts fragment right before #Intent:
+        intentUrl = 'intent://auth#Intent;scheme=dtunes;package=' + PACKAGE +
+          ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
+        // Keep query on intent:// for Android Intent.parseUri compatibility (Intent.parseUri strips
+        // fragment after #Intent), while using # on dtunes:// custom scheme.
+        intentUrl = 'intent://auth?' + frag +
+          '#Intent;scheme=dtunes;package=' + PACKAGE +
+          ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
+        return { dtunesUrl: dtunesUrl, intentUrl: intentUrl, primaryUrl: isAndroid ? intentUrl : dtunesUrl };
       }
 
       function persistSession(payload) {
@@ -303,9 +331,10 @@
           localStorage.setItem('dverse_auth_tokens', serialized);
           sessionStorage.setItem('dverse_session_cache', serialized);
         } catch (_) {}
+        setCrossSubdomainCookie(payload);
       }
 
-      function completeHandoff(session) {
+      function completeHandoff(session, fromExistingBrowserSession) {
         if (!session || !session.access_token || !session.refresh_token) {
           showRetry('Google did not return a complete session. Please try again.');
           return;
@@ -330,21 +359,39 @@
         };
         persistSession(payload);
 
-        // Plain web sign-in: keep the session in this browser and return to the player.
-        // Only app flows (desktop_auth=1, plus older Android builds without the flag)
-        // should hand off through the deep link.
-        if (!desktopAuth && !/Android/i.test(navigator.userAgent)) {
+        var links = buildAppDeepLinks(payload);
+
+        // Plain desktop web sign-in: keep session in browser and return straight to web player.
+        if (!desktopAuth && !isAndroid) {
           document.getElementById('title').textContent = 'Signed in';
           document.getElementById('desc').textContent = "Returning you to D'Tunes…";
           hintEl.textContent = 'Your session is saved in this browser.';
           btn.hidden = true;
+          webBtn.hidden = true;
           cleanBrowserUrl();
-          setTimeout(function () { window.location.replace(window.location.origin + '/'); }, 300);
+          setTimeout(function () { window.location.replace(window.location.origin + '/'); }, 250);
+          return;
+        }
+
+        // Android browser sign-in (user signed in from browser without app launch):
+        // Save browser session AND offer one-tap handoff to the installed Android app!
+        if (!desktopAuth && isAndroid) {
+          document.getElementById('title').textContent = 'Signed in';
+          document.getElementById('desc').textContent = payload.email
+            ? ('Signed in as ' + payload.email + '. Open the D\'Tunes app to sync your sign-in, or continue on web.')
+            : "Signed in. Open the D'Tunes app to sync your sign-in, or continue on web.";
+          btn.hidden = false;
+          btn.href = links.primaryUrl;
+          btn.textContent = "Open in D'Tunes App";
+          webBtn.hidden = false;
+          webBtn.href = window.location.origin + '/';
+          hintEl.textContent = 'Tapping Open in D\'Tunes App sends your sign-in directly to the installed app.';
+          cleanBrowserUrl();
           return;
         }
 
         // Desktop (Electron) listener; harmless no-op elsewhere.
-        if (!/Android/i.test(navigator.userAgent)) {
+        if (!isAndroid) {
           try {
             fetch('http://127.0.0.1:49200/token', {
               method: 'POST',
@@ -359,43 +406,111 @@
           } catch (_) {}
         }
 
-        // Android imports this base64url session without needing the PKCE verifier.
-        // Raw tokens stay too so older app builds and the desktop handoff keep working.
-        var handoffParams = new URLSearchParams();
-        handoffParams.set('dverse_session', base64UrlEncode(JSON.stringify(payload)));
-        handoffParams.set('access_token', payload.access_token);
-        handoffParams.set('refresh_token', payload.refresh_token);
-        handoffParams.set('expires_in', String(payload.expires_in));
-        handoffParams.set('token_type', payload.token_type);
-
-        var qs = handoffParams.toString();
-        var dtunesUrl = 'dtunes://auth?' + qs;
-        var intentUrl = 'intent://auth?' + qs +
-          '#Intent;scheme=dtunes;package=' + PACKAGE +
-          ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
-        var primaryUrl = /Android/i.test(navigator.userAgent) ? intentUrl : dtunesUrl;
-
-        btn.href = primaryUrl;
+        btn.hidden = false;
+        btn.href = links.primaryUrl;
         btn.textContent = "Open D'Tunes";
-        document.getElementById('title').textContent = 'Signed in';
-        document.getElementById('desc').textContent = "Returning you to the D'Tunes app…";
-        hintEl.textContent = 'Signed in with the Google account picker. To switch accounts, sign in again from D\'Tunes. If the app didn\'t open, tap the button above.';
+        webBtn.hidden = true;
+        document.getElementById('title').textContent = fromExistingBrowserSession ? 'Browser session found' : 'Signed in';
+        document.getElementById('desc').textContent = fromExistingBrowserSession
+          ? "Using your existing D'Verse browser sign-in to return to D'Tunes…"
+          : "Returning you to the D'Tunes app…";
+        hintEl.textContent = "If the app didn't open automatically, tap the button above.";
 
         cleanBrowserUrl();
 
         var launched = false;
         function launchApp() {
-          try { window.location.href = primaryUrl; } catch (_) {}
+          try { window.location.href = links.primaryUrl; } catch (_) {}
         }
 
-        // Chrome allows this when it follows the user's tap on the Google account picker.
-        // If it's blocked, the button below provides the user gesture it needs.
         launchApp();
-        setTimeout(function () { if (!launched) launchApp(); }, 600);
+        setTimeout(function () { if (!launched) launchApp(); }, 550);
 
         document.addEventListener('visibilitychange', function () {
           if (document.visibilityState === 'hidden') launched = true;
         });
+      }
+
+      function startGoogleSignIn() {
+        whenSupabaseReady(function () {
+          if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+            showRetry('The sign-in service could not be loaded. Check your connection and try again.');
+            return;
+          }
+
+          var supabase = createSupabaseClient();
+
+          function launchOAuth() {
+            document.getElementById('title').textContent = 'Choosing your Google account…';
+            document.getElementById('desc').textContent = 'Opening the Google account picker so you can choose which account to use.';
+            hintEl.textContent = 'Use the account picker to choose or switch Google accounts.';
+            try {
+              supabase.auth.signInWithOAuth({
+                provider: 'google',
+                options: {
+                  queryParams: { prompt: 'select_account', access_type: 'online' },
+                  redirectTo: window.location.origin + '/auth.html' + (desktopAuth ? '?desktop_auth=1' : ''),
+                  skipBrowserRedirect: false
+                }
+              }).then(function (result) {
+                if (result && result.error) showRetry(result.error.message || 'Google sign-in could not be started.');
+              }).catch(function (error) {
+                showRetry((error && error.message) || 'Google sign-in could not be started.');
+              });
+            } catch (error) {
+              showRetry((error && error.message) || 'Google sign-in could not be started.');
+            }
+          }
+
+          // If this is an app sign-in (and NOT an explicit switch_account), check whether
+          // the browser ALREADY has a valid D'Verse session! If so, hand it straight to the app.
+          if (desktopAuth && !switchAccount) {
+            var stored = readStoredBrowserTokens();
+            if (stored && stored.refresh_token) {
+              document.getElementById('title').textContent = "Reading browser sign-in…";
+              document.getElementById('desc').textContent = "Found your D'Verse session in this browser. Syncing to the app…";
+              supabase.auth.refreshSession({ refresh_token: stored.refresh_token }).then(function (res) {
+                if (res && !res.error && res.data && res.data.session) {
+                  completeHandoff(res.data.session, true);
+                } else {
+                  launchOAuth();
+                }
+              }).catch(function () {
+                launchOAuth();
+              });
+              return;
+            }
+          }
+
+          launchOAuth();
+        });
+      }
+
+      var providerError = allParams.get('error_description') || allParams.get('error');
+      if (providerError) {
+        showRetry(providerError.replace(/\+/g, ' '));
+        return;
+      }
+
+      var dverseSession = allParams.get('dverse_session');
+      var decoded = dverseSession ? base64UrlDecode(dverseSession) : null;
+      var code = allParams.get('code');
+      var accessToken = allParams.get('access_token') || (decoded && decoded.access_token) || null;
+      var refreshToken = allParams.get('refresh_token') || (decoded && decoded.refresh_token) || null;
+      var expiresIn = allParams.get('expires_in') || (decoded && decoded.expires_in) || null;
+      var tokenType = allParams.get('token_type') || (decoded && decoded.token_type) || 'bearer';
+      var returnedUserId = (decoded && decoded.user_id) || null;
+      var returnedEmail = (decoded && decoded.email) || null;
+      var hasReturnedAuth = Boolean(code || accessToken || decoded);
+
+      if (searchParams.get('start') === '1' && !hasReturnedAuth) {
+        startGoogleSignIn();
+        return;
+      }
+
+      if (!hasReturnedAuth) {
+        showRetry('No session was returned from Google. Please sign in again.');
+        return;
       }
 
       if (accessToken && refreshToken) {
@@ -405,13 +520,11 @@
           expires_in: Number(expiresIn) || null,
           token_type: tokenType,
           user: returnedUserId ? { id: returnedUserId, email: returnedEmail } : null
-        });
+        }, false);
         return;
       }
 
       if (code) {
-        // The PKCE code verifier lives in this browser's storage, so Supabase must be
-        // exchanged here. Android cannot exchange it later. Wait for the deferred SDK.
         whenSupabaseReady(function () {
           if (!window.supabase || typeof window.supabase.createClient !== 'function') {
             showRetry('The sign-in service could not be loaded. Check your connection and try again.');
@@ -420,20 +533,13 @@
           document.getElementById('title').textContent = 'Finishing sign-in…';
           document.getElementById('desc').textContent = 'Verifying your Google session…';
           try {
-            var supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-              auth: {
-                flowType: 'pkce',
-                detectSessionInUrl: false,
-                persistSession: true,
-                autoRefreshToken: false
-              }
-            });
+            var supabase = createSupabaseClient();
             supabase.auth.exchangeCodeForSession(code).then(function (result) {
               if (!result || result.error || !result.data || !result.data.session) {
                 showRetry('Google sign-in could not be completed in this browser. Please try again.');
                 return;
               }
-              completeHandoff(result.data.session);
+              completeHandoff(result.data.session, false);
             }).catch(function () {
               showRetry('Google sign-in could not be completed in this browser. Please try again.');
             });

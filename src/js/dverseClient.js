@@ -594,8 +594,16 @@
         resolve(value);
       }
 
+      const allowedBridgeOrigins = new Set([
+        PORTAL_ORIGIN,
+        'https://d-verse.in',
+        'https://www.d-verse.in',
+        'https://dverse.fun',
+        'https://www.dverse.fun'
+      ]);
+
       function onMessage(event) {
-        if (event.origin !== PORTAL_ORIGIN && !event.origin.includes('d-verse.in') && !event.origin.includes('d-verse.in')) return;
+        if (!allowedBridgeOrigins.has(event.origin)) return;
         const data = event.data || {};
         if (data.source !== 'dverse-auth-bridge' || data.requestId !== requestId) return;
         cleanup(data);
@@ -610,7 +618,7 @@
             source: 'dverse-app',
             requestId,
             ...message
-          }, '*');
+          }, PORTAL_ORIGIN);
         } catch (_) {}
       });
       window.addEventListener('message', onMessage);
@@ -970,7 +978,44 @@
     window.location.href = `${window.location.origin}/auth.html?start=1`;
   }
 
+  function disableGoogleAutoSelect() {
+    try {
+      if (typeof window !== 'undefined' && window.google?.accounts?.id?.disableAutoSelect) {
+        window.google.accounts.id.disableAutoSelect();
+      }
+    } catch (_) {}
+  }
+
+  function openInAndroidApp() {
+    if (typeof window === 'undefined') return false;
+    const session = currentSession || readPersistedTokens();
+    if (!session?.access_token || !session?.refresh_token) return false;
+    try {
+      const payload = {
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        expires_at: session.expires_at || null,
+        user_id: session.user?.id || session.user_id || null,
+        email: session.user?.email || session.email || null
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      const encoded = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const qs = new URLSearchParams({
+        dverse_session: encoded,
+        access_token: payload.access_token,
+        refresh_token: payload.refresh_token
+      }).toString();
+      window.location.href = `intent://auth?${qs}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function signOut() {
+    disableGoogleAutoSelect();
     if (!client) return;
     isExplicitSignOut = true;
     clearPersistedTokens();
@@ -1652,6 +1697,7 @@
     onAuthStateChange,
     signInWithGoogle,
     signOut,
+    openInAndroidApp,
     recordSearch,
     listRecentSearches,
     deleteRecentSearch,
