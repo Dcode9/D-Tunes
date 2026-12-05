@@ -6,7 +6,7 @@
  * which loads the same origin). Downloaded songs are handled separately by
  * src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.4.17-android-browser-redesign';
+const VERSION = 'dtunes-shell-v1.5.0-perf-tauri';
 const NETWORK_TIMEOUT_MS = 3000;
 
 // Same-origin shell assets (no query strings; lookups ignore the ?v= cache-buster).
@@ -19,6 +19,9 @@ const SHELL = [
   '/favicon.ico',
   '/assets/favicon.png',
   '/assets/apple-touch-icon.png',
+  '/src/css/tailwind.base.css',
+  '/src/css/tailwind.utilities.css',
+  '/assets/mezzotint-grain.png',
   '/src/css/styles.css',
   '/src/css/glass-ios.css',
   '/src/js/preload.js',

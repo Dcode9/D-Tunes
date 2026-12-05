@@ -1778,7 +1778,7 @@
                 // Blur field = 4 copies of the art at falling sharpness (see "SONG CARD" in styles.css).
                 // The flipped half mirrors the art's last rows below it, so colours match exactly where the art ends.
                 const scImg = (cls) => `<img src="${safeImg}" class="${cls}" alt="" loading="eager" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'">`;
-                const bgLayers = `${scImg('sc-l0')}<div class="sc-comp sc-l1">${scImg('sc-ci')}${scImg('sc-ci sc-flip')}</div><div class="sc-comp sc-l2">${scImg('sc-ci')}${scImg('sc-ci sc-flip')}</div>`;
+                const bgLayers = `<div class="sc-comp sc-l1">${scImg('sc-ci')}${scImg('sc-ci sc-flip')}</div>`;
                 if (offlineBlocked) {
                     const blockedArtist = utils.escapeHtml(item.artist);
                     return `

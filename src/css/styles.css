@@ -716,8 +716,6 @@
             overflow-y: auto;
             -webkit-overflow-scrolling: touch;
             overscroll-behavior-y: contain;
-            contain: layout paint;
-            transform: translateZ(0);
         }
 
         #view-home > section,
@@ -4032,27 +4030,15 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
    The art is mirrored under itself (the flipped half), so the colours meet with
    no seam where the art ends. Everything is static: nothing animates a filter.
    -------------------------------------------------------------------------- */
-.sc-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; contain: strict; transform: translateZ(0); -webkit-backface-visibility: hidden; backface-visibility: hidden; }
-.sc-l0 {
-    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
-    transform: scale(1.35); /* the Mezzotint displacement frays edges; the card clips them */
-    filter: blur(6px) saturate(1.45) brightness(0.7) var(--dtunes-optical-filter);
-}
-.sc-comp { /* art + mirrored art, exactly under the sharp art (same inset, same width) */
-    position: absolute; left: var(--sc-bezel); top: var(--sc-bezel);
-    width: calc(100% - 2 * var(--sc-bezel)); aspect-ratio: 1 / 2;
+.sc-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; background: #0d0d11; }
+.sc-comp { /* art + mirrored art directly under the sharp art, blurred in a single GPU pass */
+    position: absolute; left: -8%; top: -4%;
+    width: 116%; aspect-ratio: 1 / 2;
 }
 .sc-ci { position: absolute; left: 0; width: 100%; height: 50%; object-fit: cover; top: 0; }
 .sc-ci.sc-flip { top: 50%; transform: scaleY(-1); }
-.sc-l2 {
-    filter: blur(3.5px) brightness(0.97);
-    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 48%, transparent 58%);
-    mask-image: linear-gradient(to bottom, #000 0, #000 48%, transparent 58%);
-}
 .sc-l1 {
-    filter: blur(11px) saturate(1.3) brightness(0.84) var(--dtunes-optical-filter);
-    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 56%, transparent 72%);
-    mask-image: linear-gradient(to bottom, #000 0, #000 56%, transparent 72%);
+    filter: blur(12px) saturate(1.35) brightness(0.76);
 }
 .sc-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 52%, rgba(5, 5, 8, 0.45) 100%); }
 
