@@ -871,7 +871,7 @@
                     area.classList.remove('hidden');
                     list.innerHTML = stagedPlaylistSongs.map(song => `
                         <div class="flex items-center gap-3 p-2 bg-white/5 rounded-lg border border-white/5">
-                            <img src="${song.img}" class="w-8 h-8 rounded-md object-cover">
+                            <img src="${song.img}" class="w-8 h-8 rounded-md object-cover" loading="lazy" decoding="async">
                             <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p></div>
                         </div>
                     `).join('');
@@ -1065,7 +1065,7 @@
 
                 listEl.innerHTML = ui.editingPlaylistSongs.map((song, index) => `
                     <div class="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5 gap-2">
-                        <img src="${song.img}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0">
+                        <img src="${song.img}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0" loading="lazy" decoding="async">
                         <div class="flex-1 min-w-0">
                             <p class="text-xs font-bold text-white truncate">${utils.escapeHtml(song.name)}</p>
                             <p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p>
@@ -2153,13 +2153,13 @@
                 let inner = '';
                 if (imgs.length >= 4) {
                     inner = `<div class="grid grid-cols-2 gap-1 w-full h-full p-1.5">
-                        <img src="${imgs[0]}" class="w-full h-full object-cover rounded">
-                        <img src="${imgs[1]}" class="w-full h-full object-cover rounded">
-                        <img src="${imgs[2]}" class="w-full h-full object-cover rounded">
-                        <img src="${imgs[3]}" class="w-full h-full object-cover rounded">
+                        <img src="${imgs[0]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[1]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[2]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[3]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
                     </div>`;
                 } else if (imgs.length > 0) {
-                    inner = `<img src="${imgs[0]}" class="w-full h-full object-cover">`;
+                    inner = `<img src="${imgs[0]}" class="w-full h-full object-cover" loading="lazy" decoding="async">`;
                 } else {
                     inner = `<div class="w-full h-full flex items-center justify-center text-white/80"><svg class="w-16 h-16" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>`;
                 }

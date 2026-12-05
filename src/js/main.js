@@ -161,14 +161,38 @@
                 });
             }
 
+            let playheadRafId = 0;
             const tickPlayhead = () => {
+                playheadRafId = 0;
+                if (!state.playing || document.hidden) return;
                 const isTransitioning = (typeof trackTransition !== 'undefined' && trackTransition.active);
-                if (state.playing && !state.isDragging && !state.isGlidingToStart && !isTransitioning && Number.isFinite(audio.duration) && audio.duration > 0) {
+                if (!state.isDragging && !state.isGlidingToStart && !isTransitioning && Number.isFinite(audio.duration) && audio.duration > 0) {
                     paintPlayhead(audio.currentTime / audio.duration);
                 }
-                requestAnimationFrame(tickPlayhead);
+                playheadRafId = requestAnimationFrame(tickPlayhead);
             };
-            requestAnimationFrame(tickPlayhead);
+            const ensurePlayheadLoop = () => {
+                if (!playheadRafId && state.playing && !document.hidden) {
+                    playheadRafId = requestAnimationFrame(tickPlayhead);
+                }
+            };
+            audio.addEventListener('play', ensurePlayheadLoop);
+            audio.addEventListener('playing', ensurePlayheadLoop);
+            audio.addEventListener('seeked', () => {
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                    paintPlayhead(audio.currentTime / audio.duration);
+                }
+                ensurePlayheadLoop();
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) {
+                    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                        paintPlayhead(audio.currentTime / audio.duration);
+                    }
+                    ensurePlayheadLoop();
+                }
+            });
+            ensurePlayheadLoop();
 
             seekBar.addEventListener('mousedown', () => setDragging(true));
             seekBar.addEventListener('pointerdown', () => setDragging(true));

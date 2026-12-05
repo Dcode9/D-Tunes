@@ -122,7 +122,7 @@
                 }
             },
             render: () => {
-                if (!state.loaded) {
+                if (!state.loaded || (typeof document !== 'undefined' && document.hidden)) {
                     isVizLoopRunning = false;
                     return;
                 }
@@ -170,14 +170,27 @@
                 visualizerCtx.beginPath(); visualizerCtx.moveTo(0, centerY);
                 const waveCount = Math.min(14, Math.max(2, (width * currentProgress) * 0.03)); const intensity = audio.volume; const isHovering = state.hoverProgress >= 0;
                 hoverIntensity += ((isHovering ? 1.0 : 0.0) - hoverIntensity) * 0.1;
-                for (let x = 0; x <= width; x++) {
-                    const localProgress = x / (width * currentProgress || 1); const taper = Math.sin(localProgress * Math.PI);
-                    const baseWave = Math.sin((x / width) * waveCount * Math.PI); const fastWave = Math.sin((x / width) * waveCount * 2.5 * Math.PI + time);
-                    const loudness = Math.max(0.45, intensity);
-                    const baseAmplitude = (centerY * 1.05) * Math.pow(smoothedLow, 1.7) * loudness * verticalScale;
-                    const detailAmplitude = (centerY * 0.34) * Math.pow(smoothedMid, 1.35) * loudness * verticalScale;
+                const loudness = Math.max(0.45, intensity);
+                const baseAmplitude = (centerY * 1.05) * Math.pow(smoothedLow, 1.7) * loudness * verticalScale;
+                const detailAmplitude = (centerY * 0.34) * Math.pow(smoothedMid, 1.35) * loudness * verticalScale;
+                const invProgressWidth = 1 / (width * currentProgress || 1);
+                const invWidth = width > 0 ? 1 / width : 0;
+                const baseFreq = invWidth * waveCount * Math.PI;
+                const fastFreq = baseFreq * 2.5;
+                const hasHover = hoverIntensity > 0.01;
+                const hoverX = hasHover ? (isHovering ? state.hoverProgress : state.lastHoverProgress) * width : 0;
+                for (let x = 0; x <= width; x += 2) {
+                    const taper = Math.sin(x * invProgressWidth * Math.PI);
+                    const baseWave = Math.sin(x * baseFreq);
+                    const fastWave = Math.sin(x * fastFreq + time);
                     let interactionFactor = 1.0;
-                    if (hoverIntensity > 0.01) { const hoverX = (isHovering ? state.hoverProgress : state.lastHoverProgress) * width; const dist = Math.abs(x - hoverX); if (dist < 60) interactionFactor = 1.0 - (hoverIntensity * (1.0 - (dist/60)*(dist/60)*(3-2*(dist/60)))); }
+                    if (hasHover) {
+                        const dist = Math.abs(x - hoverX);
+                        if (dist < 60) {
+                            const d = dist / 60;
+                            interactionFactor = 1.0 - (hoverIntensity * (1.0 - d * d * (3 - 2 * d)));
+                        }
+                    }
                     visualizerCtx.lineTo(x, centerY + (baseWave * baseAmplitude + fastWave * detailAmplitude) * taper * interactionFactor);
                 }
                 visualizerCtx.lineWidth = 2; visualizerCtx.strokeStyle = '#fff'; visualizerCtx.shadowColor = 'rgba(255, 255, 255, 0.7)'; visualizerCtx.shadowBlur = smoothedLow > 0.3 ? 4 : 0; visualizerCtx.stroke();
@@ -186,3 +199,8 @@
             }
         };
 
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && state.playing) viz.start();
+            });
+        }
