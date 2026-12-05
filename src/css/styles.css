@@ -721,12 +721,11 @@
         }
 
         #view-home > section,
-        #view-home > section,
         #view-search > section,
         #view-library > section {
-            content-visibility: auto;
-            contain-intrinsic-size: auto 280px;
+            contain: layout style;
         }
+        .sc-card,
         .song-card,
         .np-row,
         .sp-track-item {
@@ -4033,7 +4032,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
    The art is mirrored under itself (the flipped half), so the colours meet with
    no seam where the art ends. Everything is static: nothing animates a filter.
    -------------------------------------------------------------------------- */
-.sc-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.sc-bg { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; contain: strict; transform: translateZ(0); -webkit-backface-visibility: hidden; backface-visibility: hidden; }
 .sc-l0 {
     position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
     transform: scale(1.35); /* the Mezzotint displacement frays edges; the card clips them */

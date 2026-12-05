@@ -1777,7 +1777,7 @@
                 const safeImg = typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(rawImg) : (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function' ? utils.sanitizeImageUrl(rawImg) : rawImg);
                 // Blur field = 4 copies of the art at falling sharpness (see "SONG CARD" in styles.css).
                 // The flipped half mirrors the art's last rows below it, so colours match exactly where the art ends.
-                const scImg = (cls) => `<img src="${safeImg}" class="${cls}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'">`;
+                const scImg = (cls) => `<img src="${safeImg}" class="${cls}" alt="" loading="eager" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'">`;
                 const bgLayers = `${scImg('sc-l0')}<div class="sc-comp sc-l1">${scImg('sc-ci')}${scImg('sc-ci sc-flip')}</div><div class="sc-comp sc-l2">${scImg('sc-ci')}${scImg('sc-ci sc-flip')}</div>`;
                 if (offlineBlocked) {
                     const blockedArtist = utils.escapeHtml(item.artist);
@@ -1820,7 +1820,7 @@
                 <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (state.playing ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
                     <div class="sc-bg" aria-hidden="true">${bgLayers}</div>
                     <div class="sc-art cursor-pointer" onclick="${clickHandler}">
-                        <img src="${safeImg}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
+                        <img src="${safeImg}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover sc-art-img" loading="eager" decoding="async" alt="">
                         <span class="sc-play" aria-hidden="true"></span>
                     </div>
                     <div class="sc-meta">
