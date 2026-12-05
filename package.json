@@ -13,7 +13,7 @@
     "tauri:dev": "npx @tauri-apps/cli@2 dev",
     "tauri:build": "npx @tauri-apps/cli@2 build --no-bundle",
     "msix:build": "powershell -ExecutionPolicy Bypass -File scripts/build-msix.ps1",
-    "build:css": "npx tailwindcss@3.4.17 -i ./src/css/tailwind.input.css -o ./src/css/tailwind.generated.css --minify"
+    "build:css": "npx tailwindcss@3.4.17 -i ./src/css/tailwind.base.input.css -o ./src/css/tailwind.base.css --minify && npx tailwindcss@3.4.17 -i ./src/css/tailwind.utilities.input.css -o ./src/css/tailwind.utilities.css --minify"
   },
   "engines": {
     "node": ">=18"

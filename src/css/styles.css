@@ -319,7 +319,7 @@
             z-index: 1;
         }
 
-        .glass-panel > * {
+        .glass-panel > *:not(.absolute):not(.fixed) {
             position: relative;
             z-index: 2;
         }
@@ -344,7 +344,7 @@
             z-index: 0;
         }
 
-        .mezzotint-surface > * {
+        .mezzotint-surface > *:not(.absolute):not(.fixed) {
             position: relative;
             z-index: 1;
         }
