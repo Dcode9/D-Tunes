@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <title>Signing in | D'Tunes</title>
@@ -20,8 +20,8 @@
       background-color: #000000;
       color: #f4f4f5;
       font-family: 'J', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      min-height: 100vh;
       min-height: 100dvh;
+      overflow-x: clip;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -119,8 +119,10 @@
       cursor: pointer;
       border: none;
     }
-    .btn:hover { opacity: 0.92; }
-    .btn:active { transform: scale(0.98); }
+    @media (hover: hover) {
+      .btn:hover { opacity: 0.92; }
+    }
+    .btn:not(:disabled):active { transform: scale(0.96); }
     .btn-secondary {
       background: rgba(255, 255, 255, 0.08);
       color: #e4e4e7;
@@ -134,16 +136,20 @@
       color: #71717a;
       line-height: 1.4;
     }
+    @media (prefers-reduced-motion: reduce) {
+      .card, .pulse-ring { animation: none; }
+      .btn { transition-property: opacity; }
+    }
   </style>
 </head>
 <body>
   <main class="card" id="card">
     <div class="icon-wrapper">
-      <div class="pulse-ring"></div>
+      <div class="pulse-ring" aria-hidden="true"></div>
       <div class="icon-circle" id="icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></div>
     </div>
     <h1 id="title">Signing you in…</h1>
-    <p id="desc">Checking your D'Verse session…</p>
+    <p id="desc" role="status" aria-live="polite">Checking your D'Verse session…</p>
     <div class="actions">
       <a id="open-app-btn" class="btn" href="#" hidden>Open D'Tunes</a>
       <a id="continue-web-btn" class="btn btn-secondary" href="/" hidden>Continue on Web</a>
@@ -336,7 +342,7 @@
 
       function completeHandoff(session, fromExistingBrowserSession) {
         if (!session || !session.access_token || !session.refresh_token) {
-          showRetry('Google did not return a complete session. Please try again.');
+          showRetry('Google did not return a complete session. Try again.');
           return;
         }
 
@@ -509,7 +515,7 @@
       }
 
       if (!hasReturnedAuth) {
-        showRetry('No session was returned from Google. Please sign in again.');
+        showRetry('No session was returned from Google. Sign in again.');
         return;
       }
 
@@ -536,21 +542,21 @@
             var supabase = createSupabaseClient();
             supabase.auth.exchangeCodeForSession(code).then(function (result) {
               if (!result || result.error || !result.data || !result.data.session) {
-                showRetry('Google sign-in could not be completed in this browser. Please try again.');
+                showRetry('Google sign-in could not be completed in this browser. Try again.');
                 return;
               }
               completeHandoff(result.data.session, false);
             }).catch(function () {
-              showRetry('Google sign-in could not be completed in this browser. Please try again.');
+              showRetry('Google sign-in could not be completed in this browser. Try again.');
             });
           } catch (error) {
-            showRetry('Google sign-in could not be completed in this browser. Please try again.');
+            showRetry('Google sign-in could not be completed in this browser. Try again.');
           }
         });
         return;
       }
 
-      showRetry('No session was returned from Google. Please sign in again.');
+      showRetry('No session was returned from Google. Sign in again.');
     })();
   </script>
 </body>

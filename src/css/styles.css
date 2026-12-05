@@ -16,16 +16,32 @@
             --album-art-gradient: conic-gradient(from 0deg, #434343, #000000, #434343);
             --mobile-keyboard-offset: 0px;
             --mobile-keyboard-lift: 0px;
+            --dt-bg: #000000;
+            --dt-surface: rgba(255, 255, 255, 0.04);
+            --dt-surface-hover: rgba(255, 255, 255, 0.08);
+            --dt-surface-active: rgba(255, 255, 255, 0.14);
+            --dt-border: rgba(255, 255, 255, 0.10);
+            --dt-border-strong: rgba(255, 255, 255, 0.20);
+            --dt-text: #ffffff;
+            --dt-text-muted: rgba(255, 255, 255, 0.65);
+            --dt-focus-ring: rgba(124, 192, 255, 0.85);
+            --dt-image-outline: oklch(1 0 0 / 0.1);
+            --dt-press-scale: 0.96;
+            --dt-ease-out: cubic-bezier(0.2, 0, 0, 1);
+            --dt-dur-press: 150ms;
+            --dt-dur-ui: 200ms;
         }
 
         html {
-            background-color: #000;
+            background-color: var(--dt-bg);
+            overflow-x: clip;
         }
 
         body {
             font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
-            overflow: hidden; 
-            background-color: #000; 
+            overflow: hidden;
+            overflow-x: clip;
+            background-color: var(--dt-bg); 
             color: white;
             overscroll-behavior: none; 
             -webkit-font-smoothing: antialiased;
@@ -88,7 +104,7 @@
             text-transform: uppercase;
             line-height: 1;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-            transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+            transition: transform var(--dt-dur-press) var(--dt-ease-out), background-color var(--dt-dur-ui) var(--dt-ease-out), border-color var(--dt-dur-ui) var(--dt-ease-out), color var(--dt-dur-ui) var(--dt-ease-out), opacity var(--dt-dur-ui) var(--dt-ease-out);
         }
         .beta-label:hover {
             background: rgba(255, 255, 255, 0.16);
@@ -96,8 +112,8 @@
             color: #ffffff;
             transform: translateY(-1px);
         }
-        .beta-label:active {
-            transform: scale(0.94);
+        .beta-label:not(:disabled):active {
+            transform: scale(var(--dt-press-scale));
         }
 
 
@@ -239,7 +255,7 @@
             font-size: 0.72rem;
             font-weight: 700;
             white-space: nowrap;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: transform var(--dt-dur-press) var(--dt-ease-out), background-color var(--dt-dur-ui) var(--dt-ease-out), border-color var(--dt-dur-ui) var(--dt-ease-out), color var(--dt-dur-ui) var(--dt-ease-out);
             border: 1px solid rgba(255, 255, 255, 0.1);
             background: rgba(255, 255, 255, 0.05);
             color: rgba(255, 255, 255, 0.8);
@@ -479,8 +495,8 @@
             border-color: rgba(255, 255, 255, 0.35);
             transform: scale(1.02);
         }
-        .header-avatar-btn:active {
-            transform: scale(0.94);
+        .header-avatar-btn:not(:disabled):active {
+            transform: scale(var(--dt-press-scale));
         }
 
         #profile-dropdown {
@@ -540,8 +556,8 @@
             transform: scale(1.04);
         }
 
-        .btn-mezzotint-play:active:not(:disabled) {
-            transform: scale(0.92);
+        .btn-mezzotint-play:not(:disabled):active {
+            transform: scale(var(--dt-press-scale));
         }
 
         /* Specular ridge catch */
@@ -584,8 +600,8 @@
             color: #ffffff;
             transform: scale(1.08);
         }
-        #btn-prev:active:not(:disabled), #btn-next:active:not(:disabled) {
-            transform: scale(0.92);
+        #btn-prev:not(:disabled):active, #btn-next:not(:disabled):active {
+            transform: scale(var(--dt-press-scale));
         }
         #btn-shuffle, #btn-repeat {
             width: 34px;
@@ -829,8 +845,8 @@
             border-color: rgba(255, 255, 255, 0.3);
             transform: scale(1.08);
         }
-        .scroll-card-menu-btn:active {
-            transform: scale(0.92);
+        .scroll-card-menu-btn:not(:disabled):active {
+            transform: scale(var(--dt-press-scale));
         }
         .for-you-card:hover,
         .discover-card:hover,
@@ -873,7 +889,7 @@
             transition: opacity 0.22s ease, transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s ease, border-color 0.2s ease;
         }
         .shelf-nav-btn:hover { --nav-scale: 1.08; background-color: rgba(28, 28, 38, 0.9); border-color: rgba(255, 255, 255, 0.32); }
-        .shelf-nav-btn:active { --nav-scale: 0.92; }
+        .shelf-nav-btn:not(:disabled):active { --nav-scale: 0.96; }
         .shelf-nav-prev { left: 0.5rem; }
         .shelf-nav-next { right: 0.5rem; }
 
@@ -949,7 +965,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+            transition: transform var(--dt-dur-press) var(--dt-ease-out), background-color var(--dt-dur-ui) var(--dt-ease-out), border-color var(--dt-dur-ui) var(--dt-ease-out), color var(--dt-dur-ui) var(--dt-ease-out), opacity var(--dt-dur-ui) var(--dt-ease-out);
             flex-shrink: 0;
             cursor: pointer;
         }
@@ -959,8 +975,8 @@
             color: #ffffff;
             transform: translateY(-1px);
         }
-        .top-nav-btn:active {
-            transform: scale(0.92);
+        .top-nav-btn:not(:disabled):active {
+            transform: scale(var(--dt-press-scale));
             background: rgba(255, 255, 255, 0.08);
         }
 
@@ -1979,7 +1995,7 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-positioner {
 
 /* Spotify Importer Track Status Badges */
 .sp-track-item {
-    transition: all 0.2s ease;
+    transition: background-color var(--dt-dur-ui) var(--dt-ease-out), border-color var(--dt-dur-ui) var(--dt-ease-out), opacity var(--dt-dur-ui) var(--dt-ease-out);
 }
 .sp-badge-matched {
     background: rgba(29, 185, 84, 0.15);
@@ -2774,8 +2790,8 @@ button, input[type="range"], a, .scroll-card, .song-pill {
             background: #f3f3f3 !important;
         }
 
-        .btn-mezzotint-play:active:not(:disabled) {
-            transform: scale(0.90) !important;
+        .btn-mezzotint-play:not(:disabled):active {
+            transform: scale(var(--dt-press-scale)) !important;
         }
 
         /* Soft, tactile icon buttons */
@@ -2801,8 +2817,8 @@ button, input[type="range"], a, .scroll-card, .song-pill {
             background-color: rgba(255, 255, 255, 0.09);
         }
 
-        .control-icon-btn:active:not(:disabled) {
-            transform: scale(0.85);
+        .control-icon-btn:not(:disabled):active {
+            transform: scale(var(--dt-press-scale));
         }
 
         .control-icon-btn:disabled {
@@ -3275,9 +3291,9 @@ html[data-ui-mode="desktop"] #queue-expandable-area {
 
 /* State: Queue Expanded (Single expanded state for both buttons) */
 html[data-ui-mode="desktop"] #queue-wrapper.queue-expanded {
-    height: var(--queue-full-height, calc(100vh - 176px));
     height: var(--queue-full-height, calc(100dvh - 176px));
-    max-height: calc(100vh - 140px);
+    height: var(--queue-full-height, calc(100dvh - 176px));
+    max-height: calc(100dvh - 140px);
 }
 
 html[data-ui-mode="desktop"] #queue-wrapper.queue-expanded #player-active-area {
@@ -3375,8 +3391,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     opacity: 1;
     pointer-events: auto;
 }
-.art-fullscreen-btn:active {
-    transform: scale(0.92);
+.art-fullscreen-btn:not(:disabled):active {
+    transform: scale(var(--dt-press-scale));
 }
 
 /* ==========================================================================
@@ -3663,8 +3679,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     background: rgba(255, 255, 255, 0.18) !important;
     box-shadow: 0 20px 44px -4px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.3) !important;
 }
-.fs-btn-mezzotint-play:active {
-    transform: scale(0.92) !important;
+.fs-btn-mezzotint-play:not(:disabled):active {
+    transform: scale(var(--dt-press-scale)) !important;
 }
 
 #fs-seek-bar-container {
@@ -3774,15 +3790,15 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     flex-shrink: 0;
     cursor: pointer;
     color: rgba(255, 255, 255, 0.45);
-    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: transform var(--dt-dur-press) var(--dt-ease-out), background-color var(--dt-dur-ui) var(--dt-ease-out), border-color var(--dt-dur-ui) var(--dt-ease-out), color var(--dt-dur-ui) var(--dt-ease-out), opacity var(--dt-dur-ui) var(--dt-ease-out);
 }
 .np-action-btn:hover {
     background: rgba(255, 255, 255, 0.12);
     color: #ffffff;
     transform: scale(1.08);
 }
-.np-action-btn:active {
-    transform: scale(0.92);
+.np-action-btn:not(:disabled):active {
+    transform: scale(var(--dt-press-scale));
 }
 
 /* Context Menu Redesign */
@@ -3826,7 +3842,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     font-size: 0.8125rem;
     font-weight: 500;
     color: rgba(255, 255, 255, 0.8);
-    transition: all 0.15s ease;
+    transition: background-color var(--dt-dur-press) var(--dt-ease-out), color var(--dt-dur-press) var(--dt-ease-out), transform var(--dt-dur-press) var(--dt-ease-out);
 }
 #context-menu button:hover {
     background: rgba(255, 255, 255, 0.1);
@@ -3846,7 +3862,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border: 1px solid rgba(255, 255, 255, 0.1);
     background: rgba(255, 255, 255, 0.03);
     overflow: hidden;
-    transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: background-color 220ms var(--dt-ease-out), border-color 220ms var(--dt-ease-out), box-shadow 220ms var(--dt-ease-out), transform var(--dt-dur-press) var(--dt-ease-out);
 }
 .changelog-accordion-item:hover {
     border-color: rgba(255, 255, 255, 0.2);
@@ -3910,7 +3926,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     color: rgba(255, 255, 255, 0.65);
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: transform var(--dt-dur-press) var(--dt-ease-out), background-color var(--dt-dur-ui) var(--dt-ease-out), border-color var(--dt-dur-ui) var(--dt-ease-out), color var(--dt-dur-ui) var(--dt-ease-out), opacity var(--dt-dur-ui) var(--dt-ease-out);
     cursor: pointer;
     white-space: nowrap;
     user-select: none;
@@ -3939,14 +3955,14 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border-radius: 9999px;
     background: rgba(255, 255, 255, 0.1);
     color: rgba(255, 255, 255, 0.85);
-    transition: all 0.18s ease;
+    transition: background-color 180ms var(--dt-ease-out), color 180ms var(--dt-ease-out), transform var(--dt-dur-press) var(--dt-ease-out);
 }
 .library-featured-tile {
     background: var(--mezzotint-bg);
     backdrop-filter: var(--dtunes-optical-filter);
     -webkit-backdrop-filter: var(--dtunes-optical-filter);
     border: 1px solid var(--mezzotint-border);
-    transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: background-color 220ms var(--dt-ease-out), border-color 220ms var(--dt-ease-out), box-shadow 220ms var(--dt-ease-out), transform var(--dt-dur-press) var(--dt-ease-out);
 }
 .library-featured-tile:hover {
     transform: translateY(-2px);
@@ -3963,7 +3979,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     color: rgba(255, 255, 255, 0.6);
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: transform var(--dt-dur-press) var(--dt-ease-out), background-color var(--dt-dur-ui) var(--dt-ease-out), border-color var(--dt-dur-ui) var(--dt-ease-out), color var(--dt-dur-ui) var(--dt-ease-out), opacity var(--dt-dur-ui) var(--dt-ease-out);
     cursor: pointer;
     white-space: nowrap;
     user-select: none;
@@ -4219,8 +4235,8 @@ html[data-ui-mode="mobile"] #mobile-nav > button.active {
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
 }
 
-html[data-ui-mode="mobile"] #mobile-nav > button:active {
-    transform: scale(0.93) !important;
+html[data-ui-mode="mobile"] #mobile-nav > button:not(:disabled):active {
+    transform: scale(var(--dt-press-scale)) !important;
 }
 
 html[data-ui-mode="mobile"] #mobile-nav .mobile-nav-label {
@@ -4300,8 +4316,8 @@ html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[on
     transition: transform 0.16s ease, background-color 0.2s ease !important;
 }
 
-html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active {
-    transform: scale(0.9) !important;
+html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:not(:disabled):active {
+    transform: scale(var(--dt-press-scale)) !important;
     background: rgba(255, 255, 255, 0.2) !important;
 }
 
@@ -5199,8 +5215,8 @@ html[data-ui-mode="mobile"] .search-filter-pill {
     transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.22s ease, color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
-html[data-ui-mode="mobile"] .search-filter-pill:active {
-    transform: scale(0.93);
+html[data-ui-mode="mobile"] .search-filter-pill:not(:disabled):active {
+    transform: scale(var(--dt-press-scale));
 }
 
 @keyframes mobile-fade-rise {
@@ -5280,8 +5296,8 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
 .quick-search-all-btn:hover {
     background: rgba(255, 255, 255, 0.14);
 }
-.quick-search-all-btn:active {
-    transform: scale(0.98);
+.quick-search-all-btn:not(:disabled):active {
+    transform: scale(var(--dt-press-scale));
 }
 
 /* 2. Mezzotint Modal Card (Playlist Creator & Playlist Editor) */
@@ -5357,4 +5373,174 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
 }
 .album-hero-ambient-img[src=""] {
     opacity: 0;
+}
+
+
+/* ==========================================================================
+   DESIGN-SKILLS CRAFT POLISH LAYER
+   Informed by Hallmark, Taste Skill, UI/UX Pro Max, Jakub's better-* skills,
+   and Google Stitch taste-design. Preserves Mezzotint glass identity.
+   ========================================================================== */
+
+/* 1. Tap highlight removal & instant accessible focus rings */
+button,
+a,
+input,
+select,
+textarea,
+[role="button"] {
+    -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible,
+input[type="range"]#seek-bar:focus-visible,
+#volume-slider:focus-visible,
+.btn-mezzotint-play:focus-visible,
+.control-icon-btn:focus-visible {
+    outline: 2px solid var(--dt-focus-ring) !important;
+    outline-offset: 2px;
+}
+
+/* 2. Tabular numbers on timers, durations, counters, EQ & stats */
+#curr-time,
+#total-time,
+#fs-curr-time,
+#fs-total-time,
+#seek-tooltip,
+#sleep-timer-countdown,
+#sleep-timer-badge,
+.track-duration,
+.song-duration,
+.eq-db-label,
+.eq-freq-label,
+.stat-number,
+.stat-value,
+.tabular-nums,
+[data-tabular] {
+    font-variant-numeric: tabular-nums;
+}
+
+/* 3. Subtle dark-mode edge outline on album art & track thumbnails */
+.scroll-card img,
+.album-art-card img,
+#curr-art-img,
+#fs-art-img,
+.pl-card img,
+.sc-card img,
+.track-row img,
+.queue-item img {
+    outline: 1px solid var(--dt-image-outline);
+    outline-offset: -1px;
+}
+
+/* 4. Scroll containment on all modals, sheets, drawers & menus */
+#context-menu,
+#profile-dropdown,
+#search-dropdown .search-results-content,
+#queue-full-content,
+#lyrics-container,
+#profile-modal .glass-panel,
+#playlist-modal .glass-panel,
+#playlist-editor-modal .glass-panel,
+#playlist-selector-modal .glass-panel,
+#equalizer-modal .glass-panel,
+#spotify-modal .glass-panel,
+#sleep-timer-modal .glass-panel,
+#reviews-modal .glass-panel,
+#changelog-modal .glass-panel,
+.modal-scroll-area {
+    overscroll-behavior: contain;
+}
+
+/* 5. Grid & flex text overflow protection */
+h1, h2, h3, h4, .font-display {
+    overflow-wrap: break-word;
+    min-width: 0;
+}
+
+.scroll-card > *,
+.pl-card > *,
+.sc-card > *,
+.track-row > *,
+.queue-item > * {
+    min-width: 0;
+}
+
+/* 6. Concentric border radii on padded artwork cards */
+.pl-card {
+    border-radius: 20px;
+}
+.pl-card img {
+    border-radius: 12px;
+}
+
+/* 7. Prevent iOS Safari auto-zoom on mobile inputs (16px minimum) */
+@media (max-width: 768px) {
+    input[type="text"],
+    input[type="search"],
+    input[type="email"],
+    input[type="url"],
+    input[type="password"],
+    textarea,
+    select {
+        font-size: 16px !important;
+    }
+}
+
+/* 8. Minimum 44x44px touch targets on coarse pointers */
+@media (pointer: coarse) {
+    .top-nav-btn,
+    .control-icon-btn,
+    .np-action-btn,
+    .scroll-card-menu-btn,
+    .art-fullscreen-btn,
+    .star-btn,
+    button[aria-label*="Close"],
+    button[aria-label*="Refresh"] {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+/* 9. Prevent sticky hover states on touch-only devices */
+@media (hover: none) {
+    .beta-label:hover,
+    .top-nav-btn:hover,
+    .np-action-btn:hover,
+    .library-featured-tile:hover,
+    .changelog-accordion-item:hover,
+    .eq-preset-btn:hover,
+    #context-menu button:hover {
+        transform: none;
+    }
+}
+
+/* 10. Comprehensive reduced-motion support */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        scroll-behavior: auto !important;
+    }
+    .ambient-glow,
+    .album-loading-sheen,
+    .album-loading-bar,
+    .eq-bar-anim,
+    .heart-just-liked .heart-glyph,
+    .mobile-nav-icon-pop,
+    .marquee-active {
+        animation: none !important;
+    }
+    .beta-label,
+    .top-nav-btn,
+    .np-action-btn,
+    .library-featured-tile,
+    .changelog-accordion-item,
+    .sp-track-item,
+    .quick-search-all-btn {
+        transition-property: opacity, color, background-color, border-color !important;
+    }
 }

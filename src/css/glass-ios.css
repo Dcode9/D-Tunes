@@ -19,6 +19,7 @@ html[data-os="ios"] {
         0 14px 34px rgba(0, 0, 0, 0.42),
         0 2px 8px rgba(0, 0, 0, 0.22);
     --ios-glass-fx: blur(22px) saturate(1.8) brightness(1.16);
+    --ios-image-outline: oklch(1 0 0 / 0.1);
 }
 
 /* Ambient colour wash so the glass has light to bend */
@@ -113,11 +114,12 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav {
 
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button,
 html[data-os="ios"] #mobile-nav button {
-    transition: transform 0.14s ease, color 0.2s ease;
+    transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), color 200ms ease-out;
+    -webkit-tap-highlight-color: transparent;
 }
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:active,
-html[data-os="ios"] #mobile-nav button:active {
-    transform: scale(0.9);
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:not(:disabled):active,
+html[data-os="ios"] #mobile-nav button:not(:disabled):active {
+    transform: scale(0.96);
 }
 
 /* ---- Compact player ---- */
@@ -170,6 +172,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-foote
     background: radial-gradient(circle at 50% 8%, color-mix(in srgb, var(--accent-color, #7cc0ff) 26%, #14141c), #06060a 72%) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    overscroll-behavior: contain;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
@@ -214,6 +217,7 @@ html[data-os="ios"] #context-menu {
     border: 1px solid var(--ios-glass-line);
     border-radius: 20px;
     box-shadow: var(--ios-glass-hi), 0 18px 44px rgba(0, 0, 0, 0.52);
+    overscroll-behavior: contain;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #profile-modal .glass-panel,
@@ -232,6 +236,7 @@ html[data-os="ios"] #spotify-modal .glass-panel {
     border: 1px solid var(--ios-glass-line);
     border-radius: 28px;
     box-shadow: var(--ios-glass-hi), 0 26px 64px rgba(0, 0, 0, 0.55);
+    overscroll-behavior: contain;
 }
 
 /* ---- Search (mobile shell + dropdown) ---- */
@@ -260,6 +265,7 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-cont
     -webkit-backdrop-filter: blur(26px) saturate(1.8) brightness(1.15);
     border: 1px solid var(--ios-glass-line);
     border-radius: 1.5rem;
+    overscroll-behavior: contain;
 }
 
 /* Respect reduced transparency */
@@ -313,4 +319,18 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-ca
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 26px !important;
+}
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
+    outline: 1px solid var(--ios-image-outline);
+    outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button,
+    html[data-os="ios"] #mobile-nav button {
+        transition-property: color, opacity;
+    }
 }
