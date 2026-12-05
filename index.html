@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>D'Tunes</title>
 <meta name="description" content="Ad-free music with high-quality audio and custom recommendations. Vibe Mix on Windows and web; downloaded songs on Windows, coming to Android.">
 <meta property="og:type" content="website">
@@ -102,7 +102,7 @@
 
             // Immediately style body to hide web app and show clean handoff
             var style = document.createElement('style');
-            style.textContent = 'body > *:not(#dtunes-app-handoff-screen) { display: none !important; } html, body { background: #09090b !important; margin: 0; padding: 0; min-height: 100vh; overflow: hidden; }';
+            style.textContent = 'body > *:not(#dtunes-app-handoff-screen) { display: none !important; } html, body { background: #09090b !important; margin: 0; padding: 0; min-height: 100dvh; overflow: hidden; }';
             document.head.appendChild(style);
 
             function mountHandoffUI() {
@@ -112,7 +112,7 @@
               d.style.cssText = 'position:fixed;inset:0;z-index:99999999;background:#09090b;display:flex;align-items:center;justify-content:center;padding:1.5rem;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#f4f4f5;cursor:pointer;';
               d.innerHTML = '<div style="background:rgba(24,24,30,0.96);border:1px solid rgba(255,255,255,0.14);border-radius:1.75rem;padding:2.5rem 2rem;max-width:420px;width:100%;text-align:center;box-shadow:0 25px 50px -12px rgba(0,0,0,0.85);cursor:default;">' +
                 '<div style="width:64px;height:64px;border-radius:50%;background:rgba(34,211,238,0.15);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;font-size:30px;margin-bottom:1.5rem;border:1px solid rgba(34,211,238,0.35);">✓</div>' +
-                '<h1 style="font-size:1.35rem;font-weight:700;margin:0 0 0.5rem;color:#ffffff;">Signed In Successfully</h1>' +
+                '<h1 style="font-size:1.35rem;font-weight:700;margin:0 0 0.5rem;color:#ffffff;">Signed in</h1>' +
                 '<p style="color:#a1a1aa;font-size:0.92rem;line-height:1.5;margin:0 0 1.75rem;">Returning to your D\'Tunes app…</p>' +
                 '<a id="dtunes-early-open-btn" href="' + primaryUrl + '" style="display:block;width:100%;box-sizing:border-box;background:#22d3ee;color:#09090b;font-weight:700;font-size:1rem;padding:0.9rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 6px 24px rgba(34,211,238,0.35);cursor:pointer;">Open D\'Tunes App</a>' +
                 '<div style="margin-top:1.25rem;font-size:0.78rem;color:#71717a;">Tap anywhere on screen if the app doesn\'t open automatically.</div>' +
@@ -469,7 +469,7 @@
                         <p class="text-xs text-gray-400">Fade out and pause playback</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleSleepTimerModal(false)" class="text-gray-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition">
+                <button type="button" aria-label="Close sleep timer" onclick="ui.toggleSleepTimerModal(false)" class="text-gray-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -512,7 +512,7 @@
                         <p class="text-xs text-gray-400">Customize title, cover, and songs</p>
                     </div>
                 </div>
-                <button onclick="ui.togglePlaylistEditorModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition">
+                <button type="button" aria-label="Close playlist editor" onclick="ui.togglePlaylistEditorModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -1339,7 +1339,7 @@
         <!-- ================= PLAYLIST VIEW ================= -->
         <div id="view-playlist" class="hidden pb-12 px-4 md:px-8">
             <div class="flex flex-col md:flex-row gap-8">
-                <div class="md:w-[30%] flex-shrink-0 md:sticky md:top-32 self-start h-auto md:max-h-[calc(100vh-10rem)] overflow-y-auto custom-scrollbar pb-8">
+                <div class="md:w-[30%] flex-shrink-0 md:sticky md:top-32 self-start h-auto md:max-h-[calc(100dvh-10rem)] overflow-y-auto custom-scrollbar pb-8">
                     <div class="flex flex-col items-center md:items-start text-center md:text-left gap-4 hover-pause">
                         <button class="self-start w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel hover:bg-white/10 flex items-center justify-center text-white transition mb-1 md:mb-2 active:scale-95" onclick="ui.switchView('library')" aria-label="Back to Library">
                             <svg class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
@@ -1372,7 +1372,7 @@
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                                         <span>Edit</span>
                                     </button>
-                                    <button id="playlist-btn-delete" class="py-2 px-3 rounded-xl border border-red-500/20 bg-red-500/10 text-red-400 text-xs font-bold hover:bg-red-500/20 transition flex items-center justify-center gap-1">
+                                    <button type="button" id="playlist-btn-delete" aria-label="Delete playlist" class="py-2 px-3 rounded-xl border border-red-500/20 bg-red-500/10 text-red-400 text-xs font-bold hover:bg-red-500/20 transition flex items-center justify-center gap-1">
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                                     </button>
                                 </div>
@@ -1589,7 +1589,7 @@
                         <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report AI Output</span>
                     </button>
-                    <button onclick="if(window.reviewsManager) reviewsManager.fetchReviews(true)" class="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition" title="Refresh Reviews">
+                    <button type="button" aria-label="Refresh reviews" onclick="if(window.reviewsManager) reviewsManager.fetchReviews(true)" class="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition" title="Refresh Reviews">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     </button>
                 </div>
@@ -2018,7 +2018,7 @@
                 <!-- Detailed Explanation Textarea -->
                 <div>
                     <label for="ai-report-details" class="text-xs font-bold text-gray-300 mb-1.5 block">Details <span class="text-red-400">*</span></label>
-                    <textarea id="ai-report-details" rows="3" placeholder="Please describe specifically why this AI-generated result is inappropriate or problematic..." class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-xs" maxlength="1500"></textarea>
+                    <textarea id="ai-report-details" rows="3" placeholder="Describe what was wrong with this result…" class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-xs" maxlength="1500"></textarea>
                 </div>
 
                 <!-- Optional Reporter Info -->
@@ -2077,19 +2077,19 @@
                     <label class="text-xs font-bold text-gray-300 mb-1.5 block">Your Rating</label>
                     <div class="flex items-center gap-2">
                         <div id="review-star-selector" class="flex items-center gap-1">
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="1" onclick="reviewsManager.setSubmitRating(1)">
+                            <button type="button" aria-label="Rate 1 star" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="1" onclick="reviewsManager.setSubmitRating(1)">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="2" onclick="reviewsManager.setSubmitRating(2)">
+                            <button type="button" aria-label="Rate 2 stars" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="2" onclick="reviewsManager.setSubmitRating(2)">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="3" onclick="reviewsManager.setSubmitRating(3)">
+                            <button type="button" aria-label="Rate 3 stars" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="3" onclick="reviewsManager.setSubmitRating(3)">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="4" onclick="reviewsManager.setSubmitRating(4)">
+                            <button type="button" aria-label="Rate 4 stars" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="4" onclick="reviewsManager.setSubmitRating(4)">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="5" onclick="reviewsManager.setSubmitRating(5)">
+                            <button type="button" aria-label="Rate 5 stars" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="5" onclick="reviewsManager.setSubmitRating(5)">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
                         </div>
