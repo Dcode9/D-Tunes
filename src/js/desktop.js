@@ -29,8 +29,9 @@
   }
 
   // ----- Offline library -----
+  const OFFLINE_MEDIA_BASE = (api && api.offlineMediaBaseUrl) || 'dtunes-media://';
   function offlineUrl(id) {
-    return 'dtunes-media://track/' + encodeURIComponent(String(id));
+    return OFFLINE_MEDIA_BASE + 'track/' + encodeURIComponent(String(id));
   }
 
   async function refreshOfflineList() {
@@ -448,7 +449,7 @@
       japi.__dtunesOfflinePatched = true;
       const originalIsStreaming = japi.isStreamingUrl.bind(japi);
       japi.isStreamingUrl = function (candidate) {
-        if (typeof candidate === 'string' && candidate.startsWith('dtunes-media://')) return true;
+        if (typeof candidate === 'string' && (candidate.startsWith('dtunes-media://') || candidate.startsWith('http://dtunes-media.localhost/'))) return true;
         return originalIsStreaming(candidate);
       };
     }

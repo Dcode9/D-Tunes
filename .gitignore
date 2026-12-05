@@ -10,3 +10,9 @@ browserless-automation/
 *.mp4
 
 data/
+
+# Tauri & MSIX build artifacts
+dist-web/
+dist-msix/
+src-tauri/target/
+desktop-bundle/
