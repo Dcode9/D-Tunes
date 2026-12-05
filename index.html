@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>D'Tunes</title>
 <meta name="description" content="Ad-free music with high-quality audio and custom recommendations. Vibe Mix on Windows and web; downloaded songs on Windows, coming to Android.">
 <meta property="og:type" content="website">
@@ -200,7 +200,7 @@
 
     <!-- Playlist Creator Modal (D'UI Mezzotint Redesign) -->
     <div id="playlist-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleModal(false)">
-        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[90dvh] overflow-hidden mx-3 md:mx-4">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-[opacity,transform,background-color,border-color] flex flex-col max-h-[90dvh] overflow-hidden mx-3 md:mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="min-w-0">
                     <h3 class="text-lg md:text-xl font-bold text-white tracking-tight">Create Playlist</h3>
@@ -208,11 +208,11 @@
                 </div>
                 <div class="flex items-center gap-1.5 flex-shrink-0">
                     <button type="button" onclick="ui.toggleModal(false); ui.toggleVibeMixModal(true);" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-white font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                         <span>Vibe Mix</span>
                     </button>
                     <button type="button" onclick="ui.toggleModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Create Playlist">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
             </div>
@@ -254,7 +254,7 @@
                 <!-- Add Songs Quick Search -->
                 <div class="relative">
                     <div class="relative flex items-center">
-                        <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                        <svg aria-hidden="true" class="w-4 h-4 text-zinc-400 absolute left-3.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         <input type="text" id="pl-song-search" placeholder="Search songs to add..." class="w-full bg-white/[0.06] border border-white/12 rounded-full pl-10 pr-4 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/35 transition" autocomplete="off">
                     </div>
                     <div id="pl-search-results" class="max-h-40 overflow-y-auto mt-2 flex flex-col gap-1.5 custom-scrollbar"></div>
@@ -275,12 +275,12 @@
 
     <!-- VIBE MIX MODAL -->
     <div id="vibe-mix-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleVibeMixModal(false)">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-[opacity,transform,background-color,border-color] flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-black/40">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                    <div class="w-10 h-10 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-white shadow-lg shadow-black/40">
+                        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                     </div>
                     <div>
                         <h3 class="text-xl font-semibold text-white">Vibe Mix</h3>
@@ -288,7 +288,7 @@
                     </div>
                 </div>
                 <button onclick="ui.toggleVibeMixModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Vibe Mix Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
@@ -321,7 +321,7 @@
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer">
                         <input type="checkbox" id="vibe-infuse-taste" checked class="sr-only peer">
-                        <div class="w-11 h-6 bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-white"></div>
+                        <div class="w-11 h-6 bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:bg-white"></div>
                     </label>
                 </div>
 
@@ -337,14 +337,14 @@
                 <div class="flex items-center gap-3">
                     <span class="text-[11px] text-gray-400">8–10 tracks curated</span>
                     <button type="button" onclick="ui.toggleVibeMixModal(false); if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Vibe Mix Generator', contentSummary: 'Vibe Mix Prompt: ' + (document.getElementById('vibe-input')?.value || 'Prompt') })" class="text-[11px] text-amber-400/90 hover:text-amber-300 underline flex items-center gap-1 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report AI Output</span>
                     </button>
                 </div>
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="ui.toggleVibeMixModal(false)" class="px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition">Cancel</button>
                     <button type="button" id="btn-create-vibe-mix" onclick="ui.submitVibeMix()" class="px-6 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                         <span>Curate Vibe</span>
                     </button>
                 </div>
@@ -363,11 +363,11 @@
 
     <!-- EQUALIZER MODAL -->
     <div id="equalizer-modal" class="fixed inset-0 z-[310] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleEqualizerModal(false)">
-        <div class="changelog-glass-card p-6 w-full max-w-2xl shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="changelog-glass-card p-6 w-full max-w-2xl shadow-2xl border border-white/10 transform transition-[opacity,transform,background-color,border-color] flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <div class="w-9 h-9 md:w-10 md:h-10 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-white shadow-lg flex-shrink-0">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+                        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
                     </div>
                     <div class="min-w-0">
                         <h3 class="text-base md:text-xl font-bold text-white tracking-tight truncate">Master Equalizer</h3>
@@ -377,7 +377,7 @@
                 <div class="flex items-center gap-1.5 flex-shrink-0">
                     <button onclick="ui.resetEqualizer()" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white transition active:scale-95 whitespace-nowrap">Reset</button>
                     <button onclick="ui.toggleEqualizerModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95 flex-shrink-0" aria-label="Close Equalizer">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
             </div>
@@ -397,11 +397,11 @@
 
     <!-- SPOTIFY IMPORT MODAL -->
     <div id="spotify-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleSpotifyModal(false)">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-[opacity,transform,background-color,border-color] flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-[#1DB954]/15 border border-[#1DB954]/30 flex items-center justify-center text-[#1DB954] shadow-lg shadow-[#1DB954]/20">
-                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                     </div>
                     <div>
                         <h3 class="text-xl font-semibold text-white">Import from Spotify</h3>
@@ -409,7 +409,7 @@
                     </div>
                 </div>
                 <button onclick="ui.toggleSpotifyModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Spotify Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
@@ -420,12 +420,12 @@
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <button onclick="spotifyImporterWeb.pasteFromClipboard()" class="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
                         Paste from clipboard
                     </button>
                     <button id="btn-start-spotify-import" onclick="spotifyImporterWeb.startImport()" class="px-5 py-2 rounded-xl bg-[#1DB954] text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-[#1DB954]/25 flex items-center gap-1.5">
                         <span>Import & Match</span>
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
                     </button>
                 </div>
             </div>
@@ -445,11 +445,11 @@
             <!-- Bottom Actions -->
             <div id="sp-actions-bar" class="hidden justify-between items-center gap-3 border-t border-white/5 pt-4 mt-3 flex-shrink-0">
                 <button onclick="spotifyImporterWeb.playImported()" class="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-1.5">
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                     <span>Play Now</span>
                 </button>
                 <button onclick="spotifyImporterWeb.saveAsPlaylist()" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                    <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                     <span>Save Playlist</span>
                 </button>
             </div>
@@ -458,11 +458,11 @@
 
     <!-- SLEEP TIMER MODAL -->
     <div id="sleep-timer-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleSleepTimerModal(false)">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-all flex flex-col mx-4">
+        <div class="glass-panel p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-[opacity,transform,background-color,border-color] flex flex-col mx-4">
             <div class="flex items-center justify-between gap-3 mb-4">
                 <div class="flex items-center gap-2.5">
                     <div class="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     </div>
                     <div>
                         <h3 class="text-lg font-semibold text-white">Sleep Timer</h3>
@@ -470,7 +470,7 @@
                     </div>
                 </div>
                 <button onclick="ui.toggleSleepTimerModal(false)" class="text-gray-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
@@ -501,11 +501,11 @@
 
     <!-- PLAYLIST EDITOR MODAL -->
     <div id="playlist-editor-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.togglePlaylistEditorModal(false)">
-        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-[opacity,transform,background-color,border-color] flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-white/10 text-white flex items-center justify-center">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                     </div>
                     <div>
                         <h3 class="text-xl font-semibold text-white">Edit Playlist</h3>
@@ -513,7 +513,7 @@
                     </div>
                 </div>
                 <button onclick="ui.togglePlaylistEditorModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
@@ -555,11 +555,11 @@
     </div>
 
     <!-- TOAST NOTIFICATION CONTAINER -->
-    <div id="toast-container" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[300] flex flex-col items-center gap-2 pointer-events-none transition-all duration-300"></div>
+    <div id="toast-container" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[300] flex flex-col items-center gap-2 pointer-events-none transition-[opacity,transform,background-color,border-color] duration-300"></div>
 
     <!-- CHANGELOG MODAL -->
     <div id="changelog-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleChangelogModal(false)">
-        <div class="changelog-glass-card p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
+        <div class="changelog-glass-card p-6 w-full max-w-xl transform transition-[opacity,transform,background-color,border-color] flex flex-col max-h-[88vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 pb-4 border-b border-white/10 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -573,7 +573,7 @@
                     </div>
                 </div>
                 <button onclick="ui.toggleChangelogModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Changelog">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
@@ -590,25 +590,25 @@
                     </div>
                     <div class="grid grid-cols-1 gap-2 text-xs text-zinc-300">
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
-                            <span class="text-base leading-none">⚡</span>
+                            <span class="mt-0.5 flex-shrink-0 text-white/80"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg></span>
                             <div>
                                 <strong class="text-white">Instant Offline Boot</strong>: Zero timeout stalls when starting offline on Windows. The app shell, cached library, and downloaded songs load immediately without network waits.
                             </div>
                         </div>
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
-                            <span class="text-base leading-none">📥</span>
+                            <span class="mt-0.5 flex-shrink-0 text-white/80"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"/></svg></span>
                             <div>
                                 <strong class="text-white">Downloaded Songs Front & Center</strong>: Offline mode clearly features your downloaded songs shelf at the top of the Home page with instant Play All and Shuffle actions.
                             </div>
                         </div>
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
-                            <span class="text-base leading-none">⏳</span>
+                            <span class="mt-0.5 flex-shrink-0 text-white/80"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2"/></svg></span>
                             <div>
                                 <strong class="text-white">Made For You Daily Caching & Expiry</strong>: Daily AI recommendations are cached locally with live expiry countdowns ("Expires at 11:59 PM"). Unexpired mixes stay accessible offline all day.
                             </div>
                         </div>
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
-                            <span class="text-base leading-none">🪟</span>
+                            <span class="mt-0.5 flex-shrink-0 text-white/80"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path stroke-linecap="round" d="M8 20h8M12 16v4"/></svg></span>
                             <div>
                                 <strong class="text-white">Desktop-Only Offline Engine</strong>: Dedicated native offline playback architecture for the Windows desktop client while keeping the web version lean and purely online.
                             </div>
@@ -625,14 +625,14 @@
                 <!-- Custom Interactive Accordion for Previous Releases -->
                 <div class="flex flex-col gap-2">
                     <!-- Version 0.1.3.1 (Beta 1.3.1) Collapsible -->
-                    <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-all duration-200">
+                    <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-[opacity,transform,background-color,border-color] duration-200">
                         <summary class="p-3.5 flex items-center justify-between cursor-pointer select-none hover:bg-white/5 transition list-none">
                             <div class="flex items-center gap-2.5 min-w-0">
                                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-white text-xs font-mono font-bold">0.1.3.1</span>
                                 <span class="text-xs font-semibold text-white">Beta 1.3.1</span>
                                 <span class="text-xs text-zinc-400 truncate hidden sm:inline ml-1">• Tab Stability & Vibe Mix</span>
                             </div>
-                            <svg class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                         </summary>
                         <div class="px-4 pb-4 pt-1 border-t border-white/5">
                             <ul class="text-xs text-zinc-300 space-y-1.5 leading-relaxed">
@@ -644,14 +644,14 @@
                     </details>
 
                     <!-- Version 0.1.3 (Beta 1.3) Collapsible -->
-                    <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-all duration-200">
+                    <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-[opacity,transform,background-color,border-color] duration-200">
                         <summary class="p-3.5 flex items-center justify-between cursor-pointer select-none hover:bg-white/5 transition list-none">
                             <div class="flex items-center gap-2.5 min-w-0">
                                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-white text-xs font-mono font-bold">0.1.3</span>
                                 <span class="text-xs font-semibold text-white">Beta 1.3</span>
                                 <span class="text-xs text-zinc-400 truncate hidden sm:inline ml-1">• Swipe Gestures & Daily Mixes</span>
                             </div>
-                            <svg class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                         </summary>
                         <div class="px-4 pb-4 pt-1 border-t border-white/5">
                             <ul class="text-xs text-zinc-300 space-y-1.5 leading-relaxed">
@@ -670,14 +670,14 @@
                     </details>
 
                     <!-- Version 0.1.2 (Beta 1.2) Collapsible -->
-                    <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-all duration-200">
+                    <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-[opacity,transform,background-color,border-color] duration-200">
                         <summary class="p-3.5 flex items-center justify-between cursor-pointer select-none hover:bg-white/5 transition list-none">
                             <div class="flex items-center gap-2.5 min-w-0">
                                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-white text-xs font-mono font-bold">0.1.2</span>
                                 <span class="text-xs font-semibold text-white">Beta 1.2</span>
                                 <span class="text-xs text-zinc-400 truncate hidden sm:inline ml-1">• Lyrics & Audio Resilience</span>
                             </div>
-                            <svg class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                         </summary>
                         <div class="px-4 pb-4 pt-1 border-t border-white/5">
                             <ul class="text-xs text-zinc-300 space-y-1.5 leading-relaxed">
@@ -692,14 +692,14 @@
                     </details>
 
                     <!-- Version 0.1.1 (Beta 1.1) Collapsible -->
-                    <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-all duration-200">
+                    <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-[opacity,transform,background-color,border-color] duration-200">
                         <summary class="p-3.5 flex items-center justify-between cursor-pointer select-none hover:bg-white/5 transition list-none">
                             <div class="flex items-center gap-2.5 min-w-0">
                                 <span class="px-2 py-0.5 rounded-full bg-white/10 text-white text-xs font-mono font-bold">0.1.1</span>
                                 <span class="text-xs font-semibold text-white">Beta 1.1</span>
                                 <span class="text-xs text-zinc-400 truncate hidden sm:inline ml-1">• Sleep Timer & Procedural Editor</span>
                             </div>
-                            <svg class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                         </summary>
                         <div class="px-4 pb-4 pt-1 border-t border-white/5">
                             <ul class="text-xs text-zinc-300 space-y-1.5 leading-relaxed">
@@ -733,61 +733,61 @@
     <div id="context-menu" class="hidden">
         <div id="cm-song-options" class="flex flex-col gap-0.5">
             <button id="cm-play-next" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                 <span>Play Next</span>
             </button>
             <button id="cm-add-queue" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M18 15v6m-3-3h6"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M18 15v6m-3-3h6"/></svg>
                 <span>Add to Queue</span>
             </button>
             <div class="h-px bg-white/10 my-1"></div>
             <button id="cm-add-playlist" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m8-8H4"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m8-8H4"/></svg>
                 <span>Add to Playlist</span>
             </button>
             <button id="cm-like-song" class="group">
-                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                 <span id="cm-like-song-label">Like song</span>
             </button>
             <button id="cm-add-library" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
                 <span id="cm-add-library-label">Add to Library</span>
             </button>
             <button id="cm-download" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
                 <span id="cm-download-label">Download for offline</span>
                 <span id="cm-download-progress" class="ml-auto text-[10px] font-mono text-zinc-400"></span>
             </button>
             <div id="cm-rec-divider" class="h-px bg-white/10 my-1"></div>
             <button id="cm-dislike-song" class="group text-zinc-400 hover:text-red-400 hover:bg-red-500/10">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
                 <span id="cm-dislike-song-label">Don't recommend this</span>
             </button>
             <button id="cm-report-ai" class="group text-amber-300 hover:text-amber-200 hover:bg-amber-500/10">
-                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                 <span id="cm-report-ai-label">Report AI output</span>
             </button>
         </div>
         <div id="cm-playlist-options" class="hidden flex flex-col gap-0.5">
             <button id="cm-pl-play" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                 <span>Play All</span>
             </button>
             <button id="cm-pl-play-next" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                 <span>Play Next</span>
             </button>
             <button id="cm-pl-add-queue" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                 <span>Add to Queue</span>
             </button>
             <div class="h-px bg-white/10 my-1"></div>
             <button id="cm-pl-edit" class="group">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                 <span>Edit Playlist</span>
             </button>
             <button id="cm-pl-delete" class="group text-red-400 hover:bg-red-500/15">
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                 <span>Delete Playlist</span>
             </button>
         </div>
@@ -807,8 +807,8 @@
         <!-- Account Area (Profile & Settings) -->
         <div id="header-account" class="relative flex items-center justify-end gap-2 w-auto md:w-56 flex-shrink-0">
             <!-- Sleep Timer Badge -->
-            <button id="sleep-timer-badge" onclick="ui.toggleSleepTimerModal(true)" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 text-xs font-mono font-bold hover:scale-105 active:scale-95 transition" title="Sleep Timer Active">
-                <span>⏳</span>
+            <button id="sleep-timer-badge" onclick="ui.toggleSleepTimerModal(true)" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-white border border-white/20 text-xs font-mono font-bold hover:bg-white/15 active:scale-95 transition-colors" title="Sleep Timer Active" aria-label="Sleep timer active">
+                <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 2"/></svg>
                 <span id="sleep-timer-badge-text">00:00</span>
             </button>
 
@@ -830,7 +830,7 @@
                         </div>
                     </div>
                     <div class="w-6 h-6 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/15 transition flex-shrink-0">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                     </div>
                 </div>
 
@@ -844,7 +844,7 @@
                         <span class="text-[10px] text-zinc-400 font-mono" id="dverse-account-status">Guest</span>
                     </div>
                     <button id="dverse-auth-button" class="w-full rounded-xl bg-white text-black text-xs font-bold py-2 px-3 hover:bg-white/90 active:scale-[0.98] shadow-sm transition flex items-center justify-center gap-1.5" onclick="cloudLibrary.toggleAuth(); ui.closeProfileDropdown();">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
                         <span>Sign in</span>
                     </button>
                 </div>
@@ -853,44 +853,44 @@
                 <div class="flex flex-col gap-0.5">
                     <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.toggleEqualizerModal(true); ui.closeProfileDropdown();">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><rect x="2" y="10" width="4" height="4" rx="1.5" fill="currentColor"/><rect x="10" y="5" width="4" height="4" rx="1.5" fill="currentColor"/><rect x="18" y="12" width="4" height="4" rx="1.5" fill="currentColor"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><rect x="2" y="10" width="4" height="4" rx="1.5" fill="currentColor"/><rect x="10" y="5" width="4" height="4" rx="1.5" fill="currentColor"/><rect x="18" y="12" width="4" height="4" rx="1.5" fill="currentColor"/></svg>
                         </div>
                         <span>Equalizer</span>
                     </button>
                     <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.switchView('settings'); ui.closeProfileDropdown();">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg>
                         </div>
                         <span>Settings</span>
                     </button>
                     <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.toggleSleepTimerModal(true); ui.closeProfileDropdown();">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
                         </div>
                         <span>Sleep Timer</span>
                     </button>
                     <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.toggleSpotifyModal(true); ui.closeProfileDropdown();">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-[#1DB954] transition">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                         </div>
                         <span>Import Spotify</span>
                     </button>
                     <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.switchView('stats'); ui.closeProfileDropdown();">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
                         </div>
                         <span>Stats</span>
                     </button>
                     <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-amber-500/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'General AI Output' }); ui.closeProfileDropdown();">
                         <div class="w-7 h-7 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-400 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         </div>
                         <span>Report AI Output</span>
                     </button>
                     <div class="h-px bg-white/10 my-1"></div>
                     <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-red-400 hover:bg-red-500/15 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="cloudLibrary.signOutAndPurgeAll(); ui.closeProfileDropdown();">
                         <div class="w-7 h-7 rounded-lg bg-red-500/15 flex items-center justify-center text-red-400 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
                         </div>
                         <span>Switch / Sign Out</span>
                     </button>
@@ -907,11 +907,11 @@
         <div class="flex-1 flex justify-center w-full min-w-0 pointer-events-none" id="search-wrapper">
             <div id="search-shell" class="flex items-center gap-2 w-full max-w-2xl min-w-0 relative pointer-events-auto">
                 <button class="top-nav-btn control-icon-btn hidden md:flex" onclick="ui.switchView('home')" title="Home" aria-label="Go to Home">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 13 20v-4.5a1 1 0 0 0-1-1 1 1 0 0 0-1 1V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 3 20v-9.5Z"/></svg>
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 13 20v-4.5a1 1 0 0 0-1-1 1 1 0 0 0-1 1V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 3 20v-9.5Z"/></svg>
                 </button>
                 
                 <div class="relative flex-1 flex items-center min-w-0">
-                    <svg class="search-icon w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    <svg aria-hidden="true" class="search-icon w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                     <input type="text" class="search-input" id="search-input" placeholder="Search and press Enter..." autocomplete="off">
                     <button class="mobile-search-cancel" onclick="ui.closeMobileSearch({ clearQuickState: true, restoreOrigin: true })">Cancel</button>
                     
@@ -922,7 +922,7 @@
                 </div>
 
                 <button class="top-nav-btn control-icon-btn hidden md:flex" onclick="ui.scrollToLibrary()" title="Library" aria-label="Scroll to Library">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
                 </button>
             </div>
         </div>
@@ -940,7 +940,7 @@
             <div id="offline-mode-banner" class="hidden mx-4 md:mx-8 mb-6 p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-500/20 mezzotint-surface flex items-center justify-between gap-4">
                 <div class="flex items-center gap-3">
                     <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 flex-shrink-0">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 4.243a9 9 0 01-12.728 0m0 0l2.829-2.829m-2.829 2.829L3 21m2.829-15.536a9 9 0 0112.728 0M8.464 15.536a5 5 0 010-7.072m0 0l2.829 2.829M1 1l22 22"/></svg>
+                        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 4.243a9 9 0 01-12.728 0m0 0l2.829-2.829m-2.829 2.829L3 21m2.829-15.536a9 9 0 0112.728 0M8.464 15.536a5 5 0 010-7.072m0 0l2.829 2.829M1 1l22 22"/></svg>
                     </div>
                     <div>
                         <div class="text-sm font-bold text-white flex items-center gap-2">
@@ -951,7 +951,7 @@
                     </div>
                 </div>
                 <button onclick="window.dtunesCheckConnection &amp;&amp; window.dtunesCheckConnection()" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 transition text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer flex-shrink-0">
-                    <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    <svg aria-hidden="true" class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     <span>Check Connection</span>
                 </button>
             </div>
@@ -968,11 +968,11 @@
                     </div>
                     <div class="flex items-center gap-2" id="downloaded-songs-actions">
                         <button onclick="window.dtunesPlayAllDownloaded &amp;&amp; window.dtunesPlayAllDownloaded(false)" class="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 active:scale-95 transition flex items-center gap-1.5 shadow-md cursor-pointer" title="Play All Downloaded">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                            <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                             <span>Play All</span>
                         </button>
                         <button onclick="window.dtunesPlayAllDownloaded &amp;&amp; window.dtunesPlayAllDownloaded(true)" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold active:scale-95 transition flex items-center gap-1.5 shadow-sm cursor-pointer" title="Shuffle Downloaded">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h4l3 5m4 6l3 5h4M4 20h4l9-15h7"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h4l3 5m4 6l3 5h4M4 20h4l9-15h7"/></svg>
                             <span>Shuffle</span>
                         </button>
                     </div>
@@ -1003,10 +1003,10 @@
                     <div class="flex items-center gap-2 flex-shrink-0">
                         <a href="/wrapped" class="px-5 py-2.5 rounded-full bg-[#d4ff00] text-black text-xs md:text-sm font-extrabold hover:brightness-110 active:scale-95 transition shadow-lg inline-flex items-center gap-1.5">
                             <span>Open Wrapped</span>
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
                         </a>
                         <button type="button" id="wrapped-2026-dismiss" class="p-2.5 rounded-full bg-white/8 hover:bg-white/15 text-zinc-400 hover:text-white transition cursor-pointer" aria-label="Dismiss Wrapped banner" title="Dismiss">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                         </button>
                     </div>
                 </div>
@@ -1078,7 +1078,7 @@
                 <div class="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                     <div class="flex items-center gap-4 min-w-0">
                         <div class="w-14 h-14 md:w-16 md:h-16 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-white shadow-xl flex-shrink-0">
-                            <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+                            <svg aria-hidden="true" class="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
                         </div>
                         <div class="min-w-0">
                             <div class="flex items-center gap-2.5">
@@ -1092,15 +1092,15 @@
                     <!-- Quick Actions -->
                     <div class="flex items-center gap-2 flex-wrap flex-shrink-0">
                         <button onclick="ui.toggleModal(true)" class="px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg flex items-center gap-1.5 cursor-pointer">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                             <span>New Playlist</span>
                         </button>
                         <button onclick="ui.toggleVibeMixModal(true)" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/15 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                             <span>Vibe Mix</span>
                         </button>
                         <button onclick="ui.toggleSpotifyModal(true)" class="px-3.5 py-2 rounded-full bg-[#1DB954]/15 hover:bg-[#1DB954]/25 text-[#1DB954] text-xs font-semibold border border-[#1DB954]/25 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
+                            <svg aria-hidden="true" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                             <span>Import Spotify</span>
                         </button>
                     </div>
@@ -1135,7 +1135,7 @@
 
                     <!-- In-Library Filter -->
                     <div class="relative w-full md:w-64 flex-shrink-0">
-                        <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         <input type="text" id="library-filter-input" placeholder="Filter library..." oninput="ui.filterLibraryContent(this.value)" class="w-full bg-white/5 border border-white/10 rounded-full pl-9 pr-3.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40 transition">
                     </div>
                 </div>
@@ -1149,7 +1149,7 @@
                     <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.switchLibraryTab('liked')">
                         <div class="flex items-center justify-between">
                             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
-                                <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                                <svg aria-hidden="true" class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             </div>
                             <span class="text-xs font-mono text-zinc-400 group-hover:text-white transition" id="card-liked-count">0 tracks</span>
                         </div>
@@ -1163,7 +1163,7 @@
                     <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.switchLibraryTab('downloads')">
                         <div class="flex items-center justify-between">
                             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+                                <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
                             </div>
                             <span class="text-xs font-mono text-zinc-400 group-hover:text-white transition" id="card-downloads-storage">0 MB</span>
                         </div>
@@ -1177,7 +1177,7 @@
                     <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.toggleVibeMixModal(true)">
                         <div class="flex items-center justify-between">
                             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                                <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                             </div>
                             <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-white">AI Studio</span>
                         </div>
@@ -1238,7 +1238,7 @@
                 <div class="flex items-center justify-between">
                     <h2 class="text-xl font-bold text-white tracking-tight">All Liked Songs</h2>
                     <button onclick="if(state.likedIds.length > 0) playContext('liked', '')" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                         <span>Play All</span>
                     </button>
                 </div>
@@ -1256,7 +1256,7 @@
                 <div class="flex items-center justify-between">
                     <h2 class="text-xl font-bold text-white tracking-tight">Offline Downloads</h2>
                     <button onclick="if(window.dtunesPlayAllDownloaded) dtunesPlayAllDownloaded(false)" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                         <span>Play All Offline</span>
                     </button>
                 </div>
@@ -1278,7 +1278,7 @@
                 <h2 class="text-2xl md:text-3xl font-medium text-white" id="search-title">Search</h2>
                 <div class="flex items-center gap-3">
                     <button id="btn-report-search" onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Search & AI Autocomplete' })" class="text-xs text-zinc-400 hover:text-white flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 transition hover:bg-white/10 cursor-pointer" title="Report issue with search output">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report</span>
                     </button>
                 </div>
@@ -1296,7 +1296,7 @@
             <div id="search-history-section" class="px-4 md:px-8 mb-8">
                 <div class="flex items-center justify-between py-1 mb-3">
                     <h3 class="text-sm md:text-base font-medium text-gray-300 flex items-center gap-2">
-                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <svg aria-hidden="true" class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                         Recent Searches
                     </h3>
                     <button id="btn-clear-search-history" onclick="searchManager.clearSearchHistory()" class="text-xs font-semibold text-zinc-400 hover:text-white active:scale-95 transition hidden px-2.5 py-1 rounded-full hover:bg-white/10">Clear History</button>
@@ -1342,7 +1342,7 @@
                 <div class="md:w-[30%] flex-shrink-0 md:sticky md:top-32 self-start h-auto md:max-h-[calc(100vh-10rem)] overflow-y-auto custom-scrollbar pb-8">
                     <div class="flex flex-col items-center md:items-start text-center md:text-left gap-4 hover-pause">
                         <button class="self-start w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel hover:bg-white/10 flex items-center justify-center text-white transition mb-1 md:mb-2 active:scale-95" onclick="ui.switchView('library')" aria-label="Back to Library">
-                            <svg class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                            <svg aria-hidden="true" class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                         </button>
                         <div id="pl-view-art" class="w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden">
                             <!-- Injected by JS -->
@@ -1354,30 +1354,30 @@
                             <div class="flex flex-col gap-2 w-full max-w-xs mx-auto md:mx-0">
                                 <div class="flex items-center gap-2">
                                     <button id="playlist-play-all" class="flex-1 bg-white text-black py-3 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-2">
-                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play All
+                                        <svg aria-hidden="true" class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play All
                                     </button>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <button id="playlist-play-next" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5" title="Play playlist next">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+                                        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                                         <span>Play Next</span>
                                     </button>
                                     <button id="playlist-add-queue" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5" title="Add playlist to queue">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
+                                        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                                         <span>Add Queue</span>
                                     </button>
                                 </div>
                                 <div id="playlist-custom-actions" class="flex items-center gap-2 pt-1">
                                     <button id="playlist-btn-edit" class="flex-1 py-2 rounded-xl border border-white/15 bg-white/5 text-gray-300 text-xs font-bold hover:text-white hover:bg-white/10 transition flex items-center justify-center gap-1.5">
-                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                                         <span>Edit</span>
                                     </button>
                                     <button id="playlist-btn-delete" class="py-2 px-3 rounded-xl border border-red-500/20 bg-red-500/10 text-red-400 text-xs font-bold hover:bg-red-500/20 transition flex items-center justify-center gap-1">
-                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                                     </button>
                                 </div>
                                 <button id="playlist-ai-report-btn" class="w-full py-2 px-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs font-bold hover:bg-amber-500/20 transition flex items-center justify-center gap-1.5 hidden cursor-pointer" title="Report inappropriate AI content or songs (Policy 11.16)">
-                                    <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                                    <svg aria-hidden="true" class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                                     <span>Report AI Playlist</span>
                                 </button>
                             </div>
@@ -1398,7 +1398,7 @@
                         <img id="album-hero-ambient" src="" class="album-hero-ambient-img" alt="" aria-hidden="true">
                         <div class="relative z-10 w-full flex items-center justify-between">
                             <button class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 backdrop-blur-md flex items-center justify-center text-white transition active:scale-95" onclick="history.back() || ui.switchView('home')" aria-label="Go back">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                                <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                             </button>
                             <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold uppercase tracking-widest text-white/90">Album</span>
                         </div>
@@ -1412,16 +1412,16 @@
 
                             <div class="flex flex-col gap-2.5 w-full">
                                 <button id="album-play-all" class="w-full bg-white text-black py-3 rounded-full font-bold text-sm hover:bg-white/90 active:scale-[0.98] transition shadow-xl shadow-black/50 flex items-center justify-center gap-2 cursor-pointer">
-                                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                                    <svg aria-hidden="true" class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                                     <span>Play Album</span>
                                 </button>
                                 <div class="grid grid-cols-2 gap-2">
                                     <button id="album-play-next" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+                                        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                                         <span>Play Next</span>
                                     </button>
                                     <button id="album-add-queue" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
+                                        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                                         <span>Add Queue</span>
                                     </button>
                                 </div>
@@ -1448,7 +1448,7 @@
                 </div>
                 <div class="relative z-10 flex-1 min-w-0 text-center md:text-left">
                     <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-xs font-bold text-gray-200 mb-2">
-                        <svg class="w-3.5 h-3.5 text-cyan-400" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5 text-cyan-400" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
                         <span>Verified Artist</span>
                     </div>
                     <h1 id="artist-view-name" class="text-3xl md:text-5xl font-black text-white mb-2 truncate">Artist Name</h1>
@@ -1456,14 +1456,14 @@
                     
                     <div class="flex flex-wrap items-center justify-center md:justify-start gap-3">
                         <button id="artist-play-all" class="bg-white text-black px-6 py-2.5 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play Top Songs
+                            <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play Top Songs
                         </button>
                         <button id="artist-add-queue" class="px-5 py-2.5 rounded-full bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center gap-1.5">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             <span>Add to Queue</span>
                         </button>
                         <button id="artist-follow-btn" class="px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             <span id="artist-follow-text">Follow</span>
                         </button>
                     </div>
@@ -1558,11 +1558,11 @@
                     <p class="text-xs text-zinc-400 mb-4">Report inappropriate AI-generated content or submit listener impressions.</p>
                     <div class="flex flex-wrap gap-3">
                         <button onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Settings / App General' })" class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-2 cursor-pointer active:scale-95">
-                            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                             <span>Report Inappropriate Content</span>
                         </button>
                         <button onclick="if(window.reviewsManager) window.reviewsManager.openSubmitModal()" class="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10 hover:border-white/30 transition flex items-center gap-2 cursor-pointer active:scale-95">
-                            <svg class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+                            <svg aria-hidden="true" class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                             <span>Send Feedback</span>
                         </button>
                     </div>
@@ -1582,15 +1582,15 @@
                 </div>
                 <div class="flex items-center gap-3 flex-wrap">
                     <button onclick="if(window.reviewsManager) reviewsManager.openSubmitModal()" class="bg-white text-black px-5 py-2.5 rounded-full font-black text-sm hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                         <span>Write a Review</span>
                     </button>
                     <button onclick="if(window.aiReportManager) aiReportManager.openReportModal({ feature: 'Community Hub' })" class="px-4 py-2.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-300 text-sm font-semibold hover:bg-amber-500/20 active:scale-95 transition flex items-center gap-2 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
-                        <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <svg aria-hidden="true" class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report AI Output</span>
                     </button>
                     <button onclick="if(window.reviewsManager) reviewsManager.fetchReviews(true)" class="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition" title="Refresh Reviews">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     </button>
                 </div>
             </div>
@@ -1599,7 +1599,7 @@
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
                 <div class="glass-panel p-5 rounded-2xl border border-white/10 flex items-center gap-4">
                     <div class="w-12 h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+                        <svg aria-hidden="true" class="w-6 h-6 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                     </div>
                     <div>
                         <div class="text-2xl font-black text-white" id="reviews-avg-rating">4.9 / 5.0</div>
@@ -1608,7 +1608,7 @@
                 </div>
                 <div class="glass-panel p-5 rounded-2xl border border-white/10 flex items-center gap-4">
                     <div class="w-12 h-12 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+                        <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                     </div>
                     <div>
                         <div class="text-2xl font-black text-white" id="reviews-total-count">0</div>
@@ -1617,7 +1617,7 @@
                 </div>
                 <div class="glass-panel p-5 rounded-2xl border border-white/10 flex items-center gap-4">
                     <div class="w-12 h-12 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                        <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                     </div>
                     <div>
                         <div class="text-2xl font-black text-white">Live Moderation</div>
@@ -1647,7 +1647,7 @@
         
         <div class="mobile-player-header hidden w-full flex items-center justify-between pt-1 pb-1 px-2">
             <button class="mobile-collapse-btn text-gray-300 hover:text-white transition p-2 rounded-full bg-white/10 active:scale-95" onclick="ui.toggleMobilePlayer(false)" aria-label="Collapse player">
-                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
+                <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
             </button>
             <div class="mobile-player-tabs segmented-tabs" role="tablist" aria-label="Player sections" style="--seg-count:3;">
                 <button id="m-tab-track" class="mobile-tab-btn is-active" role="tab" aria-selected="true" onclick="ui.switchMobilePlayerTab('track')">Playing</button>
@@ -1656,7 +1656,7 @@
                 <button id="m-tab-lyrics" class="mobile-tab-btn lyrics-unavailable" role="tab" aria-selected="false" onclick="ui.switchMobilePlayerTab('lyrics')">Lyrics</button>
             </div>
             <button class="text-gray-300 hover:text-white transition p-2 rounded-full bg-white/10 active:scale-95 flex items-center justify-center" onclick="ui.toggleEqualizerModal(true)" aria-label="Open Equalizer">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><rect x="2" y="10" width="4" height="4" rx="2" fill="currentColor"/><rect x="10" y="5" width="4" height="4" rx="2" fill="currentColor"/><rect x="18" y="12" width="4" height="4" rx="2" fill="currentColor"/></svg>
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><rect x="2" y="10" width="4" height="4" rx="2" fill="currentColor"/><rect x="10" y="5" width="4" height="4" rx="2" fill="currentColor"/><rect x="18" y="12" width="4" height="4" rx="2" fill="currentColor"/></svg>
             </button>
         </div>
 
@@ -1669,18 +1669,18 @@
                 <!-- Active Area containing Now Playing and Up Next Morph Slot -->
                 <div id="player-active-area" class="order-1 w-full pointer-events-auto relative z-20">
                     <!-- 1. TOP ITEM: Current Song Info Island -->
-                    <div id="info-island" class="glass-panel rounded-full p-1.5 md:p-2 pr-4 flex flex-col shadow-2xl w-full border border-white/10 transition-all duration-400 group hover-pause" ondblclick="player.toggleLike()">
+                    <div id="info-island" class="glass-panel rounded-full p-1.5 md:p-2 pr-4 flex flex-col shadow-2xl w-full border border-white/10 transition-[opacity,transform,background-color,border-color] duration-400 group hover-pause" ondblclick="player.toggleLike()">
                         
                         <!-- Compact Top Row -->
                         <div id="info-island-compact-row" class="flex items-center w-full">
                             <button class="np-expand text-gray-400 hover:text-white hidden md:flex" id="btn-expand-queue" onclick="ui.toggleQueueExpandButton()" aria-label="Expand queue">
-                                <svg class="np-chevron" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
+                                <svg aria-hidden="true" class="np-chevron" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
                             </button>
 
                             <div id="album-art-hit" class="np-art-hit">
                                 <div id="album-art-wrapper" class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-full overflow-hidden group/art">
                                     <button id="btn-art-fullscreen" onclick="ui.toggleFullscreenPlayer(true); event.stopPropagation();" class="art-fullscreen-btn" title="Full Screen View (F)" aria-label="Enter Full Screen">
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                                     </button>
                                     <div id="album-art-glow"></div>
                                     <div id="album-carousel-track" class="w-full h-full relative">
@@ -1708,14 +1708,14 @@
                                 </div>
                                 
                                 <button onclick="player.toggleLike(); event.stopPropagation();" id="p-like-btn" class="np-like text-gray-400 hover:text-white" disabled aria-label="Like song">
-                                    <svg class="heart-glyph" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                                    <svg aria-hidden="true" class="heart-glyph" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                                 </button>
                             </div>
 
                             <!-- Mobile Specific Play Button in Pill -->
                             <button onclick="player.togglePlay(); event.stopPropagation();" class="md:hidden flex items-center justify-center text-white ml-2 flex-shrink-0 z-30 relative" aria-label="Toggle playback">
-                                <span id="m-icon-play" class="flex"><svg class="w-8 h-8" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
-                                <span id="m-icon-pause" class="hidden"><svg class="w-8 h-8" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></span>
+                                <span id="m-icon-play" class="flex"><svg aria-hidden="true" class="w-8 h-8" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+                                <span id="m-icon-pause" class="hidden"><svg aria-hidden="true" class="w-8 h-8" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></span>
                             </button>
                         </div>
 
@@ -1724,11 +1724,11 @@
                             <div class="border-t border-white/10 pt-3 mt-1 flex flex-col gap-2 px-1 pb-1">
                                 <div class="flex items-center justify-between">
                                     <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-white">
-                                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                                        <svg aria-hidden="true" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                                         <span>Song Intel</span>
                                     </div>
                                     <button onclick="ui.toggleSongDetails(event)" class="text-gray-400 hover:text-white p-1 rounded-full hover:bg-white/10 transition" title="Close song details" aria-label="Close song details">
-                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                                        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                                     </button>
                                 </div>
                                 <div id="song-details-skeleton" class="flex flex-col gap-2 animate-pulse">
@@ -1761,21 +1761,21 @@
                         <div id="queue-tabs" class="queue-panel-head flex items-center justify-between gap-3 px-3.5 pt-3.5 pb-3 border-b border-white/5 flex-shrink-0 relative z-20">
                             <div id="queue-tab-switch" class="segmented-tabs queue-tab-switch" role="tablist" aria-label="Queue and history">
                                 <button id="tab-upnext" class="queue-tab-btn is-active" role="tab" aria-selected="true" aria-controls="queue-list" onclick="ui.switchQueueTab('upnext')">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><path d="M9 7.5h11M9 12h11M9 16.5h7"/></svg>
+                                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><path d="M9 7.5h11M9 12h11M9 16.5h7"/></svg>
                                     <span>Queue</span>
                                 </button>
                                 <button id="tab-history" class="queue-tab-btn" role="tab" aria-selected="false" aria-controls="history-list" onclick="ui.switchQueueTab('history')">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><circle cx="14" cy="12" r="6"/><path d="M14 9v3l2 1.5"/></svg>
+                                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><circle cx="14" cy="12" r="6"/><path d="M14 9v3l2 1.5"/></svg>
                                     <span>History</span>
                                 </button>
                             </div>
                             <div class="flex items-center gap-1 flex-shrink-0">
                                 <button id="btn-clear-queue" onclick="player.clearQueue(); event.stopPropagation();" class="queue-clear-btn" title="Clear queue" aria-label="Clear queue" disabled>
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
+                                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
                                     <span id="btn-clear-queue-label">Clear</span>
                                 </button>
                                 <button id="btn-clear-history" onclick="player.clearHistory(); event.stopPropagation();" class="queue-clear-btn hidden" title="Clear history" aria-label="Clear history">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
+                                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
                                     <span>Clear</span>
                                 </button>
                             </div>
@@ -1788,7 +1788,7 @@
                     <div id="sidebar-lyrics-content" class="hidden flex-col w-full h-full min-h-0">
                         <div class="queue-panel-head flex items-center justify-between gap-3 px-3.5 pt-3.5 pb-3 border-b border-white/5 flex-shrink-0 relative z-20">
                             <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black border border-white/10 text-white font-sans text-xs font-semibold">
-                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                                     <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                                     <line x1="12" y1="19" x2="12" y2="22"/>
@@ -1802,14 +1802,14 @@
                                     Synced
                                 </span>
                                 <button onclick="ui.toggleSidebarLyrics(false); event.stopPropagation();" class="queue-clear-btn" title="Close lyrics" aria-label="Close lyrics">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
                                     <span>Close</span>
                                 </button>
                             </div>
                         </div>
                         <div id="sidebar-lyrics-scroll" class="lyrics-container queue-panel-list custom-scrollbar flex-1 overflow-y-auto px-4 py-5 flex flex-col gap-3 text-center select-none">
                             <div class="text-zinc-400 my-auto text-sm py-12 flex flex-col items-center gap-3">
-                                <svg class="w-8 h-8 text-zinc-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <svg aria-hidden="true" class="w-8 h-8 text-zinc-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                                     <line x1="12" y1="19" x2="12" y2="22" stroke-width="2"/>
@@ -1833,7 +1833,7 @@
                 </button>
                 <div class="flex items-center gap-1 ml-1 mr-2">
                     <button class="control-icon-btn btn-shuffle-anim p-2" onclick="player.toggleShuffle()" id="btn-shuffle" disabled title="Shuffle (S)" aria-label="Shuffle">
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M16 3h4.5a.5.5 0 0 1 .5.5V8"/>
                             <path d="M4 20l7.2-7.2m1.6-1.6L21 3.5"/>
                             <path d="M21 16v4.5a.5.5 0 0 1-.5.5H16"/>
@@ -1841,7 +1841,7 @@
                         </svg>
                     </button>
                     <button class="control-icon-btn btn-repeat-anim p-2" onclick="player.toggleRepeat()" id="btn-repeat" disabled title="Repeat (R)" aria-label="Repeat">
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M17 2l3.5 3.5L17 9"/>
                             <path d="M3.5 11.5V9a4.5 4.5 0 0 1 4.5-4.5H20"/>
                             <path d="M7 22l-3.5-3.5L7 15"/>
@@ -1857,7 +1857,7 @@
             <!-- CENTER SEEK ZONE: Prev, Waveform Seekbar, Next -->
             <div class="flex-1 flex items-center gap-2 px-2 min-w-0" id="player-center-group">
                 <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" onclick="player.prev()" id="btn-prev" disabled title="Previous Track (K)" aria-label="Previous">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+                    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
                     </svg>
@@ -1867,13 +1867,13 @@
                 <div id="seek-bar-container" class="custom-slider-container flex-1 h-[42px] disabled relative flex items-center cursor-pointer group">
                     <div id="seek-tooltip">0:00</div>
                     <div id="seek-bar-track" class="slider-track-bg"></div>
-                    <canvas id="visualizer-canvas"></canvas>
+                    <canvas aria-hidden="true" id="visualizer-canvas"></canvas>
                     <div id="seek-edge-marker" class="slider-rounded-edge" style="left: 0%;"></div>
                     <input type="range" id="seek-bar" value="0" step="any" disabled class="custom-slider-input" aria-label="Seek track">
                 </div>
 
                 <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" onclick="player.triggerUpNextHandoff ? player.triggerUpNextHandoff() : player.next()" id="btn-next" disabled title="Next Track (L)" aria-label="Next">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
+                    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>
                     </svg>
@@ -1886,7 +1886,7 @@
             <!-- RIGHT CONTROLS: Lyrics, EQ, Queue, Custom Volume Rocker -->
             <div class="flex items-center gap-1.5 flex-shrink-0 pl-1 pr-1" id="player-right-group">
                 <button onclick="ui.toggleSidebarLyrics()" id="btn-lyrics" class="control-icon-btn p-2 relative lyrics-unavailable" title="Lyrics (L)" aria-label="Lyrics">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                         <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                         <line x1="12" y1="19" x2="12" y2="22"/>
@@ -1894,7 +1894,7 @@
                     </svg>
                 </button>
                 <button onclick="ui.toggleEqualizerModal(true)" id="btn-equalizer" class="control-icon-btn p-2" title="Studio Equalizer & Bass Control (E)" aria-label="Equalizer">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/>
                         <rect x="2" y="10" width="4" height="4" rx="2" fill="currentColor"/>
                         <rect x="10" y="5" width="4" height="4" rx="2" fill="currentColor"/>
@@ -1902,7 +1902,7 @@
                     </svg>
                 </button>
                 <button onclick="ui.toggleQueueBarButton()" id="btn-queue-desktop" class="control-icon-btn p-2 relative hidden md:flex" title="Queue (Q)" aria-label="Queue">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M4 6.5v11"/>
                         <path d="M9 7h11"/>
                         <path d="M9 12h11"/>
@@ -1913,7 +1913,7 @@
                 <!-- Custom Volume Rocker Slider (Identical shape/materials to seekbar) -->
                 <div class="hidden md:flex items-center gap-1.5 ml-1" id="volume-control-wrapper">
                     <button class="control-icon-btn p-1.5 text-gray-400 hover:text-white" onclick="player.toggleMute ? player.toggleMute() : player.setVolume((audio.volume > 0) ? 0 : 0.8)" aria-label="Volume Mute Toggle" title="Volume">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>
                             <path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>
                         </svg>
@@ -1939,7 +1939,7 @@
         <!-- Mobile Queue Button inside Expanded View -->
         <button class="mobile-queue-btn hidden" onclick="ui.toggleQueue()">
             <span>Up Next & Queue</span>
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
+            <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
         </button>
     </div>
 
@@ -1947,15 +1947,15 @@
     <nav id="mobile-nav" style="--nav-index:0;" class="fixed bottom-0 left-0 right-0 h-[64px] bg-[#050505]/95 mezzotint-surface border-t border-white/10 z-[100] flex md:hidden items-center justify-around pb-safe">
         <span id="mobile-nav-indicator" aria-hidden="true"></span>
         <button data-nav="home" class="flex flex-col items-center gap-1 p-2 text-white transition-colors" onclick="ui.switchView('home'); ui.closeMobileSearch();">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+            <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
             <span class="mobile-nav-label">Home</span>
         </button>
         <button data-nav="search" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.openMobileSearch()">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
             <span class="mobile-nav-label">Search</span>
         </button>
         <button data-nav="library" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.scrollToLibrary()">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            <svg aria-hidden="true" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
             <span class="mobile-nav-label">Library</span>
         </button>
         <button data-nav="profile" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.switchView('settings'); ui.closeMobileSearch();">
@@ -1968,12 +1968,12 @@
 
     <!-- AI SAFETY REPORT MODAL (Microsoft Store Policy 11.16) -->
     <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" onclick="if(event.target === this) aiReportManager.closeReportModal()">
-        <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
+        <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-amber-500/30 transform transition-[opacity,transform,background-color,border-color] flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                     </div>
                     <div>
                         <h3 class="text-xl font-bold text-white flex items-center gap-2">
@@ -1984,7 +1984,7 @@
                     </div>
                 </div>
                 <button onclick="aiReportManager.closeReportModal()" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Report Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
@@ -2040,7 +2040,7 @@
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="aiReportManager.closeReportModal()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
                     <button type="button" id="btn-submit-ai-report" onclick="aiReportManager.submitReport()" class="px-5 py-2 rounded-xl bg-amber-500 text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-amber-500/25 flex items-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h2v-2h-2v2zm0-4h2V7h-2v6z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h2v-2h-2v2zm0-4h2V7h-2v6z"/></svg>
                         <span>Submit Safety Report</span>
                     </button>
                 </div>
@@ -2050,12 +2050,12 @@
 
     <!-- SUBMIT REVIEW / FEEDBACK MODAL -->
     <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" onclick="if(event.target === this) reviewsManager.closeSubmitModal()">
-        <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
+        <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-[opacity,transform,background-color,border-color] flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+                        <svg aria-hidden="true" class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                     </div>
                     <div>
                         <h3 class="text-xl font-bold text-white">Write a Review</h3>
@@ -2063,7 +2063,7 @@
                     </div>
                 </div>
                 <button onclick="reviewsManager.closeSubmitModal()" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Review Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <svg aria-hidden="true" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
@@ -2078,19 +2078,19 @@
                     <div class="flex items-center gap-2">
                         <div id="review-star-selector" class="flex items-center gap-1">
                             <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="1" onclick="reviewsManager.setSubmitRating(1)">
-                                <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                                <svg aria-hidden="true" class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
                             <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="2" onclick="reviewsManager.setSubmitRating(2)">
-                                <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                                <svg aria-hidden="true" class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
                             <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="3" onclick="reviewsManager.setSubmitRating(3)">
-                                <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                                <svg aria-hidden="true" class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
                             <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="4" onclick="reviewsManager.setSubmitRating(4)">
-                                <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                                <svg aria-hidden="true" class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
                             <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="5" onclick="reviewsManager.setSubmitRating(5)">
-                                <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                                <svg aria-hidden="true" class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
                         </div>
                         <span id="review-rating-label" class="text-xs font-semibold text-gray-300">5/5 - Outstanding!</span>
@@ -2101,11 +2101,11 @@
                 <div>
                     <label for="review-category-select" class="text-xs font-bold text-gray-300 mb-1.5 block">Review Category</label>
                     <select id="review-category-select" class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none focus:border-white/40 transition appearance-none cursor-pointer">
-                        <option value="general" class="bg-gray-900">🌟 General Experience</option>
-                        <option value="ai" class="bg-gray-900">🤖 AI Mixes & Recommendations</option>
-                        <option value="audio_quality" class="bg-gray-900">🎵 Audio Quality & Playback</option>
-                        <option value="feature_request" class="bg-gray-900">✨ Feature Suggestion</option>
-                        <option value="bug_report" class="bg-gray-900">🐛 Bug Report</option>
+                        <option value="general" class="bg-gray-900">General Experience</option>
+                        <option value="ai" class="bg-gray-900">AI Mixes & Recommendations</option>
+                        <option value="audio_quality" class="bg-gray-900">Audio Quality & Playback</option>
+                        <option value="feature_request" class="bg-gray-900">Feature Suggestion</option>
+                        <option value="bug_report" class="bg-gray-900">Bug Report</option>
                     </select>
                 </div>
 
@@ -2134,7 +2134,7 @@
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="reviewsManager.closeSubmitModal()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
                     <button type="button" id="btn-submit-review" onclick="reviewsManager.submitReview()" class="px-5 py-2 rounded-xl bg-white text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                         <span>Publish Review</span>
                     </button>
                 </div>
@@ -2185,15 +2185,15 @@
                 <!-- Center Segmented Switcher: [Lyrics] [Split] [Queue] -->
                 <div id="fullscreen-mode-switcher" class="segmented-tabs fullscreen-tabs">
                     <button id="fs-tab-lyrics" class="fs-tab-btn" onclick="ui.setFullscreenTab('lyrics')">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
+                        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
                         <span>Lyrics</span>
                     </button>
                     <button id="fs-tab-split" class="fs-tab-btn is-active" onclick="ui.setFullscreenTab('split')">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+                        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
                         <span>Split</span>
                     </button>
                     <button id="fs-tab-queue" class="fs-tab-btn" onclick="ui.setFullscreenTab('queue')">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><path d="M9 7.5h11M9 12h11M9 16.5h7"/></svg>
+                        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><path d="M9 7.5h11M9 12h11M9 16.5h7"/></svg>
                         <span>Queue</span>
                     </button>
                 </div>
@@ -2201,7 +2201,7 @@
                 <!-- Exit button -->
                 <div class="flex items-center gap-2">
                     <button onclick="ui.toggleFullscreenPlayer(false)" class="fullscreen-exit-btn flex items-center gap-2 px-4 py-2 rounded-full bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10 font-sans text-xs font-semibold cursor-pointer transition active:scale-95 shadow-lg" title="Exit Full Screen (Esc)" aria-label="Exit Full Screen">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
                         <span>Exit</span>
                     </button>
                 </div>
@@ -2224,7 +2224,7 @@
                 <div id="fullscreen-lyrics-panel" class="fullscreen-lyrics-panel">
                     <div id="fullscreen-lyrics-scroll" class="lyrics-container custom-scrollbar flex-1 overflow-y-auto px-6 py-10 flex flex-col gap-5 select-none">
                         <div class="text-zinc-400 my-auto text-sm py-16 flex flex-col items-center gap-3">
-                            <svg class="w-10 h-10 text-zinc-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg aria-hidden="true" class="w-10 h-10 text-zinc-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                             </svg>
@@ -2250,7 +2250,7 @@
                     <div id="fs-seek-bar-container" class="custom-slider-container flex-1 h-[36px] relative flex items-center cursor-pointer group" onclick="ui.handleFullscreenSeek(event)" onmousemove="ui.handleFullscreenSeekHover(event)" onmouseleave="ui.handleFullscreenSeekLeave()">
                         <div id="fs-seek-tooltip" class="custom-seek-tooltip">0:00</div>
                         <div id="fs-seek-bar-track" class="slider-track-bg"></div>
-                        <canvas id="fs-visualizer-canvas"></canvas>
+                        <canvas aria-hidden="true" id="fs-visualizer-canvas"></canvas>
                         <div id="fs-seek-edge-marker" class="slider-rounded-edge" style="left: 0%;"></div>
                     </div>
                     <span id="fs-dur-time" class="text-xs font-mono text-zinc-400 w-10">0:00</span>
@@ -2258,7 +2258,7 @@
 
                 <div class="flex items-center justify-center gap-7">
                     <button onclick="player.toggleShuffle()" class="control-icon-btn btn-shuffle-anim p-2.5" id="fs-btn-shuffle" title="Shuffle (S)" aria-label="Shuffle">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M16 3h4.5a.5.5 0 0 1 .5.5V8"/>
                             <path d="M4 20l7.2-7.2m1.6-1.6L21 3.5"/>
                             <path d="M21 16v4.5a.5.5 0 0 1-.5.5H16"/>
@@ -2266,7 +2266,7 @@
                         </svg>
                     </button>
                     <button onclick="player.prev()" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (K)" aria-label="Previous">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                             <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
                         </svg>
@@ -2277,13 +2277,13 @@
                         </svg>
                     </button>
                     <button onclick="player.next()" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (L)" aria-label="Next">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                             <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>
                         </svg>
                     </button>
                     <button onclick="player.toggleRepeat()" class="control-icon-btn btn-repeat-anim p-2.5" id="fs-btn-repeat" title="Repeat (R)" aria-label="Repeat">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M17 2l3.5 3.5L17 9"/>
                             <path d="M3.5 11.5V9a4.5 4.5 0 0 1 4.5-4.5H20"/>
                             <path d="M7 22l-3.5-3.5L7 15"/>

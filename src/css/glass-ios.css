@@ -83,7 +83,7 @@ html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
     border-radius: 9999px !important;
     border: 1px solid var(--ios-glass-line) !important;
     padding: 0 10px 0 14px !important;
-    overflow: hidden !important;
+    overflow: clip !important;
 }
 
 /* ---- Bottom nav -> floating glass pill ---- */
@@ -117,7 +117,7 @@ html[data-os="ios"] #mobile-nav button {
 }
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:active,
 html[data-os="ios"] #mobile-nav button:active {
-    transform: scale(0.9);
+    transform: scale(0.96);
 }
 
 /* ---- Compact player ---- */
@@ -313,4 +313,12 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-ca
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 26px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-os="android"][data-ui-mode="mobile"] *,
+    html[data-os="ios"] * {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
 }

@@ -2,55 +2,66 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Sign in to D’Tunes with your D’Verse account to sync playlists and listening history across web and Android.">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
-  <title>Signing in | D'Tunes</title>
+  <title>Signing in | D’Tunes</title>
   <link rel="icon" type="image/svg+xml" href="DTunes.svg">
   <link rel="stylesheet" href="src/css/brand.css">
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
+    :root {
+      --auth-card-bg: rgba(16, 16, 20, 0.84);
+      --auth-card-border: rgba(255, 255, 255, 0.14);
+      --auth-ring: rgba(255, 255, 255, 0.25);
+      --auth-err-ink: #fca5a5;
+      --auth-err-bg: rgba(248, 113, 113, 0.14);
+      --auth-err-border: rgba(248, 113, 113, 0.35);
+      --auth-hint: #9ca0a8;
+    }
     * {
       box-sizing: border-box;
       margin: 0;
       padding: 0;
       -webkit-tap-highlight-color: transparent;
     }
+    html, body {
+      overflow-x: clip;
+    }
     body {
-      background-color: #000000;
-      color: #f4f4f5;
-      font-family: 'J', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font-brand);
       min-height: 100vh;
       min-height: 100dvh;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 1.5rem;
-      overflow: hidden;
+      padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem max(1.5rem, env(safe-area-inset-bottom));
       -webkit-font-smoothing: antialiased;
     }
     .card {
-      background: rgba(18, 18, 22, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: var(--auth-card-bg);
+      border: 1px solid var(--auth-card-border);
       border-radius: 1.5rem;
       padding: 2.25rem 1.75rem;
       max-width: 400px;
       width: 100%;
       text-align: center;
-      box-shadow: 0 28px 64px -16px rgba(0, 0, 0, 0.85);
       backdrop-filter: blur(24px);
       -webkit-backdrop-filter: blur(24px);
-      animation: fadeIn 0.35s cubic-bezier(0.2, 0, 0, 1);
+      animation: fadeIn 0.32s var(--ease-out);
     }
     @keyframes fadeIn {
-      from { opacity: 0; transform: scale(0.96) translateY(8px); }
+      from { opacity: 0; transform: scale(0.98) translateY(8px); }
       to { opacity: 1; transform: scale(1) translateY(0); }
     }
     .icon-wrapper {
       position: relative;
       width: 68px;
       height: 68px;
-      margin: 0 auto 1.4rem;
+      margin: 0 auto 1.5rem;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -59,7 +70,7 @@
       position: absolute;
       inset: -6px;
       border-radius: 50%;
-      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      border: 1.5px solid var(--auth-ring);
       animation: pulse 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
     }
     @keyframes pulse {
@@ -70,37 +81,39 @@
       width: 100%;
       height: 100%;
       border-radius: 50%;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: var(--ghost-bg);
+      border: 1px solid var(--border-strong);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: #ffffff;
+      color: var(--text);
       font-size: 28px;
     }
     .error .pulse-ring { display: none; }
     .error .icon-circle {
-      color: #fca5a5;
-      background: rgba(248, 113, 113, 0.12);
-      border-color: rgba(248, 113, 113, 0.35);
+      color: var(--auth-err-ink);
+      background: var(--auth-err-bg);
+      border-color: var(--auth-err-border);
     }
     h1 {
       font-size: 1.25rem;
       font-weight: 700;
       margin-bottom: 0.5rem;
-      color: #ffffff;
+      color: var(--text);
       letter-spacing: -0.02em;
+      text-wrap: balance;
     }
     p {
-      color: #a1a1aa;
-      font-size: 0.9rem;
+      color: var(--muted);
+      font-size: 0.9375rem;
       line-height: 1.5;
       margin-bottom: 1.5rem;
+      text-wrap: pretty;
     }
     .actions {
       display: flex;
       flex-direction: column;
-      gap: 0.65rem;
+      gap: 0.75rem;
     }
     .btn {
       display: inline-flex;
@@ -108,31 +121,41 @@
       justify-content: center;
       gap: 0.5rem;
       width: 100%;
-      padding: 0.88rem 1.4rem;
-      background: #ffffff;
-      color: #000000;
+      min-height: 44px;
+      padding: 0.75rem 1.5rem;
+      background: var(--pill-bg);
+      color: var(--pill-ink);
       font-weight: 700;
-      font-size: 0.95rem;
+      font-size: 0.9375rem;
       border-radius: 9999px;
       text-decoration: none;
-      transition: transform 0.15s ease, opacity 0.15s ease;
+      transition: transform 120ms var(--ease-out), opacity 180ms var(--ease-out), background-color 180ms var(--ease-out);
       cursor: pointer;
-      border: none;
+      border: 1px solid transparent;
     }
-    .btn:hover { opacity: 0.92; }
-    .btn:active { transform: scale(0.98); }
+    @media (hover: hover) {
+      .btn:hover { opacity: 0.9; }
+    }
+    .btn:active { transform: scale(0.96); }
     .btn-secondary {
-      background: rgba(255, 255, 255, 0.08);
-      color: #e4e4e7;
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: var(--ghost-bg);
+      color: var(--text);
+      border-color: var(--border-strong);
       font-weight: 600;
+    }
+    @media (hover: hover) {
+      .btn-secondary:hover { background: var(--ghost-bg-hover); opacity: 1; }
     }
     .btn[hidden] { display: none; }
     .hint {
-      margin-top: 1.15rem;
-      font-size: 0.78rem;
-      color: #71717a;
-      line-height: 1.4;
+      margin-top: 1.25rem;
+      font-size: 0.8125rem;
+      color: var(--auth-hint);
+      line-height: 1.45;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .card, .pulse-ring { animation: none; }
+      .btn { transition: none; }
     }
   </style>
 </head>
@@ -140,10 +163,10 @@
   <main class="card" id="card">
     <div class="icon-wrapper">
       <div class="pulse-ring"></div>
-      <div class="icon-circle" id="icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></div>
+      <div class="icon-circle" id="icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></div>
     </div>
     <h1 id="title">Signing you in…</h1>
-    <p id="desc">Checking your D'Verse session…</p>
+    <p id="desc" role="status" aria-live="polite">Checking your D’Verse session…</p>
     <div class="actions">
       <a id="open-app-btn" class="btn" href="#" hidden>Open D'Tunes</a>
       <a id="continue-web-btn" class="btn btn-secondary" href="/" hidden>Continue on Web</a>
