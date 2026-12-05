@@ -1,3 +1,5 @@
+/* Hallmark · v2.0.0 · built: the project · redesign: polish · genre: atmospheric · theme: mezzotint-glass (by request) · surface: absolute */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V4 · weakest: V, elevated existing Mezzotint glass system with unified tokens, composited motion, 44px touch targets, and WCAG 2.2 focus/contrast polish */
 @property --marquee-fade-left {
     syntax: '<number>';
     inherits: true;
@@ -11,38 +13,78 @@
 }
 
 :root {
-            --accent-color: #ffffff;
+            --dt-bg: #050507;
+            --dt-surface: #0a0a0e;
+            --dt-surface-elevated: #121216;
+            --dt-glass: rgba(14, 14, 18, 0.72);
+            --dt-glass-deep: rgba(12, 12, 16, 0.92);
+            --dt-glass-hover: rgba(255, 255, 255, 0.12);
+            --dt-border: rgba(255, 255, 255, 0.10);
+            --dt-border-strong: rgba(255, 255, 255, 0.18);
+            --dt-border-hover: rgba(255, 255, 255, 0.28);
+            --dt-ink: #f5f5f7;
+            --dt-ink-secondary: #c8cbd4;
+            --dt-ink-muted: #9ca0a8;
+            --dt-pill-active-bg: #f5f5f7;
+            --dt-pill-active-ink: #08080b;
+            --dt-focus: #7cc0ff;
+            --dt-selection: rgba(124, 192, 255, 0.28);
+            --dt-image-outline: rgba(255, 255, 255, 0.10);
+            --dt-danger: #fca5a5;
+            --dt-danger-bg: rgba(248, 113, 113, 0.14);
+            --dt-danger-border: rgba(248, 113, 113, 0.35);
+            --dt-success: #34d399;
+            --dt-font-sans: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
+            --dt-font-display: 'Space Grotesk', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+            --dt-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+            --dt-ease-out: cubic-bezier(0.2, 0, 0, 1);
+            --dt-dur-micro: 120ms;
+            --dt-dur-short: 220ms;
+            --dt-dur-long: 380ms;
+
+            --accent-color: #f5f5f7;
             --accent-color-2: #e4e4e7;
-            --album-art-gradient: conic-gradient(from 0deg, #434343, #000000, #434343);
+            --album-art-gradient: conic-gradient(from 0deg, #434343, #050507, #434343);
             --mobile-keyboard-offset: 0px;
             --mobile-keyboard-lift: 0px;
         }
 
         html {
-            background-color: #000;
+            background-color: var(--dt-bg);
+            overflow-x: clip;
         }
 
         body {
-            font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
-            overflow: hidden; 
-            background-color: #000; 
-            color: white;
-            overscroll-behavior: none; 
+            font-family: var(--dt-font-sans);
+            overflow: hidden;
+            overflow-x: clip;
+            background-color: var(--dt-bg);
+            color: var(--dt-ink);
+            overscroll-behavior: none;
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
             text-rendering: optimizeLegibility;
+            -webkit-tap-highlight-color: transparent;
         }
 
         h1, h2, h3, .font-display {
-            font-family: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
+            font-family: var(--dt-font-display);
             letter-spacing: -0.02em;
+            text-wrap: balance;
+            overflow-wrap: break-word;
+            min-width: 0;
         }
 
-        ::selection { background: rgba(34, 211, 238, 0.28); color: #fff; }
+        p {
+            text-wrap: pretty;
+        }
+
+        ::selection { background: var(--dt-selection); color: var(--dt-ink); }
 
         :focus-visible {
-            outline: 2px solid rgba(34, 211, 238, 0.55);
+            outline: 2px solid var(--dt-focus);
             outline-offset: 2px;
+            transition: none !important;
         }
 
         /* --- Minimal Scrollbars --- */
@@ -88,7 +130,7 @@
             text-transform: uppercase;
             line-height: 1;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-            transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+            transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), color var(--dt-dur-short) var(--dt-ease-out), transform var(--dt-dur-micro) var(--dt-ease-out), opacity var(--dt-dur-short) var(--dt-ease-out);
         }
         .beta-label:hover {
             background: rgba(255, 255, 255, 0.16);
@@ -239,7 +281,7 @@
             font-size: 0.72rem;
             font-weight: 700;
             white-space: nowrap;
-            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), color var(--dt-dur-short) var(--dt-ease-out), transform var(--dt-dur-micro) var(--dt-ease-out);
             border: 1px solid rgba(255, 255, 255, 0.1);
             background: rgba(255, 255, 255, 0.05);
             color: rgba(255, 255, 255, 0.8);
@@ -949,7 +991,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+            transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), color var(--dt-dur-short) var(--dt-ease-out), transform var(--dt-dur-micro) var(--dt-ease-out), opacity var(--dt-dur-short) var(--dt-ease-out);
             flex-shrink: 0;
             cursor: pointer;
         }
@@ -1378,7 +1420,7 @@
             background: rgba(248, 113, 113, 0.12);
         }
         .queue-clear-btn:active:not(:disabled) { transform: scale(0.96); }
-        .queue-clear-btn:disabled { opacity: 0.3; pointer-events: none; }
+        .queue-clear-btn:disabled { opacity: 0.45; cursor: not-allowed; color: var(--dt-ink-muted); background: rgba(255, 255, 255, 0.03) !important; border-color: var(--dt-border) !important; }
         .queue-clear-btn.hidden { display: none; }
 
         .queue-panel-list {
@@ -1961,25 +2003,27 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-positioner {
 }
 .playing-eq-bar {
     width: 3px;
-    background-color: var(--accent-color, #22d3ee);
+    height: 100%;
+    transform-origin: bottom;
+    background-color: var(--accent-color, var(--dt-ink));
     border-radius: 2px;
     animation: eq-pulse 0.8s ease-in-out infinite alternate;
 }
-.playing-eq-bar:nth-child(1) { height: 40%; animation-delay: 0.1s; }
-.playing-eq-bar:nth-child(2) { height: 100%; animation-delay: 0.3s; }
-.playing-eq-bar:nth-child(3) { height: 60%; animation-delay: 0.2s; }
+.playing-eq-bar:nth-child(1) { transform: scaleY(0.4); animation-delay: 0.1s; }
+.playing-eq-bar:nth-child(2) { transform: scaleY(1); animation-delay: 0.3s; }
+.playing-eq-bar:nth-child(3) { transform: scaleY(0.6); animation-delay: 0.2s; }
 .playing-eq-icon.paused .playing-eq-bar {
     animation-play-state: paused;
-    height: 25% !important;
+    transform: scaleY(0.25) !important;
 }
 @keyframes eq-pulse {
-    0% { height: 25%; }
-    100% { height: 100%; }
+    0% { transform: scaleY(0.25); }
+    100% { transform: scaleY(1); }
 }
 
 /* Spotify Importer Track Status Badges */
 .sp-track-item {
-    transition: all 0.2s ease;
+    transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), opacity var(--dt-dur-short) var(--dt-ease-out);
 }
 .sp-badge-matched {
     background: rgba(29, 185, 84, 0.15);
@@ -3469,8 +3513,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     width: 120%;
     height: 120%;
     pointer-events: none;
-    background: radial-gradient(circle at 30% 40%, rgba(255, 255, 255, 0.08), transparent 60%),
-                radial-gradient(circle at 75% 65%, rgba(139, 92, 246, 0.16), transparent 60%);
+    background: radial-gradient(circle at 30% 40%, rgba(255, 255, 255, 0.09), transparent 60%),
+                radial-gradient(circle at 75% 65%, rgba(124, 192, 255, 0.12), transparent 60%);
     filter: blur(80px);
     opacity: 0.8;
 }
@@ -3774,7 +3818,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     flex-shrink: 0;
     cursor: pointer;
     color: rgba(255, 255, 255, 0.45);
-    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), color var(--dt-dur-short) var(--dt-ease-out), transform var(--dt-dur-micro) var(--dt-ease-out), opacity var(--dt-dur-short) var(--dt-ease-out);
 }
 .np-action-btn:hover {
     background: rgba(255, 255, 255, 0.12);
@@ -3826,7 +3870,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     font-size: 0.8125rem;
     font-weight: 500;
     color: rgba(255, 255, 255, 0.8);
-    transition: all 0.15s ease;
+    transition: background-color var(--dt-dur-micro) var(--dt-ease-out), color var(--dt-dur-micro) var(--dt-ease-out), transform var(--dt-dur-micro) var(--dt-ease-out);
 }
 #context-menu button:hover {
     background: rgba(255, 255, 255, 0.1);
@@ -3846,7 +3890,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border: 1px solid rgba(255, 255, 255, 0.1);
     background: rgba(255, 255, 255, 0.03);
     overflow: hidden;
-    transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), transform var(--dt-dur-short) var(--dt-ease-out), box-shadow var(--dt-dur-short) var(--dt-ease-out);
 }
 .changelog-accordion-item:hover {
     border-color: rgba(255, 255, 255, 0.2);
@@ -3910,7 +3954,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     color: rgba(255, 255, 255, 0.65);
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), color var(--dt-dur-short) var(--dt-ease-out), transform var(--dt-dur-micro) var(--dt-ease-out), opacity var(--dt-dur-short) var(--dt-ease-out);
     cursor: pointer;
     white-space: nowrap;
     user-select: none;
@@ -3939,14 +3983,14 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border-radius: 9999px;
     background: rgba(255, 255, 255, 0.1);
     color: rgba(255, 255, 255, 0.85);
-    transition: all 0.18s ease;
+    transition: background-color var(--dt-dur-short) var(--dt-ease-out), color var(--dt-dur-short) var(--dt-ease-out);
 }
 .library-featured-tile {
     background: var(--mezzotint-bg);
     backdrop-filter: var(--dtunes-optical-filter);
     -webkit-backdrop-filter: var(--dtunes-optical-filter);
     border: 1px solid var(--mezzotint-border);
-    transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), transform var(--dt-dur-short) var(--dt-ease-out), box-shadow var(--dt-dur-short) var(--dt-ease-out);
 }
 .library-featured-tile:hover {
     transform: translateY(-2px);
@@ -3963,7 +4007,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     color: rgba(255, 255, 255, 0.6);
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: background-color var(--dt-dur-short) var(--dt-ease-out), border-color var(--dt-dur-short) var(--dt-ease-out), color var(--dt-dur-short) var(--dt-ease-out), transform var(--dt-dur-micro) var(--dt-ease-out), opacity var(--dt-dur-short) var(--dt-ease-out);
     cursor: pointer;
     white-space: nowrap;
     user-select: none;
@@ -4947,8 +4991,8 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
 }
 .pl-action-card--vibe {
     background: radial-gradient(circle at 28% 18%, rgba(124, 192, 255, 0.22), transparent 62%),
-                radial-gradient(circle at 80% 85%, rgba(139, 92, 246, 0.16), transparent 60%),
-                linear-gradient(180deg, rgba(14, 16, 24, 0.94), rgba(8, 8, 12, 0.98));
+                radial-gradient(circle at 80% 85%, rgba(255, 255, 255, 0.08), transparent 60%),
+                linear-gradient(180deg, rgba(14, 16, 22, 0.94), rgba(8, 8, 12, 0.98));
 }
 .pl-action-card--spotify {
     background: radial-gradient(circle at 28% 20%, rgba(29, 185, 84, 0.24), transparent 62%),
@@ -5357,4 +5401,108 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
 }
 .album-hero-ambient-img[src=""] {
     opacity: 0;
+}
+
+
+/* ==========================================================================
+   MEZZOTINT GLASS CRAFT POLISH LAYER (Anti-Slop 10-Skills Synthesis)
+   - Tabular numerals on timers, counters, and EQ readouts
+   - 1px inset image edge outlines on square 1:1 album covers
+   - Overscroll containment on modals, drawers, dropdowns, context menus
+   - 44px touch targets & 16px mobile input floor (prevents iOS Safari zoom)
+   - Crisp instant :focus-visible override on custom controls
+   - Comprehensive prefers-reduced-motion fallback
+   ========================================================================== */
+
+#curr-time,
+#tot-time,
+#fs-curr-time,
+#fs-tot-time,
+#sleep-timer-badge-text,
+#sleep-timer-countdown,
+.eq-value,
+.lib-tab-badge {
+    font-variant-numeric: tabular-nums;
+}
+
+.sc-art,
+.pl-user-art,
+.song-pill img,
+#curr-art-img,
+#album-view-art {
+    outline: 1px solid var(--dt-image-outline);
+    outline-offset: -1px;
+}
+
+.mezzotint-modal-card,
+.changelog-glass-card,
+#profile-dropdown,
+#context-menu,
+#search-dropdown .search-results-content,
+.queue-panel-list,
+#sidebar-lyrics-scroll,
+#fullscreen-lyrics-scroll {
+    overscroll-behavior: contain;
+}
+
+.btn-mezzotint-play:focus-visible,
+.control-icon-btn:focus-visible,
+.search-input:focus-visible,
+input[type="range"]#seek-bar:focus-visible,
+#volume-slider:focus-visible {
+    outline: 2px solid var(--dt-focus);
+    outline-offset: 2px;
+}
+
+/* Tactile 0.96 press feedback across Mezzotint interactive pills */
+.top-nav-btn:not(:disabled):active,
+.library-filter-tab:not(:disabled):active,
+.search-filter-pill:not(:disabled):active,
+.eq-preset-chip:not(:disabled):active,
+.np-action-btn:not(:disabled):active,
+.control-icon-btn:not(:disabled):active {
+    transform: scale(0.96);
+}
+
+/* Touch viewports: 44px minimum hit areas and 16px input floor */
+@media (pointer: coarse), (max-width: 768px) {
+    #search-input,
+    #vibe-input,
+    #playlist-name-input,
+    #spotify-url-input,
+    #review-category-select,
+    #review-text-message {
+        font-size: 16px;
+    }
+
+    .control-icon-btn,
+    .np-action-btn,
+    .sc-menu-btn,
+    .pl-user-menu-btn,
+    .header-avatar-btn,
+    #mobile-nav > button {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+/* Comprehensive reduced-motion fallback */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+
+    .playing-eq-bar {
+        animation: none !important;
+    }
+
+    .marquee-text {
+        animation: none !important;
+        transform: none !important;
+    }
 }

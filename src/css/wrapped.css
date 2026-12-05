@@ -1,5 +1,6 @@
+/* Hallmark · v2.0.0 · built: the project · redesign: polish · genre: atmospheric · theme: mezzotint-wrapped (by request) · surface: absolute */
 /*
- * D'Tunes Wrapped 2026 — Kinetic Editorial Poster System
+ * D’Tunes Wrapped 2026: Kinetic Editorial Poster System
  * Bold color-blocked themes, sculptural Syne + Instrument Serif typography,
  * vinyl/wave motion graphics, and Mezzotint print texture.
  */
@@ -103,12 +104,20 @@ html, body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background: #040406;
+  background: var(--bg-bottom);
   color: var(--ink);
   font-family: var(--font-sans);
   overflow: hidden;
+  overflow-x: clip;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Desktop studio stage */
@@ -204,7 +213,7 @@ html, body {
   height: 90px;
   opacity: 0.35;
   transform: rotate(14deg);
-  background: linear-gradient(90deg, transparent, #8b5cf6, transparent);
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
 }
 
 .bg-rings {
@@ -1185,3 +1194,39 @@ html, body {
 }
 
 .hidden { display: none !important; }
+
+/* Craft polish: balanced display heads, tabular numerals, 44px controls, reduced motion */
+.display-xl,
+.display-lg {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.colossal-num,
+.intro-metric .num,
+.big-inline-stats .n,
+.mono-counter {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-btn,
+.side-nav {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.btn-primary:not(:disabled):active,
+.btn-secondary:not(:disabled):active,
+.hud-btn:not(:disabled):active,
+.side-nav:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
