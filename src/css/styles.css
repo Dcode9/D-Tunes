@@ -281,7 +281,7 @@
             --mezzotint-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
 
             /* High-density procedural ink grain texture (0.70 density, baseFrequency 0.875) */
-            --mezzotint-grain-overlay: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='inkGrain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.875' numOctaves='1' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.18 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23inkGrain)'/%3E%3C/svg%3E");
+            --mezzotint-grain-overlay: url("/assets/mezzotint-grain.png");
         }
 
         /* Authentic procedural ink grain optical filter applied everywhere */
@@ -628,9 +628,7 @@
                 rgba(0, 0, 0, var(--marquee-fade-right, 0)) 100%
             );
         }
-        .marquee-container.is-overflowing.is-in-view {
-            animation: marquee-mask-cycle var(--scroll-dur, 5s) linear infinite alternate;
-        }
+        /* GPU-composited marquee: static soft edge mask avoids per-frame main-thread mask repaints */
         .marquee-text {
             display: inline-block;
             white-space: nowrap;
@@ -669,9 +667,9 @@
         /* --- Unified Song Pill --- */
         .song-pill {
             display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem; padding-right: 1rem;
-            background: rgba(14, 14, 18, 0.72);
-            backdrop-filter: var(--dtunes-optical-filter);
-            -webkit-backdrop-filter: var(--dtunes-optical-filter);
+            background: rgba(18, 18, 22, 0.82);
+            content-visibility: auto;
+            contain-intrinsic-size: auto 62px;
             border: 1px solid var(--mezzotint-border);
             border-radius: 1rem;
             cursor: pointer;
@@ -2402,6 +2400,8 @@ html[data-ui-mode="mobile"] body.mobile-player-open .mobile-queue-btn {
 
 /* Apple Music Style Lyrics Engine */
 .lyric-line {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 48px;
     font-family: var(--font-sans);
     font-size: 1.15rem;
     font-weight: 700;
@@ -3450,9 +3450,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     inset: 0;
     z-index: 150;
     overflow: hidden;
-    background: rgba(8, 8, 12, 0.96);
-    backdrop-filter: blur(40px) saturate(180%);
-    -webkit-backdrop-filter: blur(40px) saturate(180%);
+    background: rgba(8, 8, 12, 0.97);
+    contain: layout style paint;
     transition: opacity 0.38s ease, visibility 0.38s ease;
     opacity: 0;
     visibility: hidden;
@@ -3469,10 +3468,9 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     width: 120%;
     height: 120%;
     pointer-events: none;
-    background: radial-gradient(circle at 30% 40%, rgba(255, 255, 255, 0.08), transparent 60%),
-                radial-gradient(circle at 75% 65%, rgba(139, 92, 246, 0.16), transparent 60%);
-    filter: blur(80px);
-    opacity: 0.8;
+    background: radial-gradient(circle at 30% 40%, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 42%, transparent 72%),
+                radial-gradient(circle at 75% 65%, rgba(139, 92, 246, 0.16), rgba(139, 92, 246, 0.04) 45%, transparent 75%);
+    opacity: 0.85;
 }
 .fullscreen-mezzotint-grain {
     position: absolute;
@@ -4030,7 +4028,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 .sc-l0 {
     position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
     transform: scale(1.35); /* the Mezzotint displacement frays edges; the card clips them */
-    filter: blur(6px) saturate(1.45) brightness(0.7) var(--dtunes-optical-filter);
+    filter: blur(14px) saturate(1.45) brightness(0.74);
+    will-change: auto;
 }
 .sc-comp { /* art + mirrored art, exactly under the sharp art (same inset, same width) */
     position: absolute; left: var(--sc-bezel); top: var(--sc-bezel);
@@ -4044,11 +4043,12 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     mask-image: linear-gradient(to bottom, #000 0, #000 48%, transparent 58%);
 }
 .sc-l1 {
-    filter: blur(11px) saturate(1.3) brightness(0.84) var(--dtunes-optical-filter);
+    filter: blur(11px) saturate(1.3) brightness(0.84);
     -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 56%, transparent 72%);
     mask-image: linear-gradient(to bottom, #000 0, #000 56%, transparent 72%);
 }
-.sc-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 52%, rgba(5, 5, 8, 0.45) 100%); }
+.sc-bg::before { content: ""; position: absolute; inset: 0; background-image: var(--mezzotint-grain-overlay); background-repeat: repeat; background-size: 128px 128px; opacity: 0.24; mix-blend-mode: overlay; z-index: 1; }
+.sc-bg::after { content: ""; position: absolute; inset: 0; z-index: 2; background: linear-gradient(to bottom, transparent 50%, rgba(5, 5, 8, 0.52) 100%); }
 
 /* The sharp art: complete, edge to edge; only its bottom feathers into the layers beneath */
 .sc-art {

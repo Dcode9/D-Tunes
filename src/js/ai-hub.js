@@ -348,25 +348,27 @@
     }
 
     async function hydrateApiSongs(songs) {
-        const hydrated = [];
-        for (const raw of (Array.isArray(songs) ? songs : [])) {
-            if (!raw) continue;
-            let track = isPlayableApiSong(raw) ? raw : null;
-            if (!track) {
-                track = await searchTrackData(raw.title || raw.name, raw.artist || raw.primary_artists || '');
+        const list = Array.isArray(songs) ? songs : [];
+        if (list.length === 0) return [];
+        const results = new Array(list.length).fill(null);
+        const CONCURRENCY = 6;
+        let nextIndex = 0;
+
+        const worker = async () => {
+            while (nextIndex < list.length) {
+                const idx = nextIndex++;
+                const raw = list[idx];
+                if (!raw) continue;
+                let track = isPlayableApiSong(raw) ? raw : null;
+                if (!track) {
+                    track = await searchTrackData(raw.title || raw.name, raw.artist || raw.primary_artists || '');
+                }
+                if (isPlayableApiSong(track)) results[idx] = track;
             }
-            if (!track) {
-                try {
-                    const query = `${raw.title || raw.name || ''} ${raw.artist || raw.primary_artists || ''}`.trim();
-                    if (query && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
-                        const results = await jiosaavnAPI.searchSongs(query, 1);
-                        if (results && results[0]) track = results[0];
-                    }
-                } catch (_) {}
-            }
-            if (isPlayableApiSong(track)) hydrated.push(track);
-        }
-        return hydrated;
+        };
+
+        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, () => worker()));
+        return results.filter(Boolean);
     }
 
     function resolveTasteSong(item) {
@@ -504,12 +506,23 @@
     }
 
     async function renderDailyPlaylists(container, playlists, options = {}) {
-        let withYourMix = playlists;
-        if (!options.offline && options.userId) {
-            const yourMix = await loadYourMix(options.userId);
-            if (yourMix) withYourMix = [...playlists, yourMix];
+        const basePlaylists = Array.isArray(playlists) ? playlists : [];
+        const alreadyHasYourMix = basePlaylists.some((p) => p && (p.key === 'your-mix' || p.mixKey === 'your-mix'));
+
+        // Paint immediately without blocking on Your Mix network fetch
+        renderPlaylistView(container, basePlaylists, options);
+
+        if (!options.offline && options.userId && !alreadyHasYourMix) {
+            const expectedUserId = options.userId;
+            const expectedDateKey = options.todayKey || localDateKey();
+            loadYourMix(expectedUserId).then((yourMix) => {
+                if (!yourMix) return;
+                if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey) return;
+                const combined = [...basePlaylists, yourMix];
+                writeDailyMixCache(expectedUserId, combined);
+                renderPlaylistView(container, combined, options);
+            }).catch(() => {});
         }
-        renderPlaylistView(container, withYourMix, options);
     }
 
     let _lastLocalMixWriteAt = 0;
@@ -647,7 +660,8 @@
             // Extract 4 genuine cover art images for the 2x2 collage (no fallback art)
             const collageArts = [];
             for (let c = 0; c < 4; c++) {
-                collageArts.push(validSongs[c % validSongs.length].img);
+                const rawArt = validSongs[c % validSongs.length].img;
+                collageArts.push((typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(rawArt) : rawArt);
             }
 
             // Render native D-Tunes song cards with progressive unblur & fade-in animation
@@ -704,10 +718,10 @@
                             <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
                                 <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
-                                        <img src="${collageArts[0]}" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[1]}" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[2]}" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[3]}" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                        <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                        <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                        <img src="${collageArts[2]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                        <img src="${collageArts[3]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
                                     </div>
                                     <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
                                     <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
@@ -1200,9 +1214,9 @@ async function renderOfflineHome(container) {
         const cached = readTrendingCache();
         if (cached?.songs?.length) {
             paint(cached.songs);
-        } else {
-            grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
+            return;
         }
+        grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
 
         try {
             let songs = [];

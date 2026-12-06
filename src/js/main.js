@@ -10,11 +10,14 @@
             if (volSlider && document.activeElement !== volSlider) volSlider.value = String(v);
         };
 
+        let _cachedSeekEdgeEl = null;
         function paintPlayhead(progress) {
             const p = Math.max(0, Math.min(1, progress));
             currentProgress = p;
-            const seekEdgeEl = document.getElementById('seek-edge-marker');
-            if (seekEdgeEl) seekEdgeEl.style.left = (p * 100) + '%';
+            if (!_cachedSeekEdgeEl || !_cachedSeekEdgeEl.isConnected) {
+                _cachedSeekEdgeEl = document.getElementById('seek-edge-marker');
+            }
+            if (_cachedSeekEdgeEl) _cachedSeekEdgeEl.style.left = (p * 100) + '%';
             if (vizSeekTrack) vizSeekTrack.style.clipPath = `inset(0 0 0 ${p * 100}%)`;
             if (vizCanvas) {
                 // Percentage-based clipping keeps the played waveform edge
@@ -60,7 +63,7 @@
                 lastClipProgress = -1; // Force clipPath update on resize
                 if (window.ui && ui.adjustQueueMaxHeight) ui.adjustQueueMaxHeight();
             };
-            resizeCanvas(); window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
             if (window.ResizeObserver) {
                 const seekResizeObserver = new ResizeObserver(() => resizeCanvas());
                 const seekContainer = document.getElementById('seek-bar-container');
@@ -161,14 +164,71 @@
                 });
             }
 
+            let playheadRafId = null;
+            const stopPlayheadTick = () => {
+                if (playheadRafId !== null) {
+                    cancelAnimationFrame(playheadRafId);
+                    playheadRafId = null;
+                }
+            };
             const tickPlayhead = () => {
+                playheadRafId = null;
+                if (document.hidden || !state.playing || audio.paused || audio.ended) return;
                 const isTransitioning = (typeof trackTransition !== 'undefined' && trackTransition.active);
-                if (state.playing && !state.isDragging && !state.isGlidingToStart && !isTransitioning && Number.isFinite(audio.duration) && audio.duration > 0) {
+                if (!state.isDragging && !state.isGlidingToStart && !isTransitioning && Number.isFinite(audio.duration) && audio.duration > 0) {
                     paintPlayhead(audio.currentTime / audio.duration);
                 }
-                requestAnimationFrame(tickPlayhead);
+                playheadRafId = requestAnimationFrame(tickPlayhead);
             };
-            requestAnimationFrame(tickPlayhead);
+            const startPlayheadTick = () => {
+                if (document.hidden || !state.playing || audio.paused || audio.ended) return;
+                if (playheadRafId === null) {
+                    playheadRafId = requestAnimationFrame(tickPlayhead);
+                }
+            };
+            audio.addEventListener('play', () => {
+                startPlayheadTick();
+                if (!document.hidden && typeof viz !== 'undefined' && viz.start) viz.start();
+            });
+            audio.addEventListener('playing', () => {
+                startPlayheadTick();
+                if (!document.hidden && typeof viz !== 'undefined' && viz.start) viz.start();
+            });
+            audio.addEventListener('pause', () => {
+                stopPlayheadTick();
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                    paintPlayhead(audio.currentTime / audio.duration);
+                }
+                if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
+            });
+            audio.addEventListener('ended', () => {
+                stopPlayheadTick();
+                if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
+            });
+            audio.addEventListener('seeked', () => {
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                    paintPlayhead(audio.currentTime / audio.duration);
+                }
+                if (typeof viz !== 'undefined') {
+                    if (state.playing && !audio.paused && !document.hidden && viz.start) viz.start();
+                    else if (viz.drawStatic) viz.drawStatic();
+                }
+                startPlayheadTick();
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) {
+                    stopPlayheadTick();
+                    if (typeof viz !== 'undefined' && viz.stop) viz.stop();
+                } else if (state.playing && !audio.paused && !audio.ended) {
+                    startPlayheadTick();
+                    if (typeof viz !== 'undefined' && viz.start) viz.start();
+                } else {
+                    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                        paintPlayhead(audio.currentTime / audio.duration);
+                    }
+                    if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
+                }
+            });
 
             seekBar.addEventListener('mousedown', () => setDragging(true));
             seekBar.addEventListener('pointerdown', () => setDragging(true));
@@ -236,13 +296,31 @@
                 setDragging(false);
             });
 
-            audio.addEventListener('loadedmetadata', () => {
+            const currTimeEl = document.getElementById('seek-current-time');
+            const durTimeEl = document.getElementById('seek-duration-time');
+            const fsCurrEl = document.getElementById('fs-curr-time');
+            const fsDurEl = document.getElementById('fs-dur-time');
+            const fsSeekEdgeEl = document.getElementById('fs-seek-edge-marker');
+            const fsVisualizerEl = document.getElementById('fs-visualizer-canvas');
+            const fsSeekOldEl = document.getElementById('fs-seek-progress');
+            const queueWrapEl = document.getElementById('queue-wrapper');
+
+            const syncDurationDisplay = () => {
                 if (Number.isFinite(audio.duration) && audio.duration > 0) {
                     seekBar.max = audio.duration;
+                    const formattedDur = utils.formatTime(audio.duration);
+                    if (durTimeEl) durTimeEl.textContent = formattedDur;
+                    if (fsDurEl) fsDurEl.textContent = formattedDur;
                     updateMediaPosition();
+                }
+            };
+            audio.addEventListener('loadedmetadata', () => {
+                syncDurationDisplay();
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
                     primeNextTrack();
                 }
             });
+            audio.addEventListener('durationchange', syncDurationDisplay);
 
             let hoverFrame = 0;
             let hoverPoint = null;
@@ -730,58 +808,52 @@
             }, { passive: true });
 
             let lastPersistSecond = -1;
+            let lastRenderedSecond = -1;
             audio.addEventListener('timeupdate', () => {
                 if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) lyricsManager.syncTime(audio.currentTime);
                 if (window.listeningSession) listeningSession.update();
                 if (Number.isFinite(audio.duration) && audio.duration > 0 && !state.isDragging) {
-                    seekBar.max = audio.duration;
                     if (document.activeElement !== seekBar) seekBar.value = audio.currentTime;
                     paintPlayhead(audio.currentTime / audio.duration);
-                    if (state.playing && !isVizLoopRunning && typeof viz !== 'undefined' && viz.start) {
+                    if (state.playing && !document.hidden && !isVizLoopRunning && typeof viz !== 'undefined' && viz.start) {
                         viz.start();
                     }
 
-                    const currTimeEl = document.getElementById('seek-current-time');
-                    const durTimeEl = document.getElementById('seek-duration-time');
-                    if (currTimeEl) currTimeEl.textContent = utils.formatTime(audio.currentTime || 0);
+                    const currentSecond = Math.floor(audio.currentTime || 0);
+                    if (currentSecond !== lastRenderedSecond) {
+                        lastRenderedSecond = currentSecond;
+                        const formattedCurr = utils.formatTime(currentSecond);
+                        if (currTimeEl) currTimeEl.textContent = formattedCurr;
+                        if (state.fullscreenMode && fsCurrEl) fsCurrEl.textContent = formattedCurr;
+                    }
                     if (state.fullscreenMode) {
-                        const fsCurr = document.getElementById('fs-curr-time');
-                        const fsDur = document.getElementById('fs-dur-time');
-                        const fsSeekEdge = document.getElementById('fs-seek-edge-marker');
-                        const fsVisualizer = document.getElementById('fs-visualizer-canvas');
-                        const fsSeekOld = document.getElementById('fs-seek-progress');
-                        if (fsCurr) fsCurr.textContent = utils.formatTime(audio.currentTime || 0);
-                        if (fsDur) fsDur.textContent = utils.formatTime(audio.duration || 0);
-                        if (Number.isFinite(audio.duration) && audio.duration > 0) {
-                            const pct = (audio.currentTime / audio.duration) * 100;
-                            if (fsSeekEdge) fsSeekEdge.style.left = `${pct}%`;
-                            if (fsVisualizer) fsVisualizer.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
-                            if (fsSeekOld) fsSeekOld.style.width = `${pct}%`;
-                        }
+                        const pct = (audio.currentTime / audio.duration) * 100;
+                        if (fsSeekEdgeEl) fsSeekEdgeEl.style.left = `${pct}%`;
+                        if (fsVisualizerEl) fsVisualizerEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+                        if (fsSeekOldEl) fsSeekOldEl.style.width = `${pct}%`;
                     }
-                    if (durTimeEl) durTimeEl.textContent = utils.formatTime(audio.duration || 0);
 
-                    if ('mediaSession' in navigator && typeof navigator.mediaSession.setPositionState === 'function' && state.currentTrack) {
-                        updateMediaPosition();
-                    }
                     if (currentProgress >= 0.9 && state.currentTrack && recommendationEvents.completedSongId !== state.currentTrack.id) {
                         recommendationEvents.completedSongId = state.currentTrack.id;
                         recommendationEvents.record('play_complete', state.currentTrack, {
-                            playDurationSeconds: Math.floor(audio.currentTime),
+                            playDurationSeconds: currentSecond,
                             songDurationSeconds: Math.floor(audio.duration),
                         });
                     }
 
-                    const currentSecond = Math.floor(audio.currentTime);
                     if (currentSecond % 5 === 0 && currentSecond !== lastPersistSecond) {
                         lastPersistSecond = currentSecond;
-                        persist.save();
+                        if (typeof persist.savePosition === 'function') {
+                            persist.savePosition();
+                        } else {
+                            persist.save();
+                        }
                     }
 
                     // Up Next appears in the last ~5 seconds, and also while Next is hovered.
                     const timeRemaining = audio.duration - audio.currentTime;
                     const hasNext = Boolean(getUpcomingTrack());
-                    const wrap = document.getElementById('queue-wrapper');
+                    const wrap = queueWrapEl || document.getElementById('queue-wrapper');
                     const nearEnd = Number.isFinite(audio.duration) && audio.duration > 12 && audio.currentTime > 3 && timeRemaining <= 5 && timeRemaining > 0.15 && hasNext;
 
                     if (nearEnd && !state.queueExpanded) {
@@ -792,7 +864,7 @@
                         paintUpNextPreview();
                     } else if (!state.nextBtnHover && state.upNextTriggered && timeRemaining > 5) {
                         state.upNextTriggered = false;
-                        wrap.classList.remove('preview-expanded');
+                        if (wrap) wrap.classList.remove('preview-expanded');
                     }
                 }
             });
@@ -941,28 +1013,29 @@
                 }
             });
 
-            // Strict Scrolling Isolation: Vertical scroll moves page, horizontal gestures/drag move shelf
-            document.addEventListener('wheel', (e) => {
-                const scrollShelf = e.target.closest('.horizontal-scroll');
-                if (!scrollShelf) return;
-
-                const isHorizontalIntent = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
-                if (isHorizontalIntent) {
-                    const canScrollLeft = scrollShelf.scrollLeft > 0;
-                    const canScrollRight = scrollShelf.scrollLeft < (scrollShelf.scrollWidth - scrollShelf.clientWidth - 1);
-                    const delta = e.shiftKey ? e.deltaY : e.deltaX;
-                    if ((delta < 0 && canScrollLeft) || (delta > 0 && canScrollRight)) {
-                        e.preventDefault();
-                        scrollShelf.style.scrollBehavior = 'auto';
-                        scrollShelf.scrollLeft += delta;
-                        clearTimeout(scrollShelf._wheelTimer);
-                        scrollShelf._wheelTimer = setTimeout(() => {
-                            scrollShelf.style.scrollBehavior = '';
-                        }, 120);
+            // Strict Scrolling Isolation: Bind wheel listener only on .horizontal-scroll elements
+            // so vertical page scrolling on document remains 100% compositor-threaded.
+            const bindShelfWheelListener = (scrollShelf) => {
+                if (!scrollShelf || scrollShelf._wheelListenerBound) return;
+                scrollShelf._wheelListenerBound = true;
+                scrollShelf.addEventListener('wheel', (e) => {
+                    const isHorizontalIntent = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+                    if (isHorizontalIntent) {
+                        const canScrollLeft = scrollShelf.scrollLeft > 0;
+                        const canScrollRight = scrollShelf.scrollLeft < (scrollShelf.scrollWidth - scrollShelf.clientWidth - 1);
+                        const delta = e.shiftKey ? e.deltaY : e.deltaX;
+                        if ((delta < 0 && canScrollLeft) || (delta > 0 && canScrollRight)) {
+                            e.preventDefault();
+                            scrollShelf.style.scrollBehavior = 'auto';
+                            scrollShelf.scrollLeft += delta;
+                            clearTimeout(scrollShelf._wheelTimer);
+                            scrollShelf._wheelTimer = setTimeout(() => {
+                                scrollShelf.style.scrollBehavior = '';
+                            }, 120);
+                        }
                     }
-                }
-                // When deltaY > deltaX without ShiftKey: Do NOT preventDefault, let vertical document scrolling proceed naturally!
-            }, { passive: false });
+                }, { passive: false });
+            };
 
             // Desktop Mouse Drag-to-Scroll & Panning
             let activeDragShelf = null;
@@ -1016,15 +1089,23 @@
             document.addEventListener('pointercancel', endShelfDrag);
 
             // Desktop Shelf Navigation Chevrons (< and >) & Permanent Edge Blur Updates
+            // Batched in write -> read -> write phases to eliminate layout thrashing.
             let shelfNavScheduled = false;
             window.setupShelfNavButtons = () => {
                 if (shelfNavScheduled) return;
                 shelfNavScheduled = true;
                 requestAnimationFrame(() => {
                     shelfNavScheduled = false;
-                    document.querySelectorAll('.relative.group\\/track').forEach((wrapper) => {
+                    const items = [];
+                    const wrappers = document.querySelectorAll('.relative.group\\/track');
+
+                    // Phase 1: DOM writes (attach missing nav buttons & listeners)
+                    for (let i = 0; i < wrappers.length; i++) {
+                        const wrapper = wrappers[i];
                         const shelf = wrapper.querySelector('.horizontal-scroll');
-                        if (!shelf) return;
+                        if (!shelf) continue;
+
+                        bindShelfWheelListener(shelf);
 
                         let prevBtn = wrapper.querySelector('.shelf-nav-prev');
                         if (!prevBtn) {
@@ -1054,25 +1135,44 @@
                             wrapper.appendChild(nextBtn);
                         }
 
-                        const updateShelfVisuals = () => {
-                            const maxScroll = shelf.scrollWidth - shelf.clientWidth;
-                            const hasScrollableContent = maxScroll > 4;
-                            const leftBlur = wrapper.querySelector('.row-blur-left');
-                            const rightBlur = wrapper.querySelector('.row-blur-right');
-
-                            if (prevBtn) prevBtn.classList.toggle('is-visible', hasScrollableContent && shelf.scrollLeft > 6);
-                            if (nextBtn) nextBtn.classList.toggle('is-visible', hasScrollableContent && shelf.scrollLeft < maxScroll - 6);
-
-                            if (leftBlur) leftBlur.classList.toggle('edge-hidden', !hasScrollableContent || shelf.scrollLeft <= 2);
-                            if (rightBlur) rightBlur.classList.toggle('edge-hidden', !hasScrollableContent || shelf.scrollLeft >= maxScroll - 2);
-                        };
+                        const leftBlur = wrapper.querySelector('.row-blur-left');
+                        const rightBlur = wrapper.querySelector('.row-blur-right');
 
                         if (!shelf._navListenerBound) {
                             shelf._navListenerBound = true;
-                            shelf.addEventListener('scroll', updateShelfVisuals, { passive: true });
+                            shelf.addEventListener('scroll', () => {
+                                const maxScroll = shelf.scrollWidth - shelf.clientWidth;
+                                const hasScrollableContent = maxScroll > 4;
+                                const scrollLeft = shelf.scrollLeft;
+                                if (prevBtn) prevBtn.classList.toggle('is-visible', hasScrollableContent && scrollLeft > 6);
+                                if (nextBtn) nextBtn.classList.toggle('is-visible', hasScrollableContent && scrollLeft < maxScroll - 6);
+                                if (leftBlur) leftBlur.classList.toggle('edge-hidden', !hasScrollableContent || scrollLeft <= 2);
+                                if (rightBlur) rightBlur.classList.toggle('edge-hidden', !hasScrollableContent || scrollLeft >= maxScroll - 2);
+                            }, { passive: true });
                         }
-                        updateShelfVisuals();
-                    });
+
+                        items.push({ shelf, prevBtn, nextBtn, leftBlur, rightBlur, maxScroll: 0, scrollLeft: 0 });
+                    }
+
+                    // Bind wheel listener to any standalone .horizontal-scroll shelves
+                    document.querySelectorAll('.horizontal-scroll').forEach(bindShelfWheelListener);
+
+                    // Phase 2: Batched layout reads
+                    for (let i = 0; i < items.length; i++) {
+                        const it = items[i];
+                        it.maxScroll = it.shelf.scrollWidth - it.shelf.clientWidth;
+                        it.scrollLeft = it.shelf.scrollLeft;
+                    }
+
+                    // Phase 3: Batched class writes
+                    for (let i = 0; i < items.length; i++) {
+                        const it = items[i];
+                        const hasScrollableContent = it.maxScroll > 4;
+                        if (it.prevBtn) it.prevBtn.classList.toggle('is-visible', hasScrollableContent && it.scrollLeft > 6);
+                        if (it.nextBtn) it.nextBtn.classList.toggle('is-visible', hasScrollableContent && it.scrollLeft < it.maxScroll - 6);
+                        if (it.leftBlur) it.leftBlur.classList.toggle('edge-hidden', !hasScrollableContent || it.scrollLeft <= 2);
+                        if (it.rightBlur) it.rightBlur.classList.toggle('edge-hidden', !hasScrollableContent || it.scrollLeft >= it.maxScroll - 2);
+                    }
                 });
             };
 
@@ -1169,18 +1269,23 @@
             window.ui = ui;
             window.lyricsManager = lyricsManager;
 
-            try { await offlineStore.init(); } catch (e) { console.warn('[DTunes] Offline downloads unavailable:', e && e.message); }
-
-            // Offline app shell: precache the UI so D'Tunes opens without a network
-            // (browser and the Windows shell, which loads this same origin).
+            // Delay Service Worker registration until window.load so startup bandwidth/CPU stay clear
             if ('serviceWorker' in navigator) {
-                const swUrl = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/sw.js' : '/sw.js';
-                const swScope = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/' : '/';
-                navigator.serviceWorker.register(swUrl, { scope: swScope }).catch((e) => {
-                    console.warn('[DTunes] Service worker registration failed:', e && e.message);
-                });
+                const registerSw = () => {
+                    const swUrl = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/sw.js' : '/sw.js';
+                    const swScope = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/' : '/';
+                    navigator.serviceWorker.register(swUrl, { scope: swScope }).catch((e) => {
+                        console.warn('[DTunes] Service worker registration failed:', e && e.message);
+                    });
+                };
+                if (document.readyState === 'complete') {
+                    registerSw();
+                } else {
+                    window.addEventListener('load', registerSw, { once: true });
+                }
             }
 
+            // Hydrate local UI immediately before waiting on IndexedDB or cloud auth
             ctxMenu.init();
             searchManager.init();
             persist.load();
@@ -1189,8 +1294,20 @@
             if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
             ui.updateRepeatBtn();
             ui.updateShuffleBtn();
-            await cloudLibrary.init();
-            await homeView.init();
+
+            // Break startup await waterfall: start homeView.init() immediately while running
+            // offlineStore.init() and cloudLibrary.init() concurrently.
+            await Promise.allSettled([
+                Promise.resolve().then(async () => { await cloudLibrary.init(); }).catch((e) => {
+                    console.warn('[DTunes] Cloud library init warning:', e && e.message);
+                }),
+                Promise.resolve().then(async () => { await offlineStore.init(); }).catch((e) => {
+                    console.warn('[DTunes] Offline downloads unavailable:', e && e.message);
+                }),
+                Promise.resolve().then(async () => { await homeView.init(); }).catch((e) => {
+                    console.warn('[DTunes] Home init warning:', e && e.message);
+                })
+            ]);
 
             // Developer Reviews Access: strictly restricted to 9dhairy@gmail.com
             if (window.isAuthorizedDev && window.isAuthorizedDev()) {
@@ -1222,16 +1339,29 @@
                 }
             });
 
-            requestAnimationFrame(viz.render);
+            if (state.playing && !document.hidden && typeof viz !== 'undefined' && viz.start) {
+                viz.start();
+            }
             deviceMode.apply();
             setupShelfNavButtons();
             if (window.msStoreManager && msStoreManager.init) msStoreManager.init();
 
-            window.addEventListener('resize', () => { 
-                deviceMode.apply(); 
-                ui.updateMobileSearchPosition(); 
-                updateMarquees(); 
-                if (window.setupShelfNavButtons) setupShelfNavButtons();
+            let resizeDebounceTimer = null;
+            let resizeRafId = null;
+            window.addEventListener('resize', () => {
+                if (resizeDebounceTimer) clearTimeout(resizeDebounceTimer);
+                resizeDebounceTimer = setTimeout(() => {
+                    resizeDebounceTimer = null;
+                    if (resizeRafId) cancelAnimationFrame(resizeRafId);
+                    resizeRafId = requestAnimationFrame(() => {
+                        resizeRafId = null;
+                        resizeCanvas();
+                        deviceMode.apply();
+                        ui.updateMobileSearchPosition();
+                        updateMarquees();
+                        if (window.setupShelfNavButtons) setupShelfNavButtons();
+                    });
+                }, 100);
             });
         }
 

@@ -256,8 +256,7 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
 html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-results-content,
 html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
     background: rgba(16, 16, 22, 0.78);
-    backdrop-filter: blur(26px) saturate(1.8) brightness(1.15);
-    -webkit-backdrop-filter: blur(26px) saturate(1.8) brightness(1.15);
+    /* backdrop-filter handled by .search-blur-bg behind this layer */
     border: 1px solid var(--ios-glass-line);
     border-radius: 1.5rem;
 }

@@ -146,14 +146,17 @@
       })();
     </script>
     
-    <!-- Libraries -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/color-thief/2.3.2/color-thief.umd.js?v=1789798237"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Preconnect & Non-Blocking Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
+    <link rel="preload" href="dist/app.min.css?v=1.8.0" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.8.0" as="script">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
-    <script defer src="src/js/preload.js?v=1.6.9"></script>
-
-    <link rel="stylesheet" href="src/css/styles.css?v=1.7.4">
+    <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
+    <link rel="stylesheet" href="dist/app.min.css?v=1.8.0">
     <script>
       (function () {
         try {
@@ -166,7 +169,7 @@
         } catch (_) {}
       })();
     </script>
-    <link rel="stylesheet" href="src/css/glass-ios.css?v=1.0.3">
+    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.8.0">
 
 </head>
 <body>
@@ -177,7 +180,8 @@
         <defs>
             <filter id="dtunes-mezzotint-filter" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
                 <feGaussianBlur in="SourceGraphic" stdDeviation="4.675" result="diffused" />
-                <feTurbulence type="fractalNoise" baseFrequency="0.875" numOctaves="1" stitchTiles="stitch" result="inkGrain" />
+                <feImage href="/assets/mezzotint-grain.png" width="128" height="128" preserveAspectRatio="none" result="grainTile" />
+                <feTile in="grainTile" result="inkGrain" />
                 <feDisplacementMap in="diffused" in2="inkGrain" scale="35.75" xChannelSelector="R" yChannelSelector="G" result="jittered" />
             </filter>
         </defs>
@@ -2145,27 +2149,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="src/js/dverseClient.js?v=1.6.9"></script>
-    <script defer src="src/js/ai.js?v=1.6.9"></script>
-    <script defer src="src/js/recommendationClient.js?v=1.6.9"></script>
-    <script defer src="src/js/utils.js?v=1.6.9"></script>
-    <script defer src="src/js/api.js?v=1.6.9"></script>
-    <script defer src="src/js/spotify.js?v=1.6.9"></script>
-    <script defer src="src/js/timer.js?v=1.6.9"></script>
-    <script defer src="src/js/state.js?v=1.6.9"></script>
-    <script defer src="src/js/context-menu.js?v=1.6.9"></script>
-    <script defer src="src/js/offline.js?v=1.6.9"></script>
-    <script defer src="src/js/player.js?v=1.6.9"></script>
-    <script defer src="src/js/visualizer.js?v=1.6.9"></script>
-    <script defer src="src/js/theme.js?v=1.6.9"></script>
-    <script defer src="src/js/lyrics.js?v=1.6.9"></script>
-    <script defer src="src/js/ui.js?v=1.6.9"></script>
-    <script defer src="src/js/search.js?v=1.6.9"></script>
-    <script defer src="src/js/ai-hub.js?v=1.6.9"></script>
-    <script defer src="src/js/main.js?v=1.6.9"></script>
-<script defer src="src/js/desktop.js?v=1.6.9"></script>
-
-<script src="haptics.js" defer></script>
+    <script defer src="dist/app.min.js?v=1.8.0"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

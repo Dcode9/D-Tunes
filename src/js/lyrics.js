@@ -6,6 +6,11 @@
             activeLineIndex: -1,
             isLoading: false,
             cache: new Map(),
+            _desktopCont: null,
+            _mobileCont: null,
+            _desktopLines: [],
+            _mobileLines: [],
+            _scrollRafId: 0,
 
             cleanTitle: (title = '') => {
                 return String(title)
@@ -61,6 +66,8 @@
                 lyricsManager.isLoading = true;
                 lyricsManager.currentLyrics = null;
                 lyricsManager.activeLineIndex = -1;
+                lyricsManager._desktopLines = [];
+                lyricsManager._mobileLines = [];
                 lyricsManager.setIndicator(false);
                 lyricsManager.renderLoading();
 
@@ -147,12 +154,20 @@
                 if (desktopCont) desktopCont.innerHTML = placeholder;
                 const mobileCont = document.getElementById('mobile-lyrics-scroll');
                 if (mobileCont) mobileCont.innerHTML = placeholder;
+                lyricsManager._desktopCont = desktopCont;
+                lyricsManager._mobileCont = mobileCont;
+                lyricsManager._desktopLines = [];
+                lyricsManager._mobileLines = [];
             },
 
             updateUI: () => {
                 const lyrics = lyricsManager.currentLyrics;
                 const desktopCont = document.getElementById('lyrics-scroll-container');
                 const mobileCont = document.getElementById('mobile-lyrics-scroll');
+                lyricsManager._desktopCont = desktopCont;
+                lyricsManager._mobileCont = mobileCont;
+                lyricsManager._desktopLines = [];
+                lyricsManager._mobileLines = [];
 
                 const titleEl = document.getElementById('lyrics-modal-title');
                 const artistEl = document.getElementById('lyrics-modal-artist');
@@ -181,8 +196,14 @@
                             ${utils.escapeHtml(line.text)}
                         </div>
                     `).join('');
-                    if (desktopCont) desktopCont.innerHTML = markup;
-                    if (mobileCont) mobileCont.innerHTML = markup;
+                    if (desktopCont) {
+                        desktopCont.innerHTML = markup;
+                        lyricsManager._desktopLines = Array.from(desktopCont.querySelectorAll('.lyric-line'));
+                    }
+                    if (mobileCont) {
+                        mobileCont.innerHTML = markup;
+                        lyricsManager._mobileLines = Array.from(mobileCont.querySelectorAll('.lyric-line'));
+                    }
                     lyricsManager.activeLineIndex = -1;
                     lyricsManager.syncTime(audio.currentTime || 0, true);
                     return;
@@ -199,9 +220,16 @@
                 const lyrics = lyricsManager.currentLyrics;
                 if (!lyrics || !lyrics.parsedLines || lyrics.parsedLines.length === 0) return;
 
+                const desktopCont = lyricsManager._desktopCont || document.getElementById('lyrics-scroll-container');
+                const mobileCont = lyricsManager._mobileCont || document.getElementById('mobile-lyrics-scroll') || document.getElementById('mobile-lyrics-container');
+                const desktopVisible = Boolean(desktopCont && desktopCont.offsetParent !== null);
+                const mobileVisible = Boolean(mobileCont && mobileCont.offsetParent !== null);
+
+                // Bail out early when neither lyrics container is visible
+                if (!desktopVisible && !mobileVisible && !forceScroll) return;
+
                 const lines = lyrics.parsedLines;
                 let newIndex = -1;
-
                 for (let i = 0; i < lines.length; i++) {
                     if (currentTime >= lines[i].time) {
                         newIndex = i;
@@ -210,21 +238,61 @@
                     }
                 }
 
-                if (newIndex === lyricsManager.activeLineIndex && !forceScroll) return;
+                const prevIndex = lyricsManager.activeLineIndex;
+                if (newIndex === prevIndex && !forceScroll) return;
                 lyricsManager.activeLineIndex = newIndex;
 
-                const updateContainer = (containerId) => {
-                    const container = document.getElementById(containerId);
-                    if (!container) return;
-                    const lineElements = container.querySelectorAll('.lyric-line');
-                    lineElements.forEach((el, idx) => {
-                        const isActive = idx === newIndex;
-                        const isPast = idx < newIndex;
-                        el.classList.toggle('active', isActive);
-                        el.classList.toggle('past', isPast);
-                        if (isActive && (forceScroll || document.visibilityState === 'visible')) {
+                const scrollTargets = [];
+                const applyClasses = (container, lineElements, isVisible) => {
+                    if (!container || !lineElements || lineElements.length === 0) return;
+                    if (!isVisible && !forceScroll) return;
+
+                    if (prevIndex >= 0 && newIndex === prevIndex + 1) {
+                        // O(1) sequential playback tick
+                        const prevEl = lineElements[prevIndex];
+                        if (prevEl) {
+                            prevEl.classList.remove('active');
+                            prevEl.classList.add('past');
+                        }
+                        const currEl = lineElements[newIndex];
+                        if (currEl) {
+                            currEl.classList.remove('past');
+                            currEl.classList.add('active');
+                        }
+                    } else if (prevIndex === -1) {
+                        // Initial paint
+                        for (let i = 0; i <= newIndex && i < lineElements.length; i++) {
+                            lineElements[i].classList.toggle('past', i < newIndex);
+                            lineElements[i].classList.toggle('active', i === newIndex);
+                        }
+                    } else {
+                        // Seek jump: update only the affected range
+                        const start = Math.max(0, Math.min(prevIndex, newIndex));
+                        const end = Math.min(lineElements.length - 1, Math.max(prevIndex, newIndex));
+                        for (let i = start; i <= end; i++) {
+                            lineElements[i].classList.toggle('active', i === newIndex);
+                            lineElements[i].classList.toggle('past', i < newIndex);
+                        }
+                    }
+
+                    const activeEl = newIndex >= 0 ? lineElements[newIndex] : null;
+                    if (activeEl && isVisible && (forceScroll || document.visibilityState === 'visible')) {
+                        scrollTargets.push({ container, activeEl });
+                    }
+                };
+
+                applyClasses(desktopCont, lyricsManager._desktopLines, desktopVisible);
+                applyClasses(mobileCont, lyricsManager._mobileLines, mobileVisible);
+
+                if (scrollTargets.length > 0) {
+                    if (lyricsManager._scrollRafId) cancelAnimationFrame(lyricsManager._scrollRafId);
+                    lyricsManager._scrollRafId = requestAnimationFrame(() => {
+                        lyricsManager._scrollRafId = 0;
+                        for (let i = 0; i < scrollTargets.length; i++) {
+                            const { container, activeEl } = scrollTargets[i];
+                            if (!container.isConnected || container.offsetParent === null) continue;
                             const containerRect = container.getBoundingClientRect();
-                            const lineRect = el.getBoundingClientRect();
+                            const lineRect = activeEl.getBoundingClientRect();
                             const delta = (lineRect.top + lineRect.height / 2) - (containerRect.top + containerRect.height / 2);
                             if (forceScroll || Math.abs(delta) > 4) {
                                 container.scrollBy({
@@ -234,10 +302,6 @@
                             }
                         }
                     });
-                };
-
-                updateContainer('lyrics-scroll-container');
-                updateContainer('mobile-lyrics-container');
+                }
             }
         };
-
