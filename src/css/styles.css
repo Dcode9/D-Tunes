@@ -3814,6 +3814,10 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     position: relative;
     z-index: 2;
 }
+#context-menu button.hidden,
+#context-menu .hidden {
+    display: none !important;
+}
 #context-menu button {
     display: flex;
     align-items: center;

@@ -76,6 +76,7 @@
                 if (downloadBtn) {
                     const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
                     downloadBtn.classList.toggle('hidden', !isDesktop);
+                    downloadBtn.style.display = isDesktop ? '' : 'none';
                     const label = document.getElementById('cm-download-label') || document.getElementById('cm-download-song-label');
                     if (label && song) {
                         label.textContent = (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.id))
@@ -91,9 +92,9 @@
                 const recDivider = document.getElementById('cm-rec-divider');
                 const dislikeBtn = document.getElementById('cm-dislike-song');
                 const reportAiBtn = document.getElementById('cm-report-ai');
-                if (recDivider) recDivider.classList.toggle('hidden', !isAiMixSong);
-                if (dislikeBtn) dislikeBtn.classList.toggle('hidden', !isAiMixSong);
-                if (reportAiBtn) reportAiBtn.classList.toggle('hidden', !isAiMixSong);
+                if (recDivider) { recDivider.classList.toggle('hidden', !isAiMixSong); recDivider.style.display = isAiMixSong ? '' : 'none'; }
+                if (dislikeBtn) { dislikeBtn.classList.toggle('hidden', !isAiMixSong); dislikeBtn.style.display = isAiMixSong ? '' : 'none'; }
+                if (reportAiBtn) { reportAiBtn.classList.toggle('hidden', !isAiMixSong); reportAiBtn.style.display = isAiMixSong ? '' : 'none'; }
                 const dislikeLabel = document.getElementById('cm-dislike-song-label');
                 if (dislikeLabel && song) {
                     dislikeLabel.textContent = (player.isDisliked && player.isDisliked(song.id)) ? 'Remove from hidden' : "Don't recommend this";
