@@ -264,6 +264,8 @@
                 const reader = stream.getReader();
                 const chunks = [];
                 let received = 0;
+                let lastNotifyAt = 0;
+                const NOTIFY_THROTTLE_MS = 120;
                 const abortCheck = () => {
                     if (controller.signal.aborted) {
                         try { reader.cancel().catch(() => {}); } catch (_) {}
@@ -282,7 +284,11 @@
                         throw new Error('This track is too large to store offline.');
                     }
                     setProgress(id, { received, total: declared, status: 'downloading' });
-                    notify();
+                    const now = Date.now();
+                    if (now - lastNotifyAt >= NOTIFY_THROTTLE_MS || (declared > 0 && received >= declared)) {
+                        lastNotifyAt = now;
+                        notify();
+                    }
                 }
                 abortCheck();
                 const merged = new Uint8Array(received);

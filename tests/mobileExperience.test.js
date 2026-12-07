@@ -106,7 +106,7 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     assert.ok(html.includes('aria-label="Back to Library"'), 'Playlist view must expose a mobile-visible Back button');
     assert.ok(html.includes('aria-label="Go back"'), 'Album view must expose a mobile-visible Back button');
     assert.ok(html.includes('style="--seg-count:3;"'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
-    assert.ok(sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
+    assert.ok(sw.includes('dtunes-shell-v1.8.1-perf-overhaul') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
 });
 
 test('Mobile Motion & Search Cleanup: sliding dock pill, FLIP player morph & clean search header', () => {
@@ -152,5 +152,5 @@ test('Android mobile browsers receive the liquid glass mobile redesign', () => {
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] header.glass-panel'), 'glass-ios.css must style floating header for Android mobile browsers');
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #mobile-nav'), 'glass-ios.css must style floating bottom dock for Android mobile browsers');
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #player-card'), 'glass-ios.css must style floating mini-player card for Android mobile browsers');
-    assert.ok(sw.includes("'/src/css/glass-ios.css'"), 'sw.js must precache glass-ios.css');
+    assert.ok(sw.includes("'/dist/glass-ios.min.css'") || sw.includes("'/src/css/glass-ios.css'"), 'sw.js must precache glass-ios.css');
 });

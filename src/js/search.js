@@ -688,7 +688,10 @@
                     return;
                 }
 
-                homeView.renderDiscoverSection();
+                const scheduleDiscover = (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function')
+                    ? (fn) => window.requestIdleCallback(fn, { timeout: 1200 })
+                    : (fn) => setTimeout(fn, 350);
+                scheduleDiscover(() => homeView.renderDiscoverSection());
                 const isNewUser = state.playHistory.length === 0;
                 
                 // Always render Trending so the homescreen has immediate, vibrant hits for both new and returning users
@@ -788,17 +791,26 @@
                     try {
                         const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
 
-                        const renderedCards = await Promise.all(DISCOVER_MIX_DEFINITIONS.map(async (def) => {
-                            let songs = state.discoverMixes[def.key];
-                            if (!songs || (forceRefresh && (!songs.length || !hasExistingCards)) || songs.length === 0) {
-                                songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(def.key, { limit: 20, language: preferredLanguage }) : [];
-                                if (songs && songs.length > 0) {
-                                    state.discoverMixes[def.key] = songs;
+                        // Stagger playlist fetches (concurrency 2) so boot isn't flooded by 6 concurrent heavy calls
+                        const renderedCards = new Array(DISCOVER_MIX_DEFINITIONS.length);
+                        const CONCURRENCY = 2;
+                        let nextIdx = 0;
+                        const worker = async () => {
+                            while (nextIdx < DISCOVER_MIX_DEFINITIONS.length) {
+                                const idx = nextIdx++;
+                                const def = DISCOVER_MIX_DEFINITIONS[idx];
+                                let songs = state.discoverMixes[def.key];
+                                if (!songs || (forceRefresh && (!songs.length || !hasExistingCards)) || songs.length === 0) {
+                                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(def.key, { limit: 20, language: preferredLanguage }) : [];
+                                    if (songs && songs.length > 0) {
+                                        state.discoverMixes[def.key] = songs;
+                                    }
                                 }
+                                const fullMix = { ...def, songs: state.discoverMixes[def.key] || songs || [] };
+                                renderedCards[idx] = ui.createDiscoverCard(fullMix);
                             }
-                            const fullMix = { ...def, songs: state.discoverMixes[def.key] || songs || [] };
-                            return ui.createDiscoverCard(fullMix);
-                        }));
+                        };
+                        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, DISCOVER_MIX_DEFINITIONS.length) }, () => worker()));
 
                         grid.innerHTML = renderedCards.join('');
                         stripTouchHoverClasses();
@@ -904,8 +916,10 @@
                         const artists = Object.keys(state.artistPlayCounts || {})
                             .sort((a, b) => state.artistPlayCounts[b] - state.artistPlayCounts[a])
                             .slice(0, 3);
-                        for (const artist of artists) {
-                            const artistSongs = await jiosaavnAPI.searchSongs(artist, 6);
+                        const artistResults = await Promise.all(
+                            artists.map((artist) => jiosaavnAPI.searchSongs(artist, 6).catch(() => []))
+                        );
+                        for (const artistSongs of artistResults) {
                             picks.push(...(artistSongs || []));
                         }
                         const uniquePicks = utils.deduplicateSongs(picks);

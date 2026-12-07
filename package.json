@@ -8,9 +8,15 @@
     "dev": "node server.js",
     "lint": "node --check server.js lib/*.js src/js/*.js",
     "start": "node server.js",
-    "test": "node --test --test-concurrency=1 tests/*.test.js"
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "bench": "node benchmarks/run-benchmarks.mjs",
+    "build:web": "node scripts/build-web.mjs"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^3.4.19"
   }
 }

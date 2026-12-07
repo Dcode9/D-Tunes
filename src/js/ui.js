@@ -871,7 +871,7 @@
                     area.classList.remove('hidden');
                     list.innerHTML = stagedPlaylistSongs.map(song => `
                         <div class="flex items-center gap-3 p-2 bg-white/5 rounded-lg border border-white/5">
-                            <img src="${song.img}" class="w-8 h-8 rounded-md object-cover">
+                            <img src="${song.img}" class="w-8 h-8 rounded-md object-cover" loading="lazy" decoding="async">
                             <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p></div>
                         </div>
                     `).join('');
@@ -1065,7 +1065,7 @@
 
                 listEl.innerHTML = ui.editingPlaylistSongs.map((song, index) => `
                     <div class="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5 gap-2">
-                        <img src="${song.img}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0">
+                        <img src="${song.img}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0" loading="lazy" decoding="async">
                         <div class="flex-1 min-w-0">
                             <p class="text-xs font-bold text-white truncate">${utils.escapeHtml(song.name)}</p>
                             <p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p>
@@ -1778,7 +1778,7 @@
                 // Blur field = 4 copies of the art at falling sharpness (see "SONG CARD" in styles.css).
                 // The flipped half mirrors the art's last rows below it, so colours match exactly where the art ends.
                 const scImg = (cls) => `<img src="${safeImg}" class="${cls}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'">`;
-                const bgLayers = `${scImg('sc-l0')}<div class="sc-comp sc-l1">${scImg('sc-ci')}${scImg('sc-ci sc-flip')}</div><div class="sc-comp sc-l2">${scImg('sc-ci')}${scImg('sc-ci sc-flip')}</div>`;
+                const bgLayers = scImg('sc-l0');
                 if (offlineBlocked) {
                     const blockedArtist = utils.escapeHtml(item.artist);
                     return `
@@ -1861,7 +1861,7 @@
                 }
                 return `
                     <div class="np-art">
-                        <img src="${img}" onerror="this.src='${FALLBACK_ART}'" alt="" class="np-art-img" decoding="async">
+                        <img src="${img}" onerror="this.src='${FALLBACK_ART}'" alt="" class="np-art-img" decoding="async" loading="lazy" decoding="async">
                     </div>
                     <div class="np-copy">
                         <div class="marquee-container w-full"><div class="np-title marquee-text">${title}</div></div>
@@ -1916,7 +1916,7 @@
                 ` : '';
                 return `
                     <div class="w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 shadow-md border border-white/20 ml-1 relative">
-                        <img src="${song.img}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover" decoding="async">
+                        <img src="${song.img}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                         ${isCurrent ? `<div class="absolute inset-0 bg-black/45 flex items-center justify-center">${eqMarkup}</div>` : ''}
                     </div>
                     <div class="flex-1 min-w-0 flex flex-col justify-center ml-3">
@@ -1953,7 +1953,7 @@
 
                         <!-- Album Art -->
                         <div class="np-art flex-shrink-0">
-                            <img src="${img}" onerror="this.src='${FALLBACK_ART}'" alt="" class="np-art-img" decoding="async">
+                            <img src="${img}" onerror="this.src='${FALLBACK_ART}'" alt="" class="np-art-img" decoding="async" loading="lazy" decoding="async">
                         </div>
 
                         <!-- Track Info -->
@@ -2027,7 +2027,7 @@
                     <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
                         <div class="flex items-center gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden cursor-not-allowed">
-                                <img src="${song.img}" class="w-full h-full object-cover" decoding="async">
+                                <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             </div>
                             <div class="flex-1 min-w-0 flex flex-col justify-center cursor-not-allowed">
                                 <div class="marquee-container w-full"><h4 class="text-gray-400 font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
@@ -2057,7 +2057,7 @@
                     </div>
                     <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-md overflow-hidden" onclick="playSongById('${storeId}')">
-                            <img src="${song.img}" class="w-full h-full object-cover" decoding="async">
+                            <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
                         </div>
                         <div class="flex-1 min-w-0 cursor-pointer flex flex-col justify-center" onclick="playSongById('${storeId}')">
@@ -2077,7 +2077,7 @@
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="for-you-card glass-panel rounded-3xl overflow-hidden relative flex-shrink-0 w-64 h-80 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
-                        <img src="${song.img}" class="absolute inset-0 w-full h-full object-cover" decoding="async">
+                        <img src="${song.img}" class="absolute inset-0 w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                         <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent"></div>
                         <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 cursor-not-allowed">
                             <svg class="w-6 h-6 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
@@ -2091,7 +2091,7 @@
                 }
                 return `
                 <div class="for-you-card glass-panel rounded-3xl overflow-hidden relative flex-shrink-0 w-64 h-80 group cursor-pointer hover-pause" onclick="playSongById('${storeId}')">
-                    <img src="${song.img}" class="absolute inset-0 w-full h-full object-cover transition duration-700 group-hover:scale-110" decoding="async">
+                    <img src="${song.img}" class="absolute inset-0 w-full h-full object-cover transition duration-700 group-hover:scale-110" decoding="async" loading="lazy" decoding="async">
                     <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent"></div>
                     <button class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white text-black font-bold flex items-center justify-center shadow-xl opacity-95 group-hover:scale-110 transition" onclick="event.stopPropagation(); playSongById('${storeId}')">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
@@ -2111,14 +2111,14 @@
                 if (imgs.length >= 3) {
                     collageHtml = `
                     <div class="absolute top-4 right-4 w-28 h-28 pointer-events-none">
-                        <img src="${imgs[0]}" decoding="async" class="absolute top-0 right-0 w-16 h-16 rounded-xl object-cover shadow-2xl border border-white/20 transform rotate-6 z-10">
-                        <img src="${imgs[1]}" decoding="async" class="absolute top-3 right-5 w-14 h-14 rounded-xl object-cover shadow-2xl border border-white/20 transform -rotate-12 z-20">
-                        <img src="${imgs[2]}" decoding="async" class="absolute top-7 right-2 w-14 h-14 rounded-xl object-cover shadow-2xl border border-white/20 transform rotate-3 z-30">
+                        <img src="${imgs[0]}" decoding="async" class="absolute top-0 right-0 w-16 h-16 rounded-xl object-cover shadow-2xl border border-white/20 transform rotate-6 z-10" loading="lazy" decoding="async">
+                        <img src="${imgs[1]}" decoding="async" class="absolute top-3 right-5 w-14 h-14 rounded-xl object-cover shadow-2xl border border-white/20 transform -rotate-12 z-20" loading="lazy" decoding="async">
+                        <img src="${imgs[2]}" decoding="async" class="absolute top-7 right-2 w-14 h-14 rounded-xl object-cover shadow-2xl border border-white/20 transform rotate-3 z-30" loading="lazy" decoding="async">
                     </div>`;
                 } else if (imgs.length > 0) {
                     collageHtml = `
                     <div class="absolute top-4 right-4 w-24 h-24 pointer-events-none">
-                        <img src="${imgs[0]}" decoding="async" class="w-full h-full rounded-2xl object-cover shadow-2xl border border-white/20 transform rotate-3">
+                        <img src="${imgs[0]}" decoding="async" class="w-full h-full rounded-2xl object-cover shadow-2xl border border-white/20 transform rotate-3" loading="lazy" decoding="async">
                     </div>`;
                 } else {
                     collageHtml = `
@@ -2153,13 +2153,13 @@
                 let inner = '';
                 if (imgs.length >= 4) {
                     inner = `<div class="grid grid-cols-2 gap-1 w-full h-full p-1.5">
-                        <img src="${imgs[0]}" class="w-full h-full object-cover rounded">
-                        <img src="${imgs[1]}" class="w-full h-full object-cover rounded">
-                        <img src="${imgs[2]}" class="w-full h-full object-cover rounded">
-                        <img src="${imgs[3]}" class="w-full h-full object-cover rounded">
+                        <img src="${imgs[0]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[1]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[2]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[3]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
                     </div>`;
                 } else if (imgs.length > 0) {
-                    inner = `<img src="${imgs[0]}" class="w-full h-full object-cover">`;
+                    inner = `<img src="${imgs[0]}" class="w-full h-full object-cover" loading="lazy" decoding="async">`;
                 } else {
                     inner = `<div class="w-full h-full flex items-center justify-center text-white/80"><svg class="w-16 h-16" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>`;
                 }
@@ -2498,16 +2498,29 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 };
                 return `${sub(0)} ${sub(36)}`;
             },
-            adjustQueueMaxHeight: () => {
+            adjustQueueMaxHeight: (forceMeasure = false) => {
                 if (typeof window === 'undefined') return;
-                const header = document.querySelector('header');
-                const playerCard = document.getElementById('player-card');
-                const infoIsland = document.getElementById('info-island');
                 const queueWrap = document.getElementById('queue-wrapper');
                 const queueExpand = document.getElementById('queue-expandable-area');
                 if (!queueWrap || !queueExpand) return;
 
+                const isExpanded = queueWrap.classList.contains('queue-expanded');
                 const vh = window.innerHeight;
+                if (!forceMeasure && ui._cachedQueueDims && ui._cachedQueueDims.vh === vh) {
+                    const { wrapFullH, maxQueueH } = ui._cachedQueueDims;
+                    if (isExpanded) {
+                        queueWrap.style.height = wrapFullH + 'px';
+                        queueExpand.style.maxHeight = maxQueueH + 'px';
+                    } else {
+                        queueWrap.style.height = '';
+                        queueExpand.style.maxHeight = '0px';
+                    }
+                    return;
+                }
+
+                const header = document.querySelector('header');
+                const playerCard = document.getElementById('player-card');
+                const infoIsland = document.getElementById('info-island');
                 const headerBottom = (header && header.offsetHeight > 0) ? header.getBoundingClientRect().bottom : 82;
                 let playerCardTop = (playerCard && playerCard.offsetHeight > 0) ? playerCard.getBoundingClientRect().top : (vh - 82);
                 if (playerCardTop > vh - 40 || playerCardTop < 200) {
@@ -2518,6 +2531,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 // Full sidebar height from 16px below top header down to 8px above player card:
                 const wrapFullH = Math.max(260, Math.floor((playerCardTop - 8) - (headerBottom + 12)));
                 const maxQueueH = Math.max(140, Math.floor(wrapFullH - infoIslandHeight - 8));
+                ui._cachedQueueDims = { vh, wrapFullH, maxQueueH };
 
                 queueWrap.style.setProperty('--queue-full-height', wrapFullH + 'px');
                 queueWrap.style.setProperty('--queue-max-height', maxQueueH + 'px');
@@ -3187,7 +3201,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     <div class="swipe-song np-row flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all cursor-pointer group" onclick="playSongById('${songStore.add(s)}')">
                         <div class="flex items-center gap-3 min-w-0">
                             <span class="text-[11px] font-mono text-zinc-500 w-5 text-center group-hover:text-white transition-colors">${idx + 1}</span>
-                            <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="">
+                            <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
                             <div class="min-w-0">
                                 <div class="text-xs font-semibold text-white truncate group-hover:text-white transition-colors">${utils.escapeHtml(s.name || s.title || '')}</div>
                                 <div class="text-[11px] text-zinc-400 truncate mt-0.5">${utils.escapeHtml(s.artist || '')}</div>

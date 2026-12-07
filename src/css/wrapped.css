@@ -154,7 +154,9 @@ html, body {
   z-index: 3;
   pointer-events: none;
   opacity: 0.16;
-  filter: url(#wrapped-noise);
+  background-image: url("/assets/mezzotint-grain.png");
+  background-repeat: repeat;
+  background-size: 128px 128px;
   mix-blend-mode: overlay;
 }
 

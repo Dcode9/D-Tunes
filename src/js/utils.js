@@ -1,13 +1,26 @@
 // ============================================
         // UTILS & JS MARQUEE ENGINE
         // ============================================
+        let _decodeEl = null;
+        const _ALT_TRACK_REGEX = /remix|acoustic|lofi|lo-fi|live|slowed|sped up|orchestral|piano|instrumental|karaoke|club mix/i;
+
         const utils = {
             decodeHtml: (html) => {
-                if(!html) return '';
-                const txt = document.createElement("textarea"); txt.innerHTML = html; return txt.value;
+                if (typeof html !== 'string' || !html.includes('&')) return html || '';
+                if (!_decodeEl) _decodeEl = document.createElement('textarea');
+                _decodeEl.innerHTML = html;
+                return _decodeEl.value;
             },
             escapeHtml: (text) => text ? text.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : '',
             escapeJs: (text) => text ? text.toString().replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "\\n").replace(/\r/g, "\\r") : '',
+            getSizedArtUrl: (url, size = 150) => {
+                if (!url || typeof url !== 'string') return url || '';
+                if ((url.includes('saavncdn.com') || url.includes('jiosaavn')) && url.includes('500x500')) {
+                    return url.replace('500x500', `${size}x${size}`);
+                }
+                return url;
+            },
+            getThumbArtUrl: (url) => utils.getSizedArtUrl(url, 150),
             getRelativeDateLabel: (dateStr) => {
                 if (!dateStr) return 'Earlier';
                 try {
@@ -70,9 +83,8 @@
                 const rawTitleB = songB.name || songB.title || '';
                 if (!rawTitleA || !rawTitleB) return false;
 
-                const altRegex = /remix|acoustic|lofi|lo-fi|live|slowed|sped up|orchestral|piano|instrumental|karaoke|club mix/i;
-                const isAltA = altRegex.test(rawTitleA);
-                const isAltB = altRegex.test(rawTitleB);
+                const isAltA = _ALT_TRACK_REGEX.test(rawTitleA);
+                const isAltB = _ALT_TRACK_REGEX.test(rawTitleB);
                 if (isAltA !== isAltB) return false;
 
                 const durA = Number(songA.duration || songA.duration_seconds || 0);
@@ -98,13 +110,103 @@
                 return sharedArtist && durationMatches;
             },
             deduplicateSongs: (songs = []) => {
-                if (!Array.isArray(songs)) return [];
+                if (!Array.isArray(songs) || songs.length === 0) return [];
                 const result = [];
-                for (const song of songs) {
+                const idToIndex = new Map();
+                const rootBuckets = new Map();
+                const cleanBuckets = new Map();
+                const entries = [];
+
+                const matchesPrecomputed = (entryA, entryB) => {
+                    if (entryA.isAlt !== entryB.isAlt) return false;
+                    const durationMatches = entryA.dur === 0 || entryB.dur === 0 || Math.abs(entryA.dur - entryB.dur) <= 8;
+                    const isExactTitle = entryA.clean && entryB.clean && entryA.clean === entryB.clean;
+                    const isRootMatch = durationMatches && entryA.root && entryB.root && entryA.root.length >= 3 && entryB.root.length >= 3 &&
+                        (entryA.root === entryB.root || entryA.clean.startsWith(entryB.root) || entryB.clean.startsWith(entryA.root));
+                    if (!isExactTitle && !isRootMatch) return false;
+                    if (!entryA.artists.length || !entryB.artists.length) return durationMatches;
+                    const sharedArtist = entryA.artists.some((a) => entryB.artists.some((b) => a === b || a.includes(b) || b.includes(a)));
+                    return sharedArtist && durationMatches;
+                };
+
+                for (let i = 0; i < songs.length; i++) {
+                    const song = songs[i];
                     if (!song) continue;
-                    const existingIndex = result.findIndex((existing) => utils.areDuplicateTracks(existing, song));
+
+                    const id = String(song.id || song.saavn_id || '');
+                    let existingIndex = -1;
+
+                    if (id && idToIndex.has(id)) {
+                        existingIndex = idToIndex.get(id);
+                    }
+
+                    const rawTitle = song.name || song.title || '';
+                    let meta = null;
+
+                    if (existingIndex === -1 && rawTitle) {
+                        const clean = utils.cleanTitle(rawTitle, song.album);
+                        const root = utils.getTitleRoot(rawTitle);
+                        meta = {
+                            id,
+                            isAlt: _ALT_TRACK_REGEX.test(rawTitle),
+                            dur: Number(song.duration || song.duration_seconds || 0),
+                            clean,
+                            root,
+                            artists: utils.getArtistTokens(song.artist || song.primary_artists || song.primaryArtists || '')
+                        };
+
+                        const rootCandidates = root ? rootBuckets.get(root) : null;
+                        if (rootCandidates) {
+                            for (let j = 0; j < rootCandidates.length; j++) {
+                                const idx = rootCandidates[j];
+                                if (matchesPrecomputed(entries[idx], meta)) {
+                                    existingIndex = idx;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (existingIndex === -1 && clean && clean !== root) {
+                            const cleanCandidates = cleanBuckets.get(clean);
+                            if (cleanCandidates) {
+                                for (let j = 0; j < cleanCandidates.length; j++) {
+                                    const idx = cleanCandidates[j];
+                                    if (matchesPrecomputed(entries[idx], meta)) {
+                                        existingIndex = idx;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (existingIndex === -1) {
+                        const newIdx = result.length;
                         result.push(song);
+                        if (!meta && rawTitle) {
+                            meta = {
+                                id,
+                                isAlt: _ALT_TRACK_REGEX.test(rawTitle),
+                                dur: Number(song.duration || song.duration_seconds || 0),
+                                clean: utils.cleanTitle(rawTitle, song.album),
+                                root: utils.getTitleRoot(rawTitle),
+                                artists: utils.getArtistTokens(song.artist || song.primary_artists || song.primaryArtists || '')
+                            };
+                        }
+                        entries.push(meta || { id, isAlt: false, dur: 0, clean: '', root: '', artists: [] });
+                        if (id) idToIndex.set(id, newIdx);
+                        if (meta) {
+                            if (meta.root) {
+                                let bucket = rootBuckets.get(meta.root);
+                                if (!bucket) { bucket = []; rootBuckets.set(meta.root, bucket); }
+                                bucket.push(newIdx);
+                            }
+                            if (meta.clean) {
+                                let bucket = cleanBuckets.get(meta.clean);
+                                if (!bucket) { bucket = []; cleanBuckets.set(meta.clean, bucket); }
+                                bucket.push(newIdx);
+                            }
+                        }
                     } else {
                         const existing = result[existingIndex];
                         if (!existing.url && song.url) {
@@ -116,6 +218,7 @@
             }
         };
 
+        const getSizedArtUrl = utils.getSizedArtUrl;
         const GITHUB_DETUNED_SVG = 'https://raw.githubusercontent.com/Datamaverik/D-Tunes/main/assets/DTunes2.svg';
         const FALLBACK_ART_CANDIDATES = [
             'DTunes.svg',
@@ -183,20 +286,41 @@
         }) : null;
 
         let marqueeUpdateScheduled = false;
-        const updateMarquees = () => {
+        let _pendingMarqueeAll = false;
+        const _pendingMarqueeRoots = new Set();
+
+        const updateMarquees = (rootEl = document) => {
+            if (!rootEl || rootEl === document) {
+                _pendingMarqueeAll = true;
+            } else if (typeof rootEl.querySelectorAll === 'function') {
+                _pendingMarqueeRoots.add(rootEl);
+            } else {
+                _pendingMarqueeAll = true;
+            }
             if (marqueeUpdateScheduled) return;
             marqueeUpdateScheduled = true;
             requestAnimationFrame(() => {
                 marqueeUpdateScheduled = false;
-                if (typeof window.__stripTouchHoverClasses === 'function') window.__stripTouchHoverClasses();
-                const containers = document.querySelectorAll('.marquee-container');
-                const updates = [];
+                const scanAll = _pendingMarqueeAll;
+                const roots = scanAll ? [document] : Array.from(_pendingMarqueeRoots);
+                _pendingMarqueeAll = false;
+                _pendingMarqueeRoots.clear();
 
-                for (let i = 0; i < containers.length; i++) {
-                    const container = containers[i];
-                    if (container.offsetParent === null) continue;
+                if (typeof window.__stripTouchHoverClasses === 'function') window.__stripTouchHoverClasses();
+
+                const containerSet = new Set();
+                for (let r = 0; r < roots.length; r++) {
+                    const root = roots[r];
+                    if (!root || typeof root.querySelectorAll !== 'function') continue;
+                    const found = root.querySelectorAll('.marquee-container');
+                    for (let i = 0; i < found.length; i++) containerSet.add(found[i]);
+                }
+
+                const updates = [];
+                containerSet.forEach((container) => {
+                    if (container.offsetParent === null) return;
                     const text = container.querySelector('.marquee-text');
-                    if (!text) continue;
+                    if (!text) return;
                     if (marqueeViewObserver) {
                         if (!container._marqueeObserved) { container._marqueeObserved = true; marqueeViewObserver.observe(container); }
                     } else { container.classList.add('is-in-view'); text.classList.add('is-in-view'); }
@@ -207,11 +331,11 @@
                     if (text.classList.contains('is-overflowing') && 
                         text.dataset.scrollWidth === String(scrollW) && 
                         container.dataset.clientWidth === String(clientW)) {
-                        continue;
+                        return;
                     }
 
                     updates.push({ container, text, scrollW, clientW });
-                }
+                });
 
                 for (let i = 0; i < updates.length; i++) {
                     const { container, text, scrollW, clientW } = updates[i];
@@ -233,4 +357,3 @@
                 }
             });
         };
-

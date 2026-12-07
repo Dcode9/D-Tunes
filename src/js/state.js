@@ -161,7 +161,7 @@
             discoverMixes: {},
             searchDebounce: null, hoverProgress: -1, lastHoverProgress: 0.5, isDragging: false, 
             upNextTriggered: false, queueExpanded: false, songDetailsExpanded: false, queueMode: null, sidebarMode: 'queue', fullscreenMode: false, fullscreenTab: 'split', activeQueueTab: 'upnext', mobileSearchOriginView: null, mobileQueueAutoOpened: false, nextTrackPreloadId: null,
-            wasPlayingBeforeHidden: false, userPaused: false
+            wasPlayingBeforeHidden: false, userPaused: false, historyDirty: false
         };
         window.state = state;
 
@@ -299,11 +299,41 @@
             }
         };
 
+        const SONG_STORE_MAX_ENTRIES = 1200;
         const songStore = {
-            songs: new Map(), counter: 0,
-            add: (song) => { const id = `song_${songStore.counter++}`; songStore.songs.set(id, song); return id; },
-            get: (id) => songStore.songs.get(id)
+            songs: new Map(),
+            counter: 0,
+            add: (song) => {
+                if (!song) return '';
+                const rawId = song.id ?? song.saavn_id;
+                const key = (rawId !== undefined && rawId !== null && String(rawId) !== '')
+                    ? String(rawId)
+                    : `tmp_${songStore.counter++}`;
+                if (songStore.songs.has(key)) {
+                    songStore.songs.delete(key);
+                }
+                songStore.songs.set(key, song);
+                while (songStore.songs.size > SONG_STORE_MAX_ENTRIES) {
+                    const oldestKey = songStore.songs.keys().next().value;
+                    if (oldestKey === undefined) break;
+                    songStore.songs.delete(oldestKey);
+                }
+                return key;
+            },
+            get: (id) => {
+                if (id === undefined || id === null) return undefined;
+                return songStore.songs.get(String(id));
+            },
+            getByTrackId: (id) => {
+                if (id === undefined || id === null) return undefined;
+                return songStore.songs.get(String(id));
+            },
+            clear: () => {
+                songStore.songs.clear();
+                songStore.counter = 0;
+            }
         };
+        if (typeof window !== 'undefined') window.songStore = songStore;
 
         // Cross-client song shape. The web player and the Android app share the
         // `dtunes_playback_state` / `dtunes_history` rows but name their fields
@@ -455,16 +485,94 @@
                 ui.renderHistory();
                 return true;
             },
+            _lastQueueSig: null,
+            _lastUserQueueSig: null,
+            _lastPlaybackSig: null,
+            _lastSavedData: null,
+            _queueSignature: (list) => {
+                if (!Array.isArray(list) || list.length === 0) return '0';
+                let sig = `${list.length}:`;
+                for (let i = 0; i < list.length; i++) {
+                    const s = list[i];
+                    sig += (s ? (s.id || s.saavn_id || '') : '') + ',';
+                }
+                return sig;
+            },
+            _posFlushTimer: null,
+            _pendingPosData: null,
+            _flushPosition: () => {
+                if (persist._posFlushTimer) {
+                    clearTimeout(persist._posFlushTimer);
+                    persist._posFlushTimer = null;
+                }
+                if (window.cloudLibrary?._isSigningOut) {
+                    persist._pendingPosData = null;
+                    return;
+                }
+                const payload = persist._pendingPosData;
+                persist._pendingPosData = null;
+                if (!payload) return;
+                try {
+                    localStorage.setItem('playbackPosition', JSON.stringify(payload));
+                } catch (_) {}
+            },
+            savePosition: () => {
+                if (window.cloudLibrary?._isSigningOut) return null;
+                if (!state.currentTrack) return null;
+                const timeSec = Number.isFinite(audio?.currentTime) ? audio.currentTime : 0;
+                const durationSec = Number.isFinite(audio?.duration) ? audio.duration : null;
+                const updatedAt = new Date().toISOString();
+                const posData = {
+                    trackId: String(state.currentTrack.id || ''),
+                    time: timeSec,
+                    positionMs: Math.round(timeSec * 1000),
+                    duration: durationSec,
+                    updatedAt
+                };
+                persist._pendingPosData = posData;
+                if (!persist._posFlushTimer) {
+                    const runFlush = () => {
+                        persist._posFlushTimer = null;
+                        persist._flushPosition();
+                    };
+                    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+                        persist._posFlushTimer = setTimeout(() => {
+                            window.requestIdleCallback(runFlush, { timeout: 1000 });
+                        }, 1000);
+                    } else {
+                        persist._posFlushTimer = setTimeout(runFlush, 1000);
+                    }
+                }
+                window.cloudLibrary?.schedulePlaybackSave?.();
+                return posData;
+            },
             save: () => {
                 if (window.cloudLibrary?._isSigningOut) return null;
                 if (!state.currentTrack && (!state.queue || state.queue.length === 0) && (!state.userQueue || state.userQueue.length === 0)) {
                     return null;
                 }
+                const queueSig = persist._queueSignature(state.queue);
+                const userQueueSig = persist._queueSignature(state.userQueue);
+                const timeSec = Number.isFinite(audio?.currentTime) ? Math.floor(audio.currentTime) : 0;
+                const playbackSig = `${state.currentTrack?.id || ''}|${state.idx}|${state.playing ? 1 : 0}|${state.repeat}|${state.shuffle ? 1 : 0}|${timeSec}|${queueSig}|${userQueueSig}`;
+
+                if (playbackSig === persist._lastPlaybackSig && persist._lastSavedData) {
+                    return persist._lastSavedData;
+                }
+
                 const data = persist.snapshot();
+                persist._lastPlaybackSig = playbackSig;
+                persist._lastSavedData = data;
                 try {
                     localStorage.setItem('playbackState', JSON.stringify(data));
-                    localStorage.setItem('savedQueue', JSON.stringify(state.queue || []));
-                    localStorage.setItem('savedUserQueue', JSON.stringify(state.userQueue || []));
+                    if (queueSig !== persist._lastQueueSig) {
+                        localStorage.setItem('savedQueue', JSON.stringify(state.queue || []));
+                        persist._lastQueueSig = queueSig;
+                    }
+                    if (userQueueSig !== persist._lastUserQueueSig) {
+                        localStorage.setItem('savedUserQueue', JSON.stringify(state.userQueue || []));
+                        persist._lastUserQueueSig = userQueueSig;
+                    }
                 } catch (_) {}
                 window.cloudLibrary?.schedulePlaybackSave?.();
                 return data;
@@ -472,10 +580,30 @@
             load: () => {
                 try {
                     const data = JSON.parse(localStorage.getItem('playbackState'));
+                    if (data) {
+                        try {
+                            const pos = JSON.parse(localStorage.getItem('playbackPosition'));
+                            const trackId = String(data.track?.id || data.track?.track_id || '');
+                            if (pos && pos.trackId && pos.trackId === trackId) {
+                                const posTs = Date.parse(pos.updatedAt || '') || 0;
+                                const dataTs = Date.parse(data.updated_at || data.updatedAt || '') || 0;
+                                if (posTs >= dataTs && Number.isFinite(pos.time)) {
+                                    data.time = pos.time;
+                                    data.positionMs = pos.positionMs ?? Math.round(pos.time * 1000);
+                                    data.updated_at = pos.updatedAt;
+                                    data.updatedAt = pos.updatedAt;
+                                }
+                            }
+                        } catch (_) {}
+                    }
                     persist.apply(data);
                 } catch(e) {}
             }
         };
+
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('pagehide', () => persist._flushPosition());
+        }
 
         const AUTHORIZED_DEV_EMAIL = '9dhairy@gmail.com';
 

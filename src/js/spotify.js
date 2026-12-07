@@ -54,24 +54,33 @@
 
                     tracks = tracks.filter(item => item.track && !item.is_local);
                     
-                    const jioSongs = [];
+                    const matchedResults = new Array(tracks.length).fill(null);
                     const progressText = document.getElementById('sp-import-progress');
-                    
-                    // Match tracks against JioSaavn
-                    for (let i = 0; i < tracks.length; i++) {
-                        const track = tracks[i].track;
-                        progressText.textContent = `Matching "${track.name}" (${i+1}/${tracks.length})...`;
-                        
-                        const artistName = track.artists && track.artists.length > 0 ? track.artists[0].name : '';
-                        const query = `${track.name} ${artistName}`.trim();
-                        
-                        const results = await jiosaavnAPI.searchSongs(query, 1);
-                        if (results && results.length > 0) {
-                            jioSongs.push(results[0]);
+                    const CONCURRENCY = 5;
+                    let nextIdx = 0;
+                    let completedCount = 0;
+
+                    const worker = async () => {
+                        while (nextIdx < tracks.length) {
+                            const i = nextIdx++;
+                            const track = tracks[i].track;
+                            const artistName = track.artists && track.artists.length > 0 ? track.artists[0].name : '';
+                            const query = `${track.name} ${artistName}`.trim();
+                            try {
+                                const results = await jiosaavnAPI.searchSongs(query, 1);
+                                if (results && results.length > 0) {
+                                    matchedResults[i] = results[0];
+                                }
+                            } catch (_) {}
+                            completedCount++;
+                            if (progressText) {
+                                progressText.textContent = `Matching "${track.name}" (${completedCount}/${tracks.length})...`;
+                            }
                         }
-                        // Sleep to prevent rate-limiting JioSaavn endpoints
-                        await new Promise(r => setTimeout(r, 200));
-                    }
+                    };
+
+                    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => worker()));
+                    const jioSongs = matchedResults.filter(Boolean);
                     
                     // Ensure unique name if conflict exists
                     let baseName = playlistName;
@@ -281,38 +290,49 @@
                     </div>
                 `).join('');
 
+                const matchedResults = new Array(tracks.length).fill(null);
                 let matchedCount = 0;
-                for (let i = 0; i < tracks.length; i++) {
-                    const track = tracks[i];
-                    const statusEl = document.getElementById(`sp-status-${i}`);
-                    const query = track.artist ? `${track.title} ${track.artist}` : track.title;
+                let processedCount = 0;
+                let nextIdx = 0;
+                const CONCURRENCY = 5;
 
-                    if (counterEl) counterEl.textContent = `Matching ${i + 1} / ${tracks.length} tracks...`;
+                const matchWorker = async () => {
+                    while (nextIdx < tracks.length) {
+                        const i = nextIdx++;
+                        const track = tracks[i];
+                        const statusEl = document.getElementById(`sp-status-${i}`);
+                        const query = track.artist ? `${track.title} ${track.artist}` : track.title;
 
-                    try {
-                        const results = await jiosaavnAPI.searchSongs(query, 5);
-                        const best = results && results.length > 0 ? results[0] : null;
-                        if (best) {
-                            spotifyImporterWeb.matchedSongs.push(best);
-                            songStore.add(best);
-                            matchedCount++;
-                            if (statusEl) {
-                                statusEl.className = 'sp-badge-matched px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0 flex items-center gap-1';
-                                statusEl.innerHTML = `✓ Matched`;
+                        try {
+                            const results = await jiosaavnAPI.searchSongs(query, 5);
+                            const best = results && results.length > 0 ? results[0] : null;
+                            if (best) {
+                                matchedResults[i] = best;
+                                songStore.add(best);
+                                matchedCount++;
+                                if (statusEl) {
+                                    statusEl.className = 'sp-badge-matched px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0 flex items-center gap-1';
+                                    statusEl.innerHTML = `✓ Matched`;
+                                }
+                            } else {
+                                if (statusEl) {
+                                    statusEl.className = 'sp-badge-error px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0';
+                                    statusEl.textContent = 'Not found';
+                                }
                             }
-                        } else {
+                        } catch (e) {
                             if (statusEl) {
                                 statusEl.className = 'sp-badge-error px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0';
-                                statusEl.textContent = 'Not found';
+                                statusEl.textContent = 'Error';
                             }
                         }
-                    } catch (e) {
-                        if (statusEl) {
-                            statusEl.className = 'sp-badge-error px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0';
-                            statusEl.textContent = 'Error';
-                        }
+                        processedCount++;
+                        if (counterEl) counterEl.textContent = `Matching ${processedCount} / ${tracks.length} tracks...`;
                     }
-                }
+                };
+
+                await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => matchWorker()));
+                spotifyImporterWeb.matchedSongs = matchedResults.filter(Boolean);
 
                 if (counterEl) counterEl.textContent = `Matched ${matchedCount} of ${tracks.length} tracks`;
                 if (spinner) spinner.classList.add('hidden');

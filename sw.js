@@ -1,62 +1,43 @@
 /*
- * D'Tunes service worker — offline app shell.
+ * D'Tunes service worker — ultra-fast offline app shell & LRU media cache.
  *
- * Pure web-app concern: it precaches the application shell so D'Tunes opens
- * without a network connection (in the browser and inside the Windows shell,
- * which loads the same origin). Downloaded songs are handled separately by
- * src/js/offline.js. Bump VERSION to publish a new shell.
+ * Pure web-app concern: precaches the lean compiled application shell so D'Tunes
+ * boots instantaneously online and offline. Downloaded songs are handled separately
+ * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.4.17-android-browser-redesign';
-const NETWORK_TIMEOUT_MS = 3000;
+const VERSION = 'dtunes-shell-v1.8.1-perf-overhaul';
+const IMAGE_CACHE = 'dtunes-images-v1';
+const FONT_CACHE = 'dtunes-fonts-v1';
+const MAX_CACHED_IMAGES = 150;
+const NETWORK_TIMEOUT_MS = 1500;
 
-// Same-origin shell assets (no query strings; lookups ignore the ?v= cache-buster).
+// Lean same-origin shell assets (compiled CSS/JS bundles + critical assets).
 const SHELL = [
   '/',
   '/index.html',
   '/manifest.json',
   '/DTunes.svg',
-  '/haptics.js',
   '/favicon.ico',
   '/assets/favicon.png',
   '/assets/apple-touch-icon.png',
-  '/src/css/styles.css',
-  '/src/css/glass-ios.css',
-  '/src/js/preload.js',
-  '/src/js/dverseClient.js',
-  '/src/js/ai.js',
-  '/src/js/recommendationClient.js',
-  '/src/js/utils.js',
-  '/src/js/api.js',
-  '/src/js/spotify.js',
-  '/src/js/timer.js',
-  '/src/js/state.js',
-  '/src/js/context-menu.js',
-  '/src/js/offline.js',
-  '/src/js/player.js',
-  '/src/js/visualizer.js',
-  '/src/js/theme.js',
-  '/src/js/lyrics.js',
-  '/src/js/ui.js',
-  '/src/js/search.js',
-  '/src/js/ai-hub.js',
-  '/src/js/ms-store.js',
-  '/src/js/main.js',
-  '/src/js/desktop.js',
+  '/assets/mezzotint-grain.png',
+  '/dist/app.min.css',
+  '/dist/glass-ios.min.css',
+  '/dist/app.min.js',
   '/wrapped/index.html',
-  '/src/css/wrapped.css',
+  '/dist/wrapped.min.css',
   '/src/js/wrappedEngine.js',
   '/src/js/wrapped.js'
 ];
 
-// CDN libraries the app boots with; cached so a cold offline start still works.
+// CDN libraries the app boots with (Tailwind CDN & ColorThief eliminated).
 const CDN_ASSETS = [
-  'https://cdn.tailwindcss.com',
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
-  'https://cdnjs.cloudflare.com/ajax/libs/color-thief/2.3.2/color-thief.umd.js'
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'
 ];
 
 // Third-party origins whose static assets are safe to cache.
-const CDN_HOSTS = /(^|\.)(tailwindcss\.com|jsdelivr\.net|cloudflare\.com|fontawesome\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|unpkg\.com)$/i;
+const CDN_HOSTS = /(^|\.)(jsdelivr\.net|cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|unpkg\.com)$/i;
+const FONT_HOSTS = /(^|\.)(fonts\.googleapis\.com|fonts\.gstatic\.com)$/i;
 // Audio streams: never cache (they are large and handled by the offline store).
 const NO_CACHE = /\.(m4a|mp3|aac|opus|webm|ogg|mp4|m4s|ts)(\?|$)/i;
 // Live data / API hosts: never cache.
@@ -88,9 +69,6 @@ self.addEventListener('activate', (event) => {
     await Promise.all(previousShells.map((key) => caches.delete(key)));
     await self.clients.claim();
 
-    // A replaced shell means an open tab is still running the previous
-    // deployment. Reload it now; waiting for a manual refresh can leave users
-    // on stale JS for days. First installs have no previous shell and skip this.
     if (previousShells.length > 0) {
       const clients = await self.clients.matchAll({ type: 'window' });
       await Promise.all(clients.map((client) => {
@@ -113,15 +91,40 @@ function isCacheableSaavnImage(url, request) {
 function shouldSkip(url, request) {
   if (NO_CACHE.test(url.pathname)) return true;
   if (NO_CACHE_HOSTS.test(url.hostname)) {
-    // Album/artist artwork comes from saavn CDNs; cache only the images.
     return !isCacheableSaavnImage(url, request);
   }
   return false;
 }
 
-// Navigation: try the network so deploys are picked up immediately, but never
-// let a dead/slow connection hold the app hostage. After the timeout we paint
-// the cached shell while the network request continues in the background.
+async function trimCache(cacheName, maxEntries) {
+  try {
+    const cache = await caches.open(cacheName);
+    if (typeof cache.keys !== 'function') return;
+    const keys = await cache.keys();
+    if (keys.length > maxEntries) {
+      const toDelete = keys.slice(0, keys.length - maxEntries);
+      await Promise.all(toDelete.map((k) => cache.delete(k)));
+    }
+  } catch (_) {}
+}
+
+async function cacheFirstBounded(request, cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+  try {
+    const fresh = await fetch(request);
+    if (fresh && (fresh.ok || fresh.type === 'opaque')) {
+      cache.put(request, fresh.clone()).then(() => {
+        if (maxEntries) trimCache(cacheName, maxEntries);
+      }).catch(() => {});
+    }
+    return fresh;
+  } catch (_) {
+    return new Response('', { status: 504 });
+  }
+}
+
 async function networkFirst(request, fallbackKey) {
   const cache = await caches.open(VERSION);
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -168,14 +171,11 @@ function unversionedUrl(url) {
 
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
-  // Prefer the exact request; fall back to the unversioned precache entry.
   const cached = (await cache.match(request))
     || (await cache.match(request, { ignoreSearch: true }));
   const network = fetch(request).then((response) => {
     if (response && (response.ok || response.type === 'opaque')) {
       const writes = [cache.put(request, response.clone())];
-      // A ?v= request must also refresh the unversioned shell entry. Otherwise
-      // the next lookup matches the old precached copy forever after a deploy.
       if (urlHasSearch(request.url)) {
         writes.push(cache.put(unversionedUrl(request.url), response.clone()));
       }
@@ -206,15 +206,25 @@ self.addEventListener('fetch', (event) => {
 
   if (shouldSkip(url, request)) return;
 
-  // Same-origin code/styles: cache-first with a background refresh so an
-  // offline start is instant. A new shell version refreshes the cache on
-  // install, and online visits pick up changes for the next load.
+  // Same-origin static assets & shell
   if (url.origin === self.location.origin) {
     event.respondWith(staleWhileRevalidate(request));
     return;
   }
 
-  if (CDN_HOSTS.test(url.hostname) || isCacheableSaavnImage(url, request)) {
+  // Fonts: cache-first forever
+  if (FONT_HOSTS.test(url.hostname)) {
+    event.respondWith(cacheFirstBounded(request, FONT_CACHE, 40));
+    return;
+  }
+
+  // Album artwork: cache-first with 150-entry LRU cap
+  if (isCacheableSaavnImage(url, request)) {
+    event.respondWith(cacheFirstBounded(request, IMAGE_CACHE, MAX_CACHED_IMAGES));
+    return;
+  }
+
+  if (CDN_HOSTS.test(url.hostname)) {
     event.respondWith(staleWhileRevalidate(request));
   }
 });

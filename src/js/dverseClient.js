@@ -441,7 +441,7 @@
     return null;
   }
 
-  async function restoreSessionFromHandoff() {
+  async function restoreSessionFromHandoff(sessionProbeCache = null) {
     if (!client) return null;
 
     // 1. Check URL query / hash handoffs
@@ -481,7 +481,13 @@
 
     // 2. Check if client already has an active valid session before doing any code exchange
     try {
-      const { data: existingData } = await client.auth.getSession();
+      const sessionRes = await client.auth.getSession();
+      if (sessionProbeCache) {
+        sessionProbeCache.fetched = true;
+        sessionProbeCache.data = sessionRes?.data || null;
+        sessionProbeCache.error = sessionRes?.error || null;
+      }
+      const existingData = sessionRes?.data;
       if (existingData?.session) {
         const expiresAtMs = (existingData.session.expires_at || 0) * 1000;
         const isExpired = expiresAtMs > 0 && expiresAtMs <= Date.now();
@@ -631,8 +637,10 @@
     if (!client) return null;
 
     // 1. Check URL query / hash handoffs from recent redirect
-    const handedOffSession = await restoreSessionFromHandoff();
+    const sessionProbeCache = { fetched: false, data: null, error: null };
+    const handedOffSession = await restoreSessionFromHandoff(sessionProbeCache);
     if (handedOffSession) {
+      try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('dverse_no_portal_session'); } catch (_) {}
       if (client?.rest?.headers && handedOffSession.access_token) {
         client.rest.headers['Authorization'] = `Bearer ${handedOffSession.access_token}`;
       }
@@ -640,9 +648,11 @@
       return handedOffSession;
     }
 
-    // 2. Check active Supabase client session
+    // 2. Check active Supabase client session (reusing result if already queried above)
     try {
-      const { data, error } = await client.auth.getSession();
+      const { data, error } = sessionProbeCache.fetched
+        ? { data: sessionProbeCache.data, error: sessionProbeCache.error }
+        : await client.auth.getSession();
       if (!error && data?.session) {
         const expiresAtMs = (data.session.expires_at || 0) * 1000;
         const isValid = expiresAtMs === 0 || expiresAtMs > (Date.now() + 60000);
@@ -678,15 +688,27 @@
       }
     }
 
-    // 4. Fallback to auth bridge iframe on portal
+    // 4. Fallback to auth bridge iframe on portal (skip if already known absent this tab session)
+    let skipPortalProbe = false;
+    try {
+      skipPortalProbe = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('dverse_no_portal_session') === '1';
+    } catch (_) {}
+    if (skipPortalProbe) return null;
+
     if (!portalSessionPromise) {
       portalSessionPromise = (async () => {
         const response = await bridgeRequest({ type: 'dverse-auth:get-session' });
         const session = response?.session;
-        if (!session?.refresh_token) return null;
+        if (!session?.refresh_token) {
+          try { if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('dverse_no_portal_session', '1'); } catch (_) {}
+          return null;
+        }
         const restored = await restoreOrRefreshSession(session);
         if (restored && client?.rest?.headers && restored.access_token) {
           client.rest.headers['Authorization'] = `Bearer ${restored.access_token}`;
+        }
+        if (restored) {
+          try { if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem('dverse_no_portal_session'); } catch (_) {}
         }
         return restored || null;
       })().finally(() => {
@@ -1412,8 +1434,14 @@
     if (playlistError) throw playlistError;
 
     const normalizedSongs = (songs || []).filter((song) => song && song.id);
-    for (const song of normalizedSongs) {
-      await upsertTrack(song);
+    const tracks = normalizedSongs.map(normalizeTrack).filter((t) => t && t.id);
+    if (tracks.length) {
+      try {
+        const { error: trackUpsertError } = await client
+          .from('dtunes_tracks')
+          .upsert(tracks, { onConflict: 'id', ignoreDuplicates: true });
+        if (trackUpsertError) console.warn('[DVerse] Batch track upsert warning:', trackUpsertError.message);
+      } catch (_) {}
     }
 
     const { error: deleteError } = await client
@@ -1684,7 +1712,29 @@
         }
       });
     });
-    channel.subscribe();
+    let unsubscribed = false;
+    let idleHandle = null;
+    const schedule = (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function')
+      ? (fn) => window.requestIdleCallback(fn, { timeout: 2000 })
+      : (fn) => setTimeout(fn, 1500);
+    const cancel = (typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function')
+      ? window.cancelIdleCallback
+      : clearTimeout;
+    idleHandle = schedule(() => {
+      idleHandle = null;
+      if (!unsubscribed) {
+        channel.subscribe();
+      }
+    });
+    const origUnsubscribe = typeof channel.unsubscribe === 'function' ? channel.unsubscribe.bind(channel) : null;
+    channel.unsubscribe = () => {
+      unsubscribed = true;
+      if (idleHandle !== null) {
+        try { cancel(idleHandle); } catch (_) {}
+        idleHandle = null;
+      }
+      return origUnsubscribe ? origUnsubscribe() : undefined;
+    };
     return channel;
   }
 

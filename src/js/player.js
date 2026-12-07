@@ -493,7 +493,26 @@
                     }
                     
                     if (window.listeningSession) listeningSession.start(state.currentTrack);
-                    ui.renderHistory();
+                    const historyListEl = document.getElementById('history-list');
+                    const isHistoryVisible = Boolean(
+                        (state.activeQueueTab === 'history' && state.queueExpanded) ||
+                        (historyListEl && historyListEl.offsetParent !== null)
+                    );
+                    if (isHistoryVisible) {
+                        state.historyDirty = false;
+                        ui.renderHistory();
+                    } else {
+                        state.historyDirty = true;
+                        const scheduleIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+                            ? window.requestIdleCallback
+                            : (fn) => setTimeout(fn, 250);
+                        scheduleIdle(() => {
+                            if (state.historyDirty) {
+                                state.historyDirty = false;
+                                ui.renderHistory();
+                            }
+                        });
+                    }
                     if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
                     if(!document.getElementById('view-home').classList.contains('hidden')) homeView.renderRecentlyPlayed();
                     persist.save();
@@ -518,9 +537,17 @@
                         if (!track.isOffline && !String(track.url).startsWith('dtunes-media://')) {
                             jiosaavnAPI.getSong(track.id).then((freshDetails) => {
                                 if (currentRequestId === playRequestId && freshDetails) {
-                                    state.currentTrack = { ...state.currentTrack, ...freshDetails };
-                                    ui.updateMetadata(state.currentTrack);
-                                    if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                                    const prev = state.currentTrack || {};
+                                    const prevTitle = prev.name || prev.title || '';
+                                    const nextTitle = freshDetails.name || freshDetails.title || prevTitle;
+                                    const prevArtist = prev.artist || '';
+                                    const nextArtist = freshDetails.artist || prevArtist;
+                                    const sameMetadata = freshDetails.img === prev.img && nextTitle === prevTitle && nextArtist === prevArtist;
+                                    state.currentTrack = { ...prev, ...freshDetails };
+                                    if (!sameMetadata) {
+                                        ui.updateMetadata(state.currentTrack);
+                                        if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                                    }
                                 }
                             }).catch(() => {});
                         }
@@ -754,6 +781,9 @@
                                  state.queue.find(s => s.id === songId) || 
                                  state.userQueue.find(s => s.id === songId) || 
                                  state.playHistory.find(s => s.id === songId);
+                    if (!songToLike && songStore.getByTrackId) {
+                        songToLike = songStore.getByTrackId(songId) || null;
+                    }
                     if (!songToLike) {
                         for (let s of songStore.songs.values()) {
                             if (s.id === songId) { songToLike = s; break; }
@@ -838,6 +868,9 @@
                         state.queue.find(s => s.id === songId) ||
                         state.userQueue.find(s => s.id === songId) ||
                         state.playHistory.find(s => s.id === songId);
+                    if (!songToAdd && songStore.getByTrackId) {
+                        songToAdd = songStore.getByTrackId(songId) || null;
+                    }
                     if (!songToAdd) {
                         for (let s of songStore.songs.values()) {
                             if (s.id === songId) { songToAdd = s; break; }
