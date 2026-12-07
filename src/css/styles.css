@@ -281,7 +281,7 @@
             --mezzotint-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
 
             /* High-density procedural ink grain texture (0.70 density, baseFrequency 0.875) */
-            --mezzotint-grain-overlay: url("/assets/mezzotint-grain.png");
+            --mezzotint-grain-overlay: url("/assets/mezzotint-grain.png?v=1.8.1");
         }
 
         /* Authentic procedural ink grain optical filter applied everywhere */
@@ -319,7 +319,7 @@
             z-index: 1;
         }
 
-        .glass-panel > * {
+        .glass-panel > *:not(.absolute):not(.fixed) {
             position: relative;
             z-index: 2;
         }
@@ -344,7 +344,7 @@
             z-index: 0;
         }
 
-        .mezzotint-surface > * {
+        .mezzotint-surface > *:not(.absolute):not(.fixed) {
             position: relative;
             z-index: 1;
         }

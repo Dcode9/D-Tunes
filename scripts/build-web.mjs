@@ -19,26 +19,32 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const DIST = path.join(ROOT, 'dist');
 fs.mkdirSync(DIST, { recursive: true });
 
-// 1. Compile Tailwind CSS v3 statically
+// 1. Compile Tailwind CSS v3 in exact cascade order:
+//    @tailwind base -> src/css/styles.css -> @tailwind components + @tailwind utilities
+//    (matches cdn.tailwindcss.com runtime injection order so utilities always win over base/custom rules)
 const twBin = path.join(ROOT, 'node_modules', '.bin', 'tailwindcss');
-const twOut = path.join(DIST, 'tailwind.generated.css');
-execFileSync(twBin, [
-  '-c', path.join(ROOT, 'tailwind.config.js'),
-  '-i', path.join(ROOT, 'src/css/tailwind.input.css'),
-  '-o', twOut,
-  '--minify',
-], { cwd: ROOT, stdio: 'inherit' });
+const twBaseIn = path.join(DIST, '_tw_base.css');
+const twBaseOut = path.join(DIST, '_tw_base.out.css');
+const twUtilIn = path.join(DIST, '_tw_util.css');
+const twUtilOut = path.join(DIST, '_tw_util.out.css');
 
-// 2. Combine Tailwind + src/css/styles.css and minify via esbuild
-const twCss = fs.readFileSync(twOut, 'utf8');
+fs.writeFileSync(twBaseIn, '@tailwind base;\n', 'utf8');
+fs.writeFileSync(twUtilIn, '@tailwind components;\n@tailwind utilities;\n', 'utf8');
+
+execFileSync(twBin, ['-c', path.join(ROOT, 'tailwind.config.js'), '-i', twBaseIn, '-o', twBaseOut, '--minify'], { cwd: ROOT, stdio: 'inherit' });
+execFileSync(twBin, ['-c', path.join(ROOT, 'tailwind.config.js'), '-i', twUtilIn, '-o', twUtilOut, '--minify'], { cwd: ROOT, stdio: 'inherit' });
+
+// 2. Combine base -> styles.css -> components/utilities and minify via esbuild
+const twBaseCss = fs.readFileSync(twBaseOut, 'utf8');
 const stylesCss = fs.readFileSync(path.join(ROOT, 'src/css/styles.css'), 'utf8');
-const appCssRes = esbuild.transformSync(`${twCss}\n${stylesCss}`, {
+const twUtilCss = fs.readFileSync(twUtilOut, 'utf8');
+const appCssRes = esbuild.transformSync(`${twBaseCss}\n${stylesCss}\n${twUtilCss}`, {
   loader: 'css',
   minify: true,
   target: ['chrome100', 'safari15', 'firefox100'],
 });
 fs.writeFileSync(path.join(DIST, 'app.min.css'), appCssRes.code, 'utf8');
-fs.unlinkSync(twOut);
+for (const tmp of [twBaseIn, twBaseOut, twUtilIn, twUtilOut]) fs.unlinkSync(tmp);
 
 // 3. Minify glass-ios.css and wrapped.css
 for (const [srcRel, dstName] of [
