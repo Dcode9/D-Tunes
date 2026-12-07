@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.5.1" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.5.1" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.5.2" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.5.2" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.5.1">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.5.2">
     <script>
       (function () {
         try {
@@ -169,7 +169,7 @@
         } catch (_) {}
       })();
     </script>
-    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.1">
+    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.2">
 
 </head>
 <body>
@@ -180,7 +180,7 @@
         <defs>
             <filter id="dtunes-mezzotint-filter" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
                 <feGaussianBlur in="SourceGraphic" stdDeviation="4.675" result="diffused" />
-                <feImage href="/assets/mezzotint-grain.png?v=1.5.1" width="128" height="128" preserveAspectRatio="none" result="grainTile" />
+                <feImage href="/assets/mezzotint-grain.png?v=1.5.2" width="128" height="128" preserveAspectRatio="none" result="grainTile" />
                 <feTile in="grainTile" result="inkGrain" />
                 <feDisplacementMap in="diffused" in2="inkGrain" scale="35.75" xChannelSelector="R" yChannelSelector="G" result="jittered" />
             </filter>
@@ -1004,30 +1004,22 @@
             </section>
 
             <!-- D'Tunes Wrapped 2026 Banner -->
-            <div id="wrapped-2026-banner" class="hidden mx-4 md:mx-8 mb-6 p-5 md:p-6 rounded-[1.75rem] bg-[#0a0a0e] border border-white/15 mezzotint-surface shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] relative overflow-hidden group">
-                <div class="pointer-events-none absolute -top-12 -left-10 w-56 h-56 rounded-full bg-[#d4ff00]/15 blur-3xl"></div>
-                <div class="pointer-events-none absolute -bottom-16 right-16 w-52 h-52 rounded-full bg-fuchsia-500/15 blur-3xl"></div>
-                <div class="pointer-events-none absolute right-6 -bottom-6 font-black text-[110px] leading-none tracking-tighter text-transparent select-none hidden sm:block" style="-webkit-text-stroke: 1.5px rgba(255,255,255,0.08);">26</div>
-                <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div class="flex items-center gap-4 min-w-0">
-                        <div class="w-12 h-12 rounded-2xl bg-[#d4ff00] text-black flex items-center justify-center flex-shrink-0 shadow-lg font-black text-base tracking-tighter">26</div>
-                        <div class="min-w-0">
-                            <div class="flex items-center gap-2">
-                                <span class="text-[10px] uppercase tracking-[0.16em] font-extrabold text-[#d4ff00] font-mono">D'Tunes Wrapped // 2026</span>
-                            </div>
-                            <h3 class="text-lg md:text-xl font-extrabold text-white mt-0.5 tracking-tight truncate">Your 2026 in sound is ready.</h3>
-                            <p class="text-xs text-zinc-400 mt-0.5">Top songs, top artists, listening persona, and your shareable poster.</p>
-                        </div>
+            <div id="wrapped-2026-banner" class="hidden mx-3.5 md:mx-8 mb-5 p-4 md:p-6 rounded-[1.5rem] md:rounded-[1.75rem] bg-[#0a0a0e] border border-white/15 mezzotint-surface shadow-[0_24px_60px_-16px_rgba(0,0,0,0.9)] relative overflow-hidden group">
+                <div class="pointer-events-none absolute -top-12 -left-10 w-56 h-56 rounded-full bg-[#d4ff00]/12 blur-3xl"></div>
+                <div class="pointer-events-none absolute -bottom-16 right-16 w-52 h-52 rounded-full bg-fuchsia-500/12 blur-3xl"></div>
+                <button type="button" id="wrapped-2026-dismiss" class="absolute top-3 right-3 z-20 w-8 h-8 rounded-full bg-white/8 hover:bg-white/15 text-zinc-400 hover:text-white active:scale-90 transition flex items-center justify-center cursor-pointer" aria-label="Dismiss Wrapped banner" title="Dismiss">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+                <div class="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-5 pr-8 sm:pr-10">
+                    <div class="min-w-0">
+                        <span class="text-[10px] uppercase tracking-[0.16em] font-extrabold text-[#d4ff00] font-mono block">D'Tunes Wrapped // 2026</span>
+                        <h3 class="text-base sm:text-lg md:text-xl font-extrabold text-white mt-1 tracking-tight leading-snug">Your 2026 in sound is ready.</h3>
+                        <p class="text-xs text-zinc-400 mt-1 leading-relaxed">Top songs, top artists, listening persona, and your shareable poster.</p>
                     </div>
-                    <div class="flex items-center gap-2 flex-shrink-0">
-                        <a href="/wrapped" class="px-5 py-2.5 rounded-full bg-[#d4ff00] text-black text-xs md:text-sm font-extrabold hover:brightness-110 active:scale-95 transition shadow-lg inline-flex items-center gap-1.5">
-                            <span>Open Wrapped</span>
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-                        </a>
-                        <button type="button" id="wrapped-2026-dismiss" class="p-2.5 rounded-full bg-white/8 hover:bg-white/15 text-zinc-400 hover:text-white transition cursor-pointer" aria-label="Dismiss Wrapped banner" title="Dismiss">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-                        </button>
-                    </div>
+                    <a href="/wrapped" class="w-full sm:w-auto justify-center px-5 py-2.5 rounded-full bg-[#d4ff00] text-black text-xs md:text-sm font-extrabold hover:brightness-110 active:scale-95 transition shadow-lg inline-flex items-center gap-1.5 flex-shrink-0">
+                        <span>Open Wrapped</span>
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/></svg>
+                    </a>
                 </div>
             </div>
             <script>
@@ -1726,15 +1718,15 @@
                                     </div>
                                 </div>
                                 
-                                <button onclick="player.toggleLike(); event.stopPropagation();" id="p-like-btn" class="np-like text-gray-400 hover:text-white" disabled aria-label="Like song">
-                                    <svg class="heart-glyph" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                                <button onclick="player.toggleLike(); event.stopPropagation();" id="p-like-btn" class="np-like w-9 h-9 rounded-full flex items-center justify-center active:scale-90 transition-transform text-gray-400 hover:text-white" disabled aria-label="Like song">
+                                    <svg class="heart-glyph w-[19px] h-[19px]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.65a1.5 1.5 0 01-.96-.35C6.15 16.22 3 13.18 3 9.2 3 6.27 5.27 4 8.15 4c1.66 0 3.22.79 3.85 2.02C12.63 4.79 14.19 4 15.85 4 18.73 4 21 6.27 21 9.2c0 3.98-3.15 7.02-8.04 11.1a1.5 1.5 0 01-.96.35z"/></svg>
                                 </button>
                             </div>
 
                             <!-- Mobile Specific Play Button in Pill -->
-                            <button onclick="player.togglePlay(); event.stopPropagation();" class="md:hidden flex items-center justify-center text-white ml-2 flex-shrink-0 z-30 relative" aria-label="Toggle playback">
-                                <span id="m-icon-play" class="flex"><svg class="w-8 h-8" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
-                                <span id="m-icon-pause" class="hidden"><svg class="w-8 h-8" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></span>
+                            <button onclick="player.togglePlay(); event.stopPropagation();" class="md:hidden w-9 h-9 rounded-full bg-white text-black shadow-lg active:scale-90 transition-transform flex items-center justify-center ml-2.5 flex-shrink-0 z-30 relative" aria-label="Toggle playback">
+                                <span id="m-icon-play" class="flex items-center justify-center"><svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 4.82c0-1.45 1.58-2.34 2.82-1.6l10.18 6.18c1.19.72 1.19 2.48 0 3.2l-10.18 6.18c-1.24.75-2.82-.15-2.82-1.6V4.82z"/></svg></span>
+                                <span id="m-icon-pause" class="hidden items-center justify-center"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4.2" height="15" rx="1.6"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.6"/></svg></span>
                             </button>
                         </div>
 
@@ -1966,20 +1958,20 @@
     <nav id="mobile-nav" style="--nav-index:0;" class="fixed bottom-0 left-0 right-0 h-[64px] bg-[#050505]/95 mezzotint-surface border-t border-white/10 z-[100] flex md:hidden items-center justify-around pb-safe">
         <span id="mobile-nav-indicator" aria-hidden="true"></span>
         <button data-nav="home" class="flex flex-col items-center gap-1 p-2 text-white transition-colors" onclick="ui.switchView('home'); ui.closeMobileSearch();">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/></svg>
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10.6a2.4 2.4 0 01.95-1.92l5.6-4.2a2.4 2.4 0 012.9 0l5.6 4.2A2.4 2.4 0 0120 10.6V18a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 18v-7.4z"/><path d="M9.5 20.5v-5a2.5 2.5 0 015 0v5"/></svg>
             <span class="mobile-nav-label">Home</span>
         </button>
         <button data-nav="search" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.openMobileSearch()">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.75"/><path d="M20 20l-4.2-4.2"/></svg>
             <span class="mobile-nav-label">Search</span>
         </button>
         <button data-nav="library" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.scrollToLibrary()">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M7.5 4.75h9"/><circle cx="10.25" cy="14.75" r="1.5"/><path d="M11.75 14.75v-3.75l3.25-.75"/></svg>
             <span class="mobile-nav-label">Library</span>
         </button>
         <button data-nav="profile" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.switchView('settings'); ui.closeMobileSearch();">
-            <div class="w-6 h-6 rounded-full border-2 border-current flex items-center justify-center overflow-hidden">
-                <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23172329%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2236%22%20r%3D%2216%22%20fill%3D%22%23a5c8cd%22%2F%3E%3Cpath%20d%3D%22M20%2088c0-23%2013-34%2030-34s30%2011%2030%2034%22%20fill%3D%22%23a5c8cd%22%2F%3E%3C%2Fsvg%3E" id="mobile-nav-avatar" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.onerror=null; if(window.ui?.avatarFallback) this.src=window.ui.avatarFallback();">
+            <div class="w-6 h-6 rounded-full border-[1.8px] border-current flex items-center justify-center overflow-hidden shadow-sm">
+                <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23141418%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2237%22%20r%3D%2215%22%20fill%3D%22%23e4e4e7%22%2F%3E%3Cpath%20d%3D%22M22%2086c2-20%2013-30%2028-30s26%2010%2028%2030%22%20fill%3D%22%23e4e4e7%22%2F%3E%3C%2Fsvg%3E" id="mobile-nav-avatar" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.onerror=null; if(window.ui?.avatarFallback) this.src=window.ui.avatarFallback();">
             </div>
             <span class="mobile-nav-label">Settings</span>
         </button>
@@ -2164,7 +2156,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.5.1"></script>
+    <script defer src="dist/app.min.js?v=1.5.2"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

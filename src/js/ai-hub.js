@@ -592,23 +592,48 @@
         `;
     }
 
+    const SIGNIN_MARQUEE_COVERS = [
+        { src: 'https://c.saavncdn.com/077/After-Hours-English-2020-20260804045014-150x150.jpg', alt: 'After Hours' },
+        { src: 'https://c.saavncdn.com/087/Random-Access-Memories-English-2013-20221004051235-150x150.jpg', alt: 'Random Access Memories' },
+        { src: 'https://c.saavncdn.com/871/Brahmastra-Original-Motion-Picture-Soundtrack-Hindi-2022-20221006155213-150x150.jpg', alt: 'Kesariya' },
+        { src: 'https://c.saavncdn.com/795/AM-English-2013-20240402165515-150x150.jpg', alt: 'AM' },
+        { src: 'https://c.saavncdn.com/739/Midnights-3am-Edition-English-2022-20221021123048-150x150.jpg', alt: 'Midnights' },
+        { src: 'https://c.saavncdn.com/430/Aashiqui-2-Hindi-2013-150x150.jpg', alt: 'Tum Hi Ho' },
+        { src: 'https://c.saavncdn.com/254/Parachutes-English-2000-20240529104717-150x150.jpg', alt: 'Parachutes' },
+        { src: 'https://c.saavncdn.com/396/The-Highlights-English-2021-20240207045714-150x150.jpg', alt: 'Blinding Lights' }
+    ];
+
     // Render clean prompt when user is not signed in
     function renderSignedOutState(container) {
+        const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
+        const marqueeTilesHtml = [...SIGNIN_MARQUEE_COVERS, ...SIGNIN_MARQUEE_COVERS].map((cover, idx) => `
+            <div class="signin-art-tile w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 shadow-md bg-white/5" ${idx >= SIGNIN_MARQUEE_COVERS.length ? 'aria-hidden="true"' : ''}>
+                <img src="${cover.src}" alt="${utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'" class="w-full h-full object-cover" />
+            </div>
+        `).join('');
+
         renderPlaylistView(container, [], {
             prependHtml: `
-                <div class="pt-2 animate-fade-in px-4 md:px-8 mb-6">
-                    <div class="p-6 md:p-8 rounded-2xl glass-panel border border-white/10 flex flex-col md:flex-row items-center justify-between gap-6 bg-white/[0.02]">
-                        <div class="max-w-xl">
-                            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white text-xs font-semibold mb-3">
-                                <span>Daily Mixes</span>
+                <div class="pt-2 animate-fade-in mx-3.5 md:mx-8 mb-6">
+                    <div class="mezzotint-surface glass-panel relative overflow-hidden p-5 md:p-7 rounded-[1.5rem] md:rounded-[1.75rem] border border-white/15 bg-[#0a0a0e]/90 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)] flex flex-col gap-5">
+                        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
+                            <div class="max-w-xl min-w-0">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/10 text-zinc-200 text-[10px] font-bold uppercase tracking-[0.14em] mb-2.5">
+                                    <span>Daily Mixes</span>
+                                </span>
+                                <h2 class="text-xl sm:text-2xl md:text-3xl font-bold font-display text-white tracking-tight leading-snug">Your Music, Tailored For You</h2>
+                                <p class="text-xs sm:text-sm text-zinc-400 mt-1.5 leading-relaxed">Sign in to unlock personalized daily mixes tuned to your listening history, liked tracks, and custom playlists.</p>
                             </div>
-                            <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Your Music, Tailored For You</h2>
-                            <p class="text-sm text-neutral-300 mt-2 leading-relaxed">Sign in to unlock personalized daily mixes based on your listening history, favorite tracks, and custom playlists.</p>
+                            <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="w-full md:w-auto justify-center px-5 py-3 rounded-full bg-white text-black font-bold text-xs sm:text-sm hover:bg-zinc-100 active:scale-[0.97] transition shadow-lg shadow-black/40 flex-shrink-0 cursor-pointer inline-flex items-center gap-2">
+                                <span>Sign In to D'Tunes</span>
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/></svg>
+                            </button>
                         </div>
-                        <button onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="px-6 py-3 rounded-full bg-[var(--accent-color)] text-black font-bold text-sm hover:brightness-110 active:scale-[0.98] transition flex-shrink-0 cursor-pointer flex items-center gap-2">
-                            <span>Sign In to D-Tunes</span>
-                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-                        </button>
+                        <div class="signin-art-marquee relative z-10 w-full overflow-hidden rounded-2xl" aria-label="Featured album artwork">
+                            <div class="signin-art-track flex items-center gap-3 w-max">
+                                ${marqueeTilesHtml}
+                            </div>
+                        </div>
                     </div>
                 </div>
             `,

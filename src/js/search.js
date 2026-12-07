@@ -189,6 +189,65 @@
                 searchManager.renderSearchHistory();
             },
 
+            getSearchHistoryKey: (song) => {
+                if (!song || typeof song !== 'object') return { idKey: '', metaKey: '' };
+                const idKey = String(song.id || song.track_id || song.trackId || song.saavn_id || '').trim().toLowerCase();
+                const rawTitle = String(song.name || song.title || '');
+                const rawArtist = String(song.artist || song.primary_artists || '');
+
+                const stripEntities = (val) => {
+                    if (typeof utils !== 'undefined' && typeof utils.decodeHtml === 'function') {
+                        return utils.decodeHtml(val);
+                    }
+                    return String(val)
+                        .replace(/&amp;/gi, '&')
+                        .replace(/&quot;/gi, '"')
+                        .replace(/&#0*39;|&apos;/gi, "'")
+                        .replace(/&lt;/gi, '<')
+                        .replace(/&gt;/gi, '>');
+                };
+
+                let cleanTitle = '';
+                if (typeof utils !== 'undefined' && typeof utils.cleanTitle === 'function') {
+                    cleanTitle = utils.cleanTitle(rawTitle, song.album || '');
+                } else {
+                    cleanTitle = stripEntities(rawTitle)
+                        .toLowerCase()
+                        .replace(/\s*[\(\[\{][^()\[\]\{\}]*[\)\]\}]/g, ' ')
+                        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+                }
+
+                const primaryArtist = stripEntities(rawArtist)
+                    .toLowerCase()
+                    .split(/[,&/|]|\b(?:feat\.?|ft\.?|featuring)\b/i)[0]
+                    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+
+                const metaKey = cleanTitle ? `${cleanTitle}|${primaryArtist}` : '';
+                return { idKey, metaKey };
+            },
+
+            dedupeSearchHistory: (list, maxItems = 20) => {
+                if (!Array.isArray(list)) return [];
+                const seenIds = new Set();
+                const seenMeta = new Set();
+                const out = [];
+                for (const item of list) {
+                    if (!item || typeof item !== 'object') continue;
+                    const { idKey, metaKey } = searchManager.getSearchHistoryKey(item);
+                    if (!idKey && !metaKey) continue;
+                    if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
+                    if (idKey) seenIds.add(idKey);
+                    if (metaKey) seenMeta.add(metaKey);
+                    out.push(item);
+                    if (out.length >= maxItems) break;
+                }
+                return out;
+            },
+
             addToRecentSearches: (song) => {
                 if (!song || !song.id) return;
                 const normalized = {
@@ -202,10 +261,7 @@
                     searchedAt: Date.now()
                 };
 
-                let list = state.searchHistory || [];
-                list = list.filter(item => item && item.id !== song.id);
-                list.unshift(normalized);
-                if (list.length > 25) list = list.slice(0, 25);
+                const list = searchManager.dedupeSearchHistory([normalized, ...(state.searchHistory || [])], 20);
 
                 state.searchHistory = list;
                 localStorage.setItem('searchHistory', JSON.stringify(list));
@@ -225,8 +281,21 @@
 
             removeFromSearchHistory: (songId) => {
                 if (!songId) return;
-                const removed = (state.searchHistory || []).find(item => item && item.id === songId);
-                state.searchHistory = (state.searchHistory || []).filter(item => item && item.id !== songId);
+                const targetIdKey = String(songId).trim().toLowerCase();
+                const current = Array.isArray(state.searchHistory) ? state.searchHistory : [];
+                const removed = current.find(item => item && String(item.id || item.track_id || item.trackId || '').trim().toLowerCase() === targetIdKey);
+                const removedKeys = removed ? searchManager.getSearchHistoryKey(removed) : { idKey: targetIdKey, metaKey: '' };
+
+                const filtered = current.filter(item => {
+                    if (!item) return false;
+                    const { idKey, metaKey } = searchManager.getSearchHistoryKey(item);
+                    if (idKey && idKey === targetIdKey) return false;
+                    if (removedKeys.idKey && idKey && idKey === removedKeys.idKey) return false;
+                    if (removedKeys.metaKey && metaKey && metaKey === removedKeys.metaKey) return false;
+                    return true;
+                });
+
+                state.searchHistory = searchManager.dedupeSearchHistory(filtered, 20);
                 localStorage.setItem('searchHistory', JSON.stringify(state.searchHistory));
                 localStorage.setItem('recentSearches', JSON.stringify(state.searchHistory));
                 if (window.cloudLibrary?.session && typeof window.dverse?.deleteRecentSearch === 'function') {
@@ -251,9 +320,16 @@
                 const clearBtn = document.getElementById('btn-clear-search-history');
                 if (!listEl) return;
 
-                let history = state.searchHistory || [];
+                let history = searchManager.dedupeSearchHistory(state.searchHistory || [], 20);
+                if (Array.isArray(state.searchHistory) && state.searchHistory.length !== history.length) {
+                    state.searchHistory = history;
+                    try {
+                        localStorage.setItem('searchHistory', JSON.stringify(history));
+                        localStorage.setItem('recentSearches', JSON.stringify(history));
+                    } catch (_) {}
+                }
                 if (history.length === 0 && Array.isArray(state.playHistory) && state.playHistory.length > 0) {
-                    history = state.playHistory.slice(0, 10);
+                    history = searchManager.dedupeSearchHistory(state.playHistory, 10);
                 }
                 if (clearBtn) {
                     clearBtn.classList.toggle('hidden', history.length === 0);
