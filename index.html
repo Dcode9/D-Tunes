@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.8.1" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.8.1" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.5.0" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.5.0" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.8.1">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.5.0">
     <script>
       (function () {
         try {
@@ -169,7 +169,7 @@
         } catch (_) {}
       })();
     </script>
-    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.8.1">
+    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.0">
 
 </head>
 <body>
@@ -180,7 +180,7 @@
         <defs>
             <filter id="dtunes-mezzotint-filter" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
                 <feGaussianBlur in="SourceGraphic" stdDeviation="4.675" result="diffused" />
-                <feImage href="/assets/mezzotint-grain.png?v=1.8.1" width="128" height="128" preserveAspectRatio="none" result="grainTile" />
+                <feImage href="/assets/mezzotint-grain.png?v=1.5.0" width="128" height="128" preserveAspectRatio="none" result="grainTile" />
                 <feTile in="grainTile" result="inkGrain" />
                 <feDisplacementMap in="diffused" in2="inkGrain" scale="35.75" xChannelSelector="R" yChannelSelector="G" result="jittered" />
             </filter>
@@ -571,7 +571,7 @@
                     <div>
                         <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2">
                             <span>D'Tunes Updates</span>
-                            <span class="beta-label">Beta 1.4.5</span>
+                            <span class="beta-label">Beta 1.5</span>
                         </h3>
                         <p class="text-xs text-zinc-400 mt-0.5">What's new and release archives</p>
                     </div>
@@ -582,13 +582,13 @@
             </div>
 
             <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 pr-1.5 py-4">
-                <!-- Version 0.1.4 (Beta 1.4.5) - Windows Offline Playback & Smart Caching -->
+                <!-- Version 0.1.5 (Beta 1.5) - 80%+ Performance Overhaul & Unified MZB -->
                 <div class="p-4 rounded-2xl bg-white/[0.05] border border-white/15 flex flex-col gap-3 shadow-lg">
                     <div class="flex items-center justify-between">
                         <div class="flex items-center gap-2">
-                            <span class="px-2.5 py-0.5 rounded-full bg-white text-black text-xs font-bold font-mono">0.1.4</span>
-                            <span class="text-sm font-bold text-white">Beta 1.4.5</span>
-                            <span class="px-2 py-0.5 rounded-full bg-white/10 text-white/90 text-[10px] font-mono border border-white/15">Latest • Offline Mode</span>
+                            <span class="px-2.5 py-0.5 rounded-full bg-white text-black text-xs font-bold font-mono">0.1.5</span>
+                            <span class="text-sm font-bold text-white">Beta 1.5</span>
+                            <span class="px-2 py-0.5 rounded-full bg-white/10 text-white/90 text-[10px] font-mono border border-white/15">Latest • Performance & MZB</span>
                         </div>
                         <span class="text-[11px] text-zinc-400 font-mono">Major Update</span>
                     </div>
@@ -596,25 +596,25 @@
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
                             <span class="text-base leading-none">⚡</span>
                             <div>
-                                <strong class="text-white">Instant Offline Boot</strong>: Zero timeout stalls when starting offline on Windows. The app shell, cached library, and downloaded songs load immediately without network waits.
+                                <strong class="text-white">80%+ Speed & Data Overhaul</strong>: Pre-compiled CSS and bundled JS cut cold boot downloads by 87% and repeat visits to 0 KB, backed by Brotli/Gzip compression, edge caching, and parallel API hydration.
                             </div>
                         </div>
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
-                            <span class="text-base leading-none">📥</span>
+                            <span class="text-base leading-none">🚀</span>
                             <div>
-                                <strong class="text-white">Downloaded Songs Front & Center</strong>: Offline mode clearly features your downloaded songs shelf at the top of the Home page with instant Play All and Shuffle actions.
+                                <strong class="text-white">Ultra-Smooth CPU, GPU & Battery</strong>: Pre-baked Mezzotint grain texture, 30x faster song deduplication, paused idle animation loops, lightweight playhead saves, and 67% fewer Home image elements.
                             </div>
                         </div>
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
-                            <span class="text-base leading-none">⏳</span>
+                            <span class="text-base leading-none">✨</span>
                             <div>
-                                <strong class="text-white">Made For You Daily Caching & Expiry</strong>: Daily AI recommendations are cached locally with live expiry countdowns ("Expires at 11:59 PM"). Unexpired mixes stay accessible offline all day.
+                                <strong class="text-white">Unified Mezzotint Blur (MZB) & Cleaner UI</strong>: Consistent Mezzotint Blur floating chrome on both iOS and Android, Play & Queue right inside Made For You mix cards, inline top-right refresh, and focused context menus.
                             </div>
                         </div>
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
-                            <span class="text-base leading-none">🪟</span>
+                            <span class="text-base leading-none">🎵</span>
                             <div>
-                                <strong class="text-white">Desktop-Only Offline Engine</strong>: Dedicated native offline playback architecture for the Windows desktop client while keeping the web version lean and purely online.
+                                <strong class="text-white">Wrapped 2026 & Hardened Sign-In</strong>: Full D'Tunes Wrapped 2026 story experience with personalized Sound Archetype plus upgraded Sign in with Google browser session reuse and security headers.
                             </div>
                         </div>
                     </div>
@@ -628,6 +628,21 @@
 
                 <!-- Custom Interactive Accordion for Previous Releases -->
                 <div class="flex flex-col gap-2">
+                    <!-- 0.1.4 (Beta 1.4.5) -->
+                    <details class="group rounded-xl bg-white/[0.03] border border-white/10 overflow-hidden">
+                        <summary class="flex items-center justify-between px-3.5 py-2.5 cursor-pointer select-none hover:bg-white/[0.04] transition list-none">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded-full bg-white/10 text-white text-xs font-mono font-bold">0.1.4</span>
+                                <span class="text-xs font-semibold text-white">Beta 1.4.5</span>
+                                <span class="text-[10px] text-zinc-400">Offline Mode & Daily Caching</span>
+                            </div>
+                            <svg class="w-4 h-4 text-zinc-400 group-open:rotate-180 transition-transform duration-200 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                        </summary>
+                        <div class="px-3.5 pb-3 pt-1 text-xs text-zinc-400 space-y-1.5 border-t border-white/5">
+                            <p>• <strong class="text-zinc-200">Instant Offline Boot</strong>: Zero timeout stalls on Windows with <strong class="text-zinc-200">Downloaded Songs Front & Center</strong>.</p>
+                            <p>• <strong class="text-zinc-200">Made For You Daily Caching & Expiry</strong>: Daily mixes cached locally with live expiry countdowns.</p>
+                        </div>
+                    </details>
                     <!-- Version 0.1.3.1 (Beta 1.3.1) Collapsible -->
                     <details class="group rounded-2xl bg-white/5 border border-white/10 overflow-hidden transition-all duration-200">
                         <summary class="p-3.5 flex items-center justify-between cursor-pointer select-none hover:bg-white/5 transition list-none">
@@ -802,7 +817,7 @@
         <div id="app-logo" class="flex items-center gap-2.5 text-xl md:text-2xl font-bold text-white cursor-pointer w-auto flex-shrink-0 min-w-max relative z-50 pointer-events-auto" onclick="ui.goHome();">
             <img id="app-logo-img" src="DTunes.svg" alt="D'Tunes logo" class="w-8 h-8 md:w-9 md:h-9 object-contain">
             <span class="text-base md:text-lg font-bold tracking-tight">D'Tunes</span>
-            <button onclick="event.stopPropagation(); ui.toggleChangelogModal(true);" class="beta-label hover:scale-105 active:scale-95 transition cursor-pointer" aria-label="D'Tunes beta version changelog">Beta 1.4.5</button>
+            <button onclick="event.stopPropagation(); ui.toggleChangelogModal(true);" class="beta-label hover:scale-105 active:scale-95 transition cursor-pointer" aria-label="D'Tunes beta version changelog">Beta 1.5</button>
         </div>
 
         <!-- Desktop layout placeholder where search *would* be -->
@@ -2149,7 +2164,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.8.1"></script>
+    <script defer src="dist/app.min.js?v=1.5.0"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

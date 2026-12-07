@@ -679,34 +679,20 @@
             }).join('');
 
             sectionsHtml += `
-                <div class="mb-10 animate-fade-in">
-                    <!-- Playlist Row Header: Play, Add to Queue, Save -->
-                    <div class="flex items-center justify-between px-4 md:px-8 mb-4">
-                        <div>
-                            <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2">
-                                <span>${utils.escapeHtml(playlist.categoryTitle || playlist.title)}</span>
+                <div class="mb-10 animate-fade-in" data-ai-mix="true">
+                    <!-- Playlist Row Header: Title + Mix Feedback -->
+                    <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
+                        <div class="min-w-0">
+                            <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2 truncate">
+                                <span class="truncate">${utils.escapeHtml(playlist.categoryTitle || playlist.title)}</span>
                             </h3>
                         </div>
-                        <div class="flex items-center gap-2">
-                            ${offline ? '' : `<button onclick="window.aiHome.playEntirePlaylist('${playlistId}')" class="px-3.5 py-1.5 rounded-full bg-[var(--accent-color)] text-black text-xs font-bold hover:brightness-110 active:scale-[0.98] transition flex items-center gap-1.5" title="Play Playlist">
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                                <span>Play</span>
-                            </button>
-                            <button onclick="window.aiHome.addPlaylistToQueue('${playlistId}')" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold active:scale-95 transition flex items-center gap-1.5 shadow-sm" title="Add all songs to queue">
-                                <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                                <span>Add to Queue</span>
-                            </button>`}
+                        <div class="flex items-center gap-2 shrink-0">
                             <button data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
                                 <svg width="14" height="14" fill="${mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
                             </button>
                             <button data-mix-feedback-btn="dislike" data-playlist-id="${playlistId}" aria-pressed="${mixDisliked ? 'true' : 'false'}" onclick="window.aiHome.openMixFeedback('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
                                 <svg width="14" height="14" fill="${mixDisliked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/></svg>
-                            </button>
-                            <button onclick="window.aiHome.savePlaylistToLibrary('${playlistId}')" class="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white active:scale-95 transition shadow-sm" title="Save to Your Library">
-                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
-                            </button>
-                            <button onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Daily AI Mix', contentSummary: 'Playlist: ${utils.escapeHtml(playlist.categoryTitle || playlist.title)}' })" class="p-1.5 rounded-full bg-white/10 hover:bg-amber-500/20 text-gray-400 hover:text-amber-300 active:scale-95 transition shadow-sm cursor-pointer" title="Report inappropriate AI output (Policy 11.16)">
-                                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                             </button>
                         </div>
                     </div>
@@ -714,7 +700,7 @@
                     <div class="relative group/track">
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                            <!-- 2x2 Collage Playlist Cover -->
+                            <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
                             <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
                                 <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
@@ -728,15 +714,19 @@
                                     <div class="absolute inset-0 p-2.5 flex flex-col ${style.textPos} z-10">
                                         <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${utils.escapeHtml(playlist.title || 'Mix')}</h4>
                                     </div>
-                                    <div class="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover/cover:opacity-100 transition z-20">
-                                        <span class="bg-white text-black p-3 rounded-full shadow-2xl transform scale-75 group-hover/cover:scale-100 transition">
-                                            <svg width="22" height="22" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                                        </span>
-                                    </div>
                                 </div>
-                                <div class="w-full min-w-0 flex-1">
-                                    <div class="marquee-container w-full reveal-text"><h3 class="font-bold text-white text-sm marquee-text">${utils.escapeHtml(playlist.title || 'Mix')}</h3></div>
-                                    <div class="marquee-container w-full mt-1 reveal-text"><p class="text-xs text-gray-400 marquee-text">${validSongs.length} Tracks</p></div>
+                                <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
+                                    <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
+                                    ${offline ? '' : `<div class="flex items-center gap-1.5">
+                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
+                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                                            <span>Play</span>
+                                        </button>
+                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.addPlaylistToQueue('${playlistId}')" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
+                                            <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
+                                            <span>Queue</span>
+                                        </button>
+                                    </div>`}
                                 </div>
                             </div>
 
@@ -761,18 +751,14 @@
             ${prependHtml}
             ${(playlists && playlists.length > 0) ? `
             <div class="pt-2 animate-fade-in">
-                <!-- Keep recommendation controls on their own row on small screens. -->
-                <div class="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between md:gap-4 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <!-- Clean Made For You header with inline top-right Refresh button -->
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
                     <div class="min-w-0">
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">${utils.escapeHtml(description)}</p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                        <button onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Made For You (Daily Recommendations)' })" class="text-xs text-amber-400/90 hover:text-amber-300 flex items-center gap-1.5 whitespace-nowrap min-h-[44px] md:min-h-0 px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 transition hover:bg-amber-500/20 cursor-pointer" title="Report issue with AI-generated recommendations (Policy 11.16)">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                            <span>Report AI Content</span>
-                        </button>
-                        ${offline ? '' : `<button onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" class="p-2 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md">
+                        ${offline ? '' : `<button onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
                             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                         </button>`}
                     </div>

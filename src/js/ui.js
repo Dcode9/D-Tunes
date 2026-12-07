@@ -1168,6 +1168,7 @@
                 if (plBtnDelete) plBtnDelete.onclick = () => ui.deletePlaylist(name);
                 const aiReportBtn = document.getElementById('playlist-ai-report-btn');
                 const isAiPlaylist = /vibe|capsule|daily|mix|ai|generated/i.test(name) || (state.playlistStyles && (state.playlistStyles[name]?.icon === 'sparkles' || state.playlistStyles[name]?.icon === 'history'));
+                if (listEl) listEl.setAttribute('data-ai-mix', isAiPlaylist ? 'true' : 'false');
                 if (aiReportBtn) {
                     if (isAiPlaylist) {
                         aiReportBtn.classList.remove('hidden');
@@ -2207,7 +2208,11 @@
                     };
                 }
 
-                document.getElementById('playlist-songs-list').innerHTML = songs.map(song => ui.createListRow(song)).join('');
+                const genListEl = document.getElementById('playlist-songs-list');
+                if (genListEl) {
+                    genListEl.setAttribute('data-ai-mix', 'true');
+                    genListEl.innerHTML = songs.map(song => ui.createListRow(song)).join('');
+                }
                 document.getElementById('playlist-play-all').onclick = () => {
                     if(songs.length > 0) { state.queue = [...songs]; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
                 };

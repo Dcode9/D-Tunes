@@ -83,6 +83,17 @@
                             : 'Download for offline';
                     }
                 }
+                const triggerEl = event && (event.currentTarget || event.target);
+                const isAiMixSong = Boolean(
+                    (triggerEl && typeof triggerEl.closest === 'function' && triggerEl.closest('[data-ai-mix="true"]'))
+                    || (song && song._fromAiMix)
+                );
+                const recDivider = document.getElementById('cm-rec-divider');
+                const dislikeBtn = document.getElementById('cm-dislike-song');
+                const reportAiBtn = document.getElementById('cm-report-ai');
+                if (recDivider) recDivider.classList.toggle('hidden', !isAiMixSong);
+                if (dislikeBtn) dislikeBtn.classList.toggle('hidden', !isAiMixSong);
+                if (reportAiBtn) reportAiBtn.classList.toggle('hidden', !isAiMixSong);
                 const dislikeLabel = document.getElementById('cm-dislike-song-label');
                 if (dislikeLabel && song) {
                     dislikeLabel.textContent = (player.isDisliked && player.isDisliked(song.id)) ? 'Remove from hidden' : "Don't recommend this";
