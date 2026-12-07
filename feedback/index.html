@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Send Feedback - D'Tunes</title>
   <link rel="canonical" href="https://tunes.d-verse.in/feedback/">
   <meta name="description" content="Help us make D'Tunes better. Send your feedback, feature requests, or report bugs directly to our engineering team.">
@@ -10,7 +10,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     body {
-      min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -36,7 +36,7 @@
       margin-bottom: 1.5rem;
       text-decoration: none;
     }
-    .logo-container:hover { opacity: 0.9; }
+    @media (hover: hover) { .logo-container:hover { opacity: 0.9; } }
 
     .logo-img {
       width: 44px;
@@ -97,16 +97,34 @@
     }
 
     .star {
-      font-size: 2rem;
+      background: transparent;
+      border: 0;
+      padding: 4px;
+      min-width: 44px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.85rem;
+      line-height: 1;
       color: rgba(255, 255, 255, 0.18);
       cursor: pointer;
-      transition: transform 0.15s ease, color 0.15s ease;
+      border-radius: 10px;
+      transition: transform 150ms var(--ease-out), color 150ms var(--ease-out);
       user-select: none;
     }
 
-    .star:hover, .star.active {
+    .star.active {
       color: var(--accent);
-      transform: scale(1.15);
+    }
+    @media (hover: hover) {
+      .star:hover {
+        color: var(--accent);
+        transform: scale(1.12);
+      }
+    }
+    .star:active {
+      transform: scale(0.96);
     }
 
     .rating-label {
@@ -119,7 +137,7 @@
     /* Category Chips */
     .chips-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
       gap: 0.6rem;
       margin-top: 0.4rem;
     }
@@ -138,14 +156,17 @@
       font-size: 0.9rem;
       font-weight: 500;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out), color 180ms var(--ease-out), transform 150ms var(--ease-out);
       text-align: center;
     }
 
-    .chip-label:hover {
-      border-color: var(--border-strong);
-      color: #fff;
+    @media (hover: hover) {
+      .chip-label:hover {
+        border-color: var(--border-strong);
+        color: var(--text);
+      }
     }
+    .chip-label:active { transform: scale(0.96); }
 
     .chip-radio:checked + .chip-label {
       background: rgba(120, 180, 255, 0.14);
@@ -163,8 +184,7 @@
       border-radius: 14px;
       color: #fff;
       font-family: inherit;
-      font-size: 0.98rem;
-      outline: none;
+      font-size: 1rem;
       transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
 
@@ -180,6 +200,16 @@
       font-size: 0.8rem;
       color: var(--muted);
       margin-top: 0.35rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .rating-label { font-variant-numeric: tabular-nums; }
+    .form-two-col {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 1rem;
+    }
+    @media (max-width: 520px) {
+      .form-two-col { grid-template-columns: minmax(0, 1fr); }
     }
 
     /* Submit Button */
@@ -194,14 +224,16 @@
       font-size: 1.05rem;
       font-weight: 700;
       cursor: pointer;
-      transition: filter 0.2s ease;
+      min-height: 48px;
+      transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
       display: flex;
       align-items: center;
       justify-content: center;
       gap: 0.5rem;
     }
 
-    .submit-btn:hover { filter: brightness(0.9); }
+    @media (hover: hover) { .submit-btn:not(:disabled):hover { opacity: 0.9; } }
+    .submit-btn:not(:disabled):active { transform: scale(0.96); }
 
     .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
@@ -261,7 +293,8 @@
       transition: background 0.2s ease;
     }
 
-    .btn-secondary:hover { background: rgba(255, 255, 255, 0.14); }
+    @media (hover: hover) { .btn-secondary:not(:disabled):hover { background: rgba(255, 255, 255, 0.14); } }
+    .btn-secondary:not(:disabled):active { transform: scale(0.96); }
 
     .error-banner {
       background: rgba(239, 68, 68, 0.14);
@@ -281,7 +314,7 @@
       font-size: 0.9rem;
     }
     footer a { color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
-    footer a:hover { color: #fff; }
+    @media (hover: hover) { footer a:hover { color: var(--text); } }
 
     @media (max-width: 640px) {
       .card { padding: 1.5rem; }
@@ -303,18 +336,18 @@
     <main>
       <!-- Feedback Form Card -->
       <div class="card" id="formCard">
-        <div class="error-banner" id="errorBanner"></div>
+        <div class="error-banner" id="errorBanner" role="alert"></div>
 
         <form id="feedbackForm">
           <!-- Overall Rating -->
           <div class="form-group">
             <label>Overall Experience</label>
             <div class="star-rating" id="starRating">
-              <span class="star" data-value="1">&#9733;</span>
-              <span class="star" data-value="2">&#9733;</span>
-              <span class="star" data-value="3">&#9733;</span>
-              <span class="star" data-value="4">&#9733;</span>
-              <span class="star" data-value="5">&#9733;</span>
+              <button type="button" class="star" data-value="1" aria-label="Rate 1 star">&#9733;</button>
+              <button type="button" class="star" data-value="2" aria-label="Rate 2 stars">&#9733;</button>
+              <button type="button" class="star" data-value="3" aria-label="Rate 3 stars">&#9733;</button>
+              <button type="button" class="star" data-value="4" aria-label="Rate 4 stars">&#9733;</button>
+              <button type="button" class="star" data-value="5" aria-label="Rate 5 stars">&#9733;</button>
               <span class="rating-label" id="ratingLabel">Excellent (5/5)</span>
             </div>
           </div>
@@ -336,7 +369,7 @@
               <label for="cat-android" class="chip-label">Android App</label>
 
               <input type="radio" name="category" value="wear_os" id="cat-wear" class="chip-radio">
-              <label for="cat-wear" class="chip-label">⌚ Wear OS Watch</label>
+              <label for="cat-wear" class="chip-label">Wear OS Watch</label>
             </div>
           </div>
 
@@ -348,14 +381,14 @@
           </div>
 
           <!-- User Information (Optional) -->
-          <div class="form-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <div class="form-group form-two-col">
             <div>
               <label for="userName">Name <span class="sublabel">(Optional)</span></label>
-              <input type="text" id="userName" placeholder="John Doe">
+              <input type="text" id="userName" placeholder="Your name">
             </div>
             <div>
               <label for="userEmail">Email <span class="sublabel">(Optional)</span></label>
-              <input type="email" id="userEmail" placeholder="john@example.com">
+              <input type="email" id="userEmail" placeholder="you@example.com">
             </div>
           </div>
 
@@ -374,8 +407,8 @@
           </svg>
         </div>
         <h2 class="success-title">Thank You!</h2>
-        <p class="success-msg">Your feedback has been successfully submitted to our team. We appreciate your help in making D'Tunes better.</p>
-        <button class="btn-secondary" onclick="resetForm()">Submit Another Feedback</button>
+        <p class="success-msg">Feedback sent. Thanks for helping improve D'Tunes.</p>
+        <button class="btn-secondary" onclick="resetForm()">Send more feedback</button>
       </div>
     </main>
 
@@ -484,7 +517,7 @@
 
       } catch (err) {
         console.error('Feedback submission error:', err);
-        errorBanner.textContent = `Submission failed: ${err.message || 'Please check your connection and try again.'}`;
+        errorBanner.textContent = `Submission failed: ${err.message || 'Check your connection and try again.'}`;
         errorBanner.style.display = 'block';
       } finally {
         submitBtn.disabled = false;
