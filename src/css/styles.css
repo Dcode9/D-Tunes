@@ -2116,9 +2116,10 @@ html[data-ui-mode="mobile"] body.mobile-player-open #player-footer {
     -webkit-backdrop-filter: var(--dtunes-optical-filter) !important;
     overflow: hidden !important;
     pointer-events: auto !important;
-    opacity: 1 !important;
-    transform: translateY(0) !important;
-    animation: mobile-sheet-slide-up 0.36s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    transform-origin: center bottom;
+    animation: none !important;
 }
 
 @keyframes mobile-sheet-slide-up {
@@ -3814,6 +3815,10 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     position: relative;
     z-index: 2;
 }
+#context-menu button.hidden,
+#context-menu .hidden {
+    display: none !important;
+}
 #context-menu button {
     display: flex;
     align-items: center;
@@ -5171,10 +5176,13 @@ html[data-ui-mode="mobile"] #mobile-nav > button.nav-pop > div {
 /* 2. GPU-Composited 60/120fps Expanded Mobile Player Sheet Transition */
 html[data-ui-mode="mobile"] body.mobile-player-open #player-footer {
     animation: none !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+    background:
+        radial-gradient(circle at 50% 8%, color-mix(in srgb, var(--accent-color, #7cc0ff) 20%, transparent), transparent 64%),
+        rgba(8, 8, 12, 0.84) !important;
+    backdrop-filter: blur(28px) saturate(165%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
     contain: layout paint style;
-    will-change: transform;
+    transform-origin: center bottom;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
 }
@@ -5357,4 +5365,243 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
 }
 .album-hero-ambient-img[src=""] {
     opacity: 0;
+}
+
+/* ============================================================
+   Beta 1.5 — Mobile Mezzotint Lyrics, Queue/History & Sign-In Marquee
+   ============================================================ */
+
+/* 1. Smooth Multi-Stop Fade Mask for Mobile & Fullscreen Lyrics */
+#mobile-lyrics-container,
+#fullscreen-lyrics-scroll {
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        rgba(0, 0, 0, 0.28) 6%,
+        rgba(0, 0, 0, 0.78) 14%,
+        #000 22%,
+        #000 78%,
+        rgba(0, 0, 0, 0.78) 86%,
+        rgba(0, 0, 0, 0.28) 94%,
+        transparent 100%
+    ) !important;
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        rgba(0, 0, 0, 0.28) 6%,
+        rgba(0, 0, 0, 0.78) 14%,
+        #000 22%,
+        #000 78%,
+        rgba(0, 0, 0, 0.78) 86%,
+        rgba(0, 0, 0, 0.28) 94%,
+        transparent 100%
+    ) !important;
+}
+
+/* Generous breathing room inside mobile lyrics scroll so first/last lines never hide behind fade */
+#mobile-lyrics-scroll {
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+    padding: 28% 1.25rem 36% 1.25rem !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    text-align: left !important;
+    gap: 0.75rem !important;
+}
+
+/* Apple Music / Mezzotint Quality Mobile Lyric Lines */
+html[data-ui-mode="mobile"] #mobile-lyrics-scroll .lyric-line,
+html[data-ui-mode="mobile"] .lyric-line {
+    text-align: left !important;
+    font-size: 1.35rem;
+    line-height: 1.38;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: rgba(255, 255, 255, 0.46);
+    opacity: 1;
+    filter: none;
+    padding: 0.5rem 0.65rem;
+    border-radius: 0.9rem;
+    transform: scale(0.98);
+    transform-origin: left center;
+    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+                color 0.28s ease,
+                text-shadow 0.28s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html[data-ui-mode="mobile"] #mobile-lyrics-scroll .lyric-line:active,
+html[data-ui-mode="mobile"] .lyric-line:active {
+    transform: scale(0.98);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+html[data-ui-mode="mobile"] #mobile-lyrics-scroll .lyric-line.active,
+html[data-ui-mode="mobile"] .lyric-line.active {
+    color: #ffffff !important;
+    opacity: 1 !important;
+    filter: none !important;
+    font-weight: 800;
+    transform: scale(1.02);
+    text-shadow: 0 2px 20px rgba(255, 255, 255, 0.32), 0 0 32px rgba(255, 255, 255, 0.16);
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+}
+
+html[data-ui-mode="mobile"] #mobile-lyrics-scroll .lyric-line.past,
+html[data-ui-mode="mobile"] .lyric-line.past {
+    color: rgba(255, 255, 255, 0.24);
+    opacity: 1;
+    filter: none;
+}
+
+/* 2. Mobile Queue & History Container Cleanup */
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area {
+    background: rgba(14, 14, 18, 0.42) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 20px !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    overflow: hidden !important;
+    margin-top: 8px !important;
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before {
+    display: none !important;
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list {
+    padding: 12px 10px 28px !important;
+    gap: 8px !important;
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 92%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 92%, transparent 100%);
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-row,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-row {
+    border-radius: 14px !important;
+    margin-bottom: 0 !important;
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-row .swipe-reveal-left,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-row .swipe-reveal-right,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-row .swipe-song-card,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-row .swipe-reveal-left,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-row .swipe-reveal-right,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-row .swipe-song-card {
+    border-radius: 14px !important;
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill {
+    min-height: 56px !important;
+    padding: 6px 10px 6px 8px !important;
+    background: rgba(255, 255, 255, 0.04) !important;
+    border: 1px solid rgba(255, 255, 255, 0.06) !important;
+    border-radius: 14px !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.16s ease;
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill::before,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill::before,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill::before {
+    display: none !important;
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill:active,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill:active,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill:active,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill:active,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill.active,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill.active,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill.is-active,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill.is-active,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill.active,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill.active,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list [aria-current="true"],
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list [aria-current="true"] {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-art,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art,
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-art-img,
+html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
+    border-radius: 10px !important;
+}
+
+/* 3. Flowing Album Art Marquee CSS for Sign-In Banner */
+.signin-art-marquee {
+    overflow: hidden;
+    position: relative;
+    width: 100%;
+    mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+
+.signin-art-track {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: max-content;
+    animation: signin-art-scroll 26s linear infinite;
+    will-change: transform;
+}
+
+.signin-art-marquee:hover .signin-art-track {
+    animation-play-state: paused;
+}
+
+@keyframes signin-art-scroll {
+    0% {
+        transform: translate3d(0, 0, 0);
+    }
+    100% {
+        transform: translate3d(-50%, 0, 0);
+    }
+}
+
+.signin-art-tile {
+    width: 4rem;
+    height: 4rem;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.35);
+    background: rgba(255, 255, 255, 0.04);
+    object-fit: cover;
+}
+
+.signin-art-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+@media (min-width: 768px) {
+    .signin-art-tile {
+        width: 5rem;
+        height: 5rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .signin-art-track {
+        animation: none !important;
+        transform: none !important;
+    }
 }

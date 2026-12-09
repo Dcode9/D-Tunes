@@ -1,47 +1,65 @@
 /* ============================================================
-   D'Tunes - iOS Liquid Glass (branch: ios-glass-redesign)
-   Applies when html[data-os="ios"] or html[data-os="android"] is set
-   by the inline detector in index.html. Desktop keeps the classic UI.
-   Recipe adapted from ReactBits GlassSurface (on Safari it renders
-   its backdrop-filter fallback path): translucent fill, heavy blur
-   + saturation, hairline light border, inset specular highlights.
+   D'Tunes - Unified Mobile Mezzotint Blur (MZB) — Beta 1.5
+   Applies identical Mezzotint Blur (MZB) floating-island design
+   across BOTH Android and iOS mobile browsers (replacing the
+   earlier experimental bright iOS liquid glass).
    ============================================================ */
 
 html[data-os="android"][data-ui-mode="mobile"],
 html[data-os="ios"] {
-    --ios-glass-fill: rgba(255, 255, 255, 0.09);
-    --ios-glass-deep: rgba(22, 22, 28, 0.55);
-    --ios-glass-line: rgba(255, 255, 255, 0.22);
-    --ios-glass-hi:
-        inset 0 1px 0 rgba(255, 255, 255, 0.28),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.07);
-    --ios-glass-drop:
-        0 14px 34px rgba(0, 0, 0, 0.42),
-        0 2px 8px rgba(0, 0, 0, 0.22);
-    --ios-glass-fx: blur(22px) saturate(1.8) brightness(1.16);
+    --mzb-fill: var(--mezzotint-bg, rgba(14, 14, 18, 0.74));
+    --mzb-deep: rgba(12, 12, 16, 0.76);
+    --mzb-line: var(--mezzotint-border, rgba(255, 255, 255, 0.14));
+    --mzb-hi:
+        inset 0 1px 0 var(--mezzotint-ridge, rgba(255, 255, 255, 0.24)),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+    --mzb-drop:
+        0 16px 38px rgba(0, 0, 0, 0.58),
+        0 2px 10px rgba(0, 0, 0, 0.34);
+    --mzb-fx: blur(22px) saturate(160%);
 }
 
-/* Ambient colour wash so the glass has light to bend */
+/* Deep pitch-black Mezzotint canvas */
 html[data-os="android"][data-ui-mode="mobile"] body,
 html[data-os="ios"] body {
-    background:
-        radial-gradient(130% 55% at 50% -12%, color-mix(in srgb, var(--accent-color, #22d3ee) 16%, transparent), transparent 62%),
-        radial-gradient(90% 45% at 88% 112%, rgba(45, 212, 191, 0.09), transparent 58%),
-        radial-gradient(70% 40% at 8% 108%, rgba(34, 211, 238, 0.06), transparent 55%),
-        #050505;
+    background: #050505;
 }
 
-/* Every glass panel gets the brighter iOS material */
+/* Universal Mezzotint Blur panels on mobile */
 html[data-os="android"][data-ui-mode="mobile"] .glass-panel,
 html[data-os="ios"] .glass-panel {
-    background: var(--ios-glass-fill);
-    backdrop-filter: var(--ios-glass-fx);
-    -webkit-backdrop-filter: var(--ios-glass-fx);
-    border: 1px solid var(--ios-glass-line);
-    box-shadow: var(--ios-glass-hi);
+    background: var(--mzb-fill);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
+    border: 1px solid var(--mzb-line);
+    box-shadow: var(--mzb-hi), var(--mzb-drop);
 }
 
-/* Specular top-light shared by the floating chrome */
+/* Controlled Mezzotint grain texture on floating mobile chrome */
+html[data-os="android"][data-ui-mode="mobile"] header.glass-panel::before,
+html[data-os="ios"] header.glass-panel::before,
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav::before,
+html[data-os="ios"] #mobile-nav::before,
+html[data-os="android"][data-ui-mode="mobile"] #player-card::before,
+html[data-os="ios"] #player-card::before,
+html[data-os="android"][data-ui-mode="mobile"] #info-island::before,
+html[data-os="ios"] #info-island::before,
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::before,
+html[data-os="ios"] #queue-preview-pill::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: var(--mezzotint-grain-overlay);
+    background-repeat: repeat;
+    background-size: 140px 140px;
+    opacity: 0.34;
+    mix-blend-mode: overlay;
+    z-index: 0;
+}
+
+/* Subtle top ridge highlight on floating chrome */
 html[data-os="android"][data-ui-mode="mobile"] header.glass-panel::after,
 html[data-os="ios"] header.glass-panel::after,
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav::after,
@@ -58,22 +76,22 @@ html[data-os="ios"] #queue-preview-pill::after {
     border-radius: inherit;
     pointer-events: none;
     background: linear-gradient(180deg,
-        rgba(255, 255, 255, 0.13) 0%,
-        rgba(255, 255, 255, 0.03) 34%,
-        rgba(255, 255, 255, 0) 55%);
+        rgba(255, 255, 255, 0.08) 0%,
+        rgba(255, 255, 255, 0.015) 30%,
+        rgba(255, 255, 255, 0) 52%);
+    z-index: 0;
 }
 
-/* ---- Header ---- */
+/* ---- Floating Header ---- */
 html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
 html[data-os="ios"] header.glass-panel {
-    background: var(--ios-glass-deep);
-    backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    -webkit-backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    border: 1px solid var(--ios-glass-line);
-    box-shadow: var(--ios-glass-hi), var(--ios-glass-drop);
+    background: var(--mzb-deep);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
+    border: 1px solid var(--mzb-line);
+    box-shadow: var(--mzb-hi), var(--mzb-drop);
 }
 
-/* Phone: lift the header off the edges into a floating island */
 html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
 html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
     top: calc(8px + env(safe-area-inset-top)) !important;
@@ -82,19 +100,21 @@ html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
     width: auto !important;
     height: 52px !important;
     border-radius: 9999px !important;
-    border: 1px solid var(--ios-glass-line) !important;
+    border: 1px solid var(--mzb-line) !important;
     padding: 0 10px 0 14px !important;
     overflow: hidden !important;
 }
 
-/* ---- Bottom nav -> floating glass pill ---- */
+/* ---- Bottom Nav Floating MZB Pill ---- */
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
 html[data-os="ios"] #mobile-nav {
-    background: var(--ios-glass-deep);
-    backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    -webkit-backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    border: 1px solid var(--ios-glass-line);
-    box-shadow: var(--ios-glass-hi), var(--ios-glass-drop);
+    background: var(--mzb-deep);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
+    border: 1px solid var(--mzb-line);
+    box-shadow: var(--mzb-hi), var(--mzb-drop);
+    overflow: hidden;
+    isolation: isolate;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
@@ -105,7 +125,9 @@ html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
     bottom: calc(10px + env(safe-area-inset-bottom)) !important;
     border-radius: 24px;
     padding: 8px 10px !important;
-    background: var(--ios-glass-deep) !important;
+    background: var(--mzb-deep) !important;
+    backdrop-filter: var(--mzb-fx) !important;
+    -webkit-backdrop-filter: var(--mzb-fx) !important;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav,
@@ -115,6 +137,8 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav {
 
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button,
 html[data-os="ios"] #mobile-nav button {
+    position: relative;
+    z-index: 2;
     transition: transform 0.14s ease, color 0.2s ease;
 }
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:active,
@@ -122,7 +146,7 @@ html[data-os="ios"] #mobile-nav button:active {
     transform: scale(0.9);
 }
 
-/* ---- Compact player ---- */
+/* ---- Compact Mini-Player Card (MZB) ---- */
 html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer,
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
     bottom: calc(88px + env(safe-area-inset-bottom)) !important;
@@ -132,46 +156,74 @@ html[data-os="android"][data-ui-mode="mobile"] #player-card,
 html[data-os="ios"] #player-card {
     position: relative;
     border-radius: 26px;
-    background: rgba(26, 26, 32, 0.55);
-    backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    -webkit-backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    border: 1px solid var(--ios-glass-line);
-    box-shadow: var(--ios-glass-hi), 0 20px 44px rgba(0, 0, 0, 0.5);
+    background: var(--mzb-deep) !important;
+    backdrop-filter: var(--mzb-fx) !important;
+    -webkit-backdrop-filter: var(--mzb-fx) !important;
+    border: 1px solid var(--mzb-line) !important;
+    box-shadow: var(--mzb-hi), 0 20px 44px rgba(0, 0, 0, 0.58) !important;
+    overflow: hidden;
+    isolation: isolate;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #info-island,
 html[data-os="ios"] #info-island {
     position: relative;
     border-radius: 22px;
-    background: rgba(255, 255, 255, 0.10);
-    backdrop-filter: var(--ios-glass-fx);
-    -webkit-backdrop-filter: var(--ios-glass-fx);
-    border: 1px solid var(--ios-glass-line);
-    box-shadow: var(--ios-glass-hi), var(--ios-glass-drop);
+    background: var(--mzb-deep) !important;
+    backdrop-filter: var(--mzb-fx) !important;
+    -webkit-backdrop-filter: var(--mzb-fx) !important;
+    border: 1px solid var(--mzb-line) !important;
+    box-shadow: var(--mzb-hi), var(--mzb-drop) !important;
+    overflow: hidden;
+    isolation: isolate;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill,
 html[data-os="ios"] #queue-preview-pill {
     position: relative;
-    background: rgba(255, 255, 255, 0.10);
-    backdrop-filter: var(--ios-glass-fx);
-    -webkit-backdrop-filter: var(--ios-glass-fx);
-    border: 1px solid var(--ios-glass-line);
-    box-shadow: var(--ios-glass-hi);
+    background: var(--mzb-fill);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
+    border: 1px solid var(--mzb-line);
+    box-shadow: var(--mzb-hi);
 }
 
-/* Play button keeps its white disc, gains a glassy lift */
+/* Play button keeps its crisp solid white disc */
 html[data-os="android"][data-ui-mode="mobile"] #btn-play,
 html[data-os="ios"] #btn-play {
-    box-shadow: 0 10px 28px rgba(255, 255, 255, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    box-shadow: 0 10px 28px rgba(255, 255, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
-/* ---- Fullscreen mobile player ---- */
+/* ---- Fullscreen mobile player (Cohesive Mezzotint Blur MZB Sheet) ---- */
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer {
-    background: radial-gradient(circle at 50% 8%, color-mix(in srgb, var(--accent-color, #7cc0ff) 26%, #14141c), #06060a 72%) !important;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+    background:
+        radial-gradient(circle at 50% 8%, color-mix(in srgb, var(--accent-color, #7cc0ff) 20%, transparent), transparent 64%),
+        rgba(8, 8, 12, 0.84) !important;
+    backdrop-filter: blur(28px) saturate(165%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
+    isolation: isolate;
+}
+
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: var(--mezzotint-grain-overlay);
+    background-repeat: repeat;
+    background-size: 160px 160px;
+    opacity: 0.24 !important;
+    mix-blend-mode: overlay;
+    z-index: 0;
+}
+
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > *,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > * {
+    position: relative;
+    z-index: 1;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
@@ -186,36 +238,36 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-ca
 /* Segmented tabs (Playing / Queue / History / Lyrics) */
 html[data-os="android"][data-ui-mode="mobile"] .mobile-player-tabs,
 html[data-os="ios"] .mobile-player-tabs {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.16) !important;
-    backdrop-filter: blur(16px) saturate(1.6);
-    -webkit-backdrop-filter: blur(16px) saturate(1.6);
+    background: rgba(18, 18, 22, 0.72);
+    border: 1px solid var(--mzb-line) !important;
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
 }
 html[data-os="android"][data-ui-mode="mobile"] .mobile-tab-btn.active,
 html[data-os="ios"] .mobile-tab-btn.active {
-    box-shadow: 0 2px 12px color-mix(in srgb, var(--accent-color) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    box-shadow: 0 2px 12px color-mix(in srgb, var(--accent-color) 40%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
-/* Round glass buttons in the expanded player header */
+/* Round MZB buttons in the expanded player header */
 html[data-os="android"][data-ui-mode="mobile"] .mobile-player-header > button,
 html[data-os="ios"] .mobile-player-header > button {
-    background: rgba(255, 255, 255, 0.10);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(14px) saturate(1.6);
-    -webkit-backdrop-filter: blur(14px) saturate(1.6);
+    background: rgba(18, 18, 22, 0.72);
+    border: 1px solid var(--mzb-line);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
 }
 
-/* ---- Menus & modals ---- */
+/* ---- Menus & modals (MZB) ---- */
 html[data-os="android"][data-ui-mode="mobile"] #profile-dropdown,
 html[data-os="ios"] #profile-dropdown,
 html[data-os="android"][data-ui-mode="mobile"] #context-menu,
 html[data-os="ios"] #context-menu {
-    background: rgba(24, 24, 30, 0.62);
-    backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    -webkit-backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    border: 1px solid var(--ios-glass-line);
+    background: rgba(14, 14, 18, 0.84);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
+    border: 1px solid var(--mzb-line);
     border-radius: 20px;
-    box-shadow: var(--ios-glass-hi), 0 18px 44px rgba(0, 0, 0, 0.52);
+    box-shadow: var(--mzb-hi), 0 18px 44px rgba(0, 0, 0, 0.58);
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #profile-modal .glass-panel,
@@ -228,38 +280,37 @@ html[data-os="android"][data-ui-mode="mobile"] #equalizer-modal .glass-panel,
 html[data-os="ios"] #equalizer-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #spotify-modal .glass-panel,
 html[data-os="ios"] #spotify-modal .glass-panel {
-    background: rgba(24, 24, 30, 0.60);
-    backdrop-filter: blur(28px) saturate(1.8) brightness(1.2);
-    -webkit-backdrop-filter: blur(28px) saturate(1.8) brightness(1.2);
-    border: 1px solid var(--ios-glass-line);
+    background: rgba(14, 14, 18, 0.84);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
+    border: 1px solid var(--mzb-line);
     border-radius: 28px;
-    box-shadow: var(--ios-glass-hi), 0 26px 64px rgba(0, 0, 0, 0.55);
+    box-shadow: var(--mzb-hi), 0 26px 64px rgba(0, 0, 0, 0.62);
 }
 
 /* ---- Search (mobile shell + dropdown) ---- */
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open #search-shell,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
-    background: rgba(22, 22, 28, 0.60);
-    backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    -webkit-backdrop-filter: blur(24px) saturate(1.8) brightness(1.2);
-    border: 1px solid var(--ios-glass-line);
-    box-shadow: var(--ios-glass-hi);
+    background: var(--mzb-deep);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
+    border: 1px solid var(--mzb-line);
+    box-shadow: var(--mzb-hi);
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg,
 html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
-    background: rgba(16, 16, 22, 0.72);
-    backdrop-filter: blur(26px) saturate(1.8) brightness(1.2);
-    -webkit-backdrop-filter: blur(26px) saturate(1.8) brightness(1.2);
-    border: 1px solid var(--ios-glass-line);
+    background: rgba(14, 14, 18, 0.82);
+    backdrop-filter: var(--mzb-fx);
+    -webkit-backdrop-filter: var(--mzb-fx);
+    border: 1px solid var(--mzb-line);
     border-radius: 1.5rem;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-results-content,
 html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
-    background: rgba(16, 16, 22, 0.78);
-    /* backdrop-filter handled by .search-blur-bg behind this layer */
-    border: 1px solid var(--ios-glass-line);
+    background: rgba(14, 14, 18, 0.84);
+    border: 1px solid var(--mzb-line);
     border-radius: 1.5rem;
 }
 
@@ -272,20 +323,14 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-cont
     html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
     html[data-os="ios"] #mobile-nav,
     html[data-os="android"][data-ui-mode="mobile"] #player-card,
-    html[data-os="ios"] #player-card,
-    html[data-os="android"][data-ui-mode="mobile"] #info-island,
-    html[data-os="ios"] #info-island,
-    html[data-os="android"][data-ui-mode="mobile"] #profile-dropdown,
-    html[data-os="ios"] #profile-dropdown,
-    html[data-os="android"][data-ui-mode="mobile"] #context-menu,
-    html[data-os="ios"] #context-menu {
-        background: rgba(16, 16, 22, 0.97);
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
+    html[data-os="ios"] #player-card {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: rgba(18, 18, 22, 0.96) !important;
     }
 }
 
-/* Ensure iOS expanded mobile player keeps clean transparent controls & rounded-square art */
+/* Keep expanded mobile player clean and hide #player-card when collapsed (mini-player is #info-island) */
 html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card,
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
     display: none !important;
@@ -299,6 +344,8 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card 
     -webkit-backdrop-filter: none !important;
     border-radius: 0 !important;
 }
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::before,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::before,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after {
     display: none !important;
@@ -314,4 +361,41 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-ca
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 26px !important;
+}
+
+/* ---- Mobile Queue & History MZB Container Polish ---- */
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area {
+    background: rgba(14, 14, 18, 0.42) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 20px !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before {
+    display: none !important;
+}
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill {
+    background: rgba(255, 255, 255, 0.04) !important;
+    border: 1px solid rgba(255, 255, 255, 0.06) !important;
+    border-radius: 14px !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    min-height: 56px !important;
+}
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill::before,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill::before,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before {
+    display: none !important;
 }

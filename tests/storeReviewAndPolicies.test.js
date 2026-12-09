@@ -56,9 +56,8 @@ test('Policy 11.16: Live Generative AI Content Report Modal and UI Entry Points'
     // 3. AI reporting entry points across all generative features:
     // a) Vibe Mix Modal footer
     assert.ok(indexContent.includes('Report AI Output'), 'Vibe Mix modal must include Report AI Output button');
-    // b) Made For You AI Hub Header and Shelf rows
-    assert.ok(aiHubContent.includes("feature: 'Made For You (Daily Recommendations)'"), 'AI Hub header must have report button');
-    assert.ok(aiHubContent.includes("feature: 'Daily AI Mix'"), 'AI Hub shelves must have report button');
+    // b) Made For You AI Hub tags Daily Mixes for AI-mix context menu reporting
+    assert.ok(aiHubContent.includes('data-ai-mix="true"'), 'AI Hub shelves must tag Daily Mixes for context menu reporting');
     // c) Search View Header
     assert.ok(indexContent.includes('id="btn-report-search"'), 'Search view must have report button');
     // d) Playlist View for AI-generated playlists

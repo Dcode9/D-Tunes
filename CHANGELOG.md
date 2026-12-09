@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.5.0] - 2026-12-07 (Beta 5 / 0.1.5)
+
+### Highlights
+- **80%+ Web Performance Overhaul**: Pre-compiled Tailwind CSS + minified JS bundle (`dist/app.min.css`, `dist/app.min.js`), pre-baked 9.1 KB Mezzotint grain tile, optimized SVG logos (-96%), Brotli/Gzip compression, immutable asset caching, ETag/304, edge API caching, and parallel API hydration.
+- **CPU, GPU & Memory Optimization**: 30x faster client deduplication, 258x faster playhead saves, paused idle rAF loops, bounded `songStore` fixing memory growth, and 67% fewer Home song card image elements.
+- **Unified Mezzotint Blur (MZB) Mobile**: Unified iOS and Android mobile UI under Mezzotint Blur floating chrome (replacing experimental bright iOS liquid glass) and fixed mobile header/nav viewport width.
+- **Cleaner Made For You & Context Menus**: Moved Play & Queue into Made For You mix cover cards, moved Refresh inline with Made For You, removed redundant header buttons, and scoped "Don't recommend this" and "Report AI output" strictly to Daily Mix and Vibe Mix songs.
+- **Wrapped 2026 & Sign-In Hardening**: Added D'Tunes Wrapped 2026 experience and hardened Sign in with Google headers, postMessage origins, and browser session reuse.
+
+---
+
 ## [1.4.5] - 2026-11-06 (Beta 1.4.5)
 
 ### Highlights
