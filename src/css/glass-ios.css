@@ -82,10 +82,15 @@ html[data-os="ios"] #queue-preview-pill::after {
     z-index: 0;
 }
 
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before {
+    z-index: 1;
+}
+
 html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::after,
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::after {
     opacity: 1;
-    z-index: 0;
+    z-index: 1;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after,
@@ -161,6 +166,13 @@ html[data-os="ios"] #mobile-nav button:active {
 html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer,
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
     bottom: calc(88px + env(safe-area-inset-bottom)) !important;
+    will-change: auto !important;
+}
+
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island {
+    transform: none !important;
+    will-change: auto !important;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #player-card,
@@ -187,7 +199,6 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-i
     border: 1px solid var(--mzb-line) !important;
     box-shadow: var(--mzb-hi), var(--mzb-drop) !important;
     overflow: hidden !important;
-    isolation: isolate;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"],
