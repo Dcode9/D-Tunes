@@ -1,7 +1,8 @@
 /* D'Verse haptics - dependency-free.
    Android: Vibration API (navigator.vibrate).
-   iOS 26.5+: Direct-tap full-bleed <input type="checkbox" switch> overlay on interactive elements
-              (WebKit requires a genuine physical tap directly on the switch's layout box).
+   iOS 26.5+: Transparent <label> overlay tied to a native <input type="checkbox" switch>
+              (keeps native switch appearance intact, preserves touch scrolling, and fires
+              Taptic Engine even when host handlers call preventDefault()).
    iOS 17.4-26.4 fallback: offscreen <label for="dverse-hx"> click inside user gesture.
    Auto-wires taps; use data-haptic="none" to opt out, data-haptic="success|warn|error|win|select|tap" to pick a pattern.
    JS: window.haptic('success'). */
@@ -15,13 +16,6 @@
   var muted = false, last = 0, root = null, label = null, input = null;
   try { muted = localStorage.getItem('dverse-haptics') === 'off'; } catch (e) {}
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  function syncMuteClass() {
-    var docEl = document.documentElement;
-    if (!docEl) return;
-    if (muted || reduce) docEl.classList.add('dverse-haptics-muted');
-    else docEl.classList.remove('dverse-haptics-muted');
-  }
 
   function buildOffscreen() {
     if (root) return;
@@ -58,19 +52,24 @@
   fire.setMuted = function (m) {
     muted = !!m;
     try { localStorage.setItem('dverse-haptics', m ? 'off' : 'on'); } catch (e) {}
-    syncMuteClass();
   };
   fire.isMuted = function () { return muted; };
   fire.supported = canVibrate || (isIOS && canSwitch);
   window.haptic = fire;
 
   var SEL = 'button,a[href],summary,[role=button],[role=tab],[role=switch],[role=menuitem],input[type=checkbox],input[type=radio],input[type=range],select,[data-haptic]';
-  var OVERLAY_HOST_SEL = 'button,a[href],summary,[role=button],[role=tab],[role=switch],[role=menuitem],[data-haptic]';
+  var OVERLAY_HOST_SEL = 'button,a[href],summary,[role=button],[role=tab],[role=switch],[role=menuitem],[data-haptic],[onclick]';
 
   function kind(el) {
     var d = el.getAttribute('data-haptic'); if (d) return d;
     if (el.matches('input[type=checkbox],input[type=radio],[role=switch],select,[role=tab]')) return 'select';
     return 'tap';
+  }
+
+  function isDisabled(el) {
+    if (!el) return true;
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') return true;
+    try { return el.matches(':disabled'); } catch (e) { return false; }
   }
 
   function injectStyle() {
@@ -79,27 +78,28 @@
     st.id = 'dverse-haptic-style';
     st.textContent =
       '.dverse-haptic-host{position:relative !important;}' +
-      '.dverse-haptic-switch{' +
+      '.dverse-haptic-cover{' +
         'position:absolute !important;' +
         'inset:0 !important;' +
         'width:100% !important;' +
         'height:100% !important;' +
         'margin:0 !important;' +
         'padding:0 !important;' +
-        'border:0 !important;' +
         'opacity:0 !important;' +
-        'z-index:2 !important;' +
-        'cursor:pointer !important;' +
-        'border-radius:inherit !important;' +
-        '-webkit-appearance:switch !important;' +
-        'appearance:switch !important;' +
-        'background:transparent !important;' +
+        'z-index:2147483647 !important;' +
+        'cursor:inherit !important;' +
+        'touch-action:manipulation !important;' +
         '-webkit-tap-highlight-color:transparent !important;' +
       '}' +
-      'html.dverse-haptics-muted .dverse-haptic-switch,' +
-      '[disabled]>.dverse-haptic-switch,' +
-      '[aria-disabled="true"]>.dverse-haptic-switch,' +
-      '[data-haptic="none"]>.dverse-haptic-switch{' +
+      '.dverse-haptic-switch{' +
+        'position:absolute !important;' +
+        'width:1px !important;' +
+        'height:1px !important;' +
+        'margin:-1px !important;' +
+        'padding:0 !important;' +
+        'overflow:hidden !important;' +
+        'clip-path:inset(50%) !important;' +
+        'opacity:0 !important;' +
         'pointer-events:none !important;' +
       '}';
     (document.head || document.documentElement).appendChild(st);
@@ -107,33 +107,61 @@
 
   function isEligibleHost(el) {
     if (!el || el.nodeType !== 1) return false;
+    if (el === document.body || el === document.documentElement) return false;
     if (el.namespaceURI && el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return false;
     if (!el.matches || !el.matches(OVERLAY_HOST_SEL)) return false;
-    if (el.matches('input,select,textarea,option,optgroup,label,canvas,svg,video,audio,iframe')) return false;
+    if (el.matches('input,select,textarea,option,optgroup,label,canvas,svg,video,audio,iframe,form,body,html')) return false;
     if (el.getAttribute('data-haptic') === 'none') return false;
-    if (el.classList.contains('dverse-haptic-switch') || el.classList.contains('haptic-switch-overlay')) return false;
-    if (el.querySelector(':scope > input[type="checkbox"][switch]')) return false;
+    if (el.hasAttribute('data-haptic-cover') || el.classList.contains('dverse-haptic-switch')) return false;
+    if (el.querySelector(':scope > [data-haptic-cover]')) return false;
+    // For generic [onclick] containers, skip if they wrap nested interactive controls.
+    if (!el.matches('button,a[href],summary,[role=button],[role=tab],[role=switch],[role=menuitem],[data-haptic]')) {
+      if (el.querySelector('button,a[href],input,select,textarea,[role=button]')) return false;
+    }
     return true;
   }
+
+  function stopEvent(e) { e.stopPropagation(); }
 
   function attachOverlay(el) {
     if (!isEligibleHost(el)) return;
     try {
-      if (window.getComputedStyle(el).position === 'static') {
+      var pos = window.getComputedStyle(el).position;
+      if (pos === 'static' || !pos) {
         el.classList.add('dverse-haptic-host');
       }
     } catch (e) {}
+
+    var cover = document.createElement('label');
+    cover.setAttribute('data-haptic-cover', '');
+    cover.setAttribute('aria-hidden', 'true');
+    cover.className = 'dverse-haptic-cover';
+
     var sw = document.createElement('input');
     sw.type = 'checkbox';
     sw.setAttribute('switch', '');
     sw.className = 'dverse-haptic-switch';
-    sw.setAttribute('aria-hidden', 'true');
     sw.tabIndex = -1;
-    sw.addEventListener('change', function (e) {
+
+    sw.addEventListener('click', stopEvent);
+    sw.addEventListener('change', stopEvent);
+
+    cover.addEventListener('click', function (e) {
+      if (e.target !== cover) return;
       e.stopPropagation();
-      last = Date.now();
+      var disabled = isDisabled(el);
+      if (disabled || muted || reduce || el.getAttribute('data-haptic') === 'none') {
+        e.preventDefault();
+      } else {
+        last = Date.now();
+      }
+      if (!disabled) {
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      }
     });
-    el.appendChild(sw);
+
+    cover.appendChild(sw);
+    el.appendChild(cover);
   }
 
   function scanTree(rootNode) {
@@ -144,7 +172,6 @@
   }
 
   if (isIOS) {
-    syncMuteClass();
     injectStyle();
     var startObserver = function () {
       if (!document.body) return;
@@ -172,9 +199,9 @@
   document.addEventListener('click', function (e) {
     if (!e.isTrusted) return;
     var el = e.target && e.target.closest && e.target.closest(SEL);
-    if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+    if (!el || isDisabled(el)) return;
     var k = kind(el); if (k === 'none') return;
-    if (isIOS && e.target && e.target.classList && e.target.classList.contains('dverse-haptic-switch')) {
+    if (isIOS && e.target && e.target.hasAttribute && e.target.hasAttribute('data-haptic-cover')) {
       last = Date.now();
       return;
     }
