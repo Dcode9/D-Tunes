@@ -216,4 +216,5 @@ const open=()=>{last=document.activeElement;m.classList.add('on');x.focus()},clo
 document.querySelectorAll('.dl').forEach(a=>{if(a.getAttribute('href')==='#')a.onclick=e=>{e.preventDefault();open()}});
 x.onclick=close;m.onclick=e=>{if(e.target===m)close()};addEventListener('keydown',e=>{if(e.key==='Escape'&&m.classList.contains('on'))close();if(e.key==='Tab'&&m.classList.contains('on')){e.preventDefault();x.focus()}});})();
 </script>
+<script src="/haptics.js" defer></script>
 </body></html>

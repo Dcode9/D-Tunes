@@ -276,7 +276,13 @@
             },
 
             trigger: (preset = 'selection', options = {}) => {
-                if (!haptics.canVibrate()) return;
+                if (!haptics.canVibrate()) {
+                    if (typeof window.haptic === 'function' && document.visibilityState === 'visible') {
+                        const map = { warning: 'warn', light: 'tap', medium: 'select', heavy: 'success', rigid: 'tap', soft: 'tap', selection: 'select', nudge: 'warn', buzz: 'error' };
+                        window.haptic(map[preset] || preset);
+                    }
+                    return;
+                }
 
                 const now = Date.now();
                 if (now - haptics.lastPulseAt < haptics.minPulseGapMs) return;
