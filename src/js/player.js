@@ -316,9 +316,9 @@
 
         window.playContext = async (type, id) => {
             try {
-                const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/${type}s?id=${id}`);
+                const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/${type}s?id=${encodeURIComponent(id)}`);
                 let songs = [];
-                if(type === 'album') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                if (type === 'album' || type === 'playlist') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                 else if (type === 'artist') songs = (data.data?.topSongs || data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                 
                 if (songs.length > 0) { state.queue = songs; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }

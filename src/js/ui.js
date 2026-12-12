@@ -134,6 +134,7 @@
                         searchManager.renderSearchHistory();
                         document.getElementById('search-history-section')?.classList.remove('hidden');
                         document.getElementById('search-content')?.classList.add('hidden');
+                        document.getElementById('search-status')?.classList.add('hidden');
                         document.getElementById('search-loading')?.classList.add('hidden');
                         const title = document.getElementById('search-title');
                         if (title) title.textContent = 'Search';
@@ -280,6 +281,7 @@
                     searchManager.renderSearchHistory();
                     document.getElementById('search-history-section')?.classList.remove('hidden');
                     document.getElementById('search-content')?.classList.add('hidden');
+                    document.getElementById('search-status')?.classList.add('hidden');
                     document.getElementById('search-loading')?.classList.add('hidden');
                     const title = document.getElementById('search-title');
                     if (title) title.textContent = 'Search';
@@ -320,9 +322,11 @@
                     results.innerHTML = '';
                     lastFullSearch = '';
                     if (typeof searchManager !== 'undefined' && searchManager.renderSearchHistory) {
+                        searchManager.searchRequestSeq++;
                         searchManager.renderSearchHistory();
                         document.getElementById('search-history-section')?.classList.remove('hidden');
                         document.getElementById('search-content')?.classList.add('hidden');
+                        document.getElementById('search-status')?.classList.add('hidden');
                         document.getElementById('search-loading')?.classList.add('hidden');
                         const title = document.getElementById('search-title');
                         if (title) title.textContent = 'Search';
@@ -1797,7 +1801,7 @@
 
             createCard: (item) => {
                 const storeId = songStore.add(item);
-                const isContext = item.type === 'album' || item.type === 'artist';
+                const isContext = item.type === 'album' || item.type === 'artist' || item.type === 'playlist';
                 const offlineBlocked = !isContext && ui.isOfflineUnavailable(item);
                 const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
                 const rawImg = item.img || fallbackArt;

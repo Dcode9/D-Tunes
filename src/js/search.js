@@ -59,34 +59,60 @@
         
         const searchManager = {
             activeFilter: 'all',
+            searchRequestSeq: 0,
+            _lastQuery: '',
+            _lastResultPresence: null,
+            retryLastSearch: () => {
+                if (searchManager._lastQuery) {
+                    return searchManager.performFullSearch(searchManager._lastQuery);
+                }
+            },
             setFilter: (filter) => {
                 searchManager.activeFilter = filter || 'all';
                 document.querySelectorAll('.search-filter-pill').forEach(btn => {
                     btn.classList.toggle('is-active', btn.getAttribute('data-filter') === searchManager.activeFilter);
                 });
-                const topSection = document.getElementById('search-top-result')?.closest('.grid');
+                const topResultEl = document.getElementById('search-top-result');
+                const topSection = topResultEl?.closest('.grid');
+                const topResultCol = topResultEl?.parentElement;
                 const songsSection = document.getElementById('search-songs-list')?.parentElement;
                 const albumsSection = document.getElementById('search-albums-grid')?.closest('.mb-12');
                 const artistsSection = document.getElementById('search-artists-grid')?.closest('.mb-12');
+                const playlistsSection = document.getElementById('search-playlists-grid')?.closest('.mb-12');
+                const presence = searchManager._lastResultPresence;
 
                 if (searchManager.activeFilter === 'all') {
-                    if (topSection) topSection.classList.remove('hidden');
-                    if (songsSection) songsSection.classList.remove('hidden');
-                    if (albumsSection) albumsSection.classList.remove('hidden');
-                    if (artistsSection) artistsSection.classList.remove('hidden');
+                    const showTop = !presence || presence.hasTop;
+                    const showSongs = !presence || presence.hasSongs || presence.hasTop;
+                    const showTopGrid = !presence || presence.hasTop || presence.hasSongs;
+                    if (topSection) topSection.classList.toggle('hidden', !showTopGrid);
+                    if (topResultCol) topResultCol.classList.toggle('hidden', !showTop);
+                    if (songsSection) songsSection.classList.toggle('hidden', !showSongs);
+                    if (albumsSection) albumsSection.classList.toggle('hidden', Boolean(presence && !presence.hasAlbums));
+                    if (artistsSection) artistsSection.classList.toggle('hidden', Boolean(presence && !presence.hasArtists));
+                    if (playlistsSection) playlistsSection.classList.toggle('hidden', Boolean(presence && !presence.hasPlaylists));
                 } else if (searchManager.activeFilter === 'songs') {
                     if (topSection) topSection.classList.remove('hidden');
+                    if (topResultCol) topResultCol.classList.toggle('hidden', Boolean(presence && !presence.hasTop));
                     if (songsSection) songsSection.classList.remove('hidden');
                     if (albumsSection) albumsSection.classList.add('hidden');
                     if (artistsSection) artistsSection.classList.add('hidden');
+                    if (playlistsSection) playlistsSection.classList.add('hidden');
                 } else if (searchManager.activeFilter === 'albums') {
                     if (topSection) topSection.classList.add('hidden');
                     if (albumsSection) albumsSection.classList.remove('hidden');
                     if (artistsSection) artistsSection.classList.add('hidden');
+                    if (playlistsSection) playlistsSection.classList.add('hidden');
                 } else if (searchManager.activeFilter === 'artists') {
                     if (topSection) topSection.classList.add('hidden');
                     if (albumsSection) albumsSection.classList.add('hidden');
                     if (artistsSection) artistsSection.classList.remove('hidden');
+                    if (playlistsSection) playlistsSection.classList.add('hidden');
+                } else if (searchManager.activeFilter === 'playlists') {
+                    if (topSection) topSection.classList.add('hidden');
+                    if (albumsSection) albumsSection.classList.add('hidden');
+                    if (artistsSection) artistsSection.classList.add('hidden');
+                    if (playlistsSection) playlistsSection.classList.remove('hidden');
                 }
             },
             init: () => {
@@ -125,12 +151,14 @@
                     const query = e.target.value.trim();
 
                     if (query.length === 0) {
+                        searchManager.searchRequestSeq++;
                         dropWrapper.classList.remove('active');
                         results.innerHTML = '';
                         if (ui.getCurrentView() === 'search') {
                             searchManager.renderSearchHistory();
                             document.getElementById('search-history-section')?.classList.remove('hidden');
                             document.getElementById('search-content')?.classList.add('hidden');
+                            document.getElementById('search-status')?.classList.add('hidden');
                             document.getElementById('search-loading')?.classList.add('hidden');
                             const title = document.getElementById('search-title');
                             if (title) title.textContent = 'Search';
@@ -396,55 +424,174 @@
             },
 
             performFullSearch: async (query) => {
+                const trimmedQuery = String(query || '').trim();
+                if (!trimmedQuery) return;
+                const reqId = ++searchManager.searchRequestSeq;
+                searchManager._lastQuery = trimmedQuery;
+                lastFullSearch = trimmedQuery;
+
                 ui.switchView('search');
-                document.getElementById('search-title').textContent = `Results for "${query}"`;
+                const titleEl = document.getElementById('search-title');
+                if (titleEl) titleEl.textContent = `Results for "${trimmedQuery}"`;
                 document.getElementById('search-history-section')?.classList.add('hidden');
-                document.getElementById('search-content').classList.add('hidden');
-                document.getElementById('search-loading').classList.remove('hidden');
+                document.getElementById('search-content')?.classList.add('hidden');
+                document.getElementById('search-status')?.classList.add('hidden');
+                document.getElementById('search-loading')?.classList.remove('hidden');
 
-                const data = await jiosaavnAPI.searchAll(query);
-                document.getElementById('search-loading').classList.add('hidden');
-                document.getElementById('search-content').classList.remove('hidden');
-                if(!data.top) { document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>'; return; }
+                const data = await jiosaavnAPI.searchAll(trimmedQuery);
+                if (reqId !== searchManager.searchRequestSeq) return;
 
-                const topStoreId = songStore.add(data.top);
-                const topBlocked = ui.isOfflineUnavailable(data.top);
-                const topLikeAttr = topBlocked ? '' : `ondblclick="player.likeSong('${utils.escapeJs(data.top.id)}')"`;
-                document.getElementById('search-top-result').innerHTML = `
-                    <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
-                        <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
-                    </div>
-                    <div class="relative z-10 flex flex-col gap-4 ${topBlocked ? 'opacity-45 grayscale' : ''}" ${topBlocked ? 'aria-disabled="true"' : ''}>
-                        <img src="${data.top.img}" class="w-28 h-28 md:w-36 md:h-36 rounded-2xl shadow-2xl object-cover border border-white/10" ${topLikeAttr}>
-                        
-                        <div class="flex flex-col gap-1">
-                            <h2 class="text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight" title="${utils.escapeHtml(data.top.name)}">${utils.escapeHtml(data.top.name)}</h2>
-                            <div class="flex items-center gap-2 text-zinc-300 text-sm mt-1">
-                                <span class="bg-white/10 border border-white/10 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white">${(data.top.type || 'SONG').toUpperCase()}</span>
-                                <span class="font-medium text-zinc-400 line-clamp-1">${utils.escapeHtml(data.top.artist || '')}</span>
+                const loadingEl = document.getElementById('search-loading');
+                const statusEl = document.getElementById('search-status');
+                const contentEl = document.getElementById('search-content');
+                if (loadingEl) loadingEl.classList.add('hidden');
+
+                if (data && data.error) {
+                    if (contentEl) contentEl.classList.add('hidden');
+                    if (statusEl) {
+                        const subtitle = data.error === 'offline'
+                            ? "You're offline. Check your connection and try again."
+                            : 'Check your connection and try again.';
+                        statusEl.innerHTML = `
+                            <section class="flex items-center justify-center py-12 md:py-16" data-purpose="search-error-recovery">
+                                <div class="w-full max-w-md px-8 py-12 rounded-2xl glass-panel border border-white/10 shadow-2xl flex flex-col items-center text-center">
+                                    <div class="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-5 text-zinc-400">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24">
+                                            <line x1="1" x2="23" y1="1" y2="23"></line>
+                                            <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path>
+                                            <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path>
+                                            <path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path>
+                                            <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path>
+                                            <path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path>
+                                            <line x1="12" x2="12.01" y1="20" y2="20"></line>
+                                        </svg>
+                                    </div>
+                                    <h3 class="text-lg font-medium text-white mb-1.5">Couldn't load search results</h3>
+                                    <p class="text-sm text-zinc-400 mb-6">${subtitle}</p>
+                                    <button type="button" id="search-retry-btn" onclick="searchManager.retryLastSearch()" class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-white text-black text-xs font-semibold hover:bg-zinc-200 active:scale-95 transition shadow-sm cursor-pointer">
+                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24">
+                                            <polyline points="23 4 23 10 17 10"></polyline>
+                                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                                        </svg>
+                                        Retry
+                                    </button>
+                                </div>
+                            </section>`;
+                        statusEl.classList.remove('hidden');
+                    }
+                    return;
+                }
+
+                const songs = Array.isArray(data?.songs) ? data.songs : [];
+                const albums = Array.isArray(data?.albums) ? data.albums : [];
+                const artists = Array.isArray(data?.artists) ? data.artists : [];
+                const playlists = Array.isArray(data?.playlists) ? data.playlists : [];
+                const hasTop = Boolean(data?.top);
+                const hasAnyResults = hasTop || songs.length > 0 || albums.length > 0 || artists.length > 0 || playlists.length > 0;
+
+                if (!hasAnyResults) {
+                    if (contentEl) contentEl.classList.add('hidden');
+                    if (statusEl) {
+                        statusEl.innerHTML = `
+                            <section class="flex items-center justify-center py-12 md:py-16" data-purpose="search-empty-state">
+                                <div class="w-full max-w-md px-8 py-12 rounded-2xl glass-panel border border-white/10 shadow-2xl flex flex-col items-center text-center">
+                                    <div class="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mb-5 text-zinc-400">
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewBox="0 0 24 24">
+                                            <circle cx="11" cy="11" r="8"></circle>
+                                            <line x1="21" x2="16.65" y1="21" y2="16.65"></line>
+                                        </svg>
+                                    </div>
+                                    <h3 class="text-lg font-medium text-white mb-1.5">No results found</h3>
+                                    <p class="text-sm text-zinc-400">We couldn't find any songs, albums, artists, or playlists for "${utils.escapeHtml(trimmedQuery)}".</p>
+                                </div>
+                            </section>`;
+                        statusEl.classList.remove('hidden');
+                    }
+                    return;
+                }
+
+                if (statusEl) {
+                    statusEl.classList.add('hidden');
+                    statusEl.innerHTML = '';
+                }
+                if (contentEl) contentEl.classList.remove('hidden');
+
+                const topResultEl = document.getElementById('search-top-result');
+                if (topResultEl) {
+                    if (hasTop) {
+                        const topStoreId = songStore.add(data.top);
+                        const topBlocked = ui.isOfflineUnavailable(data.top);
+                        const topLikeAttr = topBlocked ? '' : `ondblclick="player.likeSong('${utils.escapeJs(data.top.id)}')"`;
+                        topResultEl.innerHTML = `
+                            <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
+                                <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
                             </div>
-                        </div>
-                        
-                        ${topBlocked
-                            ? `<div class="mt-2">${ui.notDownloadedBadge('px-3 py-1.5 text-[10px]')}</div>`
-                            : `<div class="mt-2 flex items-center gap-2.5">
-                            <button class="bg-white text-black px-6 py-2.5 rounded-full font-bold hover:scale-105 active:scale-95 transition flex items-center gap-2 shadow-lg" onclick="event.stopPropagation(); ui.playFromQuickSearch('${topStoreId}')">
-                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play
-                            </button>
-                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Play next" onclick="event.stopPropagation(); player.addNext(songStore.get('${topStoreId}'))">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-                            </button>
-                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Add to queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${topStoreId}'))">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
-                            </button>
-                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Like" onclick="event.stopPropagation(); player.likeSong('${utils.escapeJs(data.top.id)}')">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
-                            </button>
-                        </div>`}
-                    </div>`;
-                document.getElementById('search-songs-list').innerHTML = data.songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
-                document.getElementById('search-albums-grid').innerHTML = data.albums.map(item => ui.createCard(item)).join('');
-                document.getElementById('search-artists-grid').innerHTML = data.artists.map(item => ui.createCard(item)).join('');
+                            <div class="relative z-10 flex flex-col gap-4 ${topBlocked ? 'opacity-45 grayscale' : ''}" ${topBlocked ? 'aria-disabled="true"' : ''}>
+                                <img src="${data.top.img}" class="w-28 h-28 md:w-36 md:h-36 rounded-2xl shadow-2xl object-cover border border-white/10" ${topLikeAttr}>
+                                
+                                <div class="flex flex-col gap-1">
+                                    <h2 class="text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight" title="${utils.escapeHtml(data.top.name)}">${utils.escapeHtml(data.top.name)}</h2>
+                                    <div class="flex items-center gap-2 text-zinc-300 text-sm mt-1">
+                                        <span class="bg-white/10 border border-white/10 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white">${(data.top.type || 'SONG').toUpperCase()}</span>
+                                        <span class="font-medium text-zinc-400 line-clamp-1">${utils.escapeHtml(data.top.artist || '')}</span>
+                                    </div>
+                                </div>
+                                
+                                ${topBlocked
+                                    ? `<div class="mt-2">${ui.notDownloadedBadge('px-3 py-1.5 text-[10px]')}</div>`
+                                    : `<div class="mt-2 flex items-center gap-2.5">
+                                    <button class="bg-white text-black px-6 py-2.5 rounded-full font-bold hover:scale-105 active:scale-95 transition flex items-center gap-2 shadow-lg" onclick="event.stopPropagation(); ui.playFromQuickSearch('${topStoreId}')">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play
+                                    </button>
+                                    <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Play next" onclick="event.stopPropagation(); player.addNext(songStore.get('${topStoreId}'))">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+                                    </button>
+                                    <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Add to queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${topStoreId}'))">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
+                                    </button>
+                                    <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Like" onclick="event.stopPropagation(); player.likeSong('${utils.escapeJs(data.top.id)}')">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+                                    </button>
+                                </div>`}
+                            </div>`;
+                    } else {
+                        topResultEl.innerHTML = '';
+                    }
+                }
+
+                const songsListEl = document.getElementById('search-songs-list');
+                if (songsListEl) {
+                    songsListEl.innerHTML = songs.length > 0
+                        ? songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('')
+                        : '<p class="text-zinc-400 text-sm py-4">No songs found.</p>';
+                }
+                const albumsGridEl = document.getElementById('search-albums-grid');
+                if (albumsGridEl) {
+                    albumsGridEl.innerHTML = albums.length > 0
+                        ? albums.map(item => ui.createCard(item)).join('')
+                        : '<p class="text-zinc-400 text-sm px-4 md:px-8 py-4">No albums found.</p>';
+                }
+                const artistsGridEl = document.getElementById('search-artists-grid');
+                if (artistsGridEl) {
+                    artistsGridEl.innerHTML = artists.length > 0
+                        ? artists.map(item => ui.createCard(item)).join('')
+                        : '<p class="text-zinc-400 text-sm px-4 md:px-8 py-4">No artists found.</p>';
+                }
+                const playlistsGridEl = document.getElementById('search-playlists-grid');
+                if (playlistsGridEl) {
+                    playlistsGridEl.innerHTML = playlists.length > 0
+                        ? playlists.map(item => ui.createCard(item)).join('')
+                        : '<p class="text-zinc-400 text-sm px-4 md:px-8 py-4">No playlists found.</p>';
+                }
+
+                searchManager._lastResultPresence = {
+                    hasTop,
+                    hasSongs: songs.length > 0,
+                    hasAlbums: albums.length > 0,
+                    hasArtists: artists.length > 0,
+                    hasPlaylists: playlists.length > 0
+                };
+                searchManager.setFilter(searchManager.activeFilter);
                 updateMarquees();
             }
         };

@@ -108,70 +108,126 @@
                     if (apiSwitchAttempts > 0 && apiSwitchAttempts < JIOSAAVN_API_ENDPOINTS.length) continue; break;
                 }
             },
-            searchSongs: async (query, limit = 20) => {
-                if (isNetworkOffline()) return [];
+            searchSongs: async (query, limit = 20, options = {}) => {
+                const throwOnError = Boolean(options && options.throwOnError);
+                if (isNetworkOffline()) {
+                    if (throwOnError) throw new Error('Offline');
+                    return [];
+                }
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return [];
                 const cacheKey = `searchSongs:${normalizedQ}:${limit}:${getQualityKey()}`;
 
-                return runCachedCoalesced(cacheKey, async () => {
-                    try {
+                try {
+                    return await runCachedCoalesced(cacheKey, async () => {
                         const fetchCount = limit <= 3 ? 5 : Math.min(limit * 2, 24);
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
                         const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                         return utils.deduplicateSongs(songs).slice(0, limit);
-                    } catch (e) { return []; }
-                }, {
-                    ttlMs: API_TTL_DEFAULT_MS,
-                    shouldCache: (res) => Array.isArray(res) && res.length > 0
-                });
+                    }, {
+                        ttlMs: API_TTL_DEFAULT_MS,
+                        shouldCache: (res) => Array.isArray(res) && res.length > 0
+                    });
+                } catch (e) {
+                    if (throwOnError) throw e;
+                    return [];
+                }
             },
-            searchAlbums: async (query) => {
-                if (isNetworkOffline()) return [];
+            searchAlbums: async (query, options = {}) => {
+                const throwOnError = Boolean(options && options.throwOnError);
+                if (isNetworkOffline()) {
+                    if (throwOnError) throw new Error('Offline');
+                    return [];
+                }
                 try {
                     const res = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/albums?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
                         id: a.id, name: utils.decodeHtml(a.title || a.name || 'Unknown'), artist: utils.decodeHtml(a.description || a.music || 'Album'),
                         img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART), type: 'album'
                     }));
-                } catch(e) { return []; }
+                } catch (e) {
+                    if (throwOnError) throw e;
+                    return [];
+                }
             },
-            searchArtists: async (query) => {
-                if (isNetworkOffline()) return [];
+            searchArtists: async (query, options = {}) => {
+                const throwOnError = Boolean(options && options.throwOnError);
+                if (isNetworkOffline()) {
+                    if (throwOnError) throw new Error('Offline');
+                    return [];
+                }
                 try {
                     const res = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/artists?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
                         id: a.id, name: utils.decodeHtml(a.title || a.name || 'Unknown'), artist: utils.decodeHtml(a.description || a.role || 'Artist'),
                         img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART), type: 'artist'
                     }));
-                } catch(e) { return []; }
+                } catch (e) {
+                    if (throwOnError) throw e;
+                    return [];
+                }
+            },
+            searchPlaylists: async (query, options = {}) => {
+                const throwOnError = Boolean(options && options.throwOnError);
+                if (isNetworkOffline()) {
+                    if (throwOnError) throw new Error('Offline');
+                    return [];
+                }
+                try {
+                    const res = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/playlists?query=${encodeURIComponent(query)}&limit=8`);
+                    return (res.data?.results || []).map(p => ({
+                        id: p.id,
+                        name: utils.decodeHtml(p.title || p.name || 'Unknown'),
+                        artist: utils.decodeHtml(p.subtitle || p.description || (p.songCount ? `${p.songCount} songs` : 'Playlist')),
+                        img: sanitizeImageUrl(p.image?.[2]?.url || p.image?.[1]?.url || p.image?.[0]?.url || FALLBACK_ART),
+                        type: 'playlist'
+                    }));
+                } catch (e) {
+                    if (throwOnError) throw e;
+                    return [];
+                }
             },
             searchAll: async (query) => {
-                if (isNetworkOffline()) return { top: null, songs: [], albums: [], artists: [] };
+                if (isNetworkOffline()) return { top: null, songs: [], albums: [], artists: [], playlists: [], error: 'offline' };
                 const normalizedQ = (query || '').toLowerCase().trim();
-                if (!normalizedQ) return { top: null, songs: [], albums: [], artists: [] };
+                if (!normalizedQ) return { top: null, songs: [], albums: [], artists: [], playlists: [], error: null };
                 const cacheKey = `searchAll:${normalizedQ}:${getQualityKey()}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
-                        const [songs, albums, artists] = await Promise.all([
-                            jiosaavnAPI.searchSongs(query, 20),
-                            jiosaavnAPI.searchAlbums(query),
-                            jiosaavnAPI.searchArtists(query)
+                        const results = await Promise.allSettled([
+                            jiosaavnAPI.searchSongs(query, 20, { throwOnError: true }),
+                            jiosaavnAPI.searchAlbums(query, { throwOnError: true }),
+                            jiosaavnAPI.searchArtists(query, { throwOnError: true }),
+                            jiosaavnAPI.searchPlaylists(query, { throwOnError: true })
                         ]);
 
+                        const allRejected = results.every(r => r.status === 'rejected');
+                        if (allRejected) {
+                            const offlineErr = isNetworkOffline() || results.some(r => r.reason && r.reason.message === 'Offline');
+                            return { top: null, songs: [], albums: [], artists: [], playlists: [], error: offlineErr ? 'offline' : 'network' };
+                        }
+
+                        const songs = results[0].status === 'fulfilled' && Array.isArray(results[0].value) ? results[0].value : [];
+                        const albums = results[1].status === 'fulfilled' && Array.isArray(results[1].value) ? results[1].value : [];
+                        const artists = results[2].status === 'fulfilled' && Array.isArray(results[2].value) ? results[2].value : [];
+                        const playlists = results[3].status === 'fulfilled' && Array.isArray(results[3].value) ? results[3].value : [];
+
                         const dedupedSongs = utils.deduplicateSongs(songs || []);
-                        if (dedupedSongs.length === 0) return { top: null, songs: [], albums: albums || [], artists: artists || [] };
+                        if (dedupedSongs.length === 0) {
+                            return { top: null, songs: [], albums, artists, playlists, error: null };
+                        }
                         const top = dedupedSongs[0];
                         const remainingSongs = dedupedSongs.slice(1).filter(s => !utils.areDuplicateTracks(s, top)).slice(0, 10);
-                        return { top, songs: remainingSongs, albums: albums || [], artists: artists || [] };
-                    } catch(e) {
+                        return { top, songs: remainingSongs, albums, artists, playlists, error: null };
+                    } catch (e) {
                         console.warn('[JioSaavn SearchAll] Failed:', e);
-                        return { top: null, songs: [], albums: [], artists: [] };
+                        const offlineErr = isNetworkOffline() || (e && e.message === 'Offline');
+                        return { top: null, songs: [], albums: [], artists: [], playlists: [], error: offlineErr ? 'offline' : 'network' };
                     }
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
-                    shouldCache: (res) => Boolean(res && (res.top || res.albums?.length || res.artists?.length))
+                    shouldCache: (res) => Boolean(res && !res.error && (res.top || res.songs?.length || res.albums?.length || res.artists?.length || res.playlists?.length))
                 });
             },
             getTrending: async (limit = 25) => {
