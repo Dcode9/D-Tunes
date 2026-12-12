@@ -202,7 +202,7 @@ const Snd={ctx:null,bus:null,master:null,on:false,
  addEventListener('keydown',e=>{if(e.key==='Escape'&&end.classList.contains('live')){close();pp.focus({preventScroll:true})}});
  new IntersectionObserver(es=>{if(!es[0].isIntersecting&&Snd.on)Snd.set(false)},{threshold:0}).observe(end);
 })();
-</script><div class="ios" id="ios"><div><h3>Add D'Tunes to your Home Screen</h3><ol><li>Open <b>tunes.d-verse.in</b> in Safari.</li><li>Tap the Share button.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol><button id="iosx">Got it</button></div></div>
+</script><div class="ios" id="ios" role="dialog" aria-modal="true" aria-labelledby="ios-dialog-title"><div><h3 id="ios-dialog-title">Add D'Tunes to your Home Screen</h3><ol><li>Open <b>tunes.d-verse.in</b> in Safari.</li><li>Tap the Share button.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li></ol><button id="iosx">Got it</button></div></div>
 <script>
 const PLAY="https://play.google.com/store/apps/details?id=com.dcode9.dtunes",WEB="https://tunes.d-verse.in/",WINDOWS_STORE_URL="https://apps.microsoft.com/detail/9p4w2jhq03n1";
 (function(){const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/Android/.test(ua),win=/Windows/.test(ua)&&!and;
@@ -211,7 +211,7 @@ if(ios){a.textContent="Add to Home Screen";a.href="#";a.onclick=e=>{e.preventDef
 else if(win){a.textContent="Download for Windows";a.href=WINDOWS_STORE_URL}
 else{a.textContent="Download on Play Store";a.href=PLAY}});
 const m=document.getElementById('ios'),x=document.getElementById('iosx');let last;
-m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
+m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');m.setAttribute('aria-labelledby','ios-dialog-title');
 const open=()=>{last=document.activeElement;m.classList.add('on');x.focus()},close=()=>{m.classList.remove('on');last&&last.focus()};
 document.querySelectorAll('.dl').forEach(a=>{if(a.getAttribute('href')==='#')a.onclick=e=>{e.preventDefault();open()}});
 x.onclick=close;m.onclick=e=>{if(e.target===m)close()};addEventListener('keydown',e=>{if(e.key==='Escape'&&m.classList.contains('on'))close();if(e.key==='Tab'&&m.classList.contains('on')){e.preventDefault();x.focus()}});})();
