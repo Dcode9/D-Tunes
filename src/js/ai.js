@@ -88,7 +88,7 @@
         return JSON.parse(clean);
     }
 
-    async function generateCustomPlaylists(history = [], likedSongs = [], librarySongs = [], dislikedSongs = [], force = false) {
+    async function generateCustomPlaylists(history = [], likedSongs = [], librarySongs = [], dislikedSongs = [], force = false, options = {}) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
             return [];
         }
@@ -119,18 +119,26 @@
             return `"${title}" by ${artist}${dur}${playedAt}`;
         });
 
-        // 3. Listening stats & total play durations (from cloud if signed in)
+        // 3. Listening stats & total play durations (reuse pre-fetched rows when provided)
         let statsList = [];
         try {
-            if (window.dverse && window.dverse.dtunes && window.dverse.dtunes.fetchListeningStats) {
-                const stats = await window.dverse.dtunes.fetchListeningStats(15);
-                if (Array.isArray(stats) && stats.length > 0) {
-                    statsList = stats.map(s => {
-                        const tr = s.dtunes_tracks || {};
-                        const mins = Math.round((s.total_duration_ms || 0) / 60000);
-                        return `"${tr.title || 'Track'}" by ${tr.artist || 'Artist'} (${s.play_count} plays, ~${mins} min listened)`;
-                    });
-                }
+            const prefetchedStats = Array.isArray(options)
+                ? options
+                : (options && Array.isArray(options.listeningStats) ? options.listeningStats : null);
+            let stats = prefetchedStats;
+            if (stats === null && window.dverse && window.dverse.dtunes && window.dverse.dtunes.fetchListeningStats) {
+                stats = await window.dverse.dtunes.fetchListeningStats(15);
+            }
+            if (Array.isArray(stats) && stats.length > 0) {
+                statsList = stats.map(s => {
+                    const tr = s.dtunes_tracks || {};
+                    const title = tr.title || s.title || 'Track';
+                    const artist = tr.artist || s.artist || 'Artist';
+                    const playCount = s.play_count ?? s.playCount ?? 0;
+                    const durationMs = s.total_duration_ms ?? s.durationMs ?? 0;
+                    const mins = Math.round((durationMs || 0) / 60000);
+                    return `"${title}" by ${artist} (${playCount} plays, ~${mins} min listened)`;
+                });
             }
         } catch (e) {}
 
