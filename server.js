@@ -101,6 +101,9 @@ function apiCacheControl(req, pathname, status) {
     status < 300 &&
     PUBLIC_CACHEABLE_API_PATHS.has(pathname)
   ) {
+    if (pathname === '/api/music/artist-radio' && req.headers && req.headers.authorization) {
+      return PRIVATE_API_CACHE_CONTROL;
+    }
     return PUBLIC_API_CACHE_CONTROL;
   }
   return PRIVATE_API_CACHE_CONTROL;
@@ -252,7 +255,7 @@ async function handleApi(req, res, url) {
     const resolvedUserId = await resolveUserId(req, body.userId);
     if (!resolvedUserId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = resolvedUserId;
-    const event = store.recordEvent(body);
+    const event = await store.recordEvent(body, { accessToken: bearerToken(req) });
     return sendJson(res, 201, { event });
   }
 
@@ -290,7 +293,7 @@ async function handleApi(req, res, url) {
     const userId = await resolveUserId(req, body.userId);
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = userId;
-    return sendJson(res, 200, await recordFeedback(body));
+    return sendJson(res, 200, await recordFeedback(body, { accessToken: bearerToken(req) }));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/recommendations') {
@@ -334,18 +337,25 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/music/artist-radio') {
     const seedArtist = url.searchParams.get('artist');
-    const userId = url.searchParams.get('userId') || 'anonymous';
+    const accessToken = bearerToken(req);
+    const userId = await resolveUserId(req, url.searchParams.get('userId') || 'anonymous');
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ seedArtist });
+    const deps = await recommendationDeps({ seedArtist }, { userId, accessToken });
     const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist }, deps);
     return sendJson(res, 200, { songs: deduplicateSongs(songs) });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/playlist') {
     const type = url.searchParams.get('type') || PLAYLIST_TYPES.LATE_NIGHT;
-    const userId = url.searchParams.get('userId') || 'anonymous';
+    const accessToken = bearerToken(req);
+    const userId = await resolveUserId(req, url.searchParams.get('userId') || 'anonymous');
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ language: url.searchParams.get('language') });
+    const deps = await recommendationDeps(
+      { language: url.searchParams.get('language') },
+      { userId, accessToken }
+    );
     const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
     return sendJson(res, 200, { songs: deduplicateSongs(songs) });
   }

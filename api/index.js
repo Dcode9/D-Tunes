@@ -17,25 +17,28 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
-function resolveApiCacheControl(method, pathname, statusCode = 200) {
+function resolveApiCacheControl(method, pathname, statusCode = 200, req = null) {
   if (
     method === 'GET' &&
     statusCode >= 200 &&
     statusCode < 300 &&
     PUBLIC_CACHEABLE_API_PATHS.has(pathname)
   ) {
+    if (pathname === '/api/music/artist-radio' && req && req.headers && req.headers.authorization) {
+      return PRIVATE_API_CACHE_CONTROL;
+    }
     return PUBLIC_API_CACHE_CONTROL;
   }
   return PRIVATE_API_CACHE_CONTROL;
 }
 
-function applyApiHeaders(res, pathname, method, statusCode = 200) {
+function applyApiHeaders(res, pathname, method, statusCode = 200, req = null) {
   if (typeof res.setHeader !== 'function') return;
   for (const [key, value] of Object.entries(API_CORS_HEADERS)) {
     try { res.setHeader(key, value); } catch (_) {}
   }
   if (pathname && pathname.startsWith('/api/')) {
-    try { res.setHeader('cache-control', resolveApiCacheControl(method, pathname, statusCode)); } catch (_) {}
+    try { res.setHeader('cache-control', resolveApiCacheControl(method, pathname, statusCode, req)); } catch (_) {}
   }
 }
 
@@ -48,7 +51,7 @@ module.exports = async (req, res) => {
   } catch (_) {}
 
   if (req.method === 'OPTIONS') {
-    applyApiHeaders(res, pathname, req.method, 204);
+    applyApiHeaders(res, pathname, req.method, 204, req);
     res.statusCode = 204;
     if (typeof res.end === 'function') return res.end();
     return;
@@ -68,7 +71,7 @@ module.exports = async (req, res) => {
       if (pathname && pathname.startsWith('/api/')) {
         const hasCacheControl = Object.keys(merged).some((k) => k.toLowerCase() === 'cache-control');
         if (!hasCacheControl) {
-          merged['cache-control'] = resolveApiCacheControl(req.method, pathname, statusCode);
+          merged['cache-control'] = resolveApiCacheControl(req.method, pathname, statusCode, req);
         }
       }
       return outStatusMessage !== undefined
@@ -76,7 +79,7 @@ module.exports = async (req, res) => {
         : originalWriteHead(statusCode, merged);
     };
   } else {
-    applyApiHeaders(res, pathname, req.method);
+    applyApiHeaders(res, pathname, req.method, 200, req);
   }
 
   try {
