@@ -17,6 +17,11 @@ const esbuild = require('esbuild');
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIST = path.join(ROOT, 'dist');
+const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const APP_VERSION = PKG.version;
+if (!APP_VERSION) {
+  throw new Error('package.json is missing a valid "version" field');
+}
 fs.mkdirSync(DIST, { recursive: true });
 
 // 1. Compile Tailwind CSS v3 in exact cascade order:
@@ -85,20 +90,50 @@ const jsOrder = [
   'haptics.js',
 ];
 
-const combinedJs = jsOrder
-  .map((rel) => {
-    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    return `/* === ${rel} === */\n${content}\n;`;
-  })
-  .join('\n');
+const versionBanner = `globalThis.__DTUNES_VERSION__ = ${JSON.stringify(APP_VERSION)};\n`;
+const combinedJs =
+  versionBanner +
+  jsOrder
+    .map((rel) => {
+      const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      return `/* === ${rel} === */\n${content}\n;`;
+    })
+    .join('\n');
 
 const appJsRes = esbuild.transformSync(combinedJs, {
   loader: 'js',
   minify: true,
   target: 'es2020',
   legalComments: 'none',
+  define: {
+    __DTUNES_BUILD_VERSION__: JSON.stringify(APP_VERSION),
+  },
 });
 fs.writeFileSync(path.join(DIST, 'app.min.js'), appJsRes.code, 'utf8');
+
+// 5. Synchronize asset query-string versions in index.html
+const indexHtmlPath = path.join(ROOT, 'index.html');
+const indexHtmlBefore = fs.readFileSync(indexHtmlPath, 'utf8');
+const indexHtmlAfter = indexHtmlBefore.replace(
+  /((?:dist\/(?:app\.min\.css|glass-ios\.min\.css|app\.min\.js)|\/assets\/mezzotint-grain\.png)\?v=)[^"'\s>]+/g,
+  `$1${APP_VERSION}`
+);
+if (indexHtmlAfter !== indexHtmlBefore) {
+  fs.writeFileSync(indexHtmlPath, indexHtmlAfter, 'utf8');
+}
+
+// 6. Align service worker shell cache version in sw.js
+const swPath = path.join(ROOT, 'sw.js');
+const swBefore = fs.readFileSync(swPath, 'utf8');
+const swAfter = swBefore.replace(
+  /(const VERSION\s*=\s*['"])dtunes-shell-v[^'"]+(['"];)/,
+  `$1dtunes-shell-v${APP_VERSION}$2`
+);
+if (swAfter !== swBefore) {
+  fs.writeFileSync(swPath, swAfter, 'utf8');
+}
+
+console.log(`[build] synced release version ${APP_VERSION} -> dist/app.min.js, index.html, sw.js`);
 
 // Report exact build sizes (raw, gzip, brotli)
 function report(name) {

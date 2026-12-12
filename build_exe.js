@@ -1,51 +1,41 @@
 const fs = require('fs');
 const path = require('path');
+const {
+  ROOT_DIR,
+  STANDALONE_OUTPUT_DIR,
+  getStandaloneConfig,
+  prepareDesktopAssets
+} = require('./scripts/electron-builder.config.js');
 
-async function build() {
-  console.log('--- Step 1: Generating Transparent Icons ---');
-  require('./make_ico_pure.js');
+async function build({ unpackedOnly = process.argv.includes('--dir') } = {}) {
+  prepareDesktopAssets();
 
-  console.log('--- Step 2: Packaging D-Tunes Desktop App ---');
-  const packager = require('@electron/packager');
+  console.log('--- Packaging D-Tunes Standalone Windows Desktop App (electron-builder) ---');
+  const builder = require('electron-builder');
 
-  const outDir = path.join(__dirname, 'dist');
+  const outDir = path.join(ROOT_DIR, STANDALONE_OUTPUT_DIR);
   if (fs.existsSync(outDir)) {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
 
-  const appPaths = await packager({
-    dir: __dirname,
-    out: outDir,
-    name: 'D-Tunes',
-    executableName: 'D-Tunes',
-    platform: 'win32',
-    arch: 'x64',
-    icon: path.join(__dirname, 'assets', 'icon.ico'),
-    appVersion: '1.4.0',
-    appCopyright: 'Copyright © 2026 D-Tunes',
-    win32metadata: {
-      CompanyName: 'D-Tunes',
-      FileDescription: 'D-Tunes Native Desktop Music Player',
-      OriginalFilename: 'D-Tunes.exe',
-      ProductName: 'D-Tunes',
-      InternalName: 'D-Tunes'
-    },
-    overwrite: true,
-    asar: true,
-    prune: true,
-    ignore: [
-      /^\/(dist|dist_appx|dist_store|ms_store_package|winui3|build|\.git|downloads|tests|__pycache__)($|\/)/
-    ]
+  const config = getStandaloneConfig({ unpackedOnly });
+  const targetName = unpackedOnly ? 'dir' : 'portable';
+  const results = await builder.build({
+    targets: builder.Platform.WINDOWS.createTarget([targetName], builder.Arch.x64),
+    config
   });
 
-  console.log('--- Step 3: Package Complete! ---');
-  console.log('Output Directory:', appPaths[0]);
-  const packagedExe = path.join(appPaths[0], 'D-Tunes.exe');
-  console.log('Standalone Executable:', packagedExe);
-  console.log('Exists:', fs.existsSync(packagedExe));
+  console.log('--- Standalone Windows Package Complete! ---');
+  console.log('Output Directory:', outDir);
+  console.log('Artifacts:', results);
+  return results;
 }
 
-build().catch(err => {
-  console.error('Build failed:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  build().catch((err) => {
+    console.error('Build failed:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = { build };

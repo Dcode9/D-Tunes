@@ -2,20 +2,27 @@
   "name": "d-tunes",
   "version": "1.5.0",
   "description": "D'Tunes music player (Beta 1.5)",
+  "main": "main.js",
   "private": true,
   "type": "commonjs",
   "scripts": {
     "dev": "node server.js",
-    "lint": "node --check server.js lib/*.js src/js/*.js",
+    "lint": "node --check server.js main.js preload.js build_exe.js build_store_package.js make_ico_pure.js lib/*.js src/js/*.js",
     "start": "node server.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
     "bench": "node benchmarks/run-benchmarks.mjs",
-    "build:web": "node scripts/build-web.mjs"
+    "build:web": "node scripts/build-web.mjs",
+    "build:icons": "node make_ico_pure.js",
+    "build:exe": "node build_exe.js",
+    "build:store": "node build_store_package.js",
+    "build:desktop": "npm run build:exe && npm run build:store"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
     "tailwindcss": "^3.4.19"
   }
