@@ -381,15 +381,15 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-cont
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-input:focus):not(.mobile-player-open) #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-input:focus):not(.mobile-player-open) #player-footer,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-dropdown.active):not(.mobile-player-open) #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-dropdown.active):not(.mobile-player-open) #player-footer {
-    opacity: 0 !important;
-    visibility: hidden !important;
-    pointer-events: none !important;
-    transform: translate3d(0, 120%, 0) !important;
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer {
+    bottom: calc(8px + var(--mobile-keyboard-offset, 0px)) !important;
+    will-change: auto !important;
+    z-index: 130 !important;
+}
+
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0),
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0) {
+    transform: none !important;
 }
 
 /* Respect reduced transparency */

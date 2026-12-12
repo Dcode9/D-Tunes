@@ -155,7 +155,7 @@ test('Android mobile browsers receive the liquid glass mobile redesign', () => {
     assert.ok(sw.includes("'/dist/glass-ios.min.css'") || sw.includes("'/src/css/glass-ios.css'"), 'sw.js must precache glass-ios.css');
 });
 
-test('Mobile Quick Search Dropdown: clips overflow cleanly and hides mini-player while typing/searching', () => {
+test('Mobile Quick Search Dropdown: clips overflow above keyboard-docked MZB mini-player and keeps bottom dock pinned', () => {
     const css = read('src/css/styles.css');
     const glass = read('src/css/glass-ios.css');
     const ui = read('src/js/ui.js');
@@ -172,13 +172,17 @@ test('Mobile Quick Search Dropdown: clips overflow cleanly and hides mini-player
     );
     assert.match(
         css,
-        /body\.mobile-search-open:has\(#search-dropdown\.active\):not\(\.mobile-player-open\)\s+#player-footer\s*\{[^}]*opacity:\s*0\s*!important/s,
-        'Mini-player footer must hide while mobile quick-search dropdown is active'
+        /body\.mobile-search-open\.mobile-keyboard-open\s+#search-dropdown\s+\.search-results-content\s*\{[^}]*--mobile-visual-height/s,
+        'Quick search dropdown must reserve space for the keyboard-docked mini-player so they never overlap'
     );
     assert.match(
         glass,
-        /body\.mobile-search-open:has\(#search-dropdown\.active\):not\(\.mobile-player-open\)\s+#player-footer\s*\{[^}]*opacity:\s*0\s*!important/s,
-        'iOS/Android MZB stylesheet must also hide mini-player while quick-search dropdown is active'
+        /body\.mobile-keyboard-open:not\(\.mobile-player-open\)\s+#player-footer:not\(\.opacity-0\)\s*\{[^}]*transform:\s*none\s*!important/s,
+        'iOS/Android MZB mini-player above keyboard must avoid ancestor transforms so backdrop-filter stays active'
+    );
+    assert.ok(
+        !css.includes('body.mobile-search-open #mobile-nav,\nhtml[data-ui-mode="mobile"] body.mobile-keyboard-open #mobile-nav'),
+        'Bottom navigation dock must stay pinned at the bottom during search/keyboard'
     );
     assert.ok(
         ui.includes("'--mobile-visual-height'"),
