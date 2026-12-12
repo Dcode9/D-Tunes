@@ -16,6 +16,21 @@ const {
   buildMixes,
   recordFeedback,
 } = require('./lib/recommendationRoutes');
+const {
+  APP_VERSION,
+  detectRuntime,
+  logError,
+  validateTelemetryPayload,
+  logTelemetryEvent,
+  createRateLimiter,
+  installProcessErrorHandlers,
+} = require('./lib/errorLogger');
+
+const telemetryRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 20,
+  maxKeys: 500,
+});
 
 const brotliCompress = promisify(zlib.brotliCompress);
 const gzipCompress = promisify(zlib.gzip);
@@ -215,6 +230,14 @@ function toIdArray(value) {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
+function getClientIp(req) {
+  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
 async function handleApi(req, res, url) {
   res._dtunesReq = req;
   res._dtunesPathname = url.pathname;
@@ -236,6 +259,47 @@ async function handleApi(req, res, url) {
       if (typeof req.resume === 'function') req.resume();
       return sendJson(res, 413, { error: 'Request body too large' });
     }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/health') {
+    return sendJson(res, 200, {
+      status: 'ok',
+      service: 'd-tunes',
+      version: APP_VERSION,
+      timestamp: new Date().toISOString(),
+      runtime: detectRuntime(),
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/telemetry/error') {
+    const rate = telemetryRateLimiter.check(getClientIp(req));
+    if (!rate.allowed) {
+      if (typeof res.setHeader === 'function') {
+        try { res.setHeader('retry-after', String(rate.retryAfterSeconds)); } catch (_) {}
+      }
+      return sendJson(res, 429, { error: 'Too many error reports' });
+    }
+
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { error: 'Invalid JSON payload' });
+    }
+
+    const validation = validateTelemetryPayload(body);
+    if (!validation.ok) {
+      return sendJson(res, 400, { error: validation.error });
+    }
+
+    logTelemetryEvent(validation.value, {
+      route: url.pathname,
+      method: req.method,
+    });
+    return sendJson(res, 202, { ok: true });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/event') {
@@ -550,6 +614,7 @@ async function serveStatic(req, res, url) {
 }
 
 if (require.main === module) {
+  installProcessErrorHandlers({ runtime: 'node' });
   http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     res._dtunesReq = req;
@@ -559,14 +624,22 @@ if (require.main === module) {
       return await serveStatic(req, res, url);
     } catch (error) {
       const status = error && error.status === 413 ? 413 : 500;
-      return sendJson(res, status, { error: error.message });
+      if (status >= 500) {
+        logError('server.http', error, {
+          method: req && req.method,
+          pathname: url && url.pathname,
+        });
+      }
+      return sendJson(res, status, {
+        error: status === 413 ? error.message : 'Internal server error',
+      });
     }
   }).listen(PORT, '0.0.0.0', () => {
     console.log(`D'Tunes listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-module.exports = async (req, res) => {
+const serverlessHandler = async (req, res) => {
   try {
     const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
     const protocol = req.headers['x-forwarded-proto'] || 'https';
@@ -576,6 +649,18 @@ module.exports = async (req, res) => {
     return await handleApi(req, res, url);
   } catch (error) {
     const status = error && error.status === 413 ? 413 : 500;
-    return sendJson(res, status, { error: error.message });
+    if (status >= 500) {
+      logError('server.handler', error, {
+        method: req && req.method,
+        pathname: res && res._dtunesPathname,
+      });
+    }
+    return sendJson(res, status, {
+      error: status === 413 ? error.message : 'Internal server error',
+    });
   }
 };
+
+serverlessHandler._resetTelemetryRateLimiter = () => telemetryRateLimiter.reset();
+
+module.exports = serverlessHandler;

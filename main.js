@@ -1,10 +1,15 @@
-const { app, BrowserWindow, ipcMain, shell, globalShortcut, Menu, session, protocol, safeStorage, nativeImage, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, globalShortcut, Menu, session, protocol, safeStorage, nativeImage, net, crashReporter } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const url = require('url');
 const crypto = require('crypto');
 const winVolume = require('./winVolume');
+const {
+  startElectronCrashReporter,
+  registerElectronProcessHandlers,
+  attachRendererCrashHandler,
+} = require('./lib/electronCrashGuard');
 
 const TARGET_URL = 'https://tunes.d-verse.in';
 const MODERN_CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -23,6 +28,10 @@ app.userAgentFallback = MODERN_CHROME_UA;
 // App name and Windows Application User Model ID for system integration & Action Center
 app.setName("D'Tunes");
 app.setAppUserModelId('DhairyaShah.DTunes');
+
+// Start local crash dump collection and register main/child process crash handlers
+const crashReporterStatus = startElectronCrashReporter(crashReporter, app);
+registerElectronProcessHandlers({ app, proc: process });
 
 // Internal scheme used to stream decrypted offline downloads. It is only known
 // to this app: no OS handler exists, so files cannot be played elsewhere.
@@ -1042,6 +1051,21 @@ function createWindow() {
     } else if (fs.existsSync(errorHtmlPath)) {
       mainWindow.loadFile(errorHtmlPath);
     }
+  });
+
+  attachRendererCrashHandler(mainWindow.webContents, {
+    isQuitting: () => isQuitting,
+    getDumpPath: () => {
+      try { return app.getPath('crashDumps'); } catch (_) { return crashReporterStatus.dumpPath || ''; }
+    },
+    reloadWindow: () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (!net.isOnline() && fs.existsSync(localIndexPath)) {
+        mainWindow.loadFile(localIndexPath);
+      } else {
+        mainWindow.loadURL(TARGET_URL);
+      }
+    },
   });
 
   mainWindow.webContents.on('console-message', (_event, level, message) => {

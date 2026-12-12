@@ -273,6 +273,146 @@
             }, true);
         };
 
+        const installGlobalErrorTelemetry = () => {
+            if (typeof window === 'undefined' || window.__dtunesErrorTelemetryInstalled) {
+                return;
+            }
+            window.__dtunesErrorTelemetryInstalled = true;
+
+            const TELEMETRY_ENDPOINT = '/api/telemetry/error';
+            const DEDUPE_WINDOW_MS = 60000;
+            const THROTTLE_WINDOW_MS = 60000;
+            const MAX_REPORTS_PER_WINDOW = 5;
+            const MAX_SEEN_KEYS = 50;
+
+            const seenFingerprints = new Map();
+            const sentTimestamps = [];
+
+            const scrubText = (input, maxLen = 500) => {
+                if (typeof input !== 'string') return '';
+                const cleaned = input
+                    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+                    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
+                    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]')
+                    .replace(/([?&#;,\s]|^)(access_token|refresh_token|id_token|dverse_session|code|token|apikey|api_key|session|cookie)=([^&#\s;,]+)/gi, '$1$2=[REDACTED]');
+                return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}...[truncated]` : cleaned;
+            };
+
+            const scrubUrl = (rawUrl) => {
+                if (typeof rawUrl !== 'string' || !rawUrl) return '';
+                try {
+                    const parsed = new URL(rawUrl, window.location ? window.location.origin : 'https://tunes.d-verse.in');
+                    return scrubText(`${parsed.origin}${parsed.pathname}`, 300);
+                } catch (_) {
+                    return scrubText(rawUrl.split(/[?#]/)[0], 300);
+                }
+            };
+
+            const reportError = ({ type, name, message, stack, source, lineno, colno }) => {
+                try {
+                    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                        return false;
+                    }
+
+                    const safeMessage = scrubText(String(message || '').trim(), 500);
+                    if (!safeMessage) return false;
+
+                    const safeType = type === 'unhandledrejection' ? 'unhandledrejection' : 'error';
+                    const safeSource = scrubUrl(source || '');
+                    const safeLine = Number.isFinite(Number(lineno)) ? Math.max(0, Math.floor(Number(lineno))) : 0;
+                    const safeCol = Number.isFinite(Number(colno)) ? Math.max(0, Math.floor(Number(colno))) : 0;
+
+                    const now = Date.now();
+                    const fingerprint = `${safeType}|${safeMessage}|${safeSource}|${safeLine}|${safeCol}`;
+                    const lastSeen = seenFingerprints.get(fingerprint);
+                    if (lastSeen !== undefined && (now - lastSeen) < DEDUPE_WINDOW_MS) {
+                        return false;
+                    }
+
+                    while (sentTimestamps.length > 0 && (now - sentTimestamps[0]) >= THROTTLE_WINDOW_MS) {
+                        sentTimestamps.shift();
+                    }
+                    if (sentTimestamps.length >= MAX_REPORTS_PER_WINDOW) {
+                        return false;
+                    }
+
+                    if (seenFingerprints.size >= MAX_SEEN_KEYS) {
+                        const oldest = seenFingerprints.keys().next().value;
+                        if (oldest !== undefined) seenFingerprints.delete(oldest);
+                    }
+                    seenFingerprints.set(fingerprint, now);
+                    sentTimestamps.push(now);
+
+                    const payload = JSON.stringify({
+                        type: safeType,
+                        name: scrubText(String(name || 'Error'), 120),
+                        message: safeMessage,
+                        stack: typeof stack === 'string' ? scrubText(stack, 2500) : '',
+                        source: safeSource,
+                        lineno: safeLine || undefined,
+                        colno: safeCol || undefined,
+                        url: scrubUrl(window.location ? window.location.href : ''),
+                        platform: window.electronAPI && window.electronAPI.isDesktopApp ? 'desktop-renderer' : 'web',
+                        version: (window.electronAPI && window.electronAPI.version) || '1.5.0',
+                        timestamp: new Date(now).toISOString(),
+                    });
+
+                    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+                        const blob = typeof Blob !== 'undefined'
+                            ? new Blob([payload], { type: 'application/json' })
+                            : payload;
+                        if (navigator.sendBeacon(TELEMETRY_ENDPOINT, blob)) {
+                            return true;
+                        }
+                    }
+
+                    if (typeof fetch === 'function') {
+                        Promise.resolve(fetch(TELEMETRY_ENDPOINT, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: payload,
+                            keepalive: true,
+                        })).catch(() => {});
+                        return true;
+                    }
+                } catch (_) {}
+                return false;
+            };
+
+            const previousOnError = window.onerror;
+            window.onerror = function(message, source, lineno, colno, error) {
+                reportError({
+                    type: 'error',
+                    name: (error && error.name) || 'Error',
+                    message: (error && error.message) || String(message || 'Uncaught error'),
+                    stack: (error && error.stack) || '',
+                    source: source || '',
+                    lineno,
+                    colno,
+                });
+                if (typeof previousOnError === 'function') {
+                    return previousOnError.apply(this, arguments);
+                }
+                return false;
+            };
+
+            if (typeof window.addEventListener === 'function') {
+                window.addEventListener('unhandledrejection', (event) => {
+                    const reason = event && event.reason;
+                    const isErr = reason instanceof Error || (reason && typeof reason === 'object' && 'message' in reason);
+                    reportError({
+                        type: 'unhandledrejection',
+                        name: isErr && reason.name ? reason.name : 'UnhandledPromiseRejection',
+                        message: isErr ? String(reason.message || 'Unhandled promise rejection') : String(reason || 'Unhandled promise rejection'),
+                        stack: isErr && typeof reason.stack === 'string' ? reason.stack : '',
+                        source: '',
+                        lineno: 0,
+                        colno: 0,
+                    });
+                });
+            }
+        };
+
         // The scroll animation in CSS only runs on `.is-overflowing.is-in-view`, so off-screen titles cost nothing.
         // Nothing ever added .is-in-view (since the Beta 1.4.5 rewrite), which froze every scrolling title. This does.
         const marqueeViewObserver = ('IntersectionObserver' in window) ? new IntersectionObserver((entries) => {
