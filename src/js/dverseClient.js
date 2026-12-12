@@ -1042,6 +1042,7 @@
     isExplicitSignOut = true;
     clearPersistedTokens();
     universalStorage.clear();
+    confirmedTrackIds.clear();
     currentSession = null;
     const { error } = await client.auth.signOut();
     if (error) console.warn('[DVerse] signOut warning:', error);
@@ -1099,15 +1100,22 @@
     };
   }
 
+  const confirmedTrackIds = new Set();
+
   async function upsertTrack(song) {
     if (!client || !song) return null;
     const track = normalizeTrack(song);
     if (!track.id) return null;
+    if (confirmedTrackIds.has(track.id)) return track;
     try {
       const { error } = await client
         .from('dtunes_tracks')
         .upsert(track, { onConflict: 'id', ignoreDuplicates: true });
-      if (error) console.warn('[DVerse] Track upsert warning:', error.message);
+      if (error) {
+        console.warn('[DVerse] Track upsert warning:', error.message);
+      } else {
+        confirmedTrackIds.add(track.id);
+      }
     } catch (_) {}
     return track;
   }
@@ -1564,18 +1572,16 @@
       ...playbackState,
       updated_at: playbackState.updated_at || new Date().toISOString()
     };
-    const { data, error } = await client
+    const { error } = await client
       .from('dtunes_playback_state')
       .upsert({
         user_id: session.user.id,
         track_id: track?.id || null,
         playback_state: payload,
         updated_at: payload.updated_at
-      }, { onConflict: 'user_id' })
-      .select()
-      .single();
+      }, { onConflict: 'user_id' });
     if (error) throw error;
-    return data;
+    return payload;
   }
 
   function savePlaybackStateFast(playbackState = {}) {
