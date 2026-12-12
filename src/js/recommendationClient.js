@@ -38,6 +38,22 @@
     return userId;
   }
 
+  function getAccessToken() {
+    try {
+      if (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) {
+        return window.cloudLibrary.session.access_token;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function buildAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    const token = getAccessToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+  }
+
   function normalizeLimit(value) {
     const n = Number(value);
     if (!Number.isFinite(n)) return DEFAULT_LIMIT;
@@ -162,7 +178,7 @@
     try {
       const response = await fetch('/api/music/event', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: buildAuthHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify(payload),
         signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
       });
@@ -269,7 +285,12 @@
           : `/api/music/playlist?${params.toString()}`;
 
       try {
-        const response = await fetch(endpoint, { signal: makeTimeoutSignal(API_TIMEOUT_MS) });
+        const fetchOpts = { signal: makeTimeoutSignal(API_TIMEOUT_MS) };
+        if (type !== 'similar') {
+          const headers = buildAuthHeaders();
+          if (Object.keys(headers).length > 0) fetchOpts.headers = headers;
+        }
+        const response = await fetch(endpoint, fetchOpts);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json().catch(() => null);
         const songs = normalizeSongs(data && data.songs);

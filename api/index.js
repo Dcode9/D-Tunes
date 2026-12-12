@@ -10,7 +10,6 @@ const API_CORS_HEADERS = {
 const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/music/lyrics',
   '/api/music/similar',
-  '/api/music/artist-radio',
   '/api/music/spotify-playlist',
 ]);
 

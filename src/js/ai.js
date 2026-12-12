@@ -490,6 +490,15 @@ Requirements:
             .map(String);
     }
 
+    function getApiAccessToken() {
+        try {
+            if (typeof window !== 'undefined' && window.cloudLibrary && window.cloudLibrary.session && window.cloudLibrary.session.access_token) {
+                return window.cloudLibrary.session.access_token;
+            }
+        } catch (_) {}
+        return null;
+    }
+
     async function postMusicApi(path, payload) {
         if (isOfflineNow()) return null;
         let controller = null;
@@ -499,9 +508,12 @@ Requirements:
                 controller = new AbortController();
                 timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
             }
+            const headers = { 'content-type': 'application/json' };
+            const token = getApiAccessToken();
+            if (token) headers.Authorization = `Bearer ${token}`;
             const res = await fetch(path, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers,
                 body: JSON.stringify(payload),
                 signal: controller ? controller.signal : undefined
             });

@@ -295,3 +295,255 @@ test('verifySupabaseJwt returns null without SUPABASE_URL and never logs the tok
     else process.env.SUPABASE_URL = previousUrl;
   }
 });
+
+// Route-level JWT enforcement & IDOR protection tests
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const serverHandler = require('../server');
+const vercelApiHandler = require('../api/index');
+const jsonStore = require('../lib/jsonStore');
+
+async function startTestServer(handler) {
+  const srv = http.createServer((req, res) => handler(req, res));
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const { port } = srv.address();
+  return {
+    baseUrl: `http://127.0.0.1:${port}`,
+    close: () => new Promise((resolve) => srv.close(resolve)),
+  };
+}
+
+async function startMockSupabaseAuth(expectedToken, userId) {
+  const srv = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/auth/v1/user') {
+      if (req.headers.authorization === `Bearer ${expectedToken}`) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: userId }));
+        return;
+      }
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'invalid_token' }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const { port } = srv.address();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () => new Promise((resolve) => srv.close(resolve)),
+  };
+}
+
+test('routes reject unauthenticated requests targeting non-anonymous userId with 401 in default config', async () => {
+  const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevVercel = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  delete process.env.DTUNES_REQUIRE_AUTH;
+  jsonStore.clearStoreCache();
+
+  const srv = await startTestServer(serverHandler);
+  try {
+    const eventRes = await fetch(`${srv.baseUrl}/api/music/event`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'victim-user-1',
+        eventType: 'like',
+        songSaavnId: 'canary-song-1',
+        song: { saavn_id: 'canary-song-1', title: 'Canary Track', artist: 'Canary Artist' },
+      }),
+    });
+    assert.equal(eventRes.status, 401);
+
+    const recalcRes = await fetch(`${srv.baseUrl}/api/music/recalculate-profile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'victim-user-1' }),
+    });
+    assert.equal(recalcRes.status, 401);
+
+    const playlistRes = await fetch(`${srv.baseUrl}/api/music/playlist?userId=victim-user-1&type=recently-obsessed`);
+    assert.equal(playlistRes.status, 401);
+
+    const artistRadioRes = await fetch(`${srv.baseUrl}/api/music/artist-radio?artist=Canary%20Artist&userId=victim-user-1`);
+    assert.equal(artistRadioRes.status, 401);
+
+    const recsGetRes = await fetch(`${srv.baseUrl}/api/music/recommendations?userId=victim-user-1`);
+    assert.equal(recsGetRes.status, 401);
+
+    const recsPostRes = await fetch(`${srv.baseUrl}/api/music/recommendations`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'victim-user-1' }),
+    });
+    assert.equal(recsPostRes.status, 401);
+
+    const mixesRes = await fetch(`${srv.baseUrl}/api/music/mixes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'victim-user-1' }),
+    });
+    assert.equal(mixesRes.status, 401);
+
+    const feedbackRes = await fetch(`${srv.baseUrl}/api/music/feedback`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'victim-user-1', songId: 's1', isLiked: true }),
+    });
+    assert.equal(feedbackRes.status, 401);
+
+    const autoplayGetRes = await fetch(`${srv.baseUrl}/api/music/autoplay?userId=victim-user-1`);
+    assert.equal(autoplayGetRes.status, 401);
+
+    const autoplayPostRes = await fetch(`${srv.baseUrl}/api/music/autoplay`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'victim-user-1' }),
+    });
+    assert.equal(autoplayPostRes.status, 401);
+
+    const wrappedRes = await fetch(`${srv.baseUrl}/api/music/wrapped-persona`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId: 'victim-user-1', totalPlays: 10 }),
+    });
+    assert.equal(wrappedRes.status, 401);
+
+    // Invalid Authorization header must return 401 even when DTUNES_REQUIRE_AUTH is unset
+    const badBearerRes = await fetch(`${srv.baseUrl}/api/music/recalculate-profile`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer invalid.jwt.token.value' },
+      body: JSON.stringify({ userId: 'anonymous' }),
+    });
+    assert.equal(badBearerRes.status, 401);
+
+    // Anonymous playback without userId or with userId='anonymous' still works when DTUNES_REQUIRE_AUTH is unset
+    const anonEventRes = await fetch(`${srv.baseUrl}/api/music/event`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        userId: 'anonymous',
+        eventType: 'like',
+        songSaavnId: 'anon-song-1',
+        song: { saavn_id: 'anon-song-1', title: 'Anon Track', artist: 'Anon Artist' },
+      }),
+    });
+    assert.equal(anonEventRes.status, 201);
+    const anonEventBody = await anonEventRes.json();
+    assert.equal(anonEventBody.event.user_id, 'anonymous');
+  } finally {
+    await srv.close();
+    jsonStore.clearStoreCache();
+    try { fs.rmSync(path.join('/tmp', 'data', 'recommendations.json'), { force: true }); } catch (_) {}
+    if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
+    else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
+});
+
+test('with DTUNES_REQUIRE_AUTH=1, all user-scoped routes require a valid Supabase JWT and ignore client userId', async () => {
+  const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevVercel = process.env.VERCEL;
+  process.env.DTUNES_REQUIRE_AUTH = '1';
+  process.env.VERCEL = '1';
+  jsonStore.clearStoreCache();
+
+  const mockAuth = await startMockSupabaseAuth(VALID_TOKEN, 'verified-user-42');
+  process.env.SUPABASE_URL = mockAuth.url;
+  const srv = await startTestServer(serverHandler);
+
+  try {
+    // Unauthenticated requests must all return 401
+    const unauthEndpoints = [
+      ['/api/music/playlist?userId=victim-user-1&type=recently-obsessed', { method: 'GET' }],
+      ['/api/music/artist-radio?artist=Canary%20Artist&userId=victim-user-1', { method: 'GET' }],
+      ['/api/music/playlist?type=late-night', { method: 'GET' }],
+      ['/api/music/artist-radio?artist=Canary%20Artist', { method: 'GET' }],
+      ['/api/music/recommendations', { method: 'GET' }],
+      ['/api/music/autoplay', { method: 'GET' }],
+      ['/api/music/wrapped-persona', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }],
+      ['/api/music/recalculate-profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }],
+      ['/api/music/event', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ eventType: 'like', songSaavnId: 's1' }) }],
+    ];
+    for (const [route, init] of unauthEndpoints) {
+      const res = await fetch(`${srv.baseUrl}${route}`, init);
+      assert.equal(res.status, 401, `expected 401 for unauthenticated ${route}`);
+    }
+
+    // Authenticated request with valid Bearer JWT succeeds and ignores spoofed userId
+    const authEventRes = await fetch(`${srv.baseUrl}/api/music/event`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${VALID_TOKEN}`,
+      },
+      body: JSON.stringify({
+        userId: 'victim-user-1',
+        eventType: 'like',
+        songSaavnId: 'verified-song-1',
+        song: { saavn_id: 'verified-song-1', title: 'Verified Track', artist: 'Verified Artist' },
+      }),
+    });
+    assert.equal(authEventRes.status, 201);
+    const authEventBody = await authEventRes.json();
+    assert.equal(authEventBody.event.user_id, 'verified-user-42');
+
+    // Authenticated artist-radio returns 200 with private Cache-Control (never public)
+    const radioRes = await fetch(`${srv.baseUrl}/api/music/artist-radio?artist=Verified%20Artist&userId=victim-user-1`, {
+      headers: { authorization: `Bearer ${VALID_TOKEN}` },
+    });
+    assert.equal(radioRes.status, 200);
+    const cacheControl = radioRes.headers.get('cache-control') || '';
+    assert.match(cacheControl, /no-store/i);
+    assert.match(cacheControl, /private/i);
+    assert.doesNotMatch(cacheControl, /public/i);
+  } finally {
+    await srv.close();
+    await mockAuth.close();
+    jsonStore.clearStoreCache();
+    try { fs.rmSync(path.join('/tmp', 'data', 'recommendations.json'), { force: true }); } catch (_) {}
+    if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
+    else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevUrl;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
+});
+
+test('api/index.js never sets public Cache-Control on /api/music/artist-radio', async () => {
+  const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevVercel = process.env.VERCEL;
+  process.env.DTUNES_REQUIRE_AUTH = '1';
+  process.env.VERCEL = '1';
+
+  const mockAuth = await startMockSupabaseAuth(VALID_TOKEN, 'verified-user-99');
+  process.env.SUPABASE_URL = mockAuth.url;
+  const srv = await startTestServer(vercelApiHandler);
+
+  try {
+    const res = await fetch(`${srv.baseUrl}/api/music/artist-radio?artist=Test`, {
+      headers: { authorization: `Bearer ${VALID_TOKEN}` },
+    });
+    assert.equal(res.status, 200);
+    const cacheControl = res.headers.get('cache-control') || '';
+    assert.match(cacheControl, /no-store/i);
+    assert.match(cacheControl, /private/i);
+    assert.doesNotMatch(cacheControl, /public/i);
+  } finally {
+    await srv.close();
+    await mockAuth.close();
+    if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
+    else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevUrl;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
+});

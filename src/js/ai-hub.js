@@ -144,9 +144,12 @@
                 ? window.fetch.bind(window)
                 : (typeof fetch === 'function' ? fetch : null);
             if (fetchFn) {
+                const headers = { 'content-type': 'application/json' };
+                const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
+                if (token) headers.Authorization = `Bearer ${token}`;
                 await fetchFn('/api/music/feedback', {
                     method: 'POST',
-                    headers: { 'content-type': 'application/json' },
+                    headers,
                     body: JSON.stringify(payload)
                 });
             }

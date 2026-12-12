@@ -1,5 +1,8 @@
 {
   "version": 2,
+  "env": {
+    "DTUNES_REQUIRE_AUTH": "1"
+  },
   "rewrites": [
     {
       "source": "/about",

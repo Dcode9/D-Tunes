@@ -824,9 +824,13 @@
       }))
     };
 
+    const personaHeaders = { 'Content-Type': 'application/json' };
+    const accessToken = appState.session?.access_token || (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
+    if (accessToken) personaHeaders.Authorization = `Bearer ${accessToken}`;
+
     appState.personaPromise = fetch('/api/music/wrapped-persona', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: personaHeaders,
       body: JSON.stringify(payload)
     })
       .then((res) => (res.ok ? res.json() : null))
