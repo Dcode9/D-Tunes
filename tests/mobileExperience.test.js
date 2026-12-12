@@ -154,3 +154,38 @@ test('Android mobile browsers receive the liquid glass mobile redesign', () => {
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #player-card'), 'glass-ios.css must style floating mini-player card for Android mobile browsers');
     assert.ok(sw.includes("'/dist/glass-ios.min.css'") || sw.includes("'/src/css/glass-ios.css'"), 'sw.js must precache glass-ios.css');
 });
+
+test('Mobile Quick Search Dropdown: clips overflow above keyboard-docked MZB mini-player and keeps bottom dock pinned', () => {
+    const css = read('src/css/styles.css');
+    const glass = read('src/css/glass-ios.css');
+    const ui = read('src/js/ui.js');
+
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-search-open\s+#search-dropdown\s*\{[^}]*overflow:\s*hidden\s*!important/s,
+        'Mobile search dropdown wrapper must clip overflow to its rounded frame'
+    );
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-search-open\s+#search-dropdown\s+\.search-results-content\s*\{[^}]*overflow-y:\s*auto\s*!important/s,
+        'Mobile search results container must override desktop overflow: visible !important with overflow-y: auto !important'
+    );
+    assert.match(
+        css,
+        /body\.mobile-search-open\.mobile-keyboard-open\s+#search-dropdown\s+\.search-results-content\s*\{[^}]*--mobile-visual-height/s,
+        'Quick search dropdown must reserve space for the keyboard-docked mini-player so they never overlap'
+    );
+    assert.match(
+        glass,
+        /body\.mobile-keyboard-open:not\(\.mobile-player-open\)\s+#player-footer:not\(\.opacity-0\)\s*\{[^}]*transform:\s*none\s*!important/s,
+        'iOS/Android MZB mini-player above keyboard must avoid ancestor transforms so backdrop-filter stays active'
+    );
+    assert.ok(
+        !css.includes('body.mobile-search-open #mobile-nav,\nhtml[data-ui-mode="mobile"] body.mobile-keyboard-open #mobile-nav'),
+        'Bottom navigation dock must stay pinned at the bottom during search/keyboard'
+    );
+    assert.ok(
+        ui.includes("'--mobile-visual-height'"),
+        'ui.js must expose --mobile-visual-height from VisualViewport for exact keyboard-aware dropdown height'
+    );
+});
