@@ -439,14 +439,14 @@ async function handleApi(req, res, url) {
 }
 
 function staticCacheControl(pathname, ext) {
+  if (pathname === '/sw.js' || pathname === '/dist/sw-manifest.js') {
+    return 'no-cache, no-store, must-revalidate';
+  }
   if (pathname.startsWith('/dist/')) {
     return 'public, max-age=31536000, immutable';
   }
   if (pathname.startsWith('/assets/')) {
     return 'public, max-age=86400, stale-while-revalidate=604800';
-  }
-  if (pathname === '/sw.js') {
-    return 'no-cache, no-store, must-revalidate';
   }
   if (ext === '.html') {
     return 'no-cache';

@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "buildCommand": "npm run build:web",
   "rewrites": [
     {
       "source": "/about",
@@ -58,6 +59,24 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/dist/sw-manifest.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/(|index\\.html|about|about/index\\.html|auth|auth\\.html|download|downloads/index\\.html|wrapped|wrapped/|wrapped/index\\.html)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
         }
       ]
     },

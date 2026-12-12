@@ -1,34 +1,37 @@
 /*
  * D'Tunes service worker — ultra-fast offline app shell & LRU media cache.
  *
- * Pure web-app concern: precaches the lean compiled application shell so D'Tunes
- * boots instantaneously online and offline. Downloaded songs are handled separately
- * by src/js/offline.js. Bump VERSION to publish a new shell.
+ * Pure web-app concern: precaches the lean compiled application shell generated
+ * by scripts/build-web.mjs in dist/sw-manifest.js so D'Tunes boots instantaneously
+ * online and offline. Downloaded songs are handled separately by src/js/offline.js.
  */
-const VERSION = 'dtunes-shell-v1.5.2-beta5';
+if (typeof importScripts === 'function') {
+  importScripts('./dist/sw-manifest.js');
+}
+
+const MANIFEST = self.__DTUNES_SW_MANIFEST || {
+  version: 'dtunes-shell-fallback',
+  shell: [
+    '/',
+    '/index.html',
+    '/manifest.json',
+    '/DTunes.svg',
+    '/favicon.ico',
+    '/assets/favicon.png',
+    '/assets/apple-touch-icon.png',
+    '/assets/mezzotint-grain.png',
+    '/wrapped/index.html',
+    '/src/js/wrappedEngine.js',
+    '/src/js/wrapped.js'
+  ]
+};
+
+const VERSION = MANIFEST.version;
+const SHELL = MANIFEST.shell;
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
 const NETWORK_TIMEOUT_MS = 1500;
-
-// Lean same-origin shell assets (compiled CSS/JS bundles + critical assets).
-const SHELL = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/DTunes.svg',
-  '/favicon.ico',
-  '/assets/favicon.png',
-  '/assets/apple-touch-icon.png',
-  '/assets/mezzotint-grain.png',
-  '/dist/app.min.css',
-  '/dist/glass-ios.min.css',
-  '/dist/app.min.js',
-  '/wrapped/index.html',
-  '/dist/wrapped.min.css',
-  '/src/js/wrappedEngine.js',
-  '/src/js/wrapped.js'
-];
 
 // CDN libraries the app boots with (Tailwind CDN & ColorThief eliminated).
 const CDN_ASSETS = [
@@ -41,7 +44,9 @@ const FONT_HOSTS = /(^|\.)(fonts\.googleapis\.com|fonts\.gstatic\.com)$/i;
 // Audio streams: never cache (they are large and handled by the offline store).
 const NO_CACHE = /\.(m4a|mp3|aac|opus|webm|ogg|mp4|m4s|ts)(\?|$)/i;
 // Live data / API hosts: never cache.
-const NO_CACHE_HOSTS = /(saavn|jiosaavn|spotify|scdn|supabase\.co|groq|openai|vercel\.app)/i;
+const NO_CACHE_HOSTS = /(saavn|jiosaavn|spotify|scdn|supabase\.co|groq|openai)/i;
+// Content-hashed immutable bundles emitted by scripts/build-web.mjs.
+const HASHED_DIST_ASSET = /^\/dist\/.+\.[a-f0-9]{8}\.min\.(css|js)$/;
 
 async function precache() {
   const cache = await caches.open(VERSION);
@@ -59,7 +64,14 @@ async function precache() {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(precache().then(() => self.skipWaiting()));
+  event.waitUntil(precache());
+});
+
+self.addEventListener('message', (event) => {
+  const data = event && event.data;
+  if (data === 'SKIP_WAITING' || (data && data.type === 'SKIP_WAITING')) {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -68,17 +80,6 @@ self.addEventListener('activate', (event) => {
     const previousShells = keys.filter((key) => key.startsWith('dtunes-shell-') && key !== VERSION);
     await Promise.all(previousShells.map((key) => caches.delete(key)));
     await self.clients.claim();
-
-    if (previousShells.length > 0) {
-      const clients = await self.clients.matchAll({ type: 'window' });
-      await Promise.all(clients.map((client) => {
-        try {
-          return client.navigate(client.url).catch(() => null);
-        } catch (_) {
-          return null;
-        }
-      }));
-    }
   })());
 });
 
@@ -89,11 +90,43 @@ function isCacheableSaavnImage(url, request) {
 }
 
 function shouldSkip(url, request) {
+  if (url.origin === self.location.origin) {
+    if (url.pathname.startsWith('/api/')) return true;
+    if (url.pathname === '/sw.js' || url.pathname === '/dist/sw-manifest.js') return true;
+  }
   if (NO_CACHE.test(url.pathname)) return true;
   if (NO_CACHE_HOSTS.test(url.hostname)) {
     return !isCacheableSaavnImage(url, request);
   }
   return false;
+}
+
+function isHashedDistAsset(url) {
+  return url.origin === self.location.origin && HASHED_DIST_ASSET.test(url.pathname) && !url.search;
+}
+
+function canonicalNavigationKey(pathname) {
+  const normalized = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  switch (normalized) {
+    case '/':
+    case '/index.html':
+      return '/';
+    case '/wrapped':
+    case '/wrapped/index.html':
+      return '/wrapped/index.html';
+    case '/about':
+    case '/about/index.html':
+      return '/about/index.html';
+    case '/auth':
+    case '/auth.html':
+      return '/auth.html';
+    case '/download':
+    case '/downloads':
+    case '/downloads/index.html':
+      return '/downloads/index.html';
+    default:
+      return pathname;
+  }
 }
 
 async function trimCache(cacheName, maxEntries) {
@@ -125,16 +158,23 @@ async function cacheFirstBounded(request, cacheName, maxEntries) {
   }
 }
 
-async function networkFirst(request, fallbackKey) {
+async function matchNavigationCache(cache, canonicalKey) {
+  const direct = await cache.match(canonicalKey);
+  if (direct) return direct;
+  if (canonicalKey === '/') {
+    return (await cache.match('/index.html')) || null;
+  }
+  return null;
+}
+
+async function networkFirst(request, canonicalKey) {
   const cache = await caches.open(VERSION);
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const cached = (await cache.match(fallbackKey))
-      || (await cache.match('/index.html'))
-      || (await cache.match('/'));
+    const cached = await matchNavigationCache(cache, canonicalKey);
     if (cached) return cached;
   }
   const network = fetch(request).then((response) => {
-    if (response && response.ok) cache.put(fallbackKey, response.clone());
+    if (response && response.ok) cache.put(canonicalKey, response.clone());
     return response;
   });
   let timer;
@@ -144,9 +184,7 @@ async function networkFirst(request, fallbackKey) {
   try {
     return await Promise.race([network, timeout]);
   } catch (err) {
-    const cached = (await cache.match(fallbackKey))
-      || (await cache.match('/index.html'))
-      || (await cache.match('/'));
+    const cached = await matchNavigationCache(cache, canonicalKey);
     if (cached) {
       network.catch(() => {});
       return cached;
@@ -161,25 +199,12 @@ async function networkFirst(request, fallbackKey) {
   }
 }
 
-function urlHasSearch(url) {
-  return url.includes('?');
-}
-
-function unversionedUrl(url) {
-  return url.split('?')[0];
-}
-
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
-  const cached = (await cache.match(request))
-    || (await cache.match(request, { ignoreSearch: true }));
+  const cached = await cache.match(request);
   const network = fetch(request).then((response) => {
     if (response && (response.ok || response.type === 'opaque')) {
-      const writes = [cache.put(request, response.clone())];
-      if (urlHasSearch(request.url)) {
-        writes.push(cache.put(unversionedUrl(request.url), response.clone()));
-      }
-      Promise.allSettled(writes).catch(() => {});
+      cache.put(request, response.clone()).catch(() => {});
     }
     return response;
   }).catch(() => null);
@@ -200,13 +225,19 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, '/index.html'));
+    event.respondWith(networkFirst(request, canonicalNavigationKey(url.pathname)));
     return;
   }
 
   if (shouldSkip(url, request)) return;
 
-  // Same-origin static assets & shell
+  // Content-hashed immutable /dist/* bundles: exact-URL cache-first
+  if (isHashedDistAsset(url)) {
+    event.respondWith(cacheFirstBounded(request, VERSION));
+    return;
+  }
+
+  // Same-origin non-hashed static assets & shell: exact-URL stale-while-revalidate
   if (url.origin === self.location.origin) {
     event.respondWith(staleWhileRevalidate(request));
     return;

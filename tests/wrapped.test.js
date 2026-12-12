@@ -105,8 +105,9 @@ test('Wrapped routes, Home banner, service worker, and D-Tunes-only branding are
   assert.ok(serverSrc.includes("'/wrapped': '/wrapped/index.html'"));
 
   const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc.includes("'/wrapped/index.html'"));
-  assert.ok(swSrc.includes("'/src/js/wrappedEngine.js'"));
+  const swManifestSrc = fs.readFileSync(path.join(ROOT, 'dist/sw-manifest.js'), 'utf8');
+  assert.ok(swSrc.includes("'/wrapped/index.html'") && swManifestSrc.includes('"/wrapped/index.html"'));
+  assert.ok(swManifestSrc.includes('"/src/js/wrappedEngine.js"'));
 
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(indexHtml.includes('id="wrapped-2026-banner"'));
