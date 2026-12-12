@@ -126,6 +126,7 @@
 
                 if (view === 'stats') statsView.render();
                 if (view === 'library') ui.renderLibrary();
+                if (view === 'settings' && ui.renderOfflineStorageSettings) ui.renderOfflineStorageSettings();
                 if (view === 'reviews' && window.reviewsManager) reviewsManager.render();
                 if (view === 'search') {
                     const input = document.getElementById('search-input');
@@ -813,9 +814,20 @@
             clearAllData: () => {
                 const confirmed = window.confirm("Clear all D'Tunes data saved in this browser? This cannot be undone.");
                 if (!confirmed) return;
+                const offlineUsage = (typeof offlineStore !== 'undefined' && offlineStore.usage) ? offlineStore.usage() : { count: 0, bytes: 0 };
+                const shouldClearOffline = offlineUsage.count > 0 && window.confirm(
+                    `Also clear ${offlineUsage.count} offline download${offlineUsage.count === 1 ? '' : 's'} (${offlineStore.formatBytes(offlineUsage.bytes)}) stored in this browser?`
+                );
                 audio.pause();
                 audio.removeAttribute('src');
                 audio.load();
+                if (shouldClearOffline && typeof offlineStore !== 'undefined' && offlineStore.clear) {
+                    offlineStore.clear().then(() => {
+                        if (ui.renderDownloads) ui.renderDownloads();
+                        if (ui.renderOfflineStorageSettings) ui.renderOfflineStorageSettings();
+                        if (ui.updateLibraryStats) ui.updateLibraryStats();
+                    }).catch(() => {});
+                }
                 Object.keys(localStorage).forEach((key) => {
                     if ([
                         'likedIds', 'libraryIds', 'likedArtists', 'playHistory', 'artistPlayCounts', 'playlists', 'username',
@@ -1612,18 +1624,123 @@
                 ui.updateLibraryStats();
                 ui.renderDownloads();
             },
+            _applyOfflinePersistenceBadge: (badgeEl, status) => {
+                if (!badgeEl) return;
+                const isProtected = status === 'persisted';
+                badgeEl.textContent = isProtected ? 'Protected' : 'Temporary';
+                badgeEl.className = isProtected
+                    ? 'rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap'
+                    : 'rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap';
+                badgeEl.title = isProtected
+                    ? 'Persistent storage granted — downloads are protected from automatic browser eviction'
+                    : 'Best-effort storage — browser may evict downloads under heavy disk pressure';
+            },
+            _updateOfflineStorageBar: (barEl, fillEl, usedBytes, capBytes) => {
+                const pct = capBytes > 0 ? Math.min(100, Math.round((usedBytes / capBytes) * 100)) : 0;
+                const visualPct = usedBytes > 0 && pct < 2 ? 2 : pct;
+                if (barEl) barEl.setAttribute('aria-valuenow', String(pct));
+                if (fillEl) {
+                    fillEl.style.width = `${visualPct}%`;
+                    fillEl.className = pct >= 90
+                        ? 'h-full bg-red-400 rounded-full transition-all duration-300'
+                        : pct >= 75
+                            ? 'h-full bg-amber-400 rounded-full transition-all duration-300'
+                            : 'h-full bg-white/85 rounded-full transition-all duration-300';
+                }
+            },
+            renderOfflineStorageSettings: () => {
+                if (typeof offlineStore === 'undefined') return;
+                const usageEl = document.getElementById('settings-offline-storage-usage');
+                const quotaEl = document.getElementById('settings-offline-storage-quota');
+                const barEl = document.getElementById('settings-offline-storage-bar');
+                const fillEl = document.getElementById('settings-offline-storage-fill');
+                const badgeEl = document.getElementById('settings-offline-persistence-badge');
+                const clearBtn = document.getElementById('settings-clear-downloads-btn');
+                if (!usageEl && !quotaEl && !badgeEl) return;
+
+                const token = (ui._settingsStorageToken || 0) + 1;
+                ui._settingsStorageToken = token;
+                const maxBytes = (typeof offlineStore.getMaxBytes === 'function' ? offlineStore.getMaxBytes() : 2 * 1024 * 1024 * 1024);
+
+                const paintSummary = (estimate, persistence) => {
+                    if (ui._settingsStorageToken !== token) return;
+                    const usage = offlineStore.usage();
+                    const quota = estimate && Number.isFinite(estimate.quota) && estimate.quota > 0 ? Number(estimate.quota) : 0;
+                    const effectiveCap = quota > 0 ? Math.min(maxBytes, quota) : maxBytes;
+                    if (usageEl) {
+                        usageEl.textContent = `${usage.count} saved · ${offlineStore.formatBytes(usage.bytes)} of ${offlineStore.formatBytes(effectiveCap)} used`;
+                    }
+                    if (quotaEl) {
+                        quotaEl.textContent = quota > 0
+                            ? `Browser quota: ${offlineStore.formatBytes(quota)}`
+                            : 'Browser quota: Unavailable';
+                    }
+                    ui._updateOfflineStorageBar(barEl, fillEl, usage.bytes, effectiveCap);
+                    ui._applyOfflinePersistenceBadge(badgeEl, persistence);
+                    if (clearBtn) clearBtn.disabled = usage.count === 0;
+                };
+
+                paintSummary(null, 'temporary');
+                Promise.all([
+                    typeof offlineStore.storageEstimate === 'function' ? offlineStore.storageEstimate().catch(() => null) : Promise.resolve(null),
+                    typeof offlineStore.getPersistenceStatus === 'function' ? offlineStore.getPersistenceStatus().catch(() => 'unsupported') : Promise.resolve('unsupported')
+                ]).then(([estimate, persistence]) => paintSummary(estimate, persistence));
+            },
+            clearOfflineDownloads: async () => {
+                if (typeof offlineStore === 'undefined' || typeof offlineStore.clear !== 'function') return;
+                const usage = offlineStore.usage ? offlineStore.usage() : { count: 0, bytes: 0 };
+                if (usage.count === 0) return;
+                const confirmed = window.confirm(
+                    `Clear all ${usage.count} offline download${usage.count === 1 ? '' : 's'} (${offlineStore.formatBytes(usage.bytes)})? You will need an internet connection to re-download them.`
+                );
+                if (!confirmed) return;
+                try {
+                    await offlineStore.clear();
+                    ui.renderDownloads();
+                    ui.renderOfflineStorageSettings();
+                    ui.updateLibraryStats();
+                    if (ui.showToast) ui.showToast('All offline downloads cleared', 'success');
+                } catch (_) {
+                    if (ui.showToast) ui.showToast('Could not clear offline downloads.', 'error');
+                }
+            },
             renderDownloads: () => {
                 const container = document.getElementById('library-downloads');
                 if (!container) return;
                 const storageEl = document.getElementById('library-downloads-storage');
+                const storageTextEl = document.getElementById('library-downloads-storage-text');
+                const storageBarEl = document.getElementById('library-downloads-storage-bar');
+                const storageFillEl = document.getElementById('library-downloads-storage-fill');
+                const badgeEl = document.getElementById('library-downloads-persistence-badge');
+                const clearBtn = document.getElementById('library-downloads-clear-btn');
                 const token = (ui._downloadsPaintToken || 0) + 1;
                 ui._downloadsPaintToken = token;
+                const maxBytes = (typeof offlineStore.getMaxBytes === 'function' ? offlineStore.getMaxBytes() : 2 * 1024 * 1024 * 1024);
+
+                const paintStorage = (count, estimate, persistence) => {
+                    if (ui._downloadsPaintToken !== token) return;
+                    const usage = offlineStore.usage();
+                    const shownCount = Number.isFinite(count) ? count : usage.count;
+                    const quota = estimate && Number.isFinite(estimate.quota) && estimate.quota > 0 ? Number(estimate.quota) : 0;
+                    const effectiveCap = quota > 0 ? Math.min(maxBytes, quota) : maxBytes;
+                    const label = `${shownCount} saved · ${offlineStore.formatBytes(usage.bytes)} of ${offlineStore.formatBytes(effectiveCap)} used`;
+                    if (storageTextEl) {
+                        storageTextEl.textContent = label;
+                    } else if (storageEl) {
+                        storageEl.textContent = shownCount ? label : '';
+                    }
+                    ui._updateOfflineStorageBar(storageBarEl, storageFillEl, usage.bytes, effectiveCap);
+                    ui._applyOfflinePersistenceBadge(badgeEl, persistence);
+                    if (clearBtn) clearBtn.disabled = shownCount === 0;
+                };
+
                 const paint = (items) => {
                     if (ui._downloadsPaintToken !== token) return;
-                    if (storageEl) {
-                        const usage = offlineStore.usage();
-                        storageEl.textContent = items.length ? `${items.length} saved • ${offlineStore.formatBytes(usage.bytes)}` : '';
-                    }
+                    paintStorage(items.length, null, 'temporary');
+                    Promise.all([
+                        typeof offlineStore.storageEstimate === 'function' ? offlineStore.storageEstimate().catch(() => null) : Promise.resolve(null),
+                        typeof offlineStore.getPersistenceStatus === 'function' ? offlineStore.getPersistenceStatus().catch(() => 'unsupported') : Promise.resolve('unsupported')
+                    ]).then(([estimate, persistence]) => paintStorage(items.length, estimate, persistence));
                     container.innerHTML = items.length
                         ? items.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'downloads')).join('')
                         : ui.libraryEmptyState({
@@ -1635,8 +1752,6 @@
                         });
                     updateMarquees();
                 };
-                const cached = offlineStore.getMeta && offlineStore.usage().count;
-                if (cached) paint([]);
                 offlineStore.list().then(paint).catch(() => paint([]));
             },
             updateDownloadContextLabel: (song) => {

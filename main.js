@@ -1240,9 +1240,10 @@ ipcMain.handle('fetch-spotify-embed', async (_event, embedUrl) => {
 ipcMain.on('app-clear-storage-and-logout', async () => {
   try {
     const ses = session.fromPartition('persist:dtunes_main');
-    // Keep service workers + cache storage so the offline app shell survives sign-out.
+    // Keep service workers, cache storage, and IndexedDB (dtunes-offline + AES-GCM key)
+    // so offline downloads and the app shell survive sign-out.
     await ses.clearStorageData({
-      storages: ['cookies', 'localstorage', 'indexdb', 'websql']
+      storages: ['cookies', 'localstorage', 'websql']
     });
     await ses.clearCache();
     await ses.clearAuthCache();

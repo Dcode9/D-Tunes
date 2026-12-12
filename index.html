@@ -1263,13 +1263,26 @@
                 <div id="full-artists-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
             </div>
 
-            <div id="library-tab-content-downloads" class="library-tab-panel hidden flex flex-col gap-6">
-                <div class="flex items-center justify-between">
+            <div id="library-tab-content-downloads" class="library-tab-panel hidden flex flex-col gap-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
                     <h2 class="text-xl font-bold text-white tracking-tight">Offline Downloads</h2>
-                    <button onclick="if(window.dtunesPlayAllDownloaded) dtunesPlayAllDownloaded(false)" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                        <span>Play All Offline</span>
-                    </button>
+                    <div class="flex items-center gap-2.5">
+                        <button id="library-downloads-clear-btn" type="button" onclick="ui.clearOfflineDownloads()" class="text-xs font-medium px-3.5 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white transition flex items-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none">
+                            <svg class="w-3.5 h-3.5 text-zinc-400" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                            <span>Clear All</span>
+                        </button>
+                        <button type="button" onclick="if(window.dtunesPlayAllDownloaded) dtunesPlayAllDownloaded(false)" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                            <span>Play All Offline</span>
+                        </button>
+                    </div>
+                </div>
+                <div id="library-downloads-storage" class="rounded-full bg-[#0f0f12] border border-white/10 px-4 py-2 flex items-center justify-between gap-3 sm:gap-4" data-purpose="offline-storage-bar">
+                    <span id="library-downloads-storage-text" class="text-xs text-zinc-400 whitespace-nowrap tabular-nums">0 saved · 0 B of 2 GB used</span>
+                    <div id="library-downloads-storage-bar" role="progressbar" aria-label="Offline storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden min-w-[48px]">
+                        <div id="library-downloads-storage-fill" class="h-full bg-white/85 rounded-full transition-all duration-300" style="width: 0%"></div>
+                    </div>
+                    <span id="library-downloads-persistence-badge" class="rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap" title="Best-effort storage — browser may evict downloads under heavy disk pressure">Temporary</span>
                 </div>
                 <div id="library-downloads" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
             </div>
@@ -1550,6 +1563,32 @@
                     </div>
 
                     <div id="eq-bands" class="eq-bands" aria-label="Equalizer"></div>
+                </div>
+
+                <!-- Offline Storage Card -->
+                <div class="border-t border-white/10 pt-6" id="settings-offline-storage-card">
+                    <div class="p-4 rounded-2xl bg-white/[0.04] border border-white/10 flex flex-col gap-3">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <h3 class="text-sm font-semibold text-white">Offline Storage</h3>
+                                    <span id="settings-offline-persistence-badge" class="rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap" title="Best-effort storage — browser may evict downloads under heavy disk pressure">Temporary</span>
+                                </div>
+                                <p id="settings-offline-storage-usage" class="text-xs text-zinc-400 tabular-nums">0 saved · 0 B of 2 GB used</p>
+                            </div>
+                            <button id="settings-clear-downloads-btn" type="button" onclick="ui.clearOfflineDownloads()" class="flex-shrink-0 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 px-4 py-2 text-xs font-semibold text-zinc-200 hover:text-white active:scale-95 transition flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none">
+                                <svg class="w-3.5 h-3.5 text-zinc-400" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                                <span>Clear All Downloads</span>
+                            </button>
+                        </div>
+                        <div id="settings-offline-storage-bar" role="progressbar" aria-label="Offline storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+                            <div id="settings-offline-storage-fill" class="h-full bg-white/85 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                            <span id="settings-offline-storage-quota" class="tabular-nums">Browser quota: Checking…</span>
+                            <span id="settings-offline-persistence-hint" class="text-right">Encrypted locally in this browser</span>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Reset Data Card -->

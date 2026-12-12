@@ -15,6 +15,8 @@
             const IV_BYTES = 12;
             const MAX_TRACK_BYTES = 200 * 1024 * 1024;
             const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+            const STORAGE_HEADROOM_BYTES = 50 * 1024 * 1024;
+            const MAX_BLOB_URLS = 3;
 
             const memoryTracks = new Map();
             const memoryMeta = new Map();
@@ -28,6 +30,10 @@
             let dbPromise = null;
             let keyPromise = null;
             let memoryOnly = false;
+            let persistRequested = false;
+            let persistenceStatus = null;
+            let activeTrackId = null;
+            let preloadedTrackId = null;
 
             const hasIndexedDB = () => typeof indexedDB !== 'undefined' && indexedDB && typeof indexedDB.open === 'function';
 
@@ -219,7 +225,103 @@
                 });
             };
 
-            const metaFromSong = (song, size, savedAt) => ({
+            const detectAudioMime = (input) => {
+                if (!input) return AUDIO_MIME;
+                const bytes = input instanceof Uint8Array
+                    ? input
+                    : (ArrayBuffer.isView(input)
+                        ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+                        : new Uint8Array(input));
+                if (bytes.byteLength < 8) return AUDIO_MIME;
+                const ascii = (start, end) => String.fromCharCode(...bytes.subarray(start, end));
+                if (bytes.byteLength >= 12 && ascii(4, 8) === 'ftyp') {
+                    return 'audio/mp4';
+                }
+                if (ascii(0, 3) === 'ID3' || (bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0)) {
+                    return 'audio/mpeg';
+                }
+                if (ascii(0, 4) === 'OggS') {
+                    return 'audio/ogg';
+                }
+                if (ascii(0, 4) === 'fLaC') {
+                    return 'audio/flac';
+                }
+                return AUDIO_MIME;
+            };
+
+            const requestPersistence = async () => {
+                if (persistRequested) return persistenceStatus || 'unsupported';
+                persistRequested = true;
+                try {
+                    if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+                        const granted = await navigator.storage.persist();
+                        persistenceStatus = granted ? 'persisted' : 'temporary';
+                        return persistenceStatus;
+                    }
+                } catch (_) {}
+                persistenceStatus = 'unsupported';
+                return persistenceStatus;
+            };
+
+            const getPersistenceStatus = async () => {
+                try {
+                    if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persisted === 'function') {
+                        const persisted = await navigator.storage.persisted();
+                        persistenceStatus = persisted ? 'persisted' : 'temporary';
+                        return persistenceStatus;
+                    }
+                } catch (_) {}
+                return persistenceStatus || 'unsupported';
+            };
+
+            const computeQuotaBudget = (estimate) => {
+                if (!estimate || !Number.isFinite(estimate.quota) || estimate.quota <= 0) {
+                    return {
+                        hasEstimate: false,
+                        quota: 0,
+                        browserUsage: 0,
+                        headroom: 0,
+                        effectiveQuota: Infinity,
+                        effectiveLimit: MAX_TOTAL_BYTES
+                    };
+                }
+                const quota = Number(estimate.quota);
+                const browserUsage = Math.max(0, Number(estimate.usage) || 0);
+                const headroom = Math.min(STORAGE_HEADROOM_BYTES, Math.floor(quota * 0.1));
+                const effectiveQuota = Math.max(0, quota - headroom);
+                const effectiveLimit = Math.min(MAX_TOTAL_BYTES, effectiveQuota);
+                return {
+                    hasEstimate: true,
+                    quota,
+                    browserUsage,
+                    headroom,
+                    effectiveQuota,
+                    effectiveLimit
+                };
+            };
+
+            const lowSpaceError = () => new Error('Not enough storage space to save this track offline. Clear some downloads or free up device storage and try again.');
+
+            const assertQuotaHeadroom = (budget, additionalBytes = 0) => {
+                const currentOfflineBytes = offlineStore.usage().bytes;
+                const projectedOfflineBytes = currentOfflineBytes + Math.max(0, Number(additionalBytes) || 0);
+                if (projectedOfflineBytes > MAX_TOTAL_BYTES || (additionalBytes === 0 && currentOfflineBytes >= MAX_TOTAL_BYTES)) {
+                    throw new Error('Offline storage is full. Remove a few downloads and try again.');
+                }
+                if (!budget || !budget.hasEstimate) return;
+                const projectedBrowserBytes = budget.browserUsage + Math.max(0, Number(additionalBytes) || 0);
+                const exceedsLimit = additionalBytes === 0
+                    ? currentOfflineBytes >= budget.effectiveLimit
+                    : projectedOfflineBytes > budget.effectiveLimit;
+                const exceedsBrowserQuota = additionalBytes === 0
+                    ? budget.browserUsage >= budget.effectiveQuota
+                    : projectedBrowserBytes > budget.effectiveQuota;
+                if (exceedsLimit || exceedsBrowserQuota) {
+                    throw lowSpaceError();
+                }
+            };
+
+            const metaFromSong = (song, size, savedAt, mime = AUDIO_MIME) => ({
                 id: songId(song),
                 name: song.name || song.title || 'Unknown',
                 artist: song.artist || 'Unknown Artist',
@@ -227,15 +329,17 @@
                 duration: Number(song.duration) || 0,
                 quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
                 size: Number(size) || 0,
-                mime: AUDIO_MIME,
+                mime: mime || AUDIO_MIME,
                 savedAt,
                 source: 'offline'
             });
 
-            const blobUrlFor = (id, bytes, mime) => {
-                if (blobUrls.has(id)) return blobUrls.get(id);
-                if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
-                const url = URL.createObjectURL(new Blob([bytes], { type: mime || AUDIO_MIME }));
+            const isPinned = (id) => Boolean(id) && (id === activeTrackId || id === preloadedTrackId);
+
+            const touchBlobUrl = (id) => {
+                if (!blobUrls.has(id)) return null;
+                const url = blobUrls.get(id);
+                blobUrls.delete(id);
                 blobUrls.set(id, url);
                 return url;
             };
@@ -247,6 +351,44 @@
                     try { URL.revokeObjectURL(url); } catch (_) {}
                 }
                 blobUrls.delete(id);
+            };
+
+            const evictBlobUrls = (protectedId = null) => {
+                while (blobUrls.size > MAX_BLOB_URLS) {
+                    let evicted = false;
+                    for (const candidateId of blobUrls.keys()) {
+                        if (candidateId === protectedId || isPinned(candidateId)) continue;
+                        releaseUrl(candidateId);
+                        evicted = true;
+                        break;
+                    }
+                    if (!evicted) break;
+                }
+            };
+
+            const blobUrlFor = (id, bytes, mime) => {
+                if (blobUrls.has(id)) return touchBlobUrl(id);
+                if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+                const url = URL.createObjectURL(new Blob([bytes], { type: mime || AUDIO_MIME }));
+                blobUrls.set(id, url);
+                evictBlobUrls(id);
+                return url;
+            };
+
+            const setActiveTrack = (id) => {
+                activeTrackId = id ? songId({ id }) : null;
+                if (activeTrackId && blobUrls.has(activeTrackId)) {
+                    touchBlobUrl(activeTrackId);
+                }
+                evictBlobUrls(activeTrackId);
+            };
+
+            const setPreloadedTrack = (id) => {
+                preloadedTrackId = id ? songId({ id }) : null;
+                if (preloadedTrackId && blobUrls.has(preloadedTrackId)) {
+                    touchBlobUrl(preloadedTrackId);
+                }
+                evictBlobUrls(preloadedTrackId);
             };
 
             const readBody = async (response, id, controller) => {
@@ -330,16 +472,34 @@
 
                 const promise = (async () => {
                     try {
+                        await requestPersistence().catch(() => null);
+                        const initialBudget = computeQuotaBudget(await offlineStore.storageEstimate());
+                        assertQuotaHeadroom(initialBudget, 0);
+
                         const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
                         if (!response || !response.ok) {
                             throw new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
                         }
+                        const declaredLength = Number(response && response.headers && typeof response.headers.get === 'function'
+                            ? response.headers.get('content-length')
+                            : 0) || 0;
+                        if (declaredLength > MAX_TRACK_BYTES) {
+                            throw new Error('This track is too large to store offline.');
+                        }
+                        if (declaredLength > 0) {
+                            assertQuotaHeadroom(initialBudget, declaredLength + 16);
+                        }
+
                         const plain = await readBody(response, id, controller);
                         if (controller.signal.aborted) throw abortError();
+                        const postBudget = computeQuotaBudget(await offlineStore.storageEstimate());
+                        assertQuotaHeadroom(postBudget.hasEstimate ? postBudget : initialBudget, plain.byteLength + 16);
+
+                        const mime = detectAudioMime(plain);
                         const sealed = await encryptBytes(plain);
                         const savedAt = new Date().toISOString();
-                        await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: AUDIO_MIME, savedAt });
-                        const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt);
+                        await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime, savedAt });
+                        const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt, mime);
                         await writeMeta(metaKey(id), meta);
                         downloadedIds.add(id);
                         downloadedSizes.set(id, meta.size);
@@ -389,7 +549,7 @@
             const getPlayUrl = async (id) => {
                 const key = songId({ id });
                 if (!key) return null;
-                if (blobUrls.has(key)) return blobUrls.get(key);
+                if (blobUrls.has(key)) return touchBlobUrl(key);
                 const record = await readTrack(key);
                 if (!record || !record.bytes || !record.iv) return null;
                 try {
@@ -426,8 +586,14 @@
                 getPlayUrl,
                 getPlayUrlSync: (id) => {
                     const key = songId({ id });
-                    return key && blobUrls.has(key) ? blobUrls.get(key) : null;
+                    return key && blobUrls.has(key) ? touchBlobUrl(key) : null;
                 },
+                setActiveTrack,
+                setPreloadedTrack,
+                blobUrlCount: () => blobUrls.size,
+                getMaxBytes: () => MAX_TOTAL_BYTES,
+                getPersistenceStatus,
+                detectAudioMime,
                 resolvePlayUrl: async (track, fallbackUrl = null) => {
                     const key = songId(track);
                     if (key && downloadedIds.has(key)) {
@@ -477,6 +643,8 @@
                     downloadedIds.clear();
                     downloadedSizes.clear();
                     progress.clear();
+                    activeTrackId = null;
+                    preloadedTrackId = null;
                     Array.from(blobUrls.keys()).forEach(releaseUrl);
                     notify();
                 },
@@ -488,7 +656,7 @@
                 supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
                 isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
                 releaseUrl,
-                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
+                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME, blobUrls, detectAudioMime, maxBlobUrls: MAX_BLOB_URLS }
             };
 
             return offlineStore;
