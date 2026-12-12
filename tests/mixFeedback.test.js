@@ -235,7 +235,7 @@ test('your-mix is a first-class server mix but stays out of the default mix payl
   assert.equal(requested.mixes[0].songs.length, 15);
 
   const defaultResult = await buildMixes({ limit: 15 }, deps);
-  assert.equal(defaultResult.mixes.length, 4);
+  assert.equal(defaultResult.mixes.length, 5);
   assert.ok(defaultResult.mixes.every((mix) => mix.key !== 'your-mix'));
 });
 

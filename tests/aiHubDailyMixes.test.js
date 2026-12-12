@@ -162,3 +162,126 @@ test('Made For You: renderAIHome renders hydrated shelves end-to-end', async () 
     assert.ok(container.innerHTML.includes('Song One'), 'Valid songs must render as cards');
     assert.ok(songStore.songs.size >= 2, 'Every hydrated song must be registered in songStore');
 });
+
+test('Made For You: hydrateApiSongs drops tracks matching state.dislikedSongs by ID or title', async () => {
+    const env = createTestEnvironment();
+    const state = {
+        playHistory: [],
+        likedIds: [],
+        libraryIds: [],
+        dislikedSongs: [
+            { id: 'saavn_blocked_1', name: 'Blocked Track', artist: 'Artist X' },
+            'jiosaavn://saavn_blocked_2',
+            { id: 'other_id', title: 'Disliked Ballad' }
+        ]
+    };
+
+    const { context } = loadAiHub(env, {
+        jiosaavnAPI: {
+            searchSongs: async (query) => {
+                if (query.includes('Search Blocked')) {
+                    return [{
+                        id: 'saavn_blocked_2',
+                        name: 'Search Blocked',
+                        artist: 'Artist Y',
+                        img: 'https://cdn.example.com/art/sb.jpg',
+                        url: 'https://cdn.example.com/audio/sb.mp4'
+                    }];
+                }
+                return [makeSong(query, 9)];
+            }
+        },
+        state,
+        ui: { createCard: () => '' }
+    });
+
+    const hydrated = await context.window.aiHome.hydrateApiSongs([
+        {
+            id: 'saavn_blocked_1',
+            name: 'Blocked Track',
+            artist: 'Artist X',
+            img: 'https://cdn.example.com/art/b1.jpg',
+            url: 'https://cdn.example.com/audio/b1.mp4'
+        },
+        {
+            id: 'different_id',
+            name: 'Disliked Ballad (Official Video)',
+            artist: 'Artist Z',
+            img: 'https://cdn.example.com/art/b3.jpg',
+            url: 'https://cdn.example.com/audio/b3.mp4'
+        },
+        {
+            title: 'Search Blocked',
+            artist: 'Artist Y'
+        },
+        {
+            id: 'saavn_good_1',
+            name: 'Allowed Track',
+            artist: 'Good Artist',
+            img: 'https://cdn.example.com/art/good.jpg',
+            url: 'https://cdn.example.com/audio/good.mp4'
+        }
+    ]);
+
+    assert.equal(hydrated.length, 1);
+    assert.equal(hydrated[0].id, 'saavn_good_1');
+});
+
+test('Made For You: renderAIHome drops disliked server mix tracks and renders without errors', async () => {
+    const env = createTestEnvironment();
+    const state = {
+        playHistory: [],
+        likedIds: [],
+        libraryIds: [],
+        queue: [],
+        dislikedSongs: [{ id: 'bad_server_1', name: 'Leaked Disliked Song', artist: 'Bad Artist' }]
+    };
+
+    const { context } = loadAiHub(env, {
+        jiosaavnAPI: { searchSongs: async () => [] },
+        state,
+        ui: {
+            createCard: (song) => `<div class="scroll-card">${song.name}</div>`
+        },
+        ai: {
+            fetchServerMixes: async () => ([{
+                key: 'daily-mix-1',
+                categoryTitle: 'Daily Mix 1',
+                title: 'Daily Mix 1',
+                description: 'Personalized mix',
+                styleIndex: 0,
+                songs: [
+                    {
+                        id: 'bad_server_1',
+                        name: 'Leaked Disliked Song',
+                        artist: 'Bad Artist',
+                        img: 'https://cdn.example.com/art/bad.jpg',
+                        url: 'https://cdn.example.com/audio/bad.mp4'
+                    },
+                    {
+                        id: 'good_server_1',
+                        name: 'Clean Track One',
+                        artist: 'Artist 1',
+                        img: 'https://cdn.example.com/art/g1.jpg',
+                        url: 'https://cdn.example.com/audio/g1.mp4'
+                    },
+                    {
+                        id: 'good_server_2',
+                        name: 'Clean Track Two',
+                        artist: 'Artist 2',
+                        img: 'https://cdn.example.com/art/g2.jpg',
+                        url: 'https://cdn.example.com/audio/g2.mp4'
+                    }
+                ]
+            }])
+        }
+    });
+
+    await context.window.aiHome.renderAIHome(true);
+
+    const container = env.document.getElementById('ai-hub-container');
+    assert.ok(container.innerHTML.includes('Daily Mix 1'), 'Mix shelf must render');
+    assert.ok(container.innerHTML.includes('Clean Track One'), 'Playable non-disliked track must render');
+    assert.ok(container.innerHTML.includes('Clean Track Two'), 'Second playable non-disliked track must render');
+    assert.ok(!container.innerHTML.includes('Leaked Disliked Song'), 'Disliked track must never render');
+});
