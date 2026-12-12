@@ -726,23 +726,25 @@
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
                             <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
-                                <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
-                                    <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
-                                        <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[2]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[3]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 border border-white/10 hover:border-white/20 shadow-xl overflow-hidden">
+                                <button type="button" class="btn-reset card-stretch-trigger w-full text-left" onclick="window.aiHome.playEntirePlaylist('${playlistId}')" aria-label="Play ${utils.escapeHtml(playlist.title || 'Mix')} (${validSongs.length} tracks)">
+                                    <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
+                                        <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
+                                            <img src="${collageArts[0]}" loading="lazy" decoding="async" alt="" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                            <img src="${collageArts[1]}" loading="lazy" decoding="async" alt="" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                            <img src="${collageArts[2]}" loading="lazy" decoding="async" alt="" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                            <img src="${collageArts[3]}" loading="lazy" decoding="async" alt="" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                        </div>
+                                        <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
+                                        <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
+                                        <div class="absolute inset-0 p-2.5 flex flex-col ${style.textPos} z-10">
+                                            <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${utils.escapeHtml(playlist.title || 'Mix')}</h4>
+                                        </div>
                                     </div>
-                                    <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
-                                    <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
-                                    <div class="absolute inset-0 p-2.5 flex flex-col ${style.textPos} z-10">
-                                        <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${utils.escapeHtml(playlist.title || 'Mix')}</h4>
-                                    </div>
-                                </div>
+                                </button>
                                 <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
                                     <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
-                                    ${offline ? '' : `<div class="flex items-center gap-1.5">
+                                    ${offline ? '' : `<div class="card-action-elevated flex items-center gap-1.5">
                                         <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                                             <span>Play</span>

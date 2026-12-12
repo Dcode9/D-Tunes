@@ -351,10 +351,20 @@
                         : 'swipe-song np-row relative overflow-hidden rounded-full mb-2 group select-none flex-shrink-0 w-full flex items-center';
                     const cardClass = blocked
                         ? 'recent-search-pill opacity-45 grayscale cursor-not-allowed relative z-10'
-                        : 'swipe-song-card recent-search-pill cursor-pointer relative z-10';
-                    const playAttr = blocked ? '' : `onclick="searchManager.playRecentSearch('${storeId}')" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')"`;
+                        : 'swipe-song-card recent-search-pill relative z-10';
                     const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
                     const safeImg = utils.sanitizeImageUrl ? utils.sanitizeImageUrl(song.img || fallbackArt) : (song.img || fallbackArt);
+                    const innerCopy = `
+                            <div class="np-art">
+                                <img src="${safeImg}" onerror="this.onerror=null;this.src='${fallbackArt}'" class="np-art-img" loading="lazy" decoding="async" alt="">
+                            </div>
+                            <div class="np-copy">
+                                <div class="marquee-container w-full"><div class="np-title marquee-text">${utils.escapeHtml(song.name || song.title || 'Unknown')}</div></div>
+                                <div class="marquee-container w-full"><div class="np-artist marquee-text">${utils.escapeHtml(song.artist || 'Unknown')}</div></div>
+                            </div>`;
+                    const primaryMarkup = blocked
+                        ? innerCopy
+                        : `<button type="button" class="btn-reset card-stretch-trigger flex items-center flex-1 min-w-0 text-left" onclick="searchManager.playRecentSearch('${storeId}')" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">${innerCopy}</button>`;
                     return `
                     <div class="${rowClass}" data-store-id="${storeId}">
                         <div class="swipe-reveal-left absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-full z-0 bg-emerald-600 text-white font-bold text-xs" style="width:0px;">
@@ -369,16 +379,10 @@
                                 <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             </div>
                         </div>
-                        <div class="${cardClass}" ${playAttr} ${blocked ? 'aria-disabled="true" title="Not downloaded — unavailable offline"' : ''}>
-                            <div class="np-art">
-                                <img src="${safeImg}" onerror="this.onerror=null;this.src='${fallbackArt}'" class="np-art-img" loading="lazy" decoding="async" alt="">
-                            </div>
-                            <div class="np-copy">
-                                <div class="marquee-container w-full"><div class="np-title marquee-text">${utils.escapeHtml(song.name || song.title || 'Unknown')}</div></div>
-                                <div class="marquee-container w-full"><div class="np-artist marquee-text">${utils.escapeHtml(song.artist || 'Unknown')}</div></div>
-                            </div>
+                        <div class="${cardClass}" ${blocked ? 'aria-disabled="true" title="Not downloaded — unavailable offline"' : ''}>
+                            ${primaryMarkup}
                             ${blocked ? ui.notDownloadedBadge('ml-1') : ''}
-                            <button class="w-9 h-9 flex items-center justify-center text-zinc-400 hover:text-white rounded-full hover:bg-white/10 active:scale-90 transition flex-shrink-0 ml-1" onclick="event.stopPropagation(); searchManager.removeFromSearchHistory('${utils.escapeJs(song.id)}')" title="Remove from recent searches" aria-label="Remove from recent searches">
+                            <button type="button" class="card-action-elevated w-9 h-9 flex items-center justify-center text-zinc-400 hover:text-white rounded-full hover:bg-white/10 active:scale-90 transition flex-shrink-0 ml-1" onclick="event.stopPropagation(); searchManager.removeFromSearchHistory('${utils.escapeJs(song.id)}')" title="Remove from recent searches" aria-label="Remove from recent searches">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                             </button>
                         </div>
@@ -530,20 +534,20 @@
                     ? topTracksList.map((song, index) => {
                         const storeId = songStore.add(song);
                         const blocked = ui.isOfflineUnavailable(song);
-                        return `
-                        <div class="flex items-center justify-between p-2 rounded-xl bg-white/5 gap-3 ${blocked ? 'opacity-45 grayscale cursor-not-allowed select-none' : 'hover:bg-white/10 transition cursor-pointer'}"
-                            ${blocked ? 'aria-disabled="true" title="Not downloaded — unavailable offline"' : `onclick="playSongById('${storeId}')"`}>
+                        const innerHtml = `
                             <span class="w-5 text-center text-xs font-mono font-bold text-gray-400 flex-shrink-0">#${index + 1}</span>
-                            <img src="${song.img || FALLBACK_ART}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0">
-                            <div class="min-w-0 flex-1">
-                                <p class="text-xs font-bold ${blocked ? 'text-gray-400' : 'text-white'} truncate">${utils.escapeHtml(song.name || song.title || 'Track')}</p>
-                                <p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist || 'Artist')}</p>
-                            </div>
-                            <div class="text-right flex-shrink-0 flex flex-col items-end gap-1">
+                            <img src="${song.img || FALLBACK_ART}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" alt="">
+                            <span class="min-w-0 flex-1 block">
+                                <span class="block text-xs font-bold ${blocked ? 'text-gray-400' : 'text-white'} truncate">${utils.escapeHtml(song.name || song.title || 'Track')}</span>
+                                <span class="block text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist || 'Artist')}</span>
+                            </span>
+                            <span class="text-right flex-shrink-0 flex flex-col items-end gap-1">
                                 ${blocked ? ui.notDownloadedBadge() : ''}
-                                <p class="text-xs font-bold text-[var(--accent-color)] font-mono">${song.plays || 1} plays</p>
-                            </div>
-                        </div>`;
+                                <span class="text-xs font-bold text-[var(--accent-color)] font-mono">${song.plays || 1} plays</span>
+                            </span>`;
+                        return blocked
+                            ? `<div class="flex items-center justify-between p-2 rounded-xl bg-white/5 gap-3 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">${innerHtml}</div>`
+                            : `<button type="button" class="btn-reset w-full text-left flex items-center justify-between p-2 rounded-xl bg-white/5 gap-3 hover:bg-white/10 transition cursor-pointer" onclick="playSongById('${storeId}')">${innerHtml}</button>`;
                     }).join('')
                     : '<p class="text-sm text-gray-500 py-3">Play more songs to build track stats.</p>';
 

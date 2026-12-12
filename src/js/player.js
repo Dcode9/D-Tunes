@@ -113,9 +113,18 @@
                 try { audio.currentTime = 0; } catch (_) {}
             }
             const seekBarEl = document.getElementById('seek-bar');
+            const fsSeekBarEl = document.getElementById('fs-seek-bar');
+            const maxDur = track?.duration ? track.duration : 100;
+            const durText = track?.duration ? utils.formatTime(track.duration) : '0:00';
             if (seekBarEl) {
                 seekBarEl.value = 0;
-                seekBarEl.max = track?.duration ? track.duration : 100;
+                seekBarEl.max = maxDur;
+                seekBarEl.setAttribute('aria-valuetext', `0:00 of ${durText}`);
+            }
+            if (fsSeekBarEl) {
+                fsSeekBarEl.value = 0;
+                fsSeekBarEl.max = maxDur;
+                fsSeekBarEl.setAttribute('aria-valuetext', `0:00 of ${durText}`);
             }
             const currTimeEl = document.getElementById('seek-current-time');
             const durTimeEl = document.getElementById('seek-duration-time');
@@ -601,7 +610,26 @@
                 audio.currentTime = targetTime;
                 currentProgress = audio.duration ? targetTime / audio.duration : 0;
                 const sb = document.getElementById('seek-bar');
-                if (sb) sb.value = targetTime;
+                const fsSb = document.getElementById('fs-seek-bar');
+                const valText = `${utils.formatTime(targetTime)} of ${utils.formatTime(audio.duration || 0)}`;
+                if (sb) {
+                    sb.value = targetTime;
+                    sb.setAttribute('aria-valuetext', valText);
+                }
+                if (fsSb) {
+                    fsSb.value = targetTime;
+                    if (Number.isFinite(audio.duration) && audio.duration > 0) fsSb.max = audio.duration;
+                    fsSb.setAttribute('aria-valuetext', valText);
+                }
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                    const pct = (targetTime / audio.duration) * 100;
+                    const fsEdge = document.getElementById('fs-seek-edge-marker');
+                    const fsViz = document.getElementById('fs-visualizer-canvas');
+                    const fsCurr = document.getElementById('fs-curr-time');
+                    if (fsEdge) fsEdge.style.left = `${pct}%`;
+                    if (fsViz) fsViz.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+                    if (fsCurr) fsCurr.textContent = utils.formatTime(targetTime);
+                }
                 if (typeof lyricsManager !== 'undefined') lyricsManager.syncTime(targetTime, true);
                 if (typeof viz !== 'undefined') viz.start();
                 updateMediaPosition();
