@@ -1,14 +1,18 @@
 const fs = require('fs');
 const path = require('path');
+const { execSync } = require('child_process');
 
 async function build() {
   console.log('--- Step 1: Generating Transparent Icons ---');
   require('./make_ico_pure.js');
 
-  console.log('--- Step 2: Packaging D-Tunes Desktop App ---');
+  console.log('--- Step 2: Building Web Production Bundles ---');
+  execSync('npm run build:web', { cwd: __dirname, stdio: 'inherit' });
+
+  console.log('--- Step 3: Packaging D-Tunes Desktop App ---');
   const packager = require('@electron/packager');
 
-  const outDir = path.join(__dirname, 'dist');
+  const outDir = path.join(__dirname, 'dist_exe');
   if (fs.existsSync(outDir)) {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
@@ -34,11 +38,11 @@ async function build() {
     asar: true,
     prune: true,
     ignore: [
-      /^\/(dist|dist_appx|dist_store|ms_store_package|winui3|build|\.git|downloads|tests|__pycache__)($|\/)/
+      /^\/(dist_exe|dist_appx|dist_store|ms_store_package|winui3|build|\.git|downloads|tests|__pycache__)($|\/)/
     ]
   });
 
-  console.log('--- Step 3: Package Complete! ---');
+  console.log('--- Step 4: Package Complete! ---');
   console.log('Output Directory:', appPaths[0]);
   const packagedExe = path.join(appPaths[0], 'D-Tunes.exe');
   console.log('Standalone Executable:', packagedExe);

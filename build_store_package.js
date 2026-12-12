@@ -1,8 +1,12 @@
 const builder = require('electron-builder');
 const path = require('path');
 const fs = require('fs');
+const { execSync } = require('child_process');
 
 async function build() {
+  console.log('--- Building Web Production Bundles ---');
+  execSync('npm run build:web', { cwd: __dirname, stdio: 'inherit' });
+
   console.log('--- Packaging D-Tunes for Microsoft Store (APPX/MSIX) with Custom On-Device Tiles ---');
   
   // Clean previous build
@@ -39,9 +43,9 @@ async function build() {
         'main.js',
         'preload.js',
         'winVolume.js',
-        'error.html',
         'index.html',
         'DTunes.svg',
+        'dist/**/*',
         'src/**/*',
         'assets/**/*',
         'package.json'
