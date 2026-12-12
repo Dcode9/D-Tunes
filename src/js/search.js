@@ -733,19 +733,14 @@
                 
                 ui.renderPlaylists(); ui.renderLibraryLists();
 
-                const isDesktop = Boolean(
-                    window.isDTunesDesktop ||
-                    (window.electronAPI && window.electronAPI.isDesktopApp) ||
-                    window.dtunesDesktop?.isDesktop ||
-                    (typeof window.isWindowsApp === "function" && window.isWindowsApp())
-                );
-                const isOffline = isDesktop && (
+                const isOffline = Boolean(
+                    (window.offlineManager && typeof window.offlineManager.isOffline === "function" && window.offlineManager.isOffline()) ||
                     (typeof window.isDTunesOfflineMode === "function" && window.isDTunesOfflineMode()) ||
-                    (typeof navigator !== "undefined" && !navigator.onLine)
+                    (typeof navigator !== "undefined" && navigator.onLine === false)
                 );
 
                 if (isOffline) {
-                    // Windows Desktop Offline Mode: Zero network calls, zero stalls!
+                    // Unified Offline Mode (Desktop & Browser): Zero network calls, zero stalls!
                     document.getElementById("section-trending")?.classList.add("hidden");
                     document.getElementById("section-quick-picks")?.classList.add("hidden");
                     document.getElementById("section-for-you")?.classList.add("hidden");
@@ -753,11 +748,11 @@
                         document.getElementById("section-recent")?.classList.remove("hidden");
                         homeView.renderRecentlyPlayed();
                     }
-                    if (window.aiHome && window.aiHome.renderAIHome) {
-                        window.aiHome.renderAIHome();
-                    }
                     if (window.dtunesApplyOfflineModeState) {
                         window.dtunesApplyOfflineModeState(true);
+                    }
+                    if (window.aiHome && window.aiHome.renderAIHome) {
+                        window.aiHome.renderAIHome();
                     }
                     updateMarquees();
                     if (window.setupShelfNavButtons) setupShelfNavButtons();

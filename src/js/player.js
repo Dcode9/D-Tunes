@@ -284,8 +284,12 @@
                     typeof window.__dtunesIsOffline === 'function' &&
                     window.__dtunesIsOffline();
                 if (!offline) return false;
+                const trackId = track.saavn_id || track.id;
+                if (typeof window !== 'undefined' && window.offlineManager && typeof window.offlineManager.isDownloaded === 'function') {
+                    return !window.offlineManager.isDownloaded(trackId);
+                }
                 if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(track.saavn_id || track.id);
+                return !offlineStore.isDownloaded(trackId);
             } catch (_) {
                 return false;
             }

@@ -27,12 +27,22 @@
                         const s = songStore.get(ctxMenu.activeStoreId);
                         menu.classList.add('hidden');
                         if (!s) return;
-                        if (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.id)) {
-                            if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(s.id);
+                        const trackId = s.saavn_id || s.id;
+                        if (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(trackId)) {
+                            if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(trackId);
                         } else if (window.dtunesDownloadTrack) {
                             window.dtunesDownloadTrack(s);
                         }
                     };
+                }
+                if (window.offlineManager && typeof window.offlineManager.onChange === 'function') {
+                    window.offlineManager.onChange(() => {
+                        if (!menu || menu.classList.contains('hidden') || !ctxMenu.activeStoreId) return;
+                        const activeSong = songStore.get(ctxMenu.activeStoreId);
+                        if (activeSong && ctxMenu.updateDownloadButton) {
+                            ctxMenu.updateDownloadButton(activeSong);
+                        }
+                    });
                 }
                 const cmDislike = document.getElementById('cm-dislike-song');
                 if (cmDislike) {
@@ -65,6 +75,47 @@
                 if (cmPlEdit) cmPlEdit.onclick = () => { ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
                 document.getElementById('cm-pl-delete').onclick = () => { ui.deletePlaylist(ctxMenu.activePlaylistName); };
             },
+            updateDownloadButton: (song) => {
+                const downloadBtn = document.getElementById('cm-download') || document.getElementById('cm-download-song');
+                if (!downloadBtn) return;
+                const supported = window.offlineManager && typeof window.offlineManager.isSupported === 'function'
+                    ? window.offlineManager.isSupported()
+                    : Boolean(
+                        (window.electronAPI && window.electronAPI.isDesktopApp) ||
+                        window.isDTunesDesktop ||
+                        (window.offlineStore && typeof window.offlineStore.supported === 'function' && window.offlineStore.supported())
+                    );
+                downloadBtn.classList.toggle('hidden', !supported);
+                downloadBtn.style.display = supported ? '' : 'none';
+                if (!supported) return;
+                const label = document.getElementById('cm-download-label') || document.getElementById('cm-download-song-label');
+                const progressEl = document.getElementById('cm-download-progress');
+                const trackId = song ? (song.saavn_id || song.id) : null;
+                if (!label || !trackId) return;
+                const downloaded = Boolean(
+                    (window.offlineManager && window.offlineManager.isDownloaded(trackId)) ||
+                    (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(trackId))
+                );
+                if (downloaded) {
+                    label.textContent = 'Remove offline download';
+                    if (progressEl) progressEl.textContent = 'Saved';
+                    return;
+                }
+                const job = window.offlineManager && typeof window.offlineManager.getProgress === 'function'
+                    ? window.offlineManager.getProgress(trackId)
+                    : (window.offlineStore && typeof window.offlineStore.getProgress === 'function' ? window.offlineStore.getProgress(trackId) : null);
+                if (job && (job.status === 'downloading' || job.status === 'encrypting')) {
+                    label.textContent = 'Downloading…';
+                    if (progressEl) {
+                        progressEl.textContent = window.offlineManager
+                            ? window.offlineManager.formatProgress(job)
+                            : (window.offlineStore ? window.offlineStore.formatProgress(job) : '');
+                    }
+                    return;
+                }
+                label.textContent = 'Download for offline';
+                if (progressEl) progressEl.textContent = '';
+            },
             showSong: (event, storeId) => {
                 ctxMenu.activeStoreId = storeId; const menu = document.getElementById('context-menu');
                 const song = songStore.get(storeId);
@@ -72,18 +123,7 @@
                 const libraryLabel = document.getElementById('cm-add-library-label');
                 if (likeLabel && song) likeLabel.textContent = player.isLiked(song.id) ? 'Unlike song' : 'Like song';
                 if (libraryLabel && song) libraryLabel.textContent = player.isInLibrary(song.id) ? 'Remove from Library' : 'Add to Library';
-                const downloadBtn = document.getElementById('cm-download') || document.getElementById('cm-download-song');
-                if (downloadBtn) {
-                    const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                    downloadBtn.classList.toggle('hidden', !isDesktop);
-                    downloadBtn.style.display = isDesktop ? '' : 'none';
-                    const label = document.getElementById('cm-download-label') || document.getElementById('cm-download-song-label');
-                    if (label && song) {
-                        label.textContent = (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.id))
-                            ? 'Remove offline download'
-                            : 'Download for offline';
-                    }
-                }
+                ctxMenu.updateDownloadButton(song);
                 const triggerEl = event && (event.currentTarget || event.target);
                 const isAiMixSong = Boolean(
                     (triggerEl && typeof triggerEl.closest === 'function' && triggerEl.closest('[data-ai-mix="true"]'))
