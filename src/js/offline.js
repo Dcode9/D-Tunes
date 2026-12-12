@@ -495,3 +495,632 @@
         })();
 
         window.offlineStore = offlineStore;
+
+        // ============================================
+        // UNIFIED BATCH DOWNLOAD QUEUE MANAGER
+        // ============================================
+        // Coordinates collection & single-track offline downloads across Web,
+        // Mobile (IndexedDB + AES-GCM via offlineStore), and Windows Desktop
+        // (native encrypted storage via window.electronAPI.downloadTrack).
+        // Processes at most MAX_CONCURRENCY (2) tracks simultaneously.
+        const batchDownloadManager = (() => {
+            const MAX_CONCURRENCY = 2;
+            const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+            const COLLECTIONS_STORAGE_KEY = 'dtunes_downloaded_collections_v1';
+
+            const activeBatches = new Map();     // collectionId -> batch state
+            const lastBatches = new Map();       // collectionId -> last finished/failed summary
+            const trackStates = new Map();       // trackId -> { status: 'queued'|'downloading'|'done'|'error'|'cancelled', collectionId }
+            const listeners = new Set();
+
+            const getTrackId = (songOrId) => {
+                if (!songOrId) return null;
+                if (typeof songOrId === 'string' || typeof songOrId === 'number') return String(songOrId);
+                const raw = songOrId.saavn_id || songOrId.id || songOrId.songid || null;
+                return raw === null || raw === undefined || raw === '' ? null : String(raw);
+            };
+
+            const isDesktopEnv = () => Boolean(
+                typeof window !== 'undefined' &&
+                ((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop || (window.dtunesDesktop && window.dtunesDesktop.isDesktop))
+            );
+
+            const isDownloaded = (songOrId) => {
+                const id = getTrackId(songOrId);
+                if (!id) return false;
+                if (offlineStore && typeof offlineStore.isDownloaded === 'function' && offlineStore.isDownloaded(id)) return true;
+                if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(id)) return true;
+                return false;
+            };
+
+            const isSupported = () => {
+                if (isDesktopEnv() && typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.downloadTrack === 'function') {
+                    return true;
+                }
+                return Boolean(offlineStore && typeof offlineStore.supported === 'function' && offlineStore.supported());
+            };
+
+            const readCollectionMap = () => {
+                try {
+                    if (typeof localStorage === 'undefined') return {};
+                    const raw = localStorage.getItem(COLLECTIONS_STORAGE_KEY);
+                    if (!raw) return {};
+                    const parsed = JSON.parse(raw);
+                    return parsed && typeof parsed === 'object' ? parsed : {};
+                } catch (_) {
+                    return {};
+                }
+            };
+
+            const writeCollectionMap = (map) => {
+                try {
+                    if (typeof localStorage === 'undefined') return;
+                    localStorage.setItem(COLLECTIONS_STORAGE_KEY, JSON.stringify(map || {}));
+                } catch (_) {}
+            };
+
+            const recordCollectionTrack = (collectionId, trackId) => {
+                if (!collectionId || !trackId) return;
+                const map = readCollectionMap();
+                const list = Array.isArray(map[collectionId]) ? map[collectionId] : [];
+                if (!list.includes(trackId)) {
+                    list.push(trackId);
+                    map[collectionId] = list;
+                    writeCollectionMap(map);
+                }
+            };
+
+            const removeCollectionMembership = (collectionId) => {
+                if (!collectionId) return;
+                const map = readCollectionMap();
+                if (Object.prototype.hasOwnProperty.call(map, collectionId)) {
+                    delete map[collectionId];
+                    writeCollectionMap(map);
+                }
+            };
+
+            const getSharedTrackIds = (collectionId, candidateIds) => {
+                const map = readCollectionMap();
+                const otherTrackIds = new Set();
+                Object.keys(map).forEach((cid) => {
+                    if (cid === collectionId) return;
+                    const ids = Array.isArray(map[cid]) ? map[cid] : [];
+                    ids.forEach((tid) => {
+                        if (isDownloaded(tid)) otherTrackIds.add(String(tid));
+                    });
+                });
+                return candidateIds.filter((tid) => otherTrackIds.has(String(tid)));
+            };
+
+            const emitChange = (collectionId = null) => {
+                const detail = {
+                    collectionId,
+                    batch: collectionId ? (activeBatches.get(collectionId) || lastBatches.get(collectionId) || null) : null
+                };
+                listeners.forEach((fn) => {
+                    try { fn(detail, batchDownloadManager); } catch (_) {}
+                });
+                if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                    try {
+                        window.dispatchEvent(new CustomEvent('dtunes:batch-download-changed', { detail }));
+                    } catch (_) {}
+                }
+            };
+
+            const resolveArtUrl = (song) => {
+                if (typeof window !== 'undefined' && typeof window.dtunesResolveArtUrl === 'function') {
+                    return window.dtunesResolveArtUrl(song);
+                }
+                if (!song) return '';
+                if (typeof song.img === 'string' && /^https?:\/\//i.test(song.img)) return song.img;
+                if (typeof song.image === 'string' && /^https?:\/\//i.test(song.image)) return song.image;
+                if (Array.isArray(song.image) && song.image.length > 0) {
+                    const last = song.image[song.image.length - 1];
+                    const u = (last && (last.url || last.link)) || (typeof last === 'string' ? last : '');
+                    if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+                }
+                return (typeof song.img === 'string' ? song.img : '') || (typeof song.image === 'string' ? song.image : '');
+            };
+
+            const resolveStreamUrl = async (song) => {
+                if (!song) return null;
+                if (typeof window !== 'undefined' && typeof window.dtunesResolveStreamUrl === 'function') {
+                    const resolved = await window.dtunesResolveStreamUrl(song);
+                    if (resolved) return resolved;
+                }
+                if (typeof song.url === 'string' && /^https?:/i.test(song.url)) return song.url;
+                if (typeof song.streamUrl === 'string' && /^https?:/i.test(song.streamUrl)) return song.streamUrl;
+                if (Array.isArray(song.downloadUrl) && song.downloadUrl.length) {
+                    const last = song.downloadUrl[song.downloadUrl.length - 1];
+                    const candidate = (last && (last.url || last.link)) || last;
+                    if (typeof candidate === 'string' && /^https?:/i.test(candidate)) return candidate;
+                }
+                if (song.download_url) {
+                    try {
+                        const parsed = typeof song.download_url === 'string' ? JSON.parse(song.download_url) : song.download_url;
+                        if (Array.isArray(parsed) && parsed.length) {
+                            const candidate = parsed[parsed.length - 1]?.url || parsed[parsed.length - 1]?.link;
+                            if (candidate && /^https?:/i.test(String(candidate))) return String(candidate);
+                        }
+                    } catch (_) {}
+                }
+                const id = getTrackId(song);
+                if (id && typeof window !== 'undefined' && window.jiosaavnAPI && typeof window.jiosaavnAPI.getSong === 'function') {
+                    try {
+                        const fresh = await window.jiosaavnAPI.getSong(id);
+                        if (fresh && typeof fresh.url === 'string' && /^https?:/i.test(fresh.url)) return fresh.url;
+                    } catch (_) {}
+                }
+                return null;
+            };
+
+            const isStorageFullError = (err) => {
+                if (!err) return false;
+                const name = String(err.name || '');
+                const msg = String(err.message || '');
+                return name === 'QuotaExceededError' || /storage is full|quota|exceeded/i.test(msg);
+            };
+
+            const isAbortError = (err) => {
+                if (!err) return false;
+                const name = String(err.name || '');
+                const msg = String(err.message || '');
+                return name === 'AbortError' || /cancel|abort/i.test(msg);
+            };
+
+            const downloadTrackViaAdapter = async (song, { signal = null } = {}) => {
+                const id = getTrackId(song);
+                if (!id) throw new Error('This track is missing an id, so it cannot be saved offline.');
+                if (isDownloaded(id)) return { id, skipped: true };
+                if (signal && signal.aborted) {
+                    throw Object.assign(new Error('Download cancelled'), { name: 'AbortError' });
+                }
+
+                const useDesktop = isDesktopEnv() && typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.downloadTrack === 'function';
+
+                if (!useDesktop) {
+                    if (!offlineStore || !offlineStore.supported || !offlineStore.supported()) {
+                        throw new Error('Offline downloads are not supported in this browser.');
+                    }
+                    if (offlineStore.usage && offlineStore.usage().bytes >= MAX_TOTAL_BYTES) {
+                        const err = new Error('Offline storage is full. Remove a few downloads and try again.');
+                        err.code = 'STORAGE_FULL';
+                        throw err;
+                    }
+                }
+
+                const streamUrl = await resolveStreamUrl(song);
+                if (signal && signal.aborted) {
+                    throw Object.assign(new Error('Download cancelled'), { name: 'AbortError' });
+                }
+                if (!streamUrl) {
+                    throw new Error('Could not resolve audio for download');
+                }
+
+                if (useDesktop) {
+                    const res = await window.electronAPI.downloadTrack({
+                        id,
+                        name: song.name || song.title || 'Unknown',
+                        artist: song.artist || song.primary_artists || '',
+                        album: song.album || '',
+                        img: resolveArtUrl(song),
+                        duration: song.duration || 0,
+                        url: streamUrl
+                    });
+                    if (res && res.success) {
+                        if (typeof window.dtunesRefreshOfflineList === 'function') {
+                            await window.dtunesRefreshOfflineList();
+                        }
+                        return res;
+                    }
+                    throw new Error((res && res.error) || 'Desktop download failed');
+                }
+
+                return offlineStore.download({ ...song, id, url: streamUrl });
+            };
+
+            const removeTrackViaAdapter = async (id) => {
+                const key = getTrackId(id);
+                if (!key) return;
+                if (isDesktopEnv() && typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.deleteOfflineTrack === 'function') {
+                    try {
+                        await window.electronAPI.deleteOfflineTrack(key);
+                        if (typeof window.dtunesRefreshOfflineList === 'function') {
+                            await window.dtunesRefreshOfflineList();
+                        }
+                    } catch (_) {}
+                }
+                if (offlineStore && typeof offlineStore.isDownloaded === 'function' && offlineStore.isDownloaded(key)) {
+                    await offlineStore.remove(key);
+                }
+            };
+
+            const showToast = (msg, type = 'info', duration = 3500, options = undefined) => {
+                if (typeof window !== 'undefined' && window.ui && typeof window.ui.showToast === 'function') {
+                    window.ui.showToast(msg, type, duration, options);
+                }
+            };
+
+            const getBatchSnapshot = (batch) => {
+                if (!batch) return null;
+                return {
+                    collectionId: batch.collectionId,
+                    label: batch.label,
+                    status: batch.status,
+                    total: batch.total,
+                    completed: batch.completed,
+                    skipped: batch.skipped,
+                    failed: batch.failed.slice(),
+                    failedCount: batch.failed.length,
+                    inFlight: batch.inFlightIds.size,
+                    pending: batch.queue.length,
+                    storageFull: batch.storageFull,
+                    cancelled: batch.cancelled
+                };
+            };
+
+            const startCollection = (collectionId, tracks, options = {}) => {
+                const cid = String(collectionId || 'collection');
+                if (activeBatches.has(cid)) {
+                    return activeBatches.get(cid).promise;
+                }
+
+                const label = options.label || 'Collection';
+                const uniqueTracks = [];
+                const seenIds = new Set();
+                (Array.isArray(tracks) ? tracks : []).forEach((t) => {
+                    const tid = getTrackId(t);
+                    if (!tid || seenIds.has(tid)) return;
+                    seenIds.add(tid);
+                    uniqueTracks.push({ ...t, id: tid });
+                });
+
+                if (uniqueTracks.length === 0) {
+                    showToast('No tracks to download', 'warning');
+                    return Promise.resolve({ collectionId: cid, status: 'empty', total: 0, completed: 0, failed: [] });
+                }
+
+                if (!isSupported()) {
+                    showToast('Offline downloads are not supported in this browser.', 'error');
+                    return Promise.resolve({ collectionId: cid, status: 'unsupported', total: uniqueTracks.length, completed: 0, failed: [] });
+                }
+
+                const pending = [];
+                let alreadyDownloaded = 0;
+                uniqueTracks.forEach((track) => {
+                    if (isDownloaded(track.id)) {
+                        alreadyDownloaded += 1;
+                        recordCollectionTrack(cid, track.id);
+                    } else {
+                        pending.push(track);
+                    }
+                });
+
+                if (pending.length === 0) {
+                    showToast(`"${label}" is already downloaded for offline`, 'info');
+                    emitChange(cid);
+                    return Promise.resolve({
+                        collectionId: cid,
+                        label,
+                        status: 'done',
+                        total: uniqueTracks.length,
+                        completed: uniqueTracks.length,
+                        skipped: alreadyDownloaded,
+                        failed: [],
+                        failedCount: 0
+                    });
+                }
+
+                const controller = typeof AbortController === 'function'
+                    ? new AbortController()
+                    : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
+
+                const batch = {
+                    collectionId: cid,
+                    label,
+                    status: 'downloading',
+                    total: uniqueTracks.length,
+                    completed: alreadyDownloaded,
+                    skipped: alreadyDownloaded,
+                    failed: [],
+                    queue: pending.slice(),
+                    inFlightIds: new Set(),
+                    controller,
+                    cancelled: false,
+                    storageFull: false,
+                    promise: null
+                };
+
+                pending.forEach((t) => {
+                    trackStates.set(t.id, { status: 'queued', collectionId: cid });
+                });
+
+                activeBatches.set(cid, batch);
+                emitChange(cid);
+
+                const worker = async () => {
+                    while (batch.queue.length > 0) {
+                        if (batch.cancelled || batch.storageFull || controller.signal.aborted) {
+                            break;
+                        }
+                        const track = batch.queue.shift();
+                        if (!track) break;
+
+                        if (isDownloaded(track.id)) {
+                            batch.completed += 1;
+                            batch.skipped += 1;
+                            recordCollectionTrack(cid, track.id);
+                            trackStates.delete(track.id);
+                            emitChange(cid);
+                            continue;
+                        }
+
+                        batch.inFlightIds.add(track.id);
+                        trackStates.set(track.id, { status: 'downloading', collectionId: cid });
+                        emitChange(cid);
+
+                        try {
+                            await downloadTrackViaAdapter(track, { signal: controller.signal });
+                            batch.completed += 1;
+                            recordCollectionTrack(cid, track.id);
+                            trackStates.delete(track.id);
+                        } catch (err) {
+                            trackStates.delete(track.id);
+                            if (batch.cancelled || controller.signal.aborted || isAbortError(err)) {
+                                // Cancelled cleanly — do not count as failure
+                            } else if (isStorageFullError(err)) {
+                                batch.storageFull = true;
+                                batch.queue.length = 0;
+                                controller.abort();
+                                batch.inFlightIds.forEach((id) => {
+                                    if (id !== track.id && offlineStore && offlineStore.cancel) {
+                                        try { offlineStore.cancel(id); } catch (_) {}
+                                    }
+                                });
+                            } else {
+                                batch.failed.push({
+                                    track,
+                                    error: (err && err.message) ? err.message : 'Download failed'
+                                });
+                            }
+                        } finally {
+                            batch.inFlightIds.delete(track.id);
+                            emitChange(cid);
+                        }
+                    }
+                };
+
+                const workerCount = Math.min(MAX_CONCURRENCY, pending.length);
+                batch.promise = Promise.all(Array.from({ length: workerCount }, () => worker())).then(() => {
+                    // Clean up any leftover queued track states
+                    pending.forEach((t) => {
+                        const st = trackStates.get(t.id);
+                        if (st && st.collectionId === cid) trackStates.delete(t.id);
+                    });
+
+                    if (batch.storageFull) {
+                        batch.status = 'storage_full';
+                    } else if (batch.cancelled) {
+                        batch.status = 'cancelled';
+                    } else if (batch.failed.length > 0) {
+                        batch.status = 'partial';
+                    } else {
+                        batch.status = 'done';
+                    }
+
+                    const summary = getBatchSnapshot(batch);
+                    activeBatches.delete(cid);
+                    lastBatches.set(cid, summary);
+                    emitChange(cid);
+
+                    if (!options.silent) {
+                        if (batch.storageFull) {
+                            showToast(`Offline storage is full (2 GB limit) — ${batch.completed} of ${batch.total} saved`, 'warning', 6000);
+                        } else if (batch.cancelled) {
+                            showToast(`Download cancelled — ${batch.completed} of ${batch.total} tracks saved`, 'info', 4000);
+                        } else if (batch.failed.length > 0) {
+                            showToast(
+                                `Downloaded ${batch.completed} of ${batch.total} tracks (${batch.failed.length} failed)`,
+                                batch.completed > 0 ? 'warning' : 'error',
+                                7000,
+                                {
+                                    actionLabel: 'Retry Failed',
+                                    onAction: () => retryFailed(cid)
+                                }
+                            );
+                        } else {
+                            showToast(`Downloaded "${label}" (${batch.total} tracks) for offline`, 'success', 4000);
+                        }
+                    }
+
+                    return summary;
+                });
+
+                return batch.promise;
+            };
+
+            const cancelCollection = (collectionId) => {
+                const cid = String(collectionId || '');
+                const batch = activeBatches.get(cid);
+                if (!batch) return false;
+                batch.cancelled = true;
+                // Clear pending queue immediately
+                batch.queue.forEach((t) => {
+                    const st = trackStates.get(t.id);
+                    if (st && st.collectionId === cid) trackStates.delete(t.id);
+                });
+                batch.queue.length = 0;
+                // Abort controller + cancel any active offlineStore downloads
+                try { batch.controller.abort(); } catch (_) {}
+                batch.inFlightIds.forEach((id) => {
+                    if (offlineStore && typeof offlineStore.cancel === 'function') {
+                        try { offlineStore.cancel(id); } catch (_) {}
+                    }
+                    trackStates.delete(id);
+                });
+                emitChange(cid);
+                return true;
+            };
+
+            const retryFailed = (collectionId) => {
+                const cid = String(collectionId || '');
+                const prev = lastBatches.get(cid);
+                if (!prev || !Array.isArray(prev.failed) || prev.failed.length === 0) return Promise.resolve(null);
+                const failedTracks = prev.failed.map((f) => f.track).filter(Boolean);
+                return startCollection(cid, failedTracks, { label: prev.label });
+            };
+
+            const removeCollection = async (collectionId, tracks, options = {}) => {
+                const cid = String(collectionId || '');
+                if (activeBatches.has(cid)) {
+                    cancelCollection(cid);
+                }
+                const trackIds = Array.from(new Set(
+                    (Array.isArray(tracks) ? tracks : [])
+                        .map(getTrackId)
+                        .filter((tid) => tid && isDownloaded(tid))
+                ));
+
+                if (trackIds.length === 0) {
+                    removeCollectionMembership(cid);
+                    emitChange(cid);
+                    return { removed: 0, keptShared: 0 };
+                }
+
+                const sharedIds = getSharedTrackIds(cid, trackIds);
+                const sharedSet = new Set(sharedIds);
+                const exclusiveIds = trackIds.filter((tid) => !sharedSet.has(tid));
+
+                let removeShared = false;
+                if (sharedIds.length > 0) {
+                    if (typeof options.confirmShared === 'function') {
+                        removeShared = Boolean(await options.confirmShared(sharedIds));
+                    } else if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+                        removeShared = window.confirm(
+                            `${sharedIds.length} track${sharedIds.length === 1 ? '' : 's'} also belong to another downloaded collection. Remove ${sharedIds.length === 1 ? 'it' : 'them'} from offline storage too?`
+                        );
+                    }
+                }
+
+                const toDelete = removeShared ? trackIds : exclusiveIds;
+                for (const tid of toDelete) {
+                    await removeTrackViaAdapter(tid);
+                }
+
+                removeCollectionMembership(cid);
+                lastBatches.delete(cid);
+                emitChange(cid);
+
+                if (!options.silent) {
+                    const kept = trackIds.length - toDelete.length;
+                    if (kept > 0) {
+                        showToast(`Removed ${toDelete.length} offline track${toDelete.length === 1 ? '' : 's'} (kept ${kept} shared with other collections)`, 'info', 4000);
+                    } else {
+                        showToast(`Removed ${toDelete.length} offline track${toDelete.length === 1 ? '' : 's'}`, 'info', 3000);
+                    }
+                }
+
+                return { removed: toDelete.length, keptShared: trackIds.length - toDelete.length };
+            };
+
+            const downloadSingleTrack = async (song) => {
+                const id = getTrackId(song);
+                if (!id) {
+                    showToast('This track cannot be saved offline.', 'error');
+                    return null;
+                }
+                if (isDownloaded(id)) {
+                    showToast('Already available offline');
+                    return { id, skipped: true };
+                }
+                if (!isSupported()) {
+                    showToast('Offline downloads are not supported in this browser.', 'error');
+                    return null;
+                }
+                trackStates.set(id, { status: 'downloading', collectionId: null });
+                emitChange(null);
+                showToast(`Downloading "${song.name || song.title || 'track'}"...`);
+                try {
+                    const res = await downloadTrackViaAdapter(song);
+                    trackStates.delete(id);
+                    emitChange(null);
+                    showToast(`Saved "${song.name || song.title || 'track'}" for offline`, 'success');
+                    return res;
+                } catch (err) {
+                    trackStates.delete(id);
+                    emitChange(null);
+                    const msg = err && err.message ? err.message : 'Download failed';
+                    if (!isAbortError(err)) showToast(msg, 'error');
+                    return null;
+                }
+            };
+
+            const removeSingleTrack = async (songOrId) => {
+                const id = getTrackId(songOrId);
+                if (!id) return;
+                await removeTrackViaAdapter(id);
+                emitChange(null);
+                showToast('Removed offline download');
+            };
+
+            const getCollectionStatus = (collectionId, tracks = []) => {
+                const cid = String(collectionId || '');
+                const active = activeBatches.get(cid);
+                if (active) {
+                    return getBatchSnapshot(active);
+                }
+                const ids = Array.from(new Set((Array.isArray(tracks) ? tracks : []).map(getTrackId).filter(Boolean)));
+                const downloadedCount = ids.filter((id) => isDownloaded(id)).length;
+                const total = ids.length;
+                const last = lastBatches.get(cid);
+                return {
+                    collectionId: cid,
+                    status: total > 0 && downloadedCount === total ? 'downloaded' : 'idle',
+                    total,
+                    completed: downloadedCount,
+                    failedCount: last && last.status === 'partial' ? last.failedCount : 0,
+                    inFlight: 0,
+                    pending: 0
+                };
+            };
+
+            const getTrackStatus = (songOrId) => {
+                const id = getTrackId(songOrId);
+                if (!id) return 'idle';
+                if (isDownloaded(id)) return 'downloaded';
+                const st = trackStates.get(id);
+                if (st && (st.status === 'downloading' || st.status === 'queued')) return st.status;
+                if (offlineStore && typeof offlineStore.getProgress === 'function') {
+                    const prog = offlineStore.getProgress(id);
+                    if (prog && (prog.status === 'downloading' || prog.status === 'encrypting')) return 'downloading';
+                }
+                return 'idle';
+            };
+
+            const manager = {
+                MAX_CONCURRENCY,
+                startCollection,
+                cancelCollection,
+                retryFailed,
+                removeCollection,
+                downloadSingleTrack,
+                removeSingleTrack,
+                isDownloaded,
+                isSupported,
+                getCollectionStatus,
+                getTrackStatus,
+                isActive: (collectionId) => activeBatches.has(String(collectionId || '')),
+                resolveStreamUrl,
+                onChange: (listener) => {
+                    if (typeof listener !== 'function') return () => {};
+                    listeners.add(listener);
+                    return () => listeners.delete(listener);
+                }
+            };
+
+            return manager;
+        })();
+
+        offlineStore.batch = batchDownloadManager;
+        window.batchDownloadManager = batchDownloadManager;
+

@@ -641,6 +641,61 @@
         });
     }
 
+    function isTrackAvailableOffline(song) {
+        if (!song) return false;
+        const id = song.saavn_id || song.id;
+        if (!id) return false;
+        if (window.offlineStore && typeof window.offlineStore.isDownloaded === 'function' && window.offlineStore.isDownloaded(id)) {
+            return true;
+        }
+        if (typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(id)) {
+            return true;
+        }
+        return false;
+    }
+
+    function getDailyMixCollectionId(playlistId, playlist) {
+        const key = (playlist && (playlist.title || playlist.categoryTitle)) ? String(playlist.title || playlist.categoryTitle).toLowerCase().replace(/[^a-z0-9]+/g, '-') : playlistId;
+        return `dailymix:${key}`;
+    }
+
+    function buildDailyMixDownloadControlHtml(playlistId, playlist, validSongs) {
+        const mgr = window.batchDownloadManager;
+        if (!mgr || !mgr.isSupported || !mgr.isSupported() || !validSongs || validSongs.length === 0) return '';
+        const cid = getDailyMixCollectionId(playlistId, playlist);
+        const st = mgr.getCollectionStatus(cid, validSongs);
+        if (st.status === 'downloading') {
+            return `
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-cyan-400/30 text-[11px] font-semibold text-cyan-300">
+                    <span>Downloading ${st.completed} / ${st.total}</span>
+                    <button type="button" onclick="window.aiHome.cancelMixDownload('${playlistId}')" class="ml-1 px-1.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[10px] text-white cursor-pointer">Cancel</button>
+                </div>`;
+        }
+        if (st.status === 'downloaded') {
+            return `
+                <button type="button" onclick="window.aiHome.removeMixDownloads('${playlistId}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 hover:bg-red-500/20 border border-emerald-500/30 hover:border-red-500/30 text-[11px] font-semibold text-emerald-300 hover:text-red-300 transition cursor-pointer" title="Remove offline downloads for this mix">
+                    <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span>Downloaded · Remove</span>
+                </button>`;
+        }
+        const label = st.completed > 0 ? `Download (${st.completed}/${st.total})` : 'Download Offline';
+        return `
+            <button type="button" onclick="window.aiHome.downloadMix('${playlistId}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-zinc-200 hover:text-white transition cursor-pointer" title="Download this mix for offline listening">
+                <svg width="12" height="12" class="text-cyan-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline stroke-linecap="round" stroke-linejoin="round" points="7 10 12 15 17 10"/><line stroke-linecap="round" x1="12" x2="12" y1="15" y2="3"/></svg>
+                <span>${label}</span>
+            </button>`;
+    }
+
+    function syncDailyMixDownloadControls() {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+        document.querySelectorAll('[data-daily-mix-dl-slot]').forEach((slot) => {
+            const playlistId = slot.getAttribute('data-daily-mix-dl-slot');
+            const item = aiPlaylistsStore.get(playlistId);
+            if (!item) return;
+            slot.innerHTML = buildDailyMixDownloadControlHtml(playlistId, item, item.songs || []);
+        });
+    }
+
     function renderPlaylistView(container, playlists, options = {}) {
         const {
             userId = null,
@@ -703,16 +758,34 @@
                 return cardHtml;
             }).join('');
 
+            const downloadedCount = validSongs.filter(isTrackAvailableOffline).length;
+            const totalCount = validSongs.length;
+            const offlineMixSubtitleHtml = offline
+                ? (downloadedCount > 0
+                    ? `<p class="text-xs text-emerald-300 font-medium mt-0.5">${downloadedCount} of ${totalCount} tracks ready offline</p>`
+                    : `<p class="text-xs text-amber-300/90 font-medium mt-0.5">0 of ${totalCount} tracks downloaded — download while online to listen offline</p>`)
+                : '';
+            const mixCardTrackLabel = offline
+                ? (downloadedCount > 0
+                    ? `${downloadedCount} of ${totalCount} ready offline`
+                    : `0 of ${totalCount} tracks downloaded`)
+                : `${validSongs.length} Tracks`;
+            const mixDownloadSlotHtml = offline
+                ? ''
+                : `<span data-daily-mix-dl-slot="${playlistId}">${buildDailyMixDownloadControlHtml(playlistId, playlist, validSongs)}</span>`;
+
             sectionsHtml += `
                 <div class="mb-10 animate-fade-in" data-ai-mix="true">
-                    <!-- Playlist Row Header: Title + Mix Feedback -->
+                    <!-- Playlist Row Header: Title + Offline Download + Mix Feedback -->
                     <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
                         <div class="min-w-0">
                             <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2 truncate">
                                 <span class="truncate">${utils.escapeHtml(playlist.categoryTitle || playlist.title)}</span>
                             </h3>
+                            ${offlineMixSubtitleHtml}
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
+                            ${mixDownloadSlotHtml}
                             <button data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
                                 <svg width="14" height="14" fill="${mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
                             </button>
@@ -741,8 +814,17 @@
                                     </div>
                                 </div>
                                 <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
-                                    <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
-                                    ${offline ? '' : `<div class="flex items-center gap-1.5">
+                                    <p class="text-[11px] ${offline && downloadedCount === 0 ? 'text-amber-300/80' : (offline ? 'text-emerald-300' : 'text-zinc-400')} font-medium truncate">${mixCardTrackLabel}</p>
+                                    ${offline
+                                        ? (downloadedCount > 0
+                                            ? `<div class="flex items-center gap-1.5">
+                                                <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-emerald-400 text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play downloaded tracks">
+                                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                                                    <span>Play Offline</span>
+                                                </button>
+                                            </div>`
+                                            : `<p class="text-[10px] text-zinc-400 leading-snug">Download while online to play offline</p>`)
+                                        : `<div class="flex items-center gap-1.5">
                                         <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                                             <span>Play</span>
@@ -984,15 +1066,30 @@ async function renderOfflineHome(container) {
         const cached = readDailyMixCache();
         const playlistSource = cached?.playlists || [];
 
+        let totalMixTracks = 0;
+        let totalMixDownloaded = 0;
+        playlistSource.forEach((pl) => {
+            const songs = Array.isArray(pl && pl.songs) ? pl.songs : [];
+            songs.forEach((s) => {
+                if (!s) return;
+                totalMixTracks += 1;
+                if (isTrackAvailableOffline(s)) totalMixDownloaded += 1;
+            });
+        });
+
+        const offlineMixDescription = cached
+            ? (totalMixDownloaded > 0
+                ? `${totalMixDownloaded} of ${totalMixTracks} Daily Mix tracks ready offline.`
+                : `0 of ${totalMixTracks} tracks downloaded — download mixes while online to listen offline.`)
+            : "Daily mixes appear here automatically after you open D-Tunes online.";
+
         renderPlaylistView(container, playlistSource, {
             userId: cached?.userId || null,
             todayKey: cached?.dateKey || localDateKey(),
             expiresAt: cached?.expiresAt || null,
             offline: true,
             prependHtml: buildOfflineBanner(downloads) + buildDownloadsShelf(downloads) + buildRecentlyPlayedShelf() + buildLibraryShelf() + buildCachedTrendingShelf(),
-            description: cached
-                ? "Your daily mixes, ready for offline listening."
-                : "Daily mixes appear here automatically after you open D-Tunes online.",
+            description: offlineMixDescription,
             emptyMessage: "Made For You is not saved on this device yet. Open D-Tunes with a connection once and today's mixes will be cached here automatically."
         });
 
@@ -1165,8 +1262,17 @@ async function renderOfflineHome(container) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item || !item.songs || item.songs.length === 0) return;
 
-        const firstSong = item.songs[0];
-        const remaining = item.songs.slice(1);
+        let playableSongs = item.songs;
+        if (isOfflineMode()) {
+            playableSongs = item.songs.filter(isTrackAvailableOffline);
+            if (playableSongs.length === 0) {
+                if (window.ui?.showToast) ui.showToast('Download this mix while online to listen offline', 'warning');
+                return;
+            }
+        }
+
+        const firstSong = playableSongs[0];
+        const remaining = playableSongs.slice(1);
 
         player.playDirect(firstSong);
 
@@ -1177,6 +1283,27 @@ async function renderOfflineHome(container) {
 
         if (window.ui && ui.renderQueue) ui.renderQueue();
         if (window.ui?.showToast) ui.showToast(`Playing ${item.title}`);
+    }
+
+    function downloadMix(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0 || !window.batchDownloadManager) return;
+        const cid = getDailyMixCollectionId(playlistId, item);
+        window.batchDownloadManager.startCollection(cid, item.songs, { label: item.title || item.categoryTitle || 'Daily Mix' });
+    }
+
+    function cancelMixDownload(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !window.batchDownloadManager) return;
+        const cid = getDailyMixCollectionId(playlistId, item);
+        window.batchDownloadManager.cancelCollection(cid);
+    }
+
+    function removeMixDownloads(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !window.batchDownloadManager) return;
+        const cid = getDailyMixCollectionId(playlistId, item);
+        window.batchDownloadManager.removeCollection(cid, item.songs || []);
     }
 
     function addPlaylistToQueue(playlistId) {
@@ -1293,6 +1420,9 @@ async function renderOfflineHome(container) {
         playEntirePlaylist,
         addPlaylistToQueue,
         savePlaylistToLibrary,
+        downloadMix,
+        cancelMixDownload,
+        removeMixDownloads,
         loadTrendingHits,
         loadRecentlyPlayed,
         searchTrackData,
@@ -1408,6 +1538,8 @@ async function renderOfflineHome(container) {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('offline', handleConnectivityChange);
         window.addEventListener('online', handleConnectivityChange);
+        window.addEventListener('dtunes:batch-download-changed', syncDailyMixDownloadControls);
+        window.addEventListener('dtunes:offline-changed', syncDailyMixDownloadControls);
     }
 
     // Re-render only when auth identity actually changes (ignore tab focus/token refresh)
