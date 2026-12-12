@@ -1396,8 +1396,13 @@ async function renderOfflineHome(container) {
         _lastConnectivityOffline = offline;
         if (!document.getElementById('ai-hub-container')) return;
         const refreshHome = async () => {
-            if (!offline && window.cloudLibrary?.init) {
-                try { await window.cloudLibrary.init(); } catch (_) {}
+            if (!offline && window.cloudLibrary) {
+                const reconnectFn = typeof window.cloudLibrary.syncOnReconnect === 'function'
+                    ? window.cloudLibrary.syncOnReconnect
+                    : window.cloudLibrary.init;
+                if (typeof reconnectFn === 'function') {
+                    try { await reconnectFn(); } catch (_) {}
+                }
             }
             await renderAIHome();
             loadTrendingHits();

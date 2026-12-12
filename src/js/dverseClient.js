@@ -1122,21 +1122,20 @@
     const startedAt = context.started_at || (durationMs
       ? new Date(new Date(endedAt).getTime() - durationMs).toISOString()
       : null);
-    try {
-      const { error } = await client.from('dtunes_history').upsert({
-        user_id: session.user.id,
-        track_id: track?.id || String(song.id || song),
-        played_at: endedAt,
-        duration_ms: durationMs,
-        started_at: startedAt,
-        ended_at: endedAt,
-        client: 'dtunes-web',
-        context: { source: 'dtunes-web', ...context },
-        client_event_id: context.client_event_id || newUuid()
-      }, { onConflict: 'client_event_id', ignoreDuplicates: true });
-      if (error) console.warn('[DVerse] recordPlay error:', error.message);
-    } catch (err) {
-      console.warn('[DVerse] recordPlay failed:', err);
+    const { error } = await client.from('dtunes_history').upsert({
+      user_id: session.user.id,
+      track_id: track?.id || String(song.id || song),
+      played_at: endedAt,
+      duration_ms: durationMs,
+      started_at: startedAt,
+      ended_at: endedAt,
+      client: 'dtunes-web',
+      context: { source: 'dtunes-web', ...context },
+      client_event_id: context.client_event_id || newUuid()
+    }, { onConflict: 'client_event_id', ignoreDuplicates: true });
+    if (error) {
+      console.warn('[DVerse] recordPlay error:', error.message);
+      throw error;
     }
   }
 
@@ -1178,7 +1177,10 @@
     const { error } = liked
       ? await query.upsert({ user_id: session.user.id, track_id: trackId })
       : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
-    if (error) console.warn('[DVerse] setLiked error:', error.message);
+    if (error) {
+      console.warn('[DVerse] setLiked error:', error.message);
+      throw error;
+    }
   }
 
   async function listLikes() {
@@ -1212,7 +1214,10 @@
     const { error } = inLibrary
       ? await query.upsert({ user_id: session.user.id, track_id: trackId })
       : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
-    if (error) console.warn('[DVerse] setLibrary error:', error.message);
+    if (error) {
+      console.warn('[DVerse] setLibrary error:', error.message);
+      throw error;
+    }
   }
 
   async function listLibrary() {
@@ -1263,27 +1268,26 @@
     if (!client || !song) return;
     const session = currentSession || await getSession();
     if (!session?.user?.id) return;
-    try {
-      const track = await upsertTrack(song);
-      const trackId = track?.id || String(song.id || song);
-      if (trackId) {
-        try {
-          await client
-            .from('dtunes_search_history')
-            .delete()
-            .eq('user_id', session.user.id)
-            .eq('track_id', trackId);
-        } catch (_) {}
-      }
-      const { error } = await client.from('dtunes_search_history').insert({
-        user_id: session.user.id,
-        track_id: trackId,
-        query: query || song.title || '',
-        searched_at: new Date().toISOString()
-      });
-      if (error) console.warn('[DVerse] recordSearchHistory error:', error.message);
-    } catch (err) {
-      console.warn('[DVerse] recordSearchHistory exception:', err);
+    const track = await upsertTrack(song);
+    const trackId = track?.id || String(song.id || song);
+    if (trackId) {
+      try {
+        await client
+          .from('dtunes_search_history')
+          .delete()
+          .eq('user_id', session.user.id)
+          .eq('track_id', trackId);
+      } catch (_) {}
+    }
+    const { error } = await client.from('dtunes_search_history').insert({
+      user_id: session.user.id,
+      track_id: trackId,
+      query: query || song.title || '',
+      searched_at: new Date().toISOString()
+    });
+    if (error) {
+      console.warn('[DVerse] recordSearchHistory error:', error.message);
+      throw error;
     }
   }
 
@@ -1329,14 +1333,13 @@
     if (!client) return;
     const session = currentSession || await getSession();
     if (!session?.user?.id) return;
-    try {
-      const { error } = await client
-        .from('dtunes_search_history')
-        .delete()
-        .eq('user_id', session.user.id);
-      if (error) console.warn('[DVerse] clearSearchHistory error:', error.message);
-    } catch (err) {
-      console.warn('[DVerse] clearSearchHistory exception:', err);
+    const { error } = await client
+      .from('dtunes_search_history')
+      .delete()
+      .eq('user_id', session.user.id);
+    if (error) {
+      console.warn('[DVerse] clearSearchHistory error:', error.message);
+      throw error;
     }
   }
 
@@ -1355,26 +1358,25 @@
       trackId = track?.id || String(songOrQuery.id || songOrQuery.track_id || '') || null;
     }
     const now = new Date().toISOString();
-    try {
-      if (trackId) {
-        try {
-          await client
-            .from('dtunes_search_history')
-            .delete()
-            .eq('user_id', session.user.id)
-            .eq('track_id', trackId);
-        } catch (_) {}
-      }
-      const { error } = await client.from('dtunes_search_history').insert({
-        user_id: session.user.id,
-        track_id: trackId,
-        query,
-        searched_at: now,
-        created_at: now
-      });
-      if (error) console.warn('[DVerse] recordSearch error:', error.message);
-    } catch (err) {
-      console.warn('[DVerse] recordSearch failed:', err);
+    if (trackId) {
+      try {
+        await client
+          .from('dtunes_search_history')
+          .delete()
+          .eq('user_id', session.user.id)
+          .eq('track_id', trackId);
+      } catch (_) {}
+    }
+    const { error } = await client.from('dtunes_search_history').insert({
+      user_id: session.user.id,
+      track_id: trackId,
+      query,
+      searched_at: now,
+      created_at: now
+    });
+    if (error) {
+      console.warn('[DVerse] recordSearch error:', error.message);
+      throw error;
     }
   }
 
@@ -1428,15 +1430,14 @@
     if (!client || !id) return;
     const session = currentSession || await getSession();
     if (!session?.user?.id) return;
-    try {
-      let query = client.from('dtunes_search_history').delete().eq('user_id', session.user.id);
-      query = /^\d+$/.test(String(id))
-        ? query.eq('id', id)
-        : query.eq('track_id', String(id));
-      const { error } = await query;
-      if (error) console.warn('[DVerse] deleteRecentSearch error:', error.message);
-    } catch (err) {
-      console.warn('[DVerse] deleteRecentSearch failed:', err);
+    let query = client.from('dtunes_search_history').delete().eq('user_id', session.user.id);
+    query = /^\d+$/.test(String(id))
+      ? query.eq('id', id)
+      : query.eq('track_id', String(id));
+    const { error } = await query;
+    if (error) {
+      console.warn('[DVerse] deleteRecentSearch error:', error.message);
+      throw error;
     }
   }
 

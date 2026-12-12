@@ -649,7 +649,379 @@
             remoteRefreshTimer: null,
             cloudChannel: null,
             cloudChannelUserId: null,
+            _authSubscription: null,
+            _networkListenersBound: false,
+            _flushPromise: null,
+            _reconnectSyncPromise: null,
+            MAX_OUTBOX_ENTRIES: 250,
+            MAX_OUTBOX_BYTES: 256 * 1024,
             ready: () => Boolean(window.dverse?.isConfigured && window.dverse?.dtunes),
+            isOffline: () => Boolean(
+                (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+                (typeof window !== 'undefined' && window.dtunesNetwork && window.dtunesNetwork.online === false)
+            ),
+            generateEventId: () => {
+                try {
+                    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+                        return crypto.randomUUID();
+                    }
+                    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+                        const bytes = new Uint8Array(16);
+                        crypto.getRandomValues(bytes);
+                        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+                        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+                        const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+                        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+                    }
+                } catch (_) {}
+                return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+                    const r = (Math.random() * 16) | 0;
+                    const v = c === 'x' ? r : ((r & 0x3) | 0x8);
+                    return v.toString(16);
+                });
+            },
+            outboxKey: (uid = cloudLibrary.session?.user?.id) => (uid ? `dtunesSyncOutbox:${uid}` : null),
+            compactOutboxSong: (song, includeQuery = false) => {
+                if (!song) return null;
+                if (typeof song !== 'object') {
+                    const id = String(song);
+                    return id ? { id } : null;
+                }
+                const id = String(song.id ?? song.track_id ?? song.trackId ?? '');
+                const compact = {
+                    id,
+                    name: song.name || song.title || 'Unknown Track',
+                    title: song.title || song.name || 'Unknown Track',
+                    artist: song.artist || song.artists || '',
+                    album: song.album || '',
+                    duration: song.duration || 0,
+                    duration_ms: song.duration_ms || undefined,
+                    img: song.img || song.artwork_url || FALLBACK_ART,
+                    source: song.source || 'jiosaavn',
+                    url: song.url || undefined
+                };
+                if (includeQuery && song.query) compact.query = song.query;
+                return compact;
+            },
+            readOutbox: (uid = cloudLibrary.session?.user?.id) => {
+                const key = cloudLibrary.outboxKey(uid);
+                if (!key) return [];
+                try {
+                    const raw = localStorage.getItem(key);
+                    if (!raw) return [];
+                    const parsed = JSON.parse(raw);
+                    return Array.isArray(parsed) ? parsed : [];
+                } catch (_) {
+                    return [];
+                }
+            },
+            writeOutbox: (entries, uid = cloudLibrary.session?.user?.id) => {
+                const key = cloudLibrary.outboxKey(uid);
+                if (!key) return [];
+                let list = Array.isArray(entries) ? entries.slice() : [];
+                if (list.length > cloudLibrary.MAX_OUTBOX_ENTRIES) {
+                    list = list.slice(list.length - cloudLibrary.MAX_OUTBOX_ENTRIES);
+                }
+                if (!list.length) {
+                    try { localStorage.removeItem(key); } catch (_) {}
+                    return [];
+                }
+                let serialized = JSON.stringify(list);
+                while (serialized.length > cloudLibrary.MAX_OUTBOX_BYTES && list.length > 1) {
+                    list.shift();
+                    serialized = JSON.stringify(list);
+                }
+                while (list.length > 0) {
+                    try {
+                        localStorage.setItem(key, serialized);
+                        return list;
+                    } catch (_) {
+                        if (list.length === 1) break;
+                        list.shift();
+                        serialized = JSON.stringify(list);
+                    }
+                }
+                return list;
+            },
+            clearOutbox: (uid = cloudLibrary.session?.user?.id) => {
+                const key = cloudLibrary.outboxKey(uid);
+                if (!key) return;
+                try { localStorage.removeItem(key); } catch (_) {}
+            },
+            updatePendingStatus: (fallbackMessage = null) => {
+                const count = cloudLibrary.readOutbox().length;
+                if (count > 0) {
+                    cloudLibrary.setStatus(`Offline changes queued (${count} pending). Will sync when online.`);
+                } else if (fallbackMessage) {
+                    cloudLibrary.setStatus(fallbackMessage);
+                }
+            },
+            enqueueMutation: (mutation, uid = cloudLibrary.session?.user?.id) => {
+                const key = cloudLibrary.outboxKey(uid);
+                if (!key || !mutation || !mutation.type) return [];
+                const current = cloudLibrary.readOutbox(uid);
+                const now = Date.now();
+                const entry = {
+                    id: mutation.id || `${mutation.entity || mutation.type}:${mutation.key || now}`,
+                    type: mutation.type,
+                    entity: mutation.entity || mutation.type,
+                    key: String(mutation.key || ''),
+                    payload: mutation.payload || {},
+                    ts: mutation.ts || now
+                };
+
+                let next;
+                if (entry.entity === 'play') {
+                    // Append-only for play sessions, deduplicated strictly by client_event_id
+                    const existingIdx = current.findIndex((item) => item.entity === 'play' && item.key === entry.key);
+                    if (existingIdx !== -1) {
+                        next = current.slice();
+                        next[existingIdx] = entry;
+                    } else {
+                        next = [...current, entry];
+                    }
+                } else if (entry.entity === 'search' && entry.type === 'clearRecentSearches') {
+                    next = current.filter((item) => item.entity !== 'search');
+                    next.push(entry);
+                } else if (entry.entity === 'search') {
+                    next = current.filter((item) => !(
+                        item.entity === 'search' &&
+                        item.type !== 'clearRecentSearches' &&
+                        item.key === entry.key
+                    ));
+                    next.push(entry);
+                } else {
+                    // Coalesce entity mutations (like, library, playlist) by entity + key
+                    next = current.filter((item) => !(item.entity === entry.entity && item.key === entry.key));
+                    next.push(entry);
+                }
+
+                return cloudLibrary.writeOutbox(next, uid);
+            },
+            getPendingOutboxState: (uid = cloudLibrary.session?.user?.id) => {
+                const queue = cloudLibrary.readOutbox(uid);
+                const unlikedIds = new Set();
+                const removedLibraryIds = new Set();
+                const deletedPlaylists = new Set();
+                const savedPlaylists = new Map();
+                const deletedSearchKeys = new Set();
+                const pendingSearches = [];
+                let hasSearchClear = false;
+
+                const addSearchKey = (val) => {
+                    const normalized = String(val || '').trim().toLowerCase();
+                    if (normalized) deletedSearchKeys.add(normalized);
+                };
+
+                for (const entry of queue) {
+                    if (!entry) continue;
+                    if (entry.type === 'setLiked') {
+                        const id = String(entry.key || cloudLibrary.songId(entry.payload?.song));
+                        if (!id) continue;
+                        if (entry.payload?.liked === false) unlikedIds.add(id);
+                        else unlikedIds.delete(id);
+                    } else if (entry.type === 'setLibrary') {
+                        const id = String(entry.key || cloudLibrary.songId(entry.payload?.song));
+                        if (!id) continue;
+                        if (entry.payload?.inLibrary === false) removedLibraryIds.add(id);
+                        else removedLibraryIds.delete(id);
+                    } else if (entry.type === 'deletePlaylist') {
+                        const name = String(entry.payload?.name || entry.key || '');
+                        if (!name) continue;
+                        deletedPlaylists.add(name);
+                        savedPlaylists.delete(name);
+                    } else if (entry.type === 'savePlaylist') {
+                        const name = String(entry.payload?.name || entry.key || '');
+                        if (!name) continue;
+                        deletedPlaylists.delete(name);
+                        savedPlaylists.set(name, {
+                            songs: Array.isArray(entry.payload?.songs) ? entry.payload.songs : [],
+                            style: entry.payload?.style || null
+                        });
+                    } else if (entry.type === 'clearRecentSearches') {
+                        hasSearchClear = true;
+                        deletedSearchKeys.clear();
+                        pendingSearches.length = 0;
+                    } else if (entry.type === 'deleteRecentSearch') {
+                        addSearchKey(entry.key);
+                        addSearchKey(entry.payload?.cloudId);
+                        addSearchKey(entry.payload?.trackId);
+                        addSearchKey(entry.payload?.query);
+                    } else if (entry.type === 'recordSearch') {
+                        const item = entry.payload?.item || (typeof entry.payload?.songOrQuery === 'object' ? entry.payload.songOrQuery : null);
+                        if (item) {
+                            pendingSearches.unshift(item);
+                        }
+                    }
+                }
+
+                return {
+                    unlikedIds,
+                    removedLibraryIds,
+                    deletedPlaylists,
+                    savedPlaylists,
+                    hasSearchClear,
+                    deletedSearchKeys,
+                    pendingSearches
+                };
+            },
+            reconcileSearchHistory: (remoteEntries = []) => {
+                const pending = cloudLibrary.getPendingOutboxState();
+                const mappedRemote = cloudLibrary.mapCloudSearchEntries(remoteEntries);
+                const filteredRemote = pending.hasSearchClear
+                    ? []
+                    : mappedRemote.filter((item) => {
+                        if (!item) return false;
+                        const candidates = [
+                            item.cloudId,
+                            item.id,
+                            item.trackId,
+                            item.query,
+                            item.name,
+                            item.title
+                        ].map((v) => String(v || '').trim().toLowerCase()).filter(Boolean);
+                        return !candidates.some((k) => pending.deletedSearchKeys.has(k));
+                    });
+
+                const combined = [...pending.pendingSearches, ...filteredRemote];
+                let merged;
+                if (typeof window !== 'undefined' && window.searchManager && typeof window.searchManager.dedupeSearchHistory === 'function') {
+                    merged = window.searchManager.dedupeSearchHistory(combined, 20);
+                } else {
+                    const seen = new Set();
+                    merged = combined.filter((item) => {
+                        if (!item) return false;
+                        const key = String(item.id || item.trackId || item.query || '').trim().toLowerCase();
+                        if (!key || seen.has(key)) return false;
+                        seen.add(key);
+                        return true;
+                    }).slice(0, 20);
+                }
+                cloudLibrary.persistSearchHistory(merged);
+                return merged;
+            },
+            executeOutboxMutation: async (entry) => {
+                if (!entry || !entry.type) return;
+                const payload = entry.payload || {};
+                switch (entry.type) {
+                    case 'setLiked':
+                        await window.dverse.dtunes.setLiked(payload.song, Boolean(payload.liked));
+                        break;
+                    case 'setLibrary':
+                        await window.dverse.dtunes.setLibrary(payload.song, Boolean(payload.inLibrary));
+                        break;
+                    case 'savePlaylist':
+                        await window.dverse.dtunes.savePlaylist(payload.name, payload.songs || [], payload.style || null);
+                        break;
+                    case 'deletePlaylist':
+                        await window.dverse.dtunes.deletePlaylist(payload.name);
+                        break;
+                    case 'recordPlay':
+                        await window.dverse.dtunes.recordPlay(payload.song, payload.context || { source: 'dtunes-web' });
+                        break;
+                    case 'recordSearch':
+                        if (typeof window.dverse?.recordSearch === 'function') {
+                            await window.dverse.recordSearch(payload.songOrQuery);
+                        } else if (typeof window.dverse?.dtunes?.recordSearch === 'function') {
+                            await window.dverse.dtunes.recordSearch(payload.songOrQuery);
+                        }
+                        break;
+                    case 'deleteRecentSearch': {
+                        const targetId = payload.cloudId || payload.trackId || entry.key;
+                        if (typeof window.dverse?.deleteRecentSearch === 'function') {
+                            await window.dverse.deleteRecentSearch(targetId);
+                        } else if (typeof window.dverse?.dtunes?.deleteRecentSearch === 'function') {
+                            await window.dverse.dtunes.deleteRecentSearch(targetId);
+                        }
+                        break;
+                    }
+                    case 'clearRecentSearches':
+                        if (typeof window.dverse?.clearRecentSearches === 'function') {
+                            await window.dverse.clearRecentSearches();
+                        } else if (typeof window.dverse?.dtunes?.clearRecentSearches === 'function') {
+                            await window.dverse.dtunes.clearRecentSearches();
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            },
+            flushOutbox: async () => {
+                if (cloudLibrary._flushPromise) return cloudLibrary._flushPromise;
+                const uid = cloudLibrary.session?.user?.id;
+                if (!uid || !cloudLibrary.ready() || cloudLibrary.isOffline()) {
+                    return { flushed: 0, remaining: cloudLibrary.readOutbox(uid).length };
+                }
+                const initial = cloudLibrary.readOutbox(uid);
+                if (!initial.length) {
+                    return { flushed: 0, remaining: 0 };
+                }
+
+                cloudLibrary._flushPromise = (async () => {
+                    let flushed = 0;
+                    while (true) {
+                        if (cloudLibrary.isOffline() || !cloudLibrary.session?.user?.id) {
+                            const remaining = cloudLibrary.readOutbox(uid).length;
+                            cloudLibrary.updatePendingStatus();
+                            return { flushed, remaining };
+                        }
+                        const queue = cloudLibrary.readOutbox(uid);
+                        if (!queue.length) {
+                            return { flushed, remaining: 0 };
+                        }
+                        const entry = queue[0];
+                        try {
+                            await cloudLibrary.executeOutboxMutation(entry);
+                            flushed += 1;
+                            const latestQueue = cloudLibrary.readOutbox(uid);
+                            const remainingQueue = latestQueue.filter((item) => !(item.id === entry.id && item.ts === entry.ts));
+                            cloudLibrary.writeOutbox(remainingQueue, uid);
+                        } catch (error) {
+                            console.warn(`[DVerse] Outbox flush paused at ${entry.type}:`, error);
+                            const remaining = cloudLibrary.readOutbox(uid).length;
+                            cloudLibrary.updatePendingStatus();
+                            return { flushed, remaining, error };
+                        }
+                    }
+                })();
+
+                try {
+                    return await cloudLibrary._flushPromise;
+                } finally {
+                    cloudLibrary._flushPromise = null;
+                }
+            },
+            dispatchMutation: (mutation, remoteCall, errorLabel) => {
+                if (!cloudLibrary.session?.user?.id) return;
+                const hasQueued = cloudLibrary.readOutbox().length > 0;
+                if (cloudLibrary.isOffline() || !cloudLibrary.ready() || hasQueued) {
+                    cloudLibrary.enqueueMutation(mutation);
+                    cloudLibrary.updatePendingStatus();
+                    if (!cloudLibrary.isOffline() && cloudLibrary.ready()) {
+                        cloudLibrary.flushOutbox().catch(() => {});
+                    }
+                    return;
+                }
+                Promise.resolve()
+                    .then(() => remoteCall())
+                    .catch((error) => {
+                        console.error(`[DVerse] ${errorLabel}:`, error);
+                        cloudLibrary.enqueueMutation(mutation);
+                        cloudLibrary.updatePendingStatus();
+                    });
+            },
+            bindNetworkListeners: () => {
+                if (cloudLibrary._networkListenersBound) return;
+                if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+                cloudLibrary._networkListenersBound = true;
+                const onReconnect = () => {
+                    cloudLibrary.syncOnReconnect().catch((error) => {
+                        console.warn('[DVerse] Reconnect sync failed:', error);
+                    });
+                };
+                window.addEventListener('online', onReconnect);
+                window.addEventListener('dtunes:network-restored', onReconnect);
+            },
             songId: (song) => String(typeof song === 'object' ? song?.id : song || ''),
             persistSearchHistory: (list) => {
                 state.searchHistory = list || [];
@@ -717,9 +1089,11 @@
                 if (!slices.size || !cloudLibrary.session) return;
                 cloudLibrary.applyingRemote = true;
                 try {
+                    await cloudLibrary.flushOutbox();
+                    const pending = cloudLibrary.getPendingOutboxState();
                     if (slices.has('dtunes_search_history') && typeof window.dverse?.listRecentSearches === 'function') {
                         const entries = await window.dverse.listRecentSearches(25);
-                        cloudLibrary.persistSearchHistory(cloudLibrary.mapCloudSearchEntries(entries));
+                        cloudLibrary.reconcileSearchHistory(entries);
                         if (window.ui?.getCurrentView?.() === 'search') window.searchManager?.renderSearchHistory?.();
                     }
                     if (slices.has('dtunes_playback_state')) {
@@ -732,16 +1106,20 @@
                     }
                     if (slices.has('dtunes_library')) {
                         const songs = await window.dverse.dtunes.listLibrary();
-                        if (songs && songs.length) {
-                            state.libraryIds = cloudLibrary.compactSongs([...songs, ...state.libraryIds]);
+                        const filteredRemote = (songs || []).filter((song) => !pending.removedLibraryIds.has(cloudLibrary.songId(song)));
+                        const filteredLocal = (state.libraryIds || []).filter((song) => !pending.removedLibraryIds.has(cloudLibrary.songId(song)));
+                        if (filteredRemote.length || filteredLocal.length !== (state.libraryIds || []).length) {
+                            state.libraryIds = cloudLibrary.compactSongs([...filteredRemote, ...filteredLocal]);
                             try { localStorage.setItem('libraryIds', JSON.stringify(state.libraryIds)); } catch (_) {}
                             window.ui?.renderLibraryLists?.();
                         }
                     }
                     if (slices.has('dtunes_likes')) {
                         const songs = await window.dverse.dtunes.listLikes();
-                        if (songs && songs.length) {
-                            state.likedIds = cloudLibrary.compactSongs([...songs, ...state.likedIds]);
+                        const filteredRemote = (songs || []).filter((song) => !pending.unlikedIds.has(cloudLibrary.songId(song)));
+                        const filteredLocal = (state.likedIds || []).filter((song) => !pending.unlikedIds.has(cloudLibrary.songId(song)));
+                        if (filteredRemote.length || filteredLocal.length !== (state.likedIds || []).length) {
+                            state.likedIds = cloudLibrary.compactSongs([...filteredRemote, ...filteredLocal]);
                             try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
                             window.ui?.renderLibraryLists?.();
                         }
@@ -762,7 +1140,22 @@
                         const playlists = await window.dverse.dtunes.listPlaylists();
                         const mergedPlaylists = { ...state.playlists };
                         const mergedStyles = { ...state.playlistStyles };
+                        pending.deletedPlaylists.forEach((name) => {
+                            delete mergedPlaylists[name];
+                            delete mergedStyles[name];
+                        });
                         (playlists || []).forEach((playlist) => {
+                            if (!playlist?.name || pending.deletedPlaylists.has(playlist.name)) return;
+                            if (pending.savedPlaylists.has(playlist.name)) {
+                                const pendingSave = pending.savedPlaylists.get(playlist.name);
+                                mergedPlaylists[playlist.name] = cloudLibrary.compactSongs(
+                                    mergedPlaylists[playlist.name] || pendingSave.songs || []
+                                );
+                                if (pendingSave.style && typeof pendingSave.style === 'object') {
+                                    mergedStyles[playlist.name] = { ...(mergedStyles[playlist.name] || {}), ...pendingSave.style };
+                                }
+                                return;
+                            }
                             const localSongs = mergedPlaylists[playlist.name] || [];
                             mergedPlaylists[playlist.name] = cloudLibrary.compactSongs([...(playlist.songs || []), ...localSongs]);
                             if (playlist.style && typeof playlist.style === 'object') {
@@ -1105,8 +1498,12 @@
                     'dverse_supabase_auth_token', 'sb-supabase-auth-token', 'dislikedSongs',
                     'dtunes_ai_playlists_cache_v2', 'dverse_auth_return_to', 'dverse.auth.returnTo',
                     'sb-qvvnhvowffvbbhfgwypw-auth-token', 'dverse_desktop_auth',
-                    'dtunesHistoryCursor:' + (cloudLibrary.session?.user?.id || '')
+                    'dtunesHistoryCursor:' + (cloudLibrary.session?.user?.id || ''),
+                    'dtunesSyncOutbox:' + (cloudLibrary.session?.user?.id || '')
                 ];
+                cloudLibrary.clearOutbox();
+                cloudLibrary._flushPromise = null;
+                cloudLibrary._reconnectSyncPromise = null;
                 targetKeys.forEach(k => {
                     try { localStorage.removeItem(k); } catch (_) {}
                     try { sessionStorage.removeItem(k); } catch (_) {}
@@ -1199,6 +1596,7 @@
                 if (ui.showToast) ui.showToast('Account data cleared and signed out', 'info');
             },
             init: async () => {
+                cloudLibrary.bindNetworkListeners();
                 const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
                 if (isDesktop && typeof navigator !== 'undefined' && !navigator.onLine) {
                     cloudLibrary.updateUI();
@@ -1219,16 +1617,18 @@
                     await cloudLibrary.load();
                 };
 
-                window.dverse.onAuthStateChange(async (_event, session) => {
-                    if (cloudLibrary._isSigningOut) return;
-                    cloudLibrary.session = session;
-                    cloudLibrary.updateUI();
-                    if (session) await triggerLoadOnce(_event, session);
-                    else {
-                        cloudLibrary._loadedUserId = null;
-                        cloudLibrary.disconnectRealtime();
-                    }
-                });
+                if (!cloudLibrary._authSubscription && typeof window.dverse.onAuthStateChange === 'function') {
+                    cloudLibrary._authSubscription = window.dverse.onAuthStateChange(async (_event, session) => {
+                        if (cloudLibrary._isSigningOut) return;
+                        cloudLibrary.session = session;
+                        cloudLibrary.updateUI();
+                        if (session) await triggerLoadOnce(_event, session);
+                        else {
+                            cloudLibrary._loadedUserId = null;
+                            cloudLibrary.disconnectRealtime();
+                        }
+                    });
+                }
                 try {
                     const session = await window.dverse.getSession();
                     cloudLibrary.session = session;
@@ -1239,7 +1639,38 @@
                     cloudLibrary.setStatus(error?.message || 'Could not check D\'Verse session.');
                 }
             },
-            load: async () => {
+            syncOnReconnect: async () => {
+                if (cloudLibrary._reconnectSyncPromise) return cloudLibrary._reconnectSyncPromise;
+                if (cloudLibrary.isOffline() || !cloudLibrary.ready()) {
+                    return { flushed: 0, remaining: cloudLibrary.readOutbox().length, skipped: true };
+                }
+                cloudLibrary._reconnectSyncPromise = (async () => {
+                    try {
+                        if (!cloudLibrary.session) {
+                            cloudLibrary.session = await window.dverse.getSession();
+                        }
+                        const uid = cloudLibrary.session?.user?.id;
+                        if (!uid) {
+                            return { flushed: 0, remaining: 0, skipped: true };
+                        }
+                        cloudLibrary.connectRealtime(uid);
+                        const flushResult = await cloudLibrary.flushOutbox();
+                        cloudLibrary._loadedUserId = uid;
+                        await cloudLibrary.load({ flushedCount: flushResult.flushed });
+                        return flushResult;
+                    } catch (error) {
+                        console.warn('[DVerse] syncOnReconnect warning:', error);
+                        cloudLibrary.updatePendingStatus();
+                        return { flushed: 0, remaining: cloudLibrary.readOutbox().length, error };
+                    }
+                })();
+                try {
+                    return await cloudLibrary._reconnectSyncPromise;
+                } finally {
+                    cloudLibrary._reconnectSyncPromise = null;
+                }
+            },
+            load: async (options = {}) => {
                 const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
                 if (isDesktop && typeof navigator !== 'undefined' && !navigator.onLine) {
                     cloudLibrary.setStatus('Offline mode (Windows)');
@@ -1260,8 +1691,16 @@
                 cloudLibrary.syncing = true;
                 cloudLibrary.setStatus('Syncing your D\'Tunes library...');
                 try {
+                    const flushResult = await cloudLibrary.flushOutbox();
+                    const totalFlushed = (options?.flushedCount || 0) + (flushResult?.flushed || 0);
+                    const pending = cloudLibrary.getPendingOutboxState();
                     const localSnapshot = cloudLibrary.captureLocalSnapshot();
-                    const shouldImportLocal = cloudLibrary.shouldPushLocalSnapshot(localSnapshot);
+                    const importKey = cloudLibrary.importKey();
+                    const alreadyImportedOnce = Boolean(importKey && localStorage.getItem(importKey));
+                    const hasPendingOutbox = cloudLibrary.readOutbox().length > 0;
+                    const shouldImportLocal = !hasPendingOutbox
+                        && !(alreadyImportedOnce && totalFlushed > 0)
+                        && cloudLibrary.shouldPushLocalSnapshot(localSnapshot);
                     const historySince = cloudLibrary.getHistoryCursor();
                     const [historyRes, likesRes, libraryRes, playlistsRes, playbackRes, profileRes, searchesRes] = await Promise.allSettled([
                         window.dverse.dtunes.listHistory(100, historySince),
@@ -1345,20 +1784,47 @@
                     ), historySince);
                     if (latestPlayedAt) cloudLibrary.setHistoryCursor(latestPlayedAt);
                     else if (!historySince) cloudLibrary.setHistoryCursor(new Date().toISOString());
-                    if (recentSearches.length) {
-                        cloudLibrary.persistSearchHistory(cloudLibrary.mapCloudSearchEntries(recentSearches));
+                    if (searchesRes.status === 'fulfilled' && (
+                        recentSearches.length ||
+                        pending.pendingSearches.length ||
+                        pending.hasSearchClear ||
+                        pending.deletedSearchKeys.size > 0
+                    )) {
+                        cloudLibrary.reconcileSearchHistory(recentSearches);
                         if (window.ui?.getCurrentView?.() === 'search') window.searchManager?.renderSearchHistory?.();
                     }
-                    if (likes && likes.length > 0) {
-                        state.likedIds = cloudLibrary.compactSongs([...(likes || []), ...state.likedIds]);
+                    const filteredRemoteLikes = (likes || []).filter((song) => !pending.unlikedIds.has(cloudLibrary.songId(song)));
+                    const filteredLocalLikes = (state.likedIds || []).filter((song) => !pending.unlikedIds.has(cloudLibrary.songId(song)));
+                    if (filteredRemoteLikes.length > 0 || filteredLocalLikes.length !== (state.likedIds || []).length) {
+                        state.likedIds = cloudLibrary.compactSongs([...filteredRemoteLikes, ...filteredLocalLikes]);
                     }
-                    if (library && library.length > 0) {
-                        state.libraryIds = cloudLibrary.compactSongs([...(library || []), ...state.libraryIds]);
+                    const filteredRemoteLibrary = (library || []).filter((song) => !pending.removedLibraryIds.has(cloudLibrary.songId(song)));
+                    const filteredLocalLibrary = (state.libraryIds || []).filter((song) => !pending.removedLibraryIds.has(cloudLibrary.songId(song)));
+                    if (filteredRemoteLibrary.length > 0 || filteredLocalLibrary.length !== (state.libraryIds || []).length) {
+                        state.libraryIds = cloudLibrary.compactSongs([...filteredRemoteLibrary, ...filteredLocalLibrary]);
                     }
 
                     const mergedPlaylists = { ...state.playlists };
                     const mergedStyles = { ...state.playlistStyles };
+                    pending.deletedPlaylists.forEach((name) => {
+                        delete mergedPlaylists[name];
+                        delete mergedStyles[name];
+                    });
                     (playlists || []).forEach((playlist) => {
+                        if (!playlist?.name || pending.deletedPlaylists.has(playlist.name)) return;
+                        if (pending.savedPlaylists.has(playlist.name)) {
+                            const pendingSave = pending.savedPlaylists.get(playlist.name);
+                            mergedPlaylists[playlist.name] = cloudLibrary.compactSongs(
+                                mergedPlaylists[playlist.name] || pendingSave.songs || []
+                            );
+                            if (pendingSave.style && typeof pendingSave.style === 'object') {
+                                mergedStyles[playlist.name] = {
+                                    ...(mergedStyles[playlist.name] || {}),
+                                    ...pendingSave.style
+                                };
+                            }
+                            return;
+                        }
                         const localSongs = mergedPlaylists[playlist.name] || [];
                         mergedPlaylists[playlist.name] = cloudLibrary.compactSongs([...(playlist.songs || []), ...localSongs]);
                         if (playlist.style && typeof playlist.style === 'object') {
@@ -1412,6 +1878,11 @@
                     }
                     ui.updateProfileUI();
                     cloudLibrary.updateUI();
+                    if (cloudLibrary.readOutbox().length > 0) {
+                        cloudLibrary.updatePendingStatus();
+                    } else {
+                        cloudLibrary.setStatus(shouldImportLocal ? 'Local library imported to D\'Verse Cloud.' : 'Synced with D\'Verse Cloud.');
+                    }
                 } catch (error) {
                     console.error('[DVerse] DTunes sync failed:', error);
                     cloudLibrary.setStatus(error?.message || 'Could not sync D\'Tunes library.');
@@ -1429,7 +1900,6 @@
             },
             pushLocalSnapshot: async (snapshot = cloudLibrary.captureLocalSnapshot(), remote = {}) => {
                 if (!cloudLibrary.session) return;
-                const remoteHistoryIds = new Set((remote.history || []).map(song => song?.id).filter(Boolean));
                 const likedSongs = (snapshot.likedIds || [])
                     .map((item) => cloudLibrary.resolveSnapshotSong(item, snapshot))
                     .filter(Boolean);
@@ -1443,7 +1913,6 @@
                     await window.dverse.dtunes.setLibrary(song, true);
                 }
                 for (const song of (snapshot.playHistory || []).slice().reverse().slice(-50)) {
-                    if (remoteHistoryIds.has(song?.id)) continue;
                     await window.dverse.dtunes.recordPlay(song, { source: 'local-import' });
                 }
                 for (const [name, songs] of Object.entries(snapshot.playlists || {})) {
@@ -1471,45 +1940,155 @@
             },
             setLibrary: (song, inLibrary) => {
                 if (!cloudLibrary.session || !song?.id) return;
-                window.dverse.dtunes.setLibrary(song, inLibrary).catch((error) => {
-                    console.error('[DVerse] Failed to sync library:', error);
-                    cloudLibrary.setStatus('Could not sync library songs.');
-                });
+                const compactSong = cloudLibrary.compactOutboxSong(song);
+                const key = String(song.id);
+                cloudLibrary.dispatchMutation(
+                    {
+                        id: `library:${key}`,
+                        type: 'setLibrary',
+                        entity: 'library',
+                        key,
+                        payload: { song: compactSong, inLibrary: Boolean(inLibrary) }
+                    },
+                    () => window.dverse.dtunes.setLibrary(song, inLibrary),
+                    'Failed to sync library'
+                );
             },
-            recordPlay: (song) => {
+            recordPlay: (song, context = {}) => {
                 if (!cloudLibrary.session || !song?.id) return;
-                window.dverse.dtunes.recordPlay(song, { source: 'dtunes-web' }).catch((error) => {
-                    console.error('[DVerse] Failed to record play:', error);
-                    cloudLibrary.setStatus('Could not save latest play.');
-                });
+                const eventId = context?.client_event_id || cloudLibrary.generateEventId();
+                const mergedContext = {
+                    source: 'dtunes-web',
+                    ...(context || {}),
+                    client_event_id: eventId
+                };
+                const compactSong = cloudLibrary.compactOutboxSong(song);
+                cloudLibrary.dispatchMutation(
+                    {
+                        id: `play:${eventId}`,
+                        type: 'recordPlay',
+                        entity: 'play',
+                        key: eventId,
+                        payload: { song: compactSong, context: mergedContext }
+                    },
+                    () => window.dverse.dtunes.recordPlay(song, mergedContext),
+                    'Failed to record play'
+                );
             },
             setLiked: (song, liked) => {
                 if (!cloudLibrary.session || !song?.id) return;
-                window.dverse.dtunes.setLiked(song, liked).catch((error) => {
-                    console.error('[DVerse] Failed to sync like:', error);
-                    cloudLibrary.setStatus('Could not sync liked songs.');
-                });
+                const compactSong = cloudLibrary.compactOutboxSong(song);
+                const key = String(song.id);
+                cloudLibrary.dispatchMutation(
+                    {
+                        id: `like:${key}`,
+                        type: 'setLiked',
+                        entity: 'like',
+                        key,
+                        payload: { song: compactSong, liked: Boolean(liked) }
+                    },
+                    () => window.dverse.dtunes.setLiked(song, liked),
+                    'Failed to sync like'
+                );
             },
             savePlaylist: (name) => {
                 if (!cloudLibrary.session || !name || !state.playlists[name]) return;
-                window.dverse.dtunes.savePlaylist(
-                    name,
-                    state.playlists[name],
-                    state.playlistStyles[name] || null
-                ).catch((error) => {
-                    console.error('[DVerse] Failed to sync playlist:', error);
-                    cloudLibrary.setStatus('Could not sync playlist changes.');
-                });
+                const songs = (state.playlists[name] || []).map((s) => cloudLibrary.compactOutboxSong(s)).filter(Boolean);
+                const style = state.playlistStyles[name] || null;
+                cloudLibrary.dispatchMutation(
+                    {
+                        id: `playlist:${name}`,
+                        type: 'savePlaylist',
+                        entity: 'playlist',
+                        key: String(name),
+                        payload: { name, songs, style }
+                    },
+                    () => window.dverse.dtunes.savePlaylist(name, state.playlists[name], style),
+                    'Failed to sync playlist'
+                );
             },
             deletePlaylist: (name) => {
                 if (!cloudLibrary.session || !name) return;
-                window.dverse.dtunes.deletePlaylist(name).catch((error) => {
-                    console.error('[DVerse] Failed to delete cloud playlist:', error);
-                    cloudLibrary.setStatus('Could not delete cloud playlist.');
+                cloudLibrary.dispatchMutation(
+                    {
+                        id: `playlist:${name}`,
+                        type: 'deletePlaylist',
+                        entity: 'playlist',
+                        key: String(name),
+                        payload: { name }
+                    },
+                    () => window.dverse.dtunes.deletePlaylist(name),
+                    'Failed to delete cloud playlist'
+                );
+            },
+            recordSearch: (songOrQuery, localItem = null) => {
+                if (!cloudLibrary.session || !songOrQuery) return;
+                const isObj = typeof songOrQuery === 'object';
+                const payloadSongOrQuery = isObj ? cloudLibrary.compactOutboxSong(songOrQuery, true) : String(songOrQuery);
+                const key = String(
+                    (isObj ? (songOrQuery.id || songOrQuery.track_id || songOrQuery.query || songOrQuery.name || songOrQuery.title) : songOrQuery) || ''
+                ).trim().toLowerCase();
+                if (!key) return;
+                const item = localItem ? { ...localItem } : (isObj ? {
+                    ...payloadSongOrQuery,
+                    query: songOrQuery.query || payloadSongOrQuery.name || '',
+                    searchedAt: Date.now()
+                } : {
+                    id: String(songOrQuery),
+                    name: String(songOrQuery),
+                    title: String(songOrQuery),
+                    query: String(songOrQuery),
+                    searchedAt: Date.now()
                 });
+                cloudLibrary.dispatchMutation(
+                    {
+                        id: `search:${key}`,
+                        type: 'recordSearch',
+                        entity: 'search',
+                        key,
+                        payload: { songOrQuery: payloadSongOrQuery, item }
+                    },
+                    () => window.dverse.recordSearch(songOrQuery),
+                    'Failed to sync recent search'
+                );
+            },
+            deleteRecentSearch: (target) => {
+                if (!cloudLibrary.session || !target) return;
+                const isObj = typeof target === 'object';
+                const cloudId = isObj ? (target.cloudId || target.trackId || target.id || '') : String(target);
+                const trackId = isObj ? (target.trackId || target.id || '') : String(target);
+                const query = isObj ? (target.query || '') : '';
+                const key = String(trackId || cloudId || query).trim().toLowerCase();
+                if (!key) return;
+                cloudLibrary.dispatchMutation(
+                    {
+                        id: `search:${key}`,
+                        type: 'deleteRecentSearch',
+                        entity: 'search',
+                        key,
+                        payload: { cloudId, trackId, query }
+                    },
+                    () => window.dverse.deleteRecentSearch(cloudId || trackId),
+                    'Failed to delete recent search'
+                );
+            },
+            clearRecentSearches: () => {
+                if (!cloudLibrary.session) return;
+                cloudLibrary.dispatchMutation(
+                    {
+                        id: 'search:__all__',
+                        type: 'clearRecentSearches',
+                        entity: 'search',
+                        key: '__all__',
+                        payload: {}
+                    },
+                    () => window.dverse.clearRecentSearches(),
+                    'Failed to clear recent searches'
+                );
             }
         };
         window.cloudLibrary = cloudLibrary;
+        cloudLibrary.bindNetworkListeners();
 
         const listeningSession = {
             songId: null,
@@ -1557,13 +2136,13 @@
                     const endedAt = new Date().toISOString();
                     const startedAt = new Date(Date.now() - ms).toISOString();
                     if (cloudLibrary.session) {
-                        window.dverse.dtunes.recordPlay(song, {
+                        cloudLibrary.recordPlay(song, {
                             duration_ms: ms,
                             started_at: startedAt,
                             ended_at: endedAt,
                             source: 'dtunes-web',
-                            client_event_id: listeningSession.eventId || undefined
-                        }).catch(e => console.warn('[DVerse] recordPlay failed:', e));
+                            client_event_id: listeningSession.eventId || cloudLibrary.generateEventId()
+                        });
                     }
                 }
                 listeningSession.songId = null;
