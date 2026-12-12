@@ -97,6 +97,15 @@
                 input.addEventListener('focus', () => { 
                     const q = input.value.trim();
                     if (q.length >= 2 && results.innerHTML !== '') dropWrapper.classList.add('active'); 
+                    if (typeof ui !== 'undefined' && ui.updateMobileSearchPosition) {
+                        ui.updateMobileSearchPosition();
+                        setTimeout(() => ui.updateMobileSearchPosition(), 180);
+                    }
+                });
+                input.addEventListener('blur', () => {
+                    if (typeof ui !== 'undefined' && ui.updateMobileSearchPosition) {
+                        setTimeout(() => ui.updateMobileSearchPosition(), 120);
+                    }
                 });
                 
                 // Outside click dismiss that never breaks when interacting with search result actions (e.g. like, swipe)

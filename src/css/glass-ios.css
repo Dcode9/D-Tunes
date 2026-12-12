@@ -362,18 +362,34 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell
 
 html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg,
 html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
-    background: rgba(14, 14, 18, 0.82);
-    backdrop-filter: var(--mzb-fx);
-    -webkit-backdrop-filter: var(--mzb-fx);
-    border: 1px solid var(--mzb-line);
-    border-radius: 1.5rem;
+    background: rgba(10, 10, 14, 0.94) !important;
+    backdrop-filter: var(--mzb-fx) !important;
+    -webkit-backdrop-filter: var(--mzb-fx) !important;
+    border: 1px solid var(--mzb-line) !important;
+    box-shadow: var(--mzb-hi), var(--mzb-drop) !important;
+    border-radius: 1.5rem !important;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-results-content,
 html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
-    background: rgba(14, 14, 18, 0.84);
-    border: 1px solid var(--mzb-line);
-    border-radius: 1.5rem;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 1.5rem !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+}
+
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-input:focus):not(.mobile-player-open) #player-footer,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-input:focus):not(.mobile-player-open) #player-footer,
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-dropdown.active):not(.mobile-player-open) #player-footer,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-dropdown.active):not(.mobile-player-open) #player-footer {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+    transform: translate3d(0, 120%, 0) !important;
 }
 
 /* Respect reduced transparency */
