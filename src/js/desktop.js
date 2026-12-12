@@ -434,8 +434,12 @@
       if (track && track.id && window.offlineStore && offlineStore.isDownloaded(track.id)) {
         return (async () => {
           const playUrl = await offlineStore.getPlayUrl(track.id);
+          const artUrl = typeof offlineStore.getArtworkUrl === 'function'
+            ? await offlineStore.getArtworkUrl(track.id).catch(() => null)
+            : null;
           return originalPlayDirect.call(window.player, Object.assign({}, track, {
             url: playUrl || track.url,
+            img: artUrl || track.img,
             isOffline: true
           }));
         })();
