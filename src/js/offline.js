@@ -24,12 +24,25 @@
             const listeners = new Set();
             const downloadedIds = new Set();
             const downloadedSizes = new Map();
+            const desktopIds = new Set();
+            const desktopMeta = new Map();
 
             let dbPromise = null;
             let keyPromise = null;
             let memoryOnly = false;
 
             const hasIndexedDB = () => typeof indexedDB !== 'undefined' && indexedDB && typeof indexedDB.open === 'function';
+
+            const getDesktopApi = () => {
+                if (typeof window === 'undefined' || !window || !window.electronAPI) return null;
+                const api = window.electronAPI;
+                if (api.isDesktopApp && typeof api.listOfflineTracks === 'function') return api;
+                return null;
+            };
+
+            const isDesktopBackend = () => Boolean(getDesktopApi());
+
+            const desktopPlayUrl = (id) => `dtunes-media://track/${encodeURIComponent(String(id))}`;
 
             const getCrypto = () => {
                 if (typeof crypto !== 'undefined' && crypto && crypto.subtle) return crypto;
@@ -45,6 +58,67 @@
                 if (!song) return null;
                 const raw = song.saavn_id || song.id || song.songid || null;
                 return raw === null || raw === undefined || raw === '' ? null : String(raw);
+            };
+
+            const normalizeId = (input) => {
+                if (input === null || input === undefined || input === '') return null;
+                if (typeof input === 'object') return songId(input);
+                return String(input);
+            };
+
+            const resolveArtUrl = (song) => {
+                if (!song) return '';
+                if (typeof song.img === 'string' && /^https?:\/\//i.test(song.img)) return song.img;
+                if (typeof song.image === 'string' && /^https?:\/\//i.test(song.image)) return song.image;
+                if (Array.isArray(song.image) && song.image.length > 0) {
+                    const last = song.image[song.image.length - 1];
+                    const u = (last && (last.url || last.link)) || (typeof last === 'string' ? last : '');
+                    if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+                }
+                if (Array.isArray(song.img) && song.img.length > 0) {
+                    const last = song.img[song.img.length - 1];
+                    const u = (last && (last.url || last.link)) || (typeof last === 'string' ? last : '');
+                    if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+                }
+                return (typeof song.img === 'string' ? song.img : '') || (typeof song.image === 'string' ? song.image : '');
+            };
+
+            const normalizeDesktopMeta = (entry) => {
+                if (!entry) return null;
+                const id = songId(entry);
+                if (!id) return null;
+                const savedAt = entry.savedAt
+                    ? String(entry.savedAt)
+                    : (entry.downloadedAt ? new Date(entry.downloadedAt).toISOString() : new Date(0).toISOString());
+                return {
+                    id,
+                    name: entry.name || entry.title || 'Unknown',
+                    artist: entry.artist || 'Unknown Artist',
+                    album: entry.album || '',
+                    img: entry.img || entry.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
+                    duration: Number(entry.duration) || 0,
+                    quality: entry.quality || 'high',
+                    size: Number(entry.size) || 0,
+                    mime: entry.mime || AUDIO_MIME,
+                    savedAt,
+                    downloadedAt: entry.downloadedAt || Date.parse(savedAt) || 0,
+                    url: desktopPlayUrl(id),
+                    isOffline: true,
+                    source: 'offline',
+                    backend: 'desktop'
+                };
+            };
+
+            const readDesktopList = async () => {
+                const api = getDesktopApi();
+                if (!api) return [];
+                try {
+                    const rawList = await api.listOfflineTracks();
+                    if (!Array.isArray(rawList)) return [];
+                    return rawList.map(normalizeDesktopMeta).filter(Boolean);
+                } catch (_) {
+                    return [];
+                }
             };
 
             const metaKey = (id) => `${META_PREFIX}${id}`;
@@ -302,7 +376,12 @@
                 return merged.buffer;
             };
 
-            const getMeta = async (id) => (await readMeta(metaKey(id))) || null;
+            const getMeta = async (id) => {
+                const key = normalizeId(id);
+                if (!key) return null;
+                if (desktopMeta.has(key)) return desktopMeta.get(key);
+                return (await readMeta(metaKey(key))) || null;
+            };
 
             const download = (song) => {
                 const id = songId(song);
@@ -310,7 +389,13 @@
                 if (downloadedIds.has(id)) return Promise.resolve(getMeta(id));
                 if (inFlight.has(id)) return inFlight.get(id).promise;
 
-                const sourceUrl = song.url || song.streamUrl || (Array.isArray(song.downloadUrl) ? song.downloadUrl[song.downloadUrl.length - 1]?.url : null);
+                const lastDownloadEntry = Array.isArray(song.downloadUrl) && song.downloadUrl.length
+                    ? song.downloadUrl[song.downloadUrl.length - 1]
+                    : null;
+                const sourceUrl = song.url
+                    || song.streamUrl
+                    || (lastDownloadEntry && (lastDownloadEntry.url || lastDownloadEntry.link))
+                    || null;
                 if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
                     return Promise.reject(new Error('This track has no downloadable audio source.'));
                 }
@@ -327,6 +412,83 @@
 
                 setProgress(id, { received: 0, total: 0, status: 'downloading' });
                 notify();
+
+                const desktopApi = getDesktopApi();
+                if (desktopApi && typeof desktopApi.downloadTrack === 'function') {
+                    const promise = (async () => {
+                        try {
+                            const res = await desktopApi.downloadTrack({
+                                id,
+                                name: song.name || song.title || 'Unknown',
+                                artist: song.artist || song.primary_artists || '',
+                                album: song.album || '',
+                                img: resolveArtUrl(song),
+                                duration: Number(song.duration) || 0,
+                                url: sourceUrl
+                            });
+                            if (controller.signal.aborted) {
+                                if (typeof desktopApi.deleteOfflineTrack === 'function') {
+                                    try { await desktopApi.deleteOfflineTrack(id); } catch (_) {}
+                                }
+                                throw abortError();
+                            }
+                            if (!res || !res.success) {
+                                throw new Error((res && res.error) || 'Download failed.');
+                            }
+                            const nativeList = await readDesktopList();
+                            let canonical = null;
+                            if (nativeList.length > 0) {
+                                desktopIds.clear();
+                                desktopMeta.clear();
+                                nativeList.forEach((entry) => {
+                                    desktopIds.add(entry.id);
+                                    desktopMeta.set(entry.id, entry);
+                                });
+                                canonical = desktopMeta.get(id) || null;
+                            }
+                            if (!canonical) {
+                                canonical = normalizeDesktopMeta({
+                                    id,
+                                    name: res.name || song.name || song.title || 'Unknown',
+                                    artist: song.artist || song.primary_artists || 'Unknown Artist',
+                                    album: song.album || '',
+                                    img: resolveArtUrl(song),
+                                    duration: Number(song.duration) || 0,
+                                    size: Number(res.size) || 0,
+                                    savedAt: new Date().toISOString()
+                                });
+                                desktopIds.add(id);
+                                desktopMeta.set(id, canonical);
+                            }
+                            downloadedIds.add(id);
+                            downloadedSizes.set(id, Number(canonical.size) || 0);
+                            setProgress(id, { received: canonical.size, total: canonical.size, status: 'done' });
+                            notify();
+                            return canonical;
+                        } catch (err) {
+                            setProgress(id, {
+                                received: 0,
+                                total: 0,
+                                status: controller.signal.aborted ? 'cancelled' : 'error',
+                                error: err && err.message ? err.message : 'Download failed'
+                            });
+                            notify();
+                            throw err;
+                        } finally {
+                            inFlight.delete(id);
+                            setTimeout(() => {
+                                const last = progress.get(id);
+                                if (last && last.status !== 'downloading' && last.status !== 'encrypting') {
+                                    progress.delete(id);
+                                    notify();
+                                }
+                            }, 3000);
+                        }
+                    })();
+
+                    inFlight.set(id, { controller, promise });
+                    return promise;
+                }
 
                 const promise = (async () => {
                     try {
@@ -372,10 +534,19 @@
             };
 
             const remove = async (id) => {
-                const key = songId({ id });
+                const key = normalizeId(id);
                 if (!key) return;
                 if (inFlight.has(key)) {
                     try { inFlight.get(key).controller.abort(); } catch (_) {}
+                }
+                const desktopApi = getDesktopApi();
+                if (desktopApi && typeof desktopApi.deleteOfflineTrack === 'function') {
+                    const res = await desktopApi.deleteOfflineTrack(key);
+                    if (res && res.success === false) {
+                        throw new Error(res.error || 'Could not remove offline download.');
+                    }
+                    desktopIds.delete(key);
+                    desktopMeta.delete(key);
                 }
                 await deleteTrackRecord(key);
                 await deleteMeta(metaKey(key));
@@ -387,8 +558,9 @@
             };
 
             const getPlayUrl = async (id) => {
-                const key = songId({ id });
+                const key = normalizeId(id);
                 if (!key) return null;
+                if (desktopIds.has(key)) return desktopPlayUrl(key);
                 if (blobUrls.has(key)) return blobUrls.get(key);
                 const record = await readTrack(key);
                 if (!record || !record.bytes || !record.iv) return null;
@@ -403,13 +575,27 @@
             const offlineStore = {
                 init: async () => {
                     await openDb();
-                    const metas = await readAllMeta().catch(() => []);
+                    const [idbMetas, nativeList] = await Promise.all([
+                        readAllMeta().catch(() => []),
+                        readDesktopList()
+                    ]);
+                    desktopIds.clear();
+                    desktopMeta.clear();
                     downloadedIds.clear();
                     downloadedSizes.clear();
-                    metas.forEach((meta) => {
+                    idbMetas.forEach((meta) => {
+                        const id = songId(meta);
+                        if (id) {
+                            downloadedIds.add(id);
+                            downloadedSizes.set(id, Number(meta.size) || 0);
+                        }
+                    });
+                    nativeList.forEach((meta) => {
                         if (meta && meta.id) {
-                            downloadedIds.add(String(meta.id));
-                            downloadedSizes.set(String(meta.id), Number(meta.size) || 0);
+                            desktopIds.add(meta.id);
+                            desktopMeta.set(meta.id, meta);
+                            downloadedIds.add(meta.id);
+                            downloadedSizes.set(meta.id, Number(meta.size) || 0);
                         }
                     });
                     notify();
@@ -418,38 +604,52 @@
                 download,
                 remove,
                 cancel: (id) => {
-                    const key = songId({ id });
+                    const key = normalizeId(id);
                     if (!key || !inFlight.has(key)) return false;
                     try { inFlight.get(key).controller.abort(); } catch (_) {}
                     return true;
                 },
                 getPlayUrl,
                 getPlayUrlSync: (id) => {
-                    const key = songId({ id });
-                    return key && blobUrls.has(key) ? blobUrls.get(key) : null;
+                    const key = normalizeId(id);
+                    if (!key) return null;
+                    if (desktopIds.has(key)) return desktopPlayUrl(key);
+                    return blobUrls.has(key) ? blobUrls.get(key) : null;
                 },
                 resolvePlayUrl: async (track, fallbackUrl = null) => {
-                    const key = songId(track);
+                    const key = normalizeId(track);
                     if (key && downloadedIds.has(key)) {
+                        if (desktopIds.has(key)) return desktopPlayUrl(key);
                         const url = await getPlayUrl(key).catch(() => null);
                         if (url) return url;
                     }
                     return fallbackUrl || (track && track.url) || null;
                 },
                 isDownloaded: (id) => {
-                    const key = songId({ id });
+                    const key = normalizeId(id);
                     return Boolean(key) && downloadedIds.has(key);
                 },
                 getMeta,
-                list: async () => (await readAllMeta().catch(() => []))
-                    .filter(Boolean)
-                    .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || ''))),
+                list: async () => {
+                    const idbMetas = await readAllMeta().catch(() => []);
+                    const merged = new Map();
+                    idbMetas.forEach((meta) => {
+                        const id = songId(meta);
+                        if (id) merged.set(id, meta);
+                    });
+                    desktopMeta.forEach((meta, id) => {
+                        merged.set(id, meta);
+                    });
+                    return Array.from(merged.values())
+                        .filter(Boolean)
+                        .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
+                },
                 usage: () => ({
                     count: downloadedIds.size,
                     bytes: Array.from(downloadedSizes.values()).reduce((total, size) => total + (Number(size) || 0), 0)
                 }),
                 getProgress: (id) => {
-                    const key = songId({ id });
+                    const key = normalizeId(id);
                     return key ? progress.get(key) || null : null;
                 },
                 formatProgress: (state) => {
@@ -473,6 +673,14 @@
                 clear: async () => {
                     inFlight.forEach((entry) => { try { entry.controller.abort(); } catch (_) {} });
                     inFlight.clear();
+                    const desktopApi = getDesktopApi();
+                    if (desktopApi && typeof desktopApi.deleteOfflineTrack === 'function') {
+                        for (const id of Array.from(desktopIds)) {
+                            try { await desktopApi.deleteOfflineTrack(id); } catch (_) {}
+                        }
+                    }
+                    desktopIds.clear();
+                    desktopMeta.clear();
                     await clearRecords();
                     downloadedIds.clear();
                     downloadedSizes.clear();
@@ -485,8 +693,12 @@
                     listeners.add(listener);
                     return () => listeners.delete(listener);
                 },
-                supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
-                isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
+                supported: () => Boolean(
+                    (isDesktopBackend() && typeof getDesktopApi().downloadTrack === 'function')
+                    || (getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function')
+                ),
+                isDesktopBackend,
+                isMemoryOnly: () => !isDesktopBackend() && (memoryOnly || !hasIndexedDB()),
                 releaseUrl,
                 _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
             };

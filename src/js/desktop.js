@@ -13,11 +13,19 @@
     window.isWindowsApp = () => true;
   }
 
-  const offlineIds = new Set();
   const offlineMeta = new Map();
   let systemVolumeEnabled = false;
 
   function audioEl() { return document.getElementById('audio-el'); }
+
+  function normalizeTrackId(songOrId) {
+    if (songOrId === null || songOrId === undefined || songOrId === '') return '';
+    if (typeof songOrId === 'object') {
+      const raw = songOrId.saavn_id || songOrId.id || songOrId.songid || '';
+      return raw === null || raw === undefined || raw === '' ? '' : String(raw);
+    }
+    return String(songOrId);
+  }
 
   // ----- Service worker: offline app shell (web + desktop) -----
   function registerServiceWorker() {
@@ -33,17 +41,35 @@
     return 'dtunes-media://track/' + encodeURIComponent(String(id));
   }
 
-  async function refreshOfflineList() {
-    if (!isDesktop || !api.listOfflineTracks) return;
+  async function syncCachedOfflineList() {
+    if (!isDesktop) return [];
+    let list = [];
     try {
-      const list = (await api.listOfflineTracks()) || [];
-      offlineIds.clear();
+      if (window.offlineStore && typeof window.offlineStore.list === 'function') {
+        list = (await window.offlineStore.list()) || [];
+      } else if (api && api.listOfflineTracks) {
+        list = (await api.listOfflineTracks()) || [];
+      }
       offlineMeta.clear();
       list.forEach((entry) => {
-        offlineIds.add(String(entry.id));
-        offlineMeta.set(String(entry.id), entry);
+        const key = normalizeTrackId(entry);
+        if (key) offlineMeta.set(key, entry);
       });
-      window.dispatchEvent(new CustomEvent('dtunes:offline-changed', { detail: { list, ids: offlineIds } }));
+    } catch (err) {
+      /* ignore */
+    }
+    return list;
+  }
+
+  async function refreshOfflineList() {
+    if (!isDesktop) return;
+    try {
+      if (window.offlineStore && typeof window.offlineStore.init === 'function') {
+        await window.offlineStore.init();
+      }
+      const list = await syncCachedOfflineList();
+      const ids = new Set(list.map((entry) => normalizeTrackId(entry)).filter(Boolean));
+      window.dispatchEvent(new CustomEvent('dtunes:offline-changed', { detail: { list, ids } }));
     } catch (err) {
       /* ignore */
     }
@@ -66,9 +92,10 @@
         }
       } catch (err) { /* ignore */ }
     }
-    if (window.jiosaavnAPI && window.jiosaavnAPI.getSong) {
+    const id = normalizeTrackId(song);
+    if (id && window.jiosaavnAPI && window.jiosaavnAPI.getSong) {
       try {
-        const fresh = await window.jiosaavnAPI.getSong(String(song.id));
+        const fresh = await window.jiosaavnAPI.getSong(id);
         if (fresh && fresh.url) return fresh.url;
       } catch (err) { /* ignore */ }
     }
@@ -94,9 +121,9 @@
 
   window.dtunesDownloadTrack = async function (song) {
     if (!isDesktop) return;
-    if (!song || !song.id) return;
-    const id = String(song.id);
-    if (offlineIds.has(id) || (window.offlineStore && offlineStore.isDownloaded(id))) {
+    const id = normalizeTrackId(song);
+    if (!song || !id) return;
+    if (window.dtunesIsOfflineTrack(id)) {
       if (window.ui && ui.showToast) ui.showToast("Already available offline");
       return;
     }
@@ -107,6 +134,17 @@
     }
     if (window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
     try {
+      if (window.offlineStore && typeof window.offlineStore.download === 'function') {
+        const meta = await window.offlineStore.download({
+          ...song,
+          id,
+          img: resolveArtUrl(song) || song.img,
+          url: streamUrl
+        });
+        await syncCachedOfflineList();
+        if (window.ui && ui.showToast) ui.showToast(`Saved "${(meta && meta.name) || song.name || song.title || "track"}" for offline`);
+        return;
+      }
       if (api && api.downloadTrack) {
         const res = await api.downloadTrack({
           id,
@@ -123,27 +161,43 @@
           return;
         }
       }
-      if (window.offlineStore) {
-        await offlineStore.download({ ...song, url: streamUrl });
-        await refreshOfflineList();
-        if (window.ui && ui.showToast) ui.showToast(`Saved "${song.name || song.title || "track"}" for offline`);
-      }
     } catch (err) {
       if (window.ui && ui.showToast) ui.showToast("Download failed", "error");
     }
   };
 
   window.dtunesDeleteOffline = async function (id) {
-    if (!isDesktop || !api.deleteOfflineTrack) return;
-    const res = await api.deleteOfflineTrack(String(id));
-    if (res && res.success) {
-      await refreshOfflineList();
-      if (window.ui && ui.showToast) ui.showToast('Removed offline download');
+    if (!isDesktop) return;
+    const key = normalizeTrackId(id);
+    if (!key) return;
+    try {
+      if (window.offlineStore && typeof window.offlineStore.remove === 'function') {
+        await window.offlineStore.remove(key);
+        await syncCachedOfflineList();
+        if (window.ui && ui.showToast) ui.showToast('Removed offline download');
+        return;
+      }
+      if (api && api.deleteOfflineTrack) {
+        const res = await api.deleteOfflineTrack(key);
+        if (res && res.success) {
+          await refreshOfflineList();
+          if (window.ui && ui.showToast) ui.showToast('Removed offline download');
+        }
+      }
+    } catch (err) {
+      if (window.ui && ui.showToast) ui.showToast('Could not remove offline download', 'error');
     }
   };
 
   window.isWindowsApp = () => isDesktop;
-  window.dtunesIsOfflineTrack = (id) => offlineIds.has(String(id));
+  window.dtunesIsOfflineTrack = (id) => {
+    const key = normalizeTrackId(id);
+    if (!key) return false;
+    if (window.offlineStore && typeof window.offlineStore.isDownloaded === 'function') {
+      return window.offlineStore.isDownloaded(key);
+    }
+    return offlineMeta.has(key);
+  };
   window.dtunesOfflineUrl = offlineUrl;
   window.dtunesRefreshOfflineList = refreshOfflineList;
   window.dtunesOfflineList = () => Array.from(offlineMeta.values());
@@ -414,35 +468,8 @@
     }
   };
 
-  // ----- Offline-first playback routing -----
+  // ----- Offline-first playback protocol registration -----
   function patchPlayback() {
-    if (!window.player || window.player.__dtunesOfflinePatched) return;
-    window.player.__dtunesOfflinePatched = true;
-
-    const originalPlayDirect = window.player.playDirect;
-    window.player.playDirect = function (track) {
-      if (track && track.id && offlineIds.has(String(track.id))) {
-        const meta = offlineMeta.get(String(track.id));
-        const art = (meta && meta.img) || track.img || "DTunes.svg";
-        const trackUrl = offlineUrl(track.id);
-        return originalPlayDirect.call(window.player, Object.assign({}, track, {
-          url: trackUrl,
-          img: art,
-          isOffline: true
-        }));
-      }
-      if (track && track.id && window.offlineStore && offlineStore.isDownloaded(track.id)) {
-        return (async () => {
-          const playUrl = await offlineStore.getPlayUrl(track.id);
-          return originalPlayDirect.call(window.player, Object.assign({}, track, {
-            url: playUrl || track.url,
-            isOffline: true
-          }));
-        })();
-      }
-      return originalPlayDirect.call(window.player, track);
-    };
-
     const japi = window.jiosaavnAPI;
     if (japi && typeof japi.isStreamingUrl === 'function' && !japi.__dtunesOfflinePatched) {
       japi.__dtunesOfflinePatched = true;
@@ -671,8 +698,22 @@
       }).catch(() => {});
     }
 
-    refreshOfflineList().then(() => {
-      renderDownloadedSongsSection();
+    if (window.offlineStore && typeof window.offlineStore.onChange === 'function') {
+      window.offlineStore.onChange(() => {
+        syncCachedOfflineList().then(() => {
+          renderDownloadedSongsSection();
+        }).catch(() => {});
+      });
+    }
+
+    syncCachedOfflineList().then((list) => {
+      if (list.length > 0) {
+        renderDownloadedSongsSection();
+      } else {
+        refreshOfflineList().then(() => {
+          renderDownloadedSongsSection();
+        });
+      }
     });
     initMediaState();
     initSystemVolume();

@@ -81,15 +81,16 @@
 
         const primeNextTrack = async () => {
             const nextTrack = getUpcomingTrack();
-            if (!nextTrack?.id || state.nextTrackPreloadId === nextTrack.id) return;
-            state.nextTrackPreloadId = nextTrack.id;
+            const nextTrackId = nextTrack ? (nextTrack.saavn_id || nextTrack.id) : null;
+            if (!nextTrackId || state.nextTrackPreloadId === nextTrackId) return;
+            state.nextTrackPreloadId = nextTrackId;
             try {
-                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextTrack.id))
-                    ? await offlineStore.getPlayUrl(nextTrack.id).catch(() => null)
+                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextTrackId))
+                    ? await offlineStore.getPlayUrl(nextTrackId).catch(() => null)
                     : null;
-                const freshDetails = nextTrack.url || offlineUrl ? null : await jiosaavnAPI.getSong(nextTrack.id);
+                const freshDetails = nextTrack.url || offlineUrl ? null : await jiosaavnAPI.getSong(nextTrackId);
                 const playUrl = offlineUrl || freshDetails?.url || nextTrack.url;
-                if (!playUrl || state.nextTrackPreloadId !== nextTrack.id) return;
+                if (!playUrl || state.nextTrackPreloadId !== nextTrackId) return;
                 if (freshDetails) Object.assign(nextTrack, freshDetails, { url: playUrl });
                 if (preloadAudio) {
                     preloadAudio.src = playUrl;
@@ -138,7 +139,7 @@
         const requestPlay = async () => {
             if (!state.loaded && !state.currentTrack) return;
             state.userPaused = false;
-            if (state.currentTrack && (!audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:')))) {
+            if (state.currentTrack && (!audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:') || String(audio.src).startsWith('dtunes-media://')))) {
                 await player.playDirect(state.currentTrack);
                 return;
             }
@@ -176,7 +177,8 @@
             const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                 ? window.__dtunesIsOffline()
                 : (typeof navigator !== 'undefined' && !navigator.onLine);
-            const isDownloadedNow = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+            const currentTrackId = state.currentTrack.saavn_id || state.currentTrack.id;
+            const isDownloadedNow = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(currentTrackId);
 
             if (isOfflineNow && !isDownloadedNow) {
                 // If offline and current track is an online stream, stop retries and pause gracefully
@@ -207,8 +209,8 @@
 
             try {
                 // Attempt 0: an offline copy is always preferred over the network
-                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(state.currentTrack.id)) {
-                    const offlineUrl = await offlineStore.getPlayUrl(state.currentTrack.id).catch(() => null);
+                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(currentTrackId)) {
+                    const offlineUrl = await offlineStore.getPlayUrl(currentTrackId).catch(() => null);
                     if (offlineUrl) {
                         audio.crossOrigin = 'anonymous';
                         audio.src = offlineUrl;
@@ -525,6 +527,12 @@
                     if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId)) {
                         const offlineUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
                         if (offlineUrl) {
+                            const offlineMeta = offlineStore.getMeta ? await offlineStore.getMeta(offlineId).catch(() => null) : null;
+                            if (offlineMeta && offlineMeta.img && String(offlineMeta.img).startsWith('dtunes-media://')) {
+                                state.currentTrack = { ...state.currentTrack, img: offlineMeta.img, isOffline: true };
+                            } else {
+                                state.currentTrack = { ...state.currentTrack, isOffline: true };
+                            }
                             await setupAndStartPlayback(offlineUrl);
                             return;
                         }
@@ -1127,7 +1135,8 @@
                         const isOffline = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                             ? window.__dtunesIsOffline()
                             : (typeof navigator !== 'undefined' && !navigator.onLine);
-                        const isDownloaded = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+                        const currentTrackId = state.currentTrack.saavn_id || state.currentTrack.id;
+                        const isDownloaded = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(currentTrackId);
                         if (isOffline && !isDownloaded) {
                             const pausedTime = Math.max(0, audio.currentTime || 0);
                             audio.pause();

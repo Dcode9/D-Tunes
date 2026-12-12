@@ -1643,7 +1643,7 @@
                 const label = document.getElementById('cm-download-label');
                 const progressEl = document.getElementById('cm-download-progress');
                 if (!label) return;
-                const id = song ? (song.id || song.saavn_id) : null;
+                const id = song ? (song.saavn_id || song.id) : null;
                 if (!id) {
                     label.textContent = 'Download for offline';
                     if (progressEl) progressEl.textContent = '';
@@ -1665,7 +1665,7 @@
             },
             toggleOfflineDownload: (song) => {
                 if (!song) return;
-                const id = song.id || song.saavn_id;
+                const id = song.saavn_id || song.id;
                 if (!id) {
                     ui.showToast('This track cannot be saved offline.', 'error');
                     return;
@@ -1932,7 +1932,7 @@
             },
             createSongPillInner: (song) => {
                 const isCurrent = state.currentTrack && state.currentTrack.id === song.id;
-                const isOffline = typeof offlineStore !== 'undefined' && offlineStore.isDownloaded && offlineStore.isDownloaded(song.id);
+                const isOffline = typeof offlineStore !== 'undefined' && offlineStore.isDownloaded && offlineStore.isDownloaded(song.saavn_id || song.id);
                 const offlineBadge = isOffline ? '<svg class="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" title="Available offline" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' : '';
                 const eqMarkup = isCurrent ? `
                     <div class="playing-eq-icon ${state.playing ? '' : 'paused'} flex-shrink-0" title="Playing">
@@ -3864,6 +3864,21 @@ const mPlayBtn = document.getElementById('m-icon-play');
             };
             window.addEventListener('online', refreshOfflineStates);
             window.addEventListener('offline', refreshOfflineStates);
+        }
+
+        // Re-render downloads and offline states automatically when offlineStore hydrates or mutates.
+        if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.onChange === 'function') {
+            offlineStore.onChange(() => {
+                try { ui.updateLibraryStats(); } catch (_) {}
+                try { ui.renderDownloads(); } catch (_) {}
+                const isOffline = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                    ? window.__dtunesIsOffline()
+                    : (typeof navigator !== 'undefined' && navigator.onLine === false);
+                if (isOffline) {
+                    try { ui.renderLibraryLists(); } catch (_) {}
+                    try { if (typeof ui.renderQueue === 'function') ui.renderQueue(); } catch (_) {}
+                }
+            });
         }
 
         if (typeof module !== 'undefined' && module.exports) {
