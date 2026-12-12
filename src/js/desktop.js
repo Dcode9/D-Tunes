@@ -49,28 +49,46 @@
     }
   }
 
-  async function resolveStreamUrl(song) {
+  const inFlightDesktopDownloads = new Map();
+
+  async function resolveStreamUrl(song, options = {}) {
     if (!song) return null;
-    if (typeof song.url === 'string' && /^https?:/.test(song.url)) return song.url;
+    const quality = options.quality || (typeof state !== 'undefined' && state && state.quality) || 'high';
+    const signal = options.signal || null;
+    if (window.jiosaavnAPI && typeof window.jiosaavnAPI.resolveStreamUrl === 'function') {
+      return window.jiosaavnAPI.resolveStreamUrl(song, { quality, signal });
+    }
+    if (signal && signal.aborted) {
+      throw (typeof DOMException === 'function'
+        ? new DOMException('Download cancelled', 'AbortError')
+        : Object.assign(new Error('Download cancelled'), { name: 'AbortError' }));
+    }
     if (Array.isArray(song.downloadUrl) && song.downloadUrl.length) {
-      const last = song.downloadUrl[song.downloadUrl.length - 1];
-      const candidate = (last && (last.url || last.link)) || last;
-      if (typeof candidate === 'string' && /^https?:/.test(candidate)) return candidate;
+      const idx = quality === 'low' ? 0 : (quality === 'medium' ? Math.floor(song.downloadUrl.length / 2) : song.downloadUrl.length - 1);
+      const chosen = song.downloadUrl[idx];
+      const candidate = (chosen && (chosen.url || chosen.link)) || chosen;
+      if (typeof candidate === 'string' && /^https?:/.test(candidate)) {
+        return { url: candidate, quality, song };
+      }
     }
     if (song.download_url) {
       try {
         const parsed = typeof song.download_url === 'string' ? JSON.parse(song.download_url) : song.download_url;
         if (Array.isArray(parsed) && parsed.length) {
-          const candidate = parsed[parsed.length - 1]?.url || parsed[parsed.length - 1]?.link;
-          if (candidate) return candidate;
+          const idx = quality === 'low' ? 0 : (quality === 'medium' ? Math.floor(parsed.length / 2) : parsed.length - 1);
+          const candidate = parsed[idx]?.url || parsed[idx]?.link;
+          if (candidate && /^https?:/.test(candidate)) return { url: candidate, quality, song };
         }
       } catch (err) { /* ignore */ }
     }
     if (window.jiosaavnAPI && window.jiosaavnAPI.getSong) {
       try {
-        const fresh = await window.jiosaavnAPI.getSong(String(song.id));
-        if (fresh && fresh.url) return fresh.url;
+        const fresh = await window.jiosaavnAPI.getSong(String(song.id), { quality });
+        if (fresh && fresh.url) return { url: fresh.url, quality: fresh.quality || quality, song: fresh };
       } catch (err) { /* ignore */ }
+    }
+    if (typeof song.url === 'string' && /^https?:/.test(song.url)) {
+      return { url: song.url, quality: song.quality || quality, song };
     }
     return null;
   }
@@ -92,7 +110,21 @@
     return (typeof song.img === 'string' ? song.img : '') || (typeof song.image === 'string' ? song.image : '');
   }
 
-  window.dtunesDownloadTrack = async function (song) {
+  window.dtunesCancelDownload = function (id) {
+    const key = String(id || '');
+    if (!key) return false;
+    const entry = inFlightDesktopDownloads.get(key);
+    if (entry && entry.controller) {
+      try { entry.controller.abort(); } catch (_) {}
+      return true;
+    }
+    if (window.offlineStore && typeof offlineStore.cancel === 'function') {
+      return offlineStore.cancel(key);
+    }
+    return false;
+  };
+
+  window.dtunesDownloadTrack = async function (song, options = {}) {
     if (!isDesktop) return;
     if (!song || !song.id) return;
     const id = String(song.id);
@@ -100,37 +132,85 @@
       if (window.ui && ui.showToast) ui.showToast("Already available offline");
       return;
     }
-    const streamUrl = await resolveStreamUrl(song);
-    if (!streamUrl) {
-      if (window.ui && ui.showToast) ui.showToast("Could not resolve audio for download", "error");
-      return;
+    if (inFlightDesktopDownloads.has(id)) {
+      return inFlightDesktopDownloads.get(id).promise;
     }
-    if (window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
-    try {
-      if (api && api.downloadTrack) {
-        const res = await api.downloadTrack({
-          id,
-          name: song.name || song.title,
-          artist: song.artist || song.primary_artists || "",
-          album: song.album || "",
-          img: resolveArtUrl(song),
-          duration: song.duration,
-          url: streamUrl
-        });
-        if (res && res.success) {
-          await refreshOfflineList();
-          if (window.ui && ui.showToast) ui.showToast(`Saved "${res.name || song.name || "track"}" for offline`);
-          return;
+
+    const controller = typeof AbortController === 'function'
+      ? new AbortController()
+      : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
+
+    if (options && options.signal) {
+      if (options.signal.aborted) {
+        controller.abort();
+        return;
+      }
+      if (typeof options.signal.addEventListener === 'function') {
+        options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+      }
+    }
+
+    const task = (async () => {
+      let resolved;
+      try {
+        resolved = await resolveStreamUrl(song, { signal: controller.signal });
+      } catch (err) {
+        if (controller.signal.aborted || (err && err.name === 'AbortError')) return;
+        const msg = (err && err.message) ? err.message : "Could not resolve audio for download";
+        if (window.ui && ui.showToast) ui.showToast(msg, "error");
+        return;
+      }
+
+      if (controller.signal.aborted) return;
+
+      const streamUrl = resolved && resolved.url ? resolved.url : null;
+      const resolvedQuality = (resolved && resolved.quality) || (typeof state !== 'undefined' && state && state.quality) || 'high';
+      const effectiveSong = resolved && resolved.song
+        ? { ...resolved.song, ...song, id, url: streamUrl, quality: resolvedQuality }
+        : { ...song, id, url: streamUrl, quality: resolvedQuality };
+
+      if (!streamUrl) {
+        if (window.ui && ui.showToast) ui.showToast("Could not resolve audio for download", "error");
+        return;
+      }
+
+      if (window.ui && ui.showToast) ui.showToast(`Downloading "${effectiveSong.name || effectiveSong.title || "track"}"...`);
+      try {
+        if (controller.signal.aborted) return;
+        if (api && api.downloadTrack) {
+          const res = await api.downloadTrack({
+            id,
+            name: effectiveSong.name || effectiveSong.title,
+            artist: effectiveSong.artist || effectiveSong.primary_artists || "",
+            album: effectiveSong.album || "",
+            img: resolveArtUrl(effectiveSong),
+            duration: effectiveSong.duration,
+            quality: resolvedQuality,
+            url: streamUrl
+          });
+          if (controller.signal.aborted) return;
+          if (res && res.success) {
+            await refreshOfflineList();
+            if (window.ui && ui.showToast) ui.showToast(`Saved "${res.name || effectiveSong.name || "track"}" for offline`);
+            return;
+          }
         }
+        if (controller.signal.aborted) return;
+        if (window.offlineStore) {
+          await offlineStore.download(effectiveSong, { resolved: { url: streamUrl, quality: resolvedQuality, song: effectiveSong } });
+          await refreshOfflineList();
+          if (window.ui && ui.showToast) ui.showToast(`Saved "${effectiveSong.name || effectiveSong.title || "track"}" for offline`);
+        }
+      } catch (err) {
+        if (controller.signal.aborted || (err && err.name === 'AbortError')) return;
+        if (window.ui && ui.showToast) ui.showToast("Download failed", "error");
       }
-      if (window.offlineStore) {
-        await offlineStore.download({ ...song, url: streamUrl });
-        await refreshOfflineList();
-        if (window.ui && ui.showToast) ui.showToast(`Saved "${song.name || song.title || "track"}" for offline`);
-      }
-    } catch (err) {
-      if (window.ui && ui.showToast) ui.showToast("Download failed", "error");
-    }
+    })().finally(() => {
+      inFlightDesktopDownloads.delete(id);
+    });
+
+    inFlightDesktopDownloads.set(id, { controller, promise: task });
+    return task;
   };
 
   window.dtunesDeleteOffline = async function (id) {

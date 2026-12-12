@@ -690,6 +690,9 @@ async function handleDownloadTrack(data = {}) {
       }
     }
 
+    const resolvedQuality = typeof data.quality === 'string' && data.quality.trim()
+      ? data.quality.trim().toLowerCase()
+      : undefined;
     const index = readOfflineIndex();
     index[trackId] = {
       id: trackId,
@@ -699,13 +702,14 @@ async function handleDownloadTrack(data = {}) {
       img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
       artFile: artFile || undefined,
       duration: Number(data.duration) || 0,
+      ...(resolvedQuality ? { quality: resolvedQuality } : {}),
       file,
       size: plain.length,
       downloadedAt: Date.now()
     };
     writeOfflineIndex(index);
     console.log(`[Offline] Encrypted "${index[trackId].name}" (${(plain.length / 1048576).toFixed(2)} MB)`);
-    return { success: true, id: trackId, name: index[trackId].name, size: plain.length };
+    return { success: true, id: trackId, name: index[trackId].name, size: plain.length, ...(resolvedQuality ? { quality: resolvedQuality } : {}) };
   } catch (err) {
     console.error('[Offline] Download failed:', err);
     return { success: false, error: err.message };

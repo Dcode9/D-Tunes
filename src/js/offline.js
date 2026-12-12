@@ -219,13 +219,13 @@
                 });
             };
 
-            const metaFromSong = (song, size, savedAt) => ({
+            const metaFromSong = (song, size, savedAt, resolvedQuality) => ({
                 id: songId(song),
                 name: song.name || song.title || 'Unknown',
                 artist: song.artist || 'Unknown Artist',
                 img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
                 duration: Number(song.duration) || 0,
-                quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
+                quality: resolvedQuality || song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
                 size: Number(size) || 0,
                 mime: AUDIO_MIME,
                 savedAt,
@@ -304,16 +304,59 @@
 
             const getMeta = async (id) => (await readMeta(metaKey(id))) || null;
 
-            const download = (song) => {
+            const resolveDownloadSource = async (song, controller, preResolved) => {
+                if (controller.signal.aborted) throw abortError();
+                if (preResolved && preResolved.url && /^https?:/i.test(String(preResolved.url))) {
+                    return {
+                        url: preResolved.url,
+                        quality: preResolved.quality || song.quality || ((typeof state !== 'undefined' && state && state.quality) || 'high'),
+                        song: preResolved.song || song
+                    };
+                }
+
+                const requestedQuality = (typeof state !== 'undefined' && state && state.quality) || 'high';
+                const apiRef = (typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI)
+                    || (typeof window !== 'undefined' && window.jiosaavnAPI)
+                    || null;
+
+                if (apiRef && typeof apiRef.resolveStreamUrl === 'function') {
+                    return apiRef.resolveStreamUrl(song, { quality: requestedQuality, signal: controller.signal });
+                }
+
+                // Standalone fallback when api.js is not loaded (e.g., isolated unit tests).
+                let sourceUrl = null;
+                let resolvedQuality = null;
+                if (Array.isArray(song.downloadUrl) && song.downloadUrl.length > 0) {
+                    const idx = requestedQuality === 'low'
+                        ? 0
+                        : (requestedQuality === 'medium' ? Math.floor(song.downloadUrl.length / 2) : song.downloadUrl.length - 1);
+                    const entry = song.downloadUrl[idx];
+                    sourceUrl = (entry && (entry.url || entry.link)) || (typeof entry === 'string' ? entry : null);
+                }
+                if (!sourceUrl) {
+                    sourceUrl = song.url || song.streamUrl || null;
+                }
+                if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
+                    throw new Error('This track has no downloadable audio source.');
+                }
+                const rateMatch = String(sourceUrl).match(/[_\-.](320|160|96|48|12)(?:kbps|k)?(?=\.[a-z0-9]{2,5}(?:[?#]|$)|[?#]|$)/i);
+                if (rateMatch) {
+                    const kbps = parseInt(rateMatch[1], 10);
+                    resolvedQuality = kbps <= 128 ? 'low' : (kbps <= 224 ? 'medium' : 'high');
+                }
+                return {
+                    url: sourceUrl,
+                    quality: resolvedQuality || song.quality || requestedQuality,
+                    song
+                };
+            };
+
+            const download = (song, options = {}) => {
                 const id = songId(song);
                 if (!id) return Promise.reject(new Error('This track is missing an id, so it cannot be saved offline.'));
                 if (downloadedIds.has(id)) return Promise.resolve(getMeta(id));
                 if (inFlight.has(id)) return inFlight.get(id).promise;
 
-                const sourceUrl = song.url || song.streamUrl || (Array.isArray(song.downloadUrl) ? song.downloadUrl[song.downloadUrl.length - 1]?.url : null);
-                if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
-                    return Promise.reject(new Error('This track has no downloadable audio source.'));
-                }
                 if (!offlineStore.supported()) {
                     return Promise.reject(new Error('Offline downloads are not supported in this browser.'));
                 }
@@ -325,11 +368,40 @@
                     ? new AbortController()
                     : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
 
+                if (options && options.signal) {
+                    if (options.signal.aborted) {
+                        controller.abort();
+                    } else if (typeof options.signal.addEventListener === 'function') {
+                        options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+                    }
+                }
+
                 setProgress(id, { received: 0, total: 0, status: 'downloading' });
                 notify();
 
                 const promise = (async () => {
                     try {
+                        if (controller.signal.aborted) throw abortError();
+                        const resolved = await resolveDownloadSource(song, controller, options && options.resolved);
+                        if (controller.signal.aborted) throw abortError();
+
+                        const sourceUrl = resolved && resolved.url ? resolved.url : null;
+                        if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
+                            throw new Error('This track has no downloadable audio source.');
+                        }
+                        const resolvedQuality = (resolved && resolved.quality) || ((typeof state !== 'undefined' && state && state.quality) || 'high');
+                        const metaSong = resolved && resolved.song && resolved.song !== song
+                            ? {
+                                ...resolved.song,
+                                ...song,
+                                id,
+                                name: song.name || song.title || resolved.song.name,
+                                artist: song.artist || resolved.song.artist,
+                                img: (song.img && song.img !== 'DTunes.svg') ? song.img : (resolved.song.img || song.img),
+                                duration: Number(song.duration) || Number(resolved.song.duration) || 0
+                            }
+                            : song;
+
                         const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
                         if (!response || !response.ok) {
                             throw new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
@@ -337,9 +409,10 @@
                         const plain = await readBody(response, id, controller);
                         if (controller.signal.aborted) throw abortError();
                         const sealed = await encryptBytes(plain);
+                        if (controller.signal.aborted) throw abortError();
                         const savedAt = new Date().toISOString();
                         await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: AUDIO_MIME, savedAt });
-                        const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt);
+                        const meta = metaFromSong(metaSong, sealed.bytes.byteLength, savedAt, resolvedQuality);
                         await writeMeta(metaKey(id), meta);
                         downloadedIds.add(id);
                         downloadedSizes.set(id, meta.size);
@@ -347,10 +420,11 @@
                         notify();
                         return meta;
                     } catch (err) {
+                        const cancelled = controller.signal.aborted || (err && err.name === 'AbortError');
                         setProgress(id, {
                             received: 0,
                             total: 0,
-                            status: controller.signal.aborted ? 'cancelled' : 'error',
+                            status: cancelled ? 'cancelled' : 'error',
                             error: err && err.message ? err.message : 'Download failed'
                         });
                         notify();
