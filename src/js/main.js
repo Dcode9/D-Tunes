@@ -1301,7 +1301,12 @@
                 Promise.resolve().then(async () => { await cloudLibrary.init(); }).catch((e) => {
                     console.warn('[DTunes] Cloud library init warning:', e && e.message);
                 }),
-                Promise.resolve().then(async () => { await offlineStore.init(); }).catch((e) => {
+                Promise.resolve().then(async () => {
+                    await offlineStore.init();
+                    if (typeof persist !== 'undefined' && typeof persist.restoreOfflineAudio === 'function') {
+                        await persist.restoreOfflineAudio();
+                    }
+                }).catch((e) => {
                     console.warn('[DTunes] Offline downloads unavailable:', e && e.message);
                 }),
                 Promise.resolve().then(async () => { await homeView.init(); }).catch((e) => {

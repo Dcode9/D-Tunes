@@ -355,8 +355,10 @@
                 : (Number.isFinite(durationRaw) && durationRaw > 0
                     ? (durationRaw > 100000 ? Math.round(durationRaw / 1000) : durationRaw)
                     : undefined);
-            const url = typeof song.url === 'string' && song.url.startsWith('http') ? song.url : undefined;
-            return {
+            const isPersistableUrl = typeof song.url === 'string' &&
+                (song.url.startsWith('http') || song.url.startsWith('dtunes-media://'));
+            const url = isPersistableUrl ? song.url : undefined;
+            const normalized = {
                 ...song,
                 id,
                 name: title,
@@ -366,9 +368,14 @@
                 img: artwork,
                 artwork_url: artwork,
                 ...(durationSec ? { duration: durationSec, duration_ms: Math.round(durationSec * 1000) } : {}),
-                ...(url ? { url } : {}),
                 source: song.source || 'jiosaavn'
             };
+            if (url) {
+                normalized.url = url;
+            } else {
+                delete normalized.url;
+            }
+            return normalized;
         };
 
         const firstArray = (...candidates) => candidates.find((value) => Array.isArray(value)) || null;
@@ -420,8 +427,69 @@
                     origin: 'dtunes-web'
                 };
             },
+            _pendingOfflineRestore: null,
+            _restoreMetaHandler: null,
+            _attachRestoredAudioSource: (srcUrl, timeSec, expectedTrackId) => {
+                if (!srcUrl || typeof audio === 'undefined' || !audio) return false;
+                if (expectedTrackId && state.currentTrack && String(state.currentTrack.id) !== String(expectedTrackId)) {
+                    return false;
+                }
+                if (persist._restoreMetaHandler) {
+                    try { audio.removeEventListener('loadedmetadata', persist._restoreMetaHandler); } catch (_) {}
+                    persist._restoreMetaHandler = null;
+                }
+                const targetTime = Number.isFinite(timeSec) && timeSec >= 0 ? timeSec : 0;
+                const onMetaLoad = () => {
+                    audio.removeEventListener('loadedmetadata', onMetaLoad);
+                    if (persist._restoreMetaHandler === onMetaLoad) persist._restoreMetaHandler = null;
+                    if (expectedTrackId && state.currentTrack && String(state.currentTrack.id) !== String(expectedTrackId)) {
+                        return;
+                    }
+                    audio.currentTime = targetTime;
+                    if (typeof currentProgress !== 'undefined') {
+                        currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
+                    }
+                    const seekBar = document.getElementById('seek-bar');
+                    if (seekBar) seekBar.value = targetTime;
+                };
+                persist._restoreMetaHandler = onMetaLoad;
+                audio.src = srcUrl;
+                audio.addEventListener('loadedmetadata', onMetaLoad);
+                return true;
+            },
+            restoreOfflineAudio: async () => {
+                const pending = persist._pendingOfflineRestore;
+                if (!pending || !state.currentTrack) return false;
+                const track = state.currentTrack;
+                const trackId = String(track.saavn_id || track.id || '');
+                if (!trackId || String(pending.trackId) !== trackId) return false;
+                if (typeof audio !== 'undefined' && audio && audio.src && (String(audio.src).startsWith('dtunes-media://') || String(audio.src).startsWith('blob:'))) {
+                    persist._pendingOfflineRestore = null;
+                    return true;
+                }
+
+                if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function' && offlineStore.isDownloaded(trackId)) {
+                    try {
+                        const offlineUrl = await offlineStore.getPlayUrl(trackId);
+                        if (offlineUrl) {
+                            persist._pendingOfflineRestore = null;
+                            return persist._attachRestoredAudioSource(offlineUrl, pending.timeSec, track.id);
+                        }
+                    } catch (_) {}
+                }
+
+                if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' &&
+                    (window.dtunesIsOfflineTrack(trackId) || (track.id && window.dtunesIsOfflineTrack(track.id))) &&
+                    typeof window.dtunesOfflineUrl === 'function') {
+                    persist._pendingOfflineRestore = null;
+                    return persist._attachRestoredAudioSource(window.dtunesOfflineUrl(trackId), pending.timeSec, track.id);
+                }
+
+                return false;
+            },
             apply: (data) => {
                 if(!data) return false;
+                persist._pendingOfflineRestore = null;
                 const queue = firstArray(data.q, data.queue, data.items, data.queue_items, data.up_next, data.upNext);
                 const userQueue = firstArray(data.uq, data.userQueue);
                 const rawTrack = data.track || data.current || data.song || data.nowPlaying || data.now_playing || data.trackData || null;
@@ -453,29 +521,45 @@
                     ui.enableControls();
                     ui.updateMetadata(state.currentTrack);
 
-                    const streamUrl = (track.url && track.url.startsWith('http')) ? track.url : null;
-                    if (streamUrl) {
-                        audio.src = streamUrl;
-                        audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                            audio.currentTime = timeSec;
-                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                            document.getElementById('seek-bar').value = timeSec;
-                            audio.removeEventListener('loadedmetadata', onMetaLoad);
+                    const isOffline = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                        ? window.__dtunesIsOffline()
+                        : (typeof navigator !== 'undefined' && navigator.onLine === false);
+                    const trackId = String(track.saavn_id || track.id || '');
+                    const isDesktopMediaUrl = typeof track.url === 'string' && track.url.startsWith('dtunes-media://');
+                    const isHttpUrl = typeof track.url === 'string' && track.url.startsWith('http');
+                    const inOfflineStore = Boolean(trackId) && typeof offlineStore !== 'undefined' && offlineStore &&
+                        typeof offlineStore.isDownloaded === 'function' && offlineStore.isDownloaded(trackId);
+                    const inDesktopOffline = Boolean(trackId) && typeof window !== 'undefined' &&
+                        typeof window.dtunesIsOfflineTrack === 'function' &&
+                        (window.dtunesIsOfflineTrack(trackId) || (track.id && window.dtunesIsOfflineTrack(track.id)));
+
+                    if (isDesktopMediaUrl) {
+                        persist._attachRestoredAudioSource(track.url, timeSec, track.id);
+                    } else if (inOfflineStore && typeof offlineStore.getPlayUrl === 'function') {
+                        offlineStore.getPlayUrl(trackId).then(offlineUrl => {
+                            if (offlineUrl) {
+                                persist._attachRestoredAudioSource(offlineUrl, timeSec, track.id);
+                            } else if (!isOffline && isHttpUrl) {
+                                persist._attachRestoredAudioSource(track.url, timeSec, track.id);
+                            }
+                        }).catch(() => {
+                            if (!isOffline && isHttpUrl) {
+                                persist._attachRestoredAudioSource(track.url, timeSec, track.id);
+                            }
                         });
-                    } else if (track.id) {
-                        const rawId = String(track.id).replace('jiosaavn://', '');
-                        if (window.saavnClient?.getSongDetails) {
-                            window.saavnClient.getSongDetails(rawId).then(details => {
-                                const dl = details?.downloadUrl?.[details.downloadUrl.length - 1]?.url || details?.url;
-                                if (dl) {
-                                    state.currentTrack.url = dl;
-                                    audio.src = dl;
-                                    audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                                        audio.currentTime = timeSec;
-                                        currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                                        document.getElementById('seek-bar').value = timeSec;
-                                        audio.removeEventListener('loadedmetadata', onMetaLoad);
-                                    });
+                    } else if (isOffline && inDesktopOffline && typeof window.dtunesOfflineUrl === 'function') {
+                        persist._attachRestoredAudioSource(window.dtunesOfflineUrl(trackId), timeSec, track.id);
+                    } else if (!isOffline && isHttpUrl) {
+                        persist._attachRestoredAudioSource(track.url, timeSec, track.id);
+                    } else if (trackId) {
+                        persist._pendingOfflineRestore = { trackId, timeSec };
+                        if (!isOffline && typeof jiosaavnAPI !== 'undefined' && typeof jiosaavnAPI.getSong === 'function') {
+                            const rawId = String(track.id).replace('jiosaavn://', '');
+                            jiosaavnAPI.getSong(rawId).then(details => {
+                                if (details?.url && state.currentTrack && String(state.currentTrack.id) === String(track.id)) {
+                                    state.currentTrack.url = details.url;
+                                    persist._pendingOfflineRestore = null;
+                                    persist._attachRestoredAudioSource(details.url, timeSec, track.id);
                                 }
                             }).catch(() => {});
                         }
