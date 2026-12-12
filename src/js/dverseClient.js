@@ -1087,6 +1087,7 @@
       };
     }
     return {
+      ...(t.metadata || {}),
       id: effectiveId,
       name: t.metadata?.name || t.metadata?.title || t.title || t.name || 'Unknown Track',
       title: t.metadata?.title || t.title || t.name || 'Unknown Track',
@@ -1094,8 +1095,7 @@
       album: t.metadata?.album || t.album || '',
       duration: t.metadata?.duration || (t.duration_ms ? Math.round(t.duration_ms / 1000) : (t.duration || undefined)),
       img: t.metadata?.img || t.artwork_url || t.img || 'DTunes.svg',
-      source: t.source || t.metadata?.source || 'jiosaavn',
-      ...(t.metadata || {})
+      source: t.source || t.metadata?.source || 'jiosaavn'
     };
   }
 
