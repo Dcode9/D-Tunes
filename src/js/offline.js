@@ -223,6 +223,7 @@
                 id: songId(song),
                 name: song.name || song.title || 'Unknown',
                 artist: song.artist || 'Unknown Artist',
+                album: song.album || '',
                 img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
                 duration: Number(song.duration) || 0,
                 quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
