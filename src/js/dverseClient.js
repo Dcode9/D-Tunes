@@ -258,6 +258,46 @@
       return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
     });
   }
+
+  function deterministicUuid(seed) {
+    const input = String(seed || '');
+    const seeds = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+    const bytes = new Uint8Array(16);
+    for (let s = 0; s < 4; s++) {
+      let h = seeds[s] >>> 0;
+      for (let i = 0; i < input.length; i++) {
+        h ^= input.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+      }
+      // Final avalanche mix
+      h ^= h >>> 16;
+      h = Math.imul(h, 0x7feb352d) >>> 0;
+      h ^= h >>> 15;
+      h = Math.imul(h, 0x846ca68b) >>> 0;
+      h ^= h >>> 16;
+      bytes[s * 4] = (h >>> 24) & 0xff;
+      bytes[s * 4 + 1] = (h >>> 16) & 0xff;
+      bytes[s * 4 + 2] = (h >>> 8) & 0xff;
+      bytes[s * 4 + 3] = h & 0xff;
+    }
+    // RFC 4122 version 5 and variant 10xx
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  const DEFAULT_BATCH_CHUNK_SIZE = 100;
+
+  function chunkArray(items, chunkSize = DEFAULT_BATCH_CHUNK_SIZE) {
+    const size = Math.max(1, Number(chunkSize) || DEFAULT_BATCH_CHUNK_SIZE);
+    const list = Array.isArray(items) ? items : [];
+    const chunks = [];
+    for (let i = 0; i < list.length; i += size) {
+      chunks.push(list.slice(i, i + size));
+    }
+    return chunks;
+  }
   let portalSessionPromise = null;
   let currentSession = null;
   let checkedUrlHandoff = false;
@@ -1112,6 +1152,142 @@
     return track;
   }
 
+  async function upsertTracksBatch(songs = [], options = {}) {
+    if (!client || !Array.isArray(songs) || !songs.length) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    const byId = new Map();
+    for (const song of songs) {
+      if (!song) continue;
+      const track = normalizeTrack(song);
+      if (!track.id) continue;
+      const existing = byId.get(track.id);
+      if (!existing || (existing.title === 'Unknown Track' && track.title !== 'Unknown Track')) {
+        byId.set(track.id, track);
+      }
+    }
+    const tracks = Array.from(byId.values());
+    if (!tracks.length) return [];
+    for (const chunk of chunkArray(tracks, chunkSize)) {
+      try {
+        const { error } = await client
+          .from('dtunes_tracks')
+          .upsert(chunk, { onConflict: 'id', ignoreDuplicates: true });
+        if (error) console.warn('[DVerse] Batch track upsert warning:', error.message);
+      } catch (err) {
+        console.warn('[DVerse] Batch track upsert failed:', err);
+      }
+    }
+    return tracks;
+  }
+
+  async function recordPlaysBatch(entries = [], options = {}) {
+    if (!client || !Array.isArray(entries) || !entries.length) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    const normalizedEntries = entries
+      .map((entry) => {
+        if (entry && typeof entry === 'object' && Object.prototype.hasOwnProperty.call(entry, 'song')) {
+          return { song: entry.song, context: entry.context || {} };
+        }
+        return { song: entry, context: {} };
+      })
+      .filter((entry) => entry.song);
+    if (!normalizedEntries.length) return [];
+    if (!options?.skipTrackUpsert) {
+      await upsertTracksBatch(normalizedEntries.map((entry) => entry.song), { chunkSize });
+    }
+    const nowMs = Date.now();
+    const seenEventIds = new Set();
+    const rows = [];
+    normalizedEntries.forEach(({ song, context }, idx) => {
+      const track = normalizeTrack(song);
+      const trackId = track?.id || String(song?.id || song || '');
+      if (!trackId) return;
+      const fallbackIso = new Date(nowMs - (normalizedEntries.length - 1 - idx) * 1000).toISOString();
+      const endedAt = context.ended_at || context.played_at || song?.played_at || song?.playedAt || fallbackIso;
+      const durationMs = context.duration_ms ?? context.durationMs ?? null;
+      const startedAt = context.started_at || (durationMs
+        ? new Date(new Date(endedAt).getTime() - durationMs).toISOString()
+        : null);
+      const clientEventId = context.client_event_id || newUuid();
+      if (seenEventIds.has(clientEventId)) return;
+      seenEventIds.add(clientEventId);
+      rows.push({
+        user_id: session.user.id,
+        track_id: trackId,
+        played_at: endedAt,
+        duration_ms: durationMs,
+        started_at: startedAt,
+        ended_at: endedAt,
+        client: 'dtunes-web',
+        context: { source: 'dtunes-web', ...context },
+        client_event_id: clientEventId
+      });
+    });
+    for (const chunk of chunkArray(rows, chunkSize)) {
+      try {
+        const { error } = await client
+          .from('dtunes_history')
+          .upsert(chunk, { onConflict: 'client_event_id', ignoreDuplicates: true });
+        if (error) console.warn('[DVerse] recordPlaysBatch error:', error.message);
+      } catch (err) {
+        console.warn('[DVerse] recordPlaysBatch failed:', err);
+      }
+    }
+    return rows;
+  }
+
+  async function setLikedBatch(songs = [], options = {}) {
+    if (!client || !Array.isArray(songs) || !songs.length) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    if (!options?.skipTrackUpsert) {
+      await upsertTracksBatch(songs, { chunkSize });
+    }
+    const seen = new Set();
+    const rows = [];
+    for (const song of songs) {
+      const trackId = normalizeTrack(song)?.id;
+      if (!trackId || seen.has(trackId)) continue;
+      seen.add(trackId);
+      rows.push({ user_id: session.user.id, track_id: trackId });
+    }
+    for (const chunk of chunkArray(rows, chunkSize)) {
+      const { error } = await client
+        .from('dtunes_likes')
+        .upsert(chunk, { onConflict: 'user_id,track_id', ignoreDuplicates: true });
+      if (error) console.warn('[DVerse] setLikedBatch error:', error.message);
+    }
+    return rows;
+  }
+
+  async function setLibraryBatch(songs = [], options = {}) {
+    if (!client || !Array.isArray(songs) || !songs.length) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    if (!options?.skipTrackUpsert) {
+      await upsertTracksBatch(songs, { chunkSize });
+    }
+    const seen = new Set();
+    const rows = [];
+    for (const song of songs) {
+      const trackId = normalizeTrack(song)?.id;
+      if (!trackId || seen.has(trackId)) continue;
+      seen.add(trackId);
+      rows.push({ user_id: session.user.id, track_id: trackId });
+    }
+    for (const chunk of chunkArray(rows, chunkSize)) {
+      const { error } = await client
+        .from('dtunes_library')
+        .upsert(chunk, { onConflict: 'user_id,track_id', ignoreDuplicates: true });
+      if (error) console.warn('[DVerse] setLibraryBatch error:', error.message);
+    }
+    return rows;
+  }
+
   async function recordPlay(song, context = {}) {
     if (!client || !song) return;
     const session = currentSession || await getSession();
@@ -1484,10 +1660,12 @@
     return data?.[0] || null;
   }
 
-  async function savePlaylist(name, songs = [], style = null) {
+  async function savePlaylist(name, songs = [], style = null, options = null) {
     const session = currentSession || await getSession();
     if (!client || !session || !name) return null;
-    const existing = await findPlaylistByName(name);
+    const hasExistingOption = Boolean(options && Object.prototype.hasOwnProperty.call(options, 'existing'));
+    const existing = hasExistingOption ? options.existing : await findPlaylistByName(name);
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
     const playlistPatch = {
       user_id: session.user.id,
       name,
@@ -1501,35 +1679,142 @@
       : await client.from('dtunes_playlists').insert(playlistPatch).select().single();
     if (playlistError) throw playlistError;
 
-    const normalizedSongs = (songs || []).filter((song) => song && song.id);
-    const tracks = normalizedSongs.map(normalizeTrack).filter((t) => t && t.id);
-    if (tracks.length) {
-      try {
-        const { error: trackUpsertError } = await client
-          .from('dtunes_tracks')
-          .upsert(tracks, { onConflict: 'id', ignoreDuplicates: true });
-        if (trackUpsertError) console.warn('[DVerse] Batch track upsert warning:', trackUpsertError.message);
-      } catch (_) {}
+    const seenSongIds = new Set();
+    const normalizedSongs = (songs || []).filter((song) => {
+      const id = song && song.id ? String(song.id) : '';
+      if (!id || seenSongIds.has(id)) return false;
+      seenSongIds.add(id);
+      return true;
+    });
+    if (!options?.skipTrackUpsert && normalizedSongs.length) {
+      await upsertTracksBatch(normalizedSongs, { chunkSize });
     }
 
-    const { error: deleteError } = await client
-      .from('dtunes_playlist_items')
-      .delete()
-      .eq('playlist_id', playlist.id);
-    if (deleteError) throw deleteError;
+    if (existing) {
+      const { error: deleteError } = await client
+        .from('dtunes_playlist_items')
+        .delete()
+        .eq('playlist_id', playlist.id);
+      if (deleteError) throw deleteError;
+    }
 
     if (normalizedSongs.length) {
-      const { error: itemError } = await client.from('dtunes_playlist_items').insert(
-        normalizedSongs.map((song, index) => ({
-          playlist_id: playlist.id,
-          track_id: String(song.id),
-          position: index
-        }))
-      );
-      if (itemError) throw itemError;
+      const itemRows = normalizedSongs.map((song, index) => ({
+        playlist_id: playlist.id,
+        track_id: String(song.id),
+        position: index
+      }));
+      for (const chunk of chunkArray(itemRows, chunkSize)) {
+        const { error: itemError } = await client.from('dtunes_playlist_items').insert(chunk);
+        if (itemError) throw itemError;
+      }
     }
 
     return playlist;
+  }
+
+  async function savePlaylistsBatch(playlists = [], options = {}) {
+    const session = currentSession || await getSession();
+    if (!client || !session || !Array.isArray(playlists) || !playlists.length) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    const nowIso = new Date().toISOString();
+    const prepared = [];
+    for (const entry of playlists) {
+      if (!entry?.name) continue;
+      const hasExisting = Object.prototype.hasOwnProperty.call(entry, 'existing');
+      const existing = hasExisting ? entry.existing : await findPlaylistByName(entry.name);
+      const seenSongIds = new Set();
+      const normalizedSongs = (entry.songs || []).filter((song) => {
+        const id = song && song.id ? String(song.id) : '';
+        if (!id || seenSongIds.has(id)) return false;
+        seenSongIds.add(id);
+        return true;
+      });
+      const style = (entry.style && typeof entry.style === 'object')
+        ? entry.style
+        : (existing?.style && typeof existing.style === 'object' ? existing.style : {});
+      prepared.push({ name: entry.name, songs: normalizedSongs, style, existing: existing || null });
+    }
+    if (!prepared.length) return [];
+
+    if (!options?.skipTrackUpsert) {
+      const allSongs = prepared.flatMap((entry) => entry.songs);
+      if (allSongs.length) {
+        await upsertTracksBatch(allSongs, { chunkSize });
+      }
+    }
+
+    const newEntries = prepared.filter((entry) => !entry.existing?.id);
+    const existingEntries = prepared.filter((entry) => Boolean(entry.existing?.id));
+    const savedByName = new Map();
+    const playlistOps = [];
+
+    if (newEntries.length) {
+      playlistOps.push((async () => {
+        const newRows = newEntries.map((entry) => ({
+          user_id: session.user.id,
+          name: entry.name,
+          style: entry.style,
+          updated_at: nowIso
+        }));
+        const { data, error } = await client.from('dtunes_playlists').insert(newRows).select();
+        if (error) throw error;
+        (data || []).forEach((pl) => {
+          if (pl?.name) savedByName.set(pl.name, pl);
+        });
+      })());
+    }
+
+    if (existingEntries.length) {
+      playlistOps.push((async () => {
+        const existingRows = existingEntries.map((entry) => ({
+          id: entry.existing.id,
+          user_id: session.user.id,
+          name: entry.name,
+          style: entry.style,
+          updated_at: nowIso
+        }));
+        const { data, error } = await client
+          .from('dtunes_playlists')
+          .upsert(existingRows, { onConflict: 'id' })
+          .select();
+        if (error) throw error;
+        (data || []).forEach((pl) => {
+          if (pl?.name) savedByName.set(pl.name, pl);
+        });
+      })());
+
+      playlistOps.push((async () => {
+        const existingIds = existingEntries.map((entry) => entry.existing.id);
+        const { error } = await client
+          .from('dtunes_playlist_items')
+          .delete()
+          .in('playlist_id', existingIds);
+        if (error) throw error;
+      })());
+    }
+
+    await Promise.all(playlistOps);
+
+    const allItemRows = [];
+    for (const entry of prepared) {
+      const saved = savedByName.get(entry.name) || entry.existing;
+      if (!saved?.id) continue;
+      entry.songs.forEach((song, index) => {
+        allItemRows.push({
+          playlist_id: saved.id,
+          track_id: String(song.id),
+          position: index
+        });
+      });
+    }
+
+    for (const chunk of chunkArray(allItemRows, chunkSize)) {
+      const { error: itemError } = await client.from('dtunes_playlist_items').insert(chunk);
+      if (itemError) throw itemError;
+    }
+
+    return prepared.map((entry) => savedByName.get(entry.name) || entry.existing).filter(Boolean);
   }
 
   async function deletePlaylist(name) {
@@ -1556,10 +1841,12 @@
     };
   }
 
-  async function savePlaybackState(playbackState = {}) {
+  async function savePlaybackState(playbackState = {}, options = null) {
     const session = currentSession || await getSession();
     if (!client || !session || !playbackState?.track?.id) return null;
-    const track = await upsertTrack(playbackState.track);
+    const track = options?.skipTrackUpsert
+      ? normalizeTrack(playbackState.track)
+      : await upsertTrack(playbackState.track);
     const payload = {
       ...playbackState,
       updated_at: playbackState.updated_at || new Date().toISOString()
@@ -1828,18 +2115,24 @@
       clearRecentSearches,
       subscribeToCloud,
       recordPlay,
+      recordPlaysBatch,
       listHistory,
       recordSearchHistory,
       listSearchHistory,
       clearSearchHistoryRemote,
       setLiked,
+      setLikedBatch,
       listLikes,
       setLibrary,
+      setLibraryBatch,
       listLibrary,
       listPlaylists,
       savePlaylist,
+      savePlaylistsBatch,
       deletePlaylist,
       upsertTrack,
+      upsertTracksBatch,
+      deterministicUuid,
       getPlaybackState,
       savePlaybackState,
       savePlaybackStateFast,

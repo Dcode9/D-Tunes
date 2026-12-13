@@ -681,4 +681,442 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         assert.ok(replaceStateCalled, 'URL hash cleaned');
         assert.ok(loadCalled, 'cloudLibrary.load was called');
     });
+
+    function createBatchSyncHarness({ rttMs = 0, initialRemote = {} } = {}) {
+        const env = createTestEnvironment();
+        const sandbox = setupSandbox(env);
+        const user = { id: 'user-sync-001', email: 'sync@d-verse.in', user_metadata: { full_name: 'Sync Tester' } };
+        const session = { access_token: 'tok-1', refresh_token: 'ref-1', user };
+
+        sandbox.location = {
+            origin: 'https://tunes.d-verse.in',
+            pathname: '/',
+            search: '',
+            hash: '',
+            protocol: 'https:',
+            hostname: 'tunes.d-verse.in',
+            href: 'https://tunes.d-verse.in/'
+        };
+        sandbox.history = { replaceState: () => {} };
+        sandbox.FALLBACK_ART = 'DTunes.svg';
+        sandbox.audio = { currentTime: 0, duration: 200, paused: true, pause() {}, removeAttribute() {}, load() {} };
+        sandbox.ui = {
+            avatarFallback: () => 'DTunes.svg',
+            updateProfileUI: () => {},
+            renderPlaylists: () => {},
+            renderLibraryLists: () => {},
+            renderHistory: () => {},
+            renderQueue: () => {},
+            updatePlayBtn: () => {},
+            setPlayerLoading: () => {},
+            switchView: () => {},
+            showToast: () => {},
+            getCurrentView: () => 'home'
+        };
+        sandbox.homeView = {
+            renderRecentlyPlayed: () => {},
+            renderDiscoverSection: () => {},
+            generateQuickPicks: () => {},
+            loadGeneratedPlaylist: () => {}
+        };
+        sandbox.safeStorage = {
+            getJSON: (k, fallback) => {
+                try {
+                    const raw = env.localStorage.getItem(k);
+                    return raw ? JSON.parse(raw) : fallback;
+                } catch (_) {
+                    return fallback;
+                }
+            },
+            getItem: (k, fallback) => env.localStorage.getItem(k) ?? fallback
+        };
+
+        const db = {
+            tracks: new Map(),
+            likes: new Map(),
+            library: new Map(),
+            history: new Map(),
+            playlists: new Map(),
+            playlistItems: [],
+            playbackState: initialRemote.playbackState || null
+        };
+        let playlistIdSeq = 1;
+        const ops = [];
+        const delay = () => (rttMs > 0 ? new Promise((r) => setTimeout(r, rttMs)) : Promise.resolve());
+
+        const recordOp = async (table, method, payload, options = null) => {
+            const startedAt = Date.now();
+            await delay();
+            ops.push({ table, method, payload, options, startedAt, finishedAt: Date.now() });
+        };
+
+        const makeQuery = (table) => {
+            const stateQuery = {
+                op: 'select',
+                filters: [],
+                payload: null,
+                options: null,
+                wantSelect: false,
+                wantSingle: false,
+                wantMaybeSingle: false
+            };
+
+            const execute = async () => {
+                if (stateQuery.op === 'upsert') {
+                    await recordOp(table, 'upsert', stateQuery.payload, stateQuery.options);
+                    const rows = Array.isArray(stateQuery.payload) ? stateQuery.payload : [stateQuery.payload];
+                    if (table === 'dtunes_tracks') {
+                        rows.forEach((r) => db.tracks.set(r.id, r));
+                    } else if (table === 'dtunes_likes') {
+                        rows.forEach((r) => {
+                            assert.ok(db.tracks.has(r.track_id), `FK violation: track ${r.track_id} missing before dtunes_likes upsert`);
+                            db.likes.set(`${r.user_id}:${r.track_id}`, r);
+                        });
+                    } else if (table === 'dtunes_library') {
+                        rows.forEach((r) => {
+                            assert.ok(db.tracks.has(r.track_id), `FK violation: track ${r.track_id} missing before dtunes_library upsert`);
+                            db.library.set(`${r.user_id}:${r.track_id}`, r);
+                        });
+                    } else if (table === 'dtunes_history') {
+                        rows.forEach((r) => {
+                            assert.ok(db.tracks.has(r.track_id), `FK violation: track ${r.track_id} missing before dtunes_history upsert`);
+                            if (!db.history.has(r.client_event_id)) {
+                                db.history.set(r.client_event_id, r);
+                            }
+                        });
+                    } else if (table === 'dtunes_playlists') {
+                        rows.forEach((r) => db.playlists.set(r.id, r));
+                        return { data: stateQuery.wantSingle ? rows[0] : rows, error: null };
+                    } else if (table === 'dtunes_playback_state') {
+                        const row = rows[0];
+                        if (row.track_id) {
+                            assert.ok(db.tracks.has(row.track_id), `FK violation: track ${row.track_id} missing before dtunes_playback_state upsert`);
+                        }
+                        db.playbackState = row;
+                        return { data: stateQuery.wantSingle ? row : rows, error: null };
+                    }
+                    return { data: stateQuery.wantSingle ? rows[0] : rows, error: null };
+                }
+
+                if (stateQuery.op === 'insert') {
+                    await recordOp(table, 'insert', stateQuery.payload, stateQuery.options);
+                    const rows = Array.isArray(stateQuery.payload) ? stateQuery.payload : [stateQuery.payload];
+                    if (table === 'dtunes_playlists') {
+                        const created = rows.map((r) => {
+                            const row = { ...r, id: r.id || `pl-uuid-${playlistIdSeq++}` };
+                            db.playlists.set(row.id, row);
+                            return row;
+                        });
+                        return { data: stateQuery.wantSingle ? created[0] : created, error: null };
+                    }
+                    if (table === 'dtunes_playlist_items') {
+                        rows.forEach((r) => {
+                            assert.ok(db.tracks.has(r.track_id), `FK violation: track ${r.track_id} missing before dtunes_playlist_items insert`);
+                            db.playlistItems.push(r);
+                        });
+                        return { data: rows, error: null };
+                    }
+                    return { data: rows, error: null };
+                }
+
+                if (stateQuery.op === 'update') {
+                    await recordOp(table, 'update', stateQuery.payload, stateQuery.filters);
+                    const idFilter = stateQuery.filters.find((f) => f.col === 'id');
+                    const updated = { ...(db.playlists.get(idFilter?.val) || {}), ...stateQuery.payload, id: idFilter?.val };
+                    db.playlists.set(updated.id, updated);
+                    return { data: stateQuery.wantSingle ? updated : [updated], error: null };
+                }
+
+                if (stateQuery.op === 'delete') {
+                    await recordOp(table, 'delete', stateQuery.filters);
+                    if (table === 'dtunes_playlist_items') {
+                        const eqId = stateQuery.filters.find((f) => f.type === 'eq' && f.col === 'playlist_id');
+                        const inIds = stateQuery.filters.find((f) => f.type === 'in' && f.col === 'playlist_id');
+                        if (eqId) {
+                            db.playlistItems = db.playlistItems.filter((item) => item.playlist_id !== eqId.val);
+                        } else if (inIds) {
+                            const idSet = new Set(inIds.val);
+                            db.playlistItems = db.playlistItems.filter((item) => !idSet.has(item.playlist_id));
+                        }
+                    }
+                    return { data: null, error: null };
+                }
+
+                // select
+                await recordOp(table, 'select', stateQuery.filters);
+                if (table === 'profiles') return { data: { id: user.id, display_name: 'Sync Tester', avatar_url: 'https://example.com/a.png' }, error: null };
+                if (table === 'dtunes_history') return { data: initialRemote.historyRows || [], error: null };
+                if (table === 'dtunes_likes') return { data: initialRemote.likeRows || [], error: null };
+                if (table === 'dtunes_library') return { data: initialRemote.libraryRows || [], error: null };
+                if (table === 'dtunes_playlists') {
+                    const nameFilter = stateQuery.filters.find((f) => f.col === 'name');
+                    if (nameFilter) {
+                        const match = Array.from(db.playlists.values()).filter((p) => p.name === nameFilter.val);
+                        return { data: match, error: null };
+                    }
+                    return { data: initialRemote.playlistRows || [], error: null };
+                }
+                if (table === 'dtunes_playback_state') {
+                    return { data: db.playbackState, error: null };
+                }
+                return { data: [], error: null };
+            };
+
+            const chain = {
+                select() { stateQuery.wantSelect = true; return chain; },
+                upsert(payload, options) { stateQuery.op = 'upsert'; stateQuery.payload = payload; stateQuery.options = options || null; return chain; },
+                insert(payload, options) { stateQuery.op = 'insert'; stateQuery.payload = payload; stateQuery.options = options || null; return chain; },
+                update(payload) { stateQuery.op = 'update'; stateQuery.payload = payload; return chain; },
+                delete() { stateQuery.op = 'delete'; return chain; },
+                eq(col, val) { stateQuery.filters.push({ type: 'eq', col, val }); return chain; },
+                in(col, val) { stateQuery.filters.push({ type: 'in', col, val }); return chain; },
+                gte(col, val) { stateQuery.filters.push({ type: 'gte', col, val }); return chain; },
+                order() { return chain; },
+                limit() { return chain; },
+                single() { stateQuery.wantSingle = true; return execute(); },
+                maybeSingle() { stateQuery.wantMaybeSingle = true; return execute(); },
+                then(resolve, reject) { return execute().then(resolve, reject); }
+            };
+            return chain;
+        };
+
+        sandbox.supabase = {
+            createClient: () => ({
+                auth: {
+                    getSession: async () => ({ data: { session }, error: null }),
+                    setSession: async () => ({ data: { session }, error: null }),
+                    onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+                    signOut: async () => ({ error: null })
+                },
+                from: (table) => makeQuery(table),
+                channel: () => ({ on() { return this; }, subscribe() {}, unsubscribe() {} })
+            })
+        };
+
+        const dverseCode = fs.readFileSync(path.join(__dirname, '../src/js/dverseClient.js'), 'utf8');
+        const stateCode = fs.readFileSync(path.join(__dirname, '../src/js/state.js'), 'utf8');
+        vm.runInNewContext(dverseCode, sandbox);
+        vm.runInNewContext(stateCode, sandbox);
+        sandbox.cloudLibrary.session = session;
+
+        return { env, sandbox, db, ops, session };
+    }
+
+    const makeSong = (id, title = `Song ${id}`) => ({
+        id,
+        title,
+        name: title,
+        artist: `Artist ${id}`,
+        album: `Album ${id}`,
+        duration: 210,
+        img: `https://example.com/${id}.jpg`
+    });
+
+    await t.test('Tier 11: Advancing playback.time does not change snapshotFingerprint or trigger push', async () => {
+        const { env, sandbox } = createBatchSyncHarness();
+        const track = makeSong('track-play-1', 'Play Track');
+        const basePlayback = {
+            track,
+            time: 12.4,
+            positionMs: 12400,
+            updated_at: '2026-12-12T10:00:00.000Z'
+        };
+        env.localStorage.setItem('playbackState', JSON.stringify(basePlayback));
+
+        const snap1 = {
+            playHistory: [track],
+            likedIds: [track],
+            libraryIds: [],
+            playlists: { Chill: [track] },
+            playlistStyles: {},
+            playbackState: basePlayback
+        };
+        const fp1 = sandbox.cloudLibrary.snapshotFingerprint(snap1);
+        sandbox.cloudLibrary.markLocalSnapshotSynced(snap1);
+        assert.strictEqual(sandbox.cloudLibrary.shouldPushLocalSnapshot(snap1), false);
+
+        const advancedPlayback = {
+            ...basePlayback,
+            time: 97.8,
+            positionMs: 97800,
+            updated_at: '2026-12-12T10:01:25.000Z'
+        };
+        env.localStorage.setItem('playbackState', JSON.stringify(advancedPlayback));
+        const snap2 = { ...snap1, playbackState: advancedPlayback };
+        const fp2 = sandbox.cloudLibrary.snapshotFingerprint(snap2);
+
+        assert.strictEqual(fp2, fp1, 'snapshotFingerprint must be invariant to playback.time changes');
+        assert.strictEqual(sandbox.cloudLibrary.shouldPushLocalSnapshot(snap2), false, 'shouldPushLocalSnapshot must remain false after playback progress');
+    });
+
+    await t.test('Tier 12: pushLocalSnapshot sends 0 writes when local collections and playback match remote', async () => {
+        const { sandbox, ops } = createBatchSyncHarness();
+        const s1 = makeSong('s1');
+        const s2 = makeSong('s2');
+        const pb = { track: s1, time: 45, updated_at: '2026-12-12T10:00:00.000Z' };
+        const snapshot = {
+            likedIds: [s1],
+            libraryIds: [s2],
+            playHistory: [s1, s2],
+            playlists: { Focus: [s1, s2] },
+            playlistStyles: { Focus: { bg: 'bg-blue-500' } },
+            playbackState: pb
+        };
+        const remote = {
+            likes: [s1],
+            library: [s2],
+            history: [s1, s2],
+            playlists: [{ id: 'pl-1', name: 'Focus', songs: [s1, s2], style: { bg: 'bg-blue-500' } }],
+            playbackState: { ...pb }
+        };
+
+        await sandbox.cloudLibrary.pushLocalSnapshot(snapshot, remote);
+        assert.strictEqual(ops.length, 0, 'Expected 0 Supabase writes when local matches remote');
+    });
+
+    await t.test('Tier 13: First-time import of 20 likes, 20 library, 50 history, 3 playlists uses <= 10 batched calls with strict track FK ordering', async () => {
+        const { sandbox, db, ops } = createBatchSyncHarness();
+        const likes = Array.from({ length: 20 }, (_, i) => makeSong(`like-${i}`));
+        const library = Array.from({ length: 20 }, (_, i) => makeSong(`lib-${i}`));
+        const history = Array.from({ length: 50 }, (_, i) => makeSong(`hist-${i}`));
+        const playlists = {
+            'Morning Run': likes.slice(0, 5),
+            'Deep Focus': library.slice(0, 5),
+            'Late Night': history.slice(0, 5)
+        };
+        const playbackState = {
+            track: history[0],
+            time: 33,
+            updated_at: '2026-12-12T12:00:00.000Z'
+        };
+
+        await sandbox.cloudLibrary.pushLocalSnapshot(
+            { likedIds: likes, libraryIds: library, playHistory: history, playlists, playlistStyles: {}, playbackState },
+            { history: [], likes: [], library: [], playlists: [], playbackState: null }
+        );
+
+        assert.ok(ops.length <= 10, `Expected <= 10 Supabase calls, got ${ops.length}`);
+        assert.strictEqual(ops[0].table, 'dtunes_tracks', 'dtunes_tracks batch upsert must run first');
+        assert.strictEqual(db.tracks.size, 90, 'All 90 unique tracks upserted');
+        assert.strictEqual(db.likes.size, 20, 'All 20 likes upserted');
+        assert.strictEqual(db.library.size, 20, 'All 20 library songs upserted');
+        assert.strictEqual(db.history.size, 50, 'All 50 history rows upserted');
+        assert.strictEqual(db.playlists.size, 3, 'All 3 playlists created');
+        assert.strictEqual(db.playlistItems.length, 15, 'All 15 playlist items inserted');
+        assert.strictEqual(db.playbackState?.track_id, 'hist-0', 'Playback state upserted');
+
+        const likesOp = ops.find((o) => o.table === 'dtunes_likes');
+        assert.strictEqual(likesOp.options?.onConflict, 'user_id,track_id');
+        assert.strictEqual(likesOp.options?.ignoreDuplicates, true);
+
+        const historyOp = ops.find((o) => o.table === 'dtunes_history');
+        assert.strictEqual(historyOp.options?.onConflict, 'client_event_id');
+        assert.strictEqual(historyOp.options?.ignoreDuplicates, true);
+    });
+
+    await t.test('Tier 14: Partial offline edits diff against remote and skip findPlaylistByName & already-imported history', async () => {
+        const { sandbox, db, ops } = createBatchSyncHarness();
+        const s1 = makeSong('s1');
+        const s2 = makeSong('s2');
+        const s3 = makeSong('s3');
+        const oldHistory = [s1, s2];
+
+        // First import marks history as imported
+        await sandbox.cloudLibrary.pushLocalSnapshot(
+            {
+                likedIds: [s1],
+                libraryIds: [s1],
+                playHistory: oldHistory,
+                playlists: { Chill: [s1], Gym: [s2] },
+                playlistStyles: {},
+                playbackState: { track: s1, time: 10, updated_at: '2026-12-12T10:00:00.000Z' }
+            },
+            { history: [], likes: [], library: [], playlists: [], playbackState: null }
+        );
+
+        const chillRemote = Array.from(db.playlists.values()).find((p) => p.name === 'Chill');
+        const gymRemote = Array.from(db.playlists.values()).find((p) => p.name === 'Gym');
+        ops.length = 0;
+
+        // Second reload: historySince returns 0 remote history rows, user added 1 like (s3) and edited Gym playlist
+        await sandbox.cloudLibrary.pushLocalSnapshot(
+            {
+                likedIds: [s1, s3],
+                libraryIds: [s1],
+                playHistory: oldHistory,
+                playlists: { Chill: [s1], Gym: [s2, s3] },
+                playlistStyles: {},
+                playbackState: { track: s1, time: 10, updated_at: '2026-12-12T10:00:00.000Z' }
+            },
+            {
+                history: [],
+                likes: [s1],
+                library: [s1],
+                playlists: [
+                    { id: chillRemote.id, name: 'Chill', songs: [s1], style: {} },
+                    { id: gymRemote.id, name: 'Gym', songs: [s2], style: {} }
+                ],
+                playbackState: { track: s1, time: 10, updated_at: '2026-12-12T10:00:00.000Z' }
+            }
+        );
+
+        assert.strictEqual(ops.filter((o) => o.method === 'select').length, 0, 'Must skip findPlaylistByName lookups');
+        assert.strictEqual(ops.filter((o) => o.table === 'dtunes_history').length, 0, 'Must not re-insert already-imported history when remote history is empty');
+        assert.strictEqual(ops.filter((o) => o.table === 'dtunes_library').length, 0, 'Unchanged library must not be written');
+        assert.strictEqual(ops.filter((o) => o.table === 'dtunes_playback_state').length, 0, 'Equal-timestamp playback state must not be written');
+
+        const likesOp = ops.find((o) => o.table === 'dtunes_likes');
+        assert.strictEqual(likesOp.payload.length, 1, 'Only the 1 new like should be written');
+        assert.strictEqual(likesOp.payload[0].track_id, 's3');
+
+        const plOp = ops.find((o) => o.table === 'dtunes_playlists');
+        assert.strictEqual(plOp.payload.length, 1, 'Only the modified Gym playlist should be updated');
+        assert.strictEqual(plOp.payload[0].name, 'Gym');
+    });
+
+    await t.test('Tier 15: Deterministic client_event_id prevents duplicate dtunes_history rows even if importedHistory cache is cleared', async () => {
+        const { env, sandbox, db } = createBatchSyncHarness();
+        const history = [makeSong('h-det-1'), makeSong('h-det-2')];
+        const snap = { likedIds: [], libraryIds: [], playHistory: history, playlists: {}, playlistStyles: {}, playbackState: null };
+
+        await sandbox.cloudLibrary.pushLocalSnapshot(snap, { history: [], likes: [], library: [], playlists: [] });
+        assert.strictEqual(db.history.size, 2);
+
+        // Simulate clearing local imported history cache and re-running pushLocalSnapshot with empty remote history
+        env.localStorage.removeItem('dtunesImportedHistory:user-sync-001');
+        await sandbox.cloudLibrary.pushLocalSnapshot(snap, { history: [], likes: [], library: [], playlists: [] });
+        assert.strictEqual(db.history.size, 2, 'Deterministic client_event_id must prevent duplicate history rows');
+
+        for (const eventId of db.history.keys()) {
+            assert.match(
+                eventId,
+                /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+                'client_event_id must be a valid RFC 4122 UUID'
+            );
+        }
+    });
+
+    await t.test('Tier 16: Chunking splits >100 rows and single-item helpers retain exact behavior', async () => {
+        const { sandbox, ops, db } = createBatchSyncHarness();
+        const manySongs = Array.from({ length: 125 }, (_, i) => makeSong(`chunk-${i}`));
+
+        await sandbox.dverse.dtunes.upsertTracksBatch(manySongs, { chunkSize: 100 });
+        const trackOps = ops.filter((o) => o.table === 'dtunes_tracks');
+        assert.strictEqual(trackOps.length, 2, '125 tracks must be chunked into 2 upserts (100 + 25)');
+        assert.strictEqual(trackOps[0].payload.length, 100);
+        assert.strictEqual(trackOps[1].payload.length, 25);
+
+        ops.length = 0;
+        const singleSong = makeSong('single-1');
+        await sandbox.dverse.dtunes.setLiked(singleSong, true);
+        await sandbox.dverse.dtunes.setLibrary(singleSong, true);
+        await sandbox.dverse.dtunes.recordPlay(singleSong, { source: 'dtunes-web' });
+        const pl = await sandbox.dverse.dtunes.savePlaylist('Single PL', [singleSong]);
+        const pb = await sandbox.dverse.dtunes.savePlaybackState({ track: singleSong, time: 5 });
+
+        assert.ok(pl?.id, 'savePlaylist still returns created playlist');
+        assert.strictEqual(pb?.track_id, 'single-1', 'savePlaybackState still returns saved row');
+        assert.ok(db.likes.has('user-sync-001:single-1'));
+        assert.ok(db.library.has('user-sync-001:single-1'));
+    });
 });
