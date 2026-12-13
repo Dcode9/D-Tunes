@@ -140,15 +140,17 @@
                 if (!dragging) persist.save();
             };
 
-                        const initVolSlider = document.getElementById('volume-slider');
+            const initialVolume = (typeof state !== 'undefined' && state && Number.isFinite(state.volume)) ? state.volume : 1;
+            audio.volume = initialVolume;
+            const initVolSlider = document.getElementById('volume-slider');
             if (initVolSlider) {
                 initVolSlider.addEventListener('input', (e) => {
                     if (window.player && window.player.setVolume) {
                         player.setVolume(e.target.value);
                     }
                 });
-                window.updateVolumeUI(audio.volume || 1);
             }
+            window.updateVolumeUI(initialVolume);
 
             const nextBtn = document.getElementById('btn-next');
             if (nextBtn) {
@@ -965,7 +967,7 @@
                         }
                         break;
                     case 'm':
-                        player.setVolume((Number.isFinite(window.dtunesVolume) ? window.dtunesVolume : audio.volume) > 0 ? 0 : 0.8);
+                        player.toggleMute();
                         break;
                     case 'escape':
                         ui.toggleLyricsModal(false);
@@ -1248,7 +1250,7 @@
                     resultsBox.innerHTML = songs.map(song => {
                         const id = songStore.add(song);
                         return `<div class="flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" onclick="window.stageSongForPlaylist('${id}')">
-                            <img src="${song.img}" class="w-8 h-8 rounded object-cover">
+                            <img src="${utils.escapeHtml(sanitizeImageUrl(song.img || FALLBACK_ART))}" class="w-8 h-8 rounded object-cover">
                             <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p><p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p></div>
                             <svg class="w-4 h-4 text-[var(--accent-color)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                         </div>`;

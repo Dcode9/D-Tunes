@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>D'Tunes</title>
 <meta name="description" content="Ad-free music with high-quality audio and custom recommendations. Vibe Mix on Windows and web; downloaded songs on Windows, coming to Android.">
 <meta property="og:type" content="website">
@@ -1424,6 +1424,34 @@
                     </select>
                 </div>
 
+                <!-- Preferred Language -->
+                <div class="flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-sm font-semibold text-white">Preferred Language</h3>
+                            <p class="text-xs text-zinc-400">Guide AI mixes, discovery playlists, and autoplay.</p>
+                        </div>
+                    </div>
+                    <div class="relative">
+                        <select id="preferred-language-select" aria-label="Preferred Language" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 pr-10 text-sm text-white focus:outline-none focus:border-white/30 transition appearance-none cursor-pointer" onchange="ui.updateSettings('language', this.value)">
+                            <option value="" class="bg-zinc-900 text-white">Any Language (Auto)</option>
+                            <option value="hindi" class="bg-zinc-900 text-white">Hindi</option>
+                            <option value="english" class="bg-zinc-900 text-white">English</option>
+                            <option value="punjabi" class="bg-zinc-900 text-white">Punjabi</option>
+                            <option value="tamil" class="bg-zinc-900 text-white">Tamil</option>
+                            <option value="telugu" class="bg-zinc-900 text-white">Telugu</option>
+                            <option value="bengali" class="bg-zinc-900 text-white">Bengali</option>
+                            <option value="malayalam" class="bg-zinc-900 text-white">Malayalam</option>
+                            <option value="kannada" class="bg-zinc-900 text-white">Kannada</option>
+                            <option value="marathi" class="bg-zinc-900 text-white">Marathi</option>
+                            <option value="gujarati" class="bg-zinc-900 text-white">Gujarati</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-4 flex items-center text-zinc-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Equalizer Section -->
                 <div class="border-t border-white/10 pt-6">
                     <div class="flex items-center justify-between gap-3 mb-4">
@@ -1814,7 +1842,7 @@
 
                 <!-- Custom Volume Rocker Slider (Identical shape/materials to seekbar) -->
                 <div class="hidden md:flex items-center gap-1.5 ml-1" id="volume-control-wrapper">
-                    <button class="control-icon-btn p-1.5 text-gray-400 hover:text-white" onclick="player.toggleMute ? player.toggleMute() : player.setVolume((audio.volume > 0) ? 0 : 0.8)" aria-label="Volume Mute Toggle" title="Volume">
+                    <button class="control-icon-btn p-1.5 text-gray-400 hover:text-white" onclick="player.toggleMute()" aria-label="Volume Mute Toggle" title="Volume">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>
                             <path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>
