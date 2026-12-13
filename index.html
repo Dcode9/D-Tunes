@@ -1867,7 +1867,7 @@
 
             <!-- CENTER SEEK ZONE: Prev, Waveform Seekbar, Next -->
             <div class="flex-1 flex items-center gap-2 px-2 min-w-0" id="player-center-group">
-                <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" onclick="player.prev()" id="btn-prev" disabled title="Previous Track (K)" aria-label="Previous">
+                <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" onclick="player.prev()" id="btn-prev" disabled title="Previous Track (Shift+←)" aria-label="Previous">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
@@ -1883,7 +1883,7 @@
                     <input type="range" id="seek-bar" value="0" step="any" disabled class="custom-slider-input" aria-label="Seek track">
                 </div>
 
-                <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" onclick="player.triggerUpNextHandoff ? player.triggerUpNextHandoff() : player.next()" id="btn-next" disabled title="Next Track (L)" aria-label="Next">
+                <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" onclick="player.triggerUpNextHandoff ? player.triggerUpNextHandoff() : player.next()" id="btn-next" disabled title="Next Track (Shift+→)" aria-label="Next">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>
@@ -2256,7 +2256,7 @@
                             <path d="M14.8 14.8l6.2 6.2M4 4l7.2 7.2"/>
                         </svg>
                     </button>
-                    <button onclick="player.prev()" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (K)" aria-label="Previous">
+                    <button onclick="player.prev()" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (Shift+←)" aria-label="Previous">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                             <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
@@ -2267,7 +2267,7 @@
                             <path class="pp-poly" fill="currentColor" d="M 7.00 7.40 C 7.00 6.20, 7.80 5.30, 8.90 6.00 C 10.20 6.80, 11.50 7.60, 12.00 8.00 C 12.00 10.50, 12.00 13.50, 12.00 16.00 C 11.50 16.40, 10.20 17.20, 8.90 18.00 C 7.80 18.70, 7.00 17.80, 7.00 16.60 C 7.00 13.50, 7.00 10.50, 7.00 7.40 Z M 12.00 8.00 C 13.20 8.80, 15.60 10.20, 17.50 11.20 C 18.80 11.80, 18.80 12.20, 17.50 12.80 C 15.60 13.80, 13.20 15.20, 12.00 16.00 C 12.00 16.00, 12.00 16.00, 12.00 16.00 C 12.00 12.00, 12.00 12.00, 12.00 8.00 C 12.00 8.00, 12.00 8.00, 12.00 8.00 Z"/>
                         </svg>
                     </button>
-                    <button onclick="player.next()" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (L)" aria-label="Next">
+                    <button onclick="player.next()" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (Shift+→)" aria-label="Next">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                             <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>
