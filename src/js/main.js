@@ -1291,6 +1291,7 @@
             ctxMenu.init();
             searchManager.init();
             persist.load();
+            if (ui.applyOfflinePlatformGating) ui.applyOfflinePlatformGating();
             ui.renderQueue();
             ui.renderHistory();
             if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
@@ -1303,7 +1304,11 @@
                 Promise.resolve().then(async () => { await cloudLibrary.init(); }).catch((e) => {
                     console.warn('[DTunes] Cloud library init warning:', e && e.message);
                 }),
-                Promise.resolve().then(async () => { await offlineStore.init(); }).catch((e) => {
+                Promise.resolve().then(async () => {
+                    if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.init === 'function') {
+                        await offlineStore.init();
+                    }
+                }).catch((e) => {
                     console.warn('[DTunes] Offline downloads unavailable:', e && e.message);
                 }),
                 Promise.resolve().then(async () => { await homeView.init(); }).catch((e) => {

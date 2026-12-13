@@ -1483,8 +1483,48 @@
                 }
             },
             activeLibraryTab: 'all',
+            isOfflineFeatureSupported: () => {
+                if (typeof window !== 'undefined' && typeof window.__dtunesSupportsOffline === 'function') {
+                    return Boolean(window.__dtunesSupportsOffline());
+                }
+                if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isPlatformSupported === 'function') {
+                    return Boolean(offlineStore.isPlatformSupported());
+                }
+                return true;
+            },
+            applyOfflinePlatformGating: () => {
+                const supported = ui.isOfflineFeatureSupported();
+                const tabBtn = document.getElementById('lib-tab-downloads') || document.querySelector('.library-filter-tab[data-tab="downloads"]');
+                const tile = document.getElementById('library-tile-downloads');
+                const panel = document.getElementById('library-tab-content-downloads');
+                const cmDownload = document.getElementById('cm-download');
+                const homeBanner = document.getElementById('offline-mode-banner');
+                const homeDownloads = document.getElementById('section-downloaded-songs');
+                if (tabBtn) {
+                    tabBtn.classList.toggle('hidden', !supported);
+                    tabBtn.style.display = supported ? '' : 'none';
+                }
+                if (tile) {
+                    tile.classList.toggle('hidden', !supported);
+                    tile.style.display = supported ? '' : 'none';
+                }
+                if (!supported) {
+                    if (panel) panel.classList.add('hidden');
+                    if (cmDownload) {
+                        cmDownload.classList.add('hidden');
+                        cmDownload.style.display = 'none';
+                    }
+                    if (homeBanner) homeBanner.classList.add('hidden');
+                    if (homeDownloads) homeDownloads.classList.add('hidden');
+                    if (ui.activeLibraryTab === 'downloads') ui.activeLibraryTab = 'all';
+                }
+            },
             switchLibraryTab: (tab) => {
-                ui.activeLibraryTab = tab || 'all';
+                let targetTab = tab || 'all';
+                if (targetTab === 'downloads' && !ui.isOfflineFeatureSupported()) {
+                    targetTab = 'all';
+                }
+                ui.activeLibraryTab = targetTab;
                 document.querySelectorAll('.library-filter-tab').forEach(btn => {
                     btn.classList.toggle('is-active', btn.getAttribute('data-tab') === ui.activeLibraryTab);
                 });
@@ -1693,6 +1733,8 @@
                 ui.renderDownloads();
             },
             renderDownloads: () => {
+                ui.applyOfflinePlatformGating();
+                if (!ui.isOfflineFeatureSupported()) return;
                 const container = document.getElementById('library-downloads');
                 if (!container) return;
                 const storageEl = document.getElementById('library-downloads-storage');
@@ -1701,8 +1743,11 @@
                 const paint = (items) => {
                     if (ui._downloadsPaintToken !== token) return;
                     if (storageEl) {
-                        const usage = offlineStore.usage();
-                        storageEl.textContent = items.length ? `${items.length} saved • ${offlineStore.formatBytes(usage.bytes)}` : '';
+                        const totalBytes = items.reduce((sum, item) => sum + (Number(item && item.size) || 0), 0);
+                        const fmt = (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.formatBytes)
+                            ? offlineStore.formatBytes(totalBytes)
+                            : `${Math.round(totalBytes / 1048576)} MB`;
+                        storageEl.textContent = items.length ? `${items.length} saved • ${fmt}` : '';
                     }
                     container.innerHTML = items.length
                         ? items.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'downloads')).join('')
@@ -1715,9 +1760,34 @@
                         });
                     updateMarquees();
                 };
-                const cached = offlineStore.getMeta && offlineStore.usage().count;
-                if (cached) paint([]);
-                offlineStore.list().then(paint).catch(() => paint([]));
+                const mergeDownloads = (webItems) => {
+                    const merged = new Map();
+                    if (typeof window !== 'undefined' && typeof window.dtunesOfflineList === 'function') {
+                        try {
+                            (window.dtunesOfflineList() || []).forEach((item) => {
+                                if (!item || !item.id) return;
+                                const id = String(item.id);
+                                merged.set(id, {
+                                    ...item,
+                                    id,
+                                    url: typeof window.dtunesOfflineUrl === 'function' ? window.dtunesOfflineUrl(id) : item.url,
+                                    isOffline: true
+                                });
+                            });
+                        } catch (_) {}
+                    }
+                    (webItems || []).forEach((item) => {
+                        if (!item || !item.id) return;
+                        const id = String(item.id);
+                        if (!merged.has(id)) merged.set(id, { ...item, id, isOffline: true });
+                    });
+                    return Array.from(merged.values());
+                };
+                if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.list === 'function') {
+                    offlineStore.list().then((webItems) => paint(mergeDownloads(webItems))).catch(() => paint(mergeDownloads([])));
+                } else {
+                    paint(mergeDownloads([]));
+                }
             },
             updateDownloadContextLabel: (song) => {
                 const label = document.getElementById('cm-download-label');
@@ -1780,16 +1850,36 @@
                 ui.renderLibraryLists();
             },
             updateLibraryStats: () => {
+                ui.applyOfflinePlatformGating();
+                const offlineSupported = ui.isOfflineFeatureSupported();
                 const statEl = document.getElementById('library-stats-text');
                 const playlistCount = Object.keys(state.playlists).length;
                 const likedCount = state.likedIds.length;
                 const artistCount = state.likedArtists.length;
                 let downloadCount = 0;
                 let downloadBytes = 0;
-                if (typeof offlineStore !== 'undefined' && offlineStore.usage) {
-                    const u = offlineStore.usage();
-                    downloadCount = u.count || 0;
-                    downloadBytes = u.bytes || 0;
+                if (offlineSupported) {
+                    const seenDownloadIds = new Set();
+                    if (typeof window !== 'undefined' && typeof window.dtunesOfflineList === 'function') {
+                        try {
+                            (window.dtunesOfflineList() || []).forEach((item) => {
+                                if (!item || !item.id) return;
+                                seenDownloadIds.add(String(item.id));
+                                downloadCount += 1;
+                                downloadBytes += Number(item.size) || 0;
+                            });
+                        } catch (_) {}
+                    }
+                    if (typeof offlineStore !== 'undefined' && offlineStore.usage) {
+                        const u = offlineStore.usage();
+                        if (seenDownloadIds.size === 0) {
+                            downloadCount += u.count || 0;
+                            downloadBytes += u.bytes || 0;
+                        } else if ((u.count || 0) > 0) {
+                            downloadCount = Math.max(downloadCount, u.count || 0);
+                            downloadBytes = Math.max(downloadBytes, u.bytes || 0);
+                        }
+                    }
                 }
 
                 // Update tab badges
@@ -1825,12 +1915,13 @@
                         statEl.textContent = 'Playlists, liked songs and artists all live here once you start collecting.';
                     } else {
                         const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-                        statEl.textContent = [
+                        const parts = [
                             plural(playlistCount, 'playlist'),
                             plural(likedCount, 'liked song'),
-                            plural(artistCount, 'artist'),
-                            plural(downloadCount, 'offline track')
-                        ].join('  •  ');
+                            plural(artistCount, 'artist')
+                        ];
+                        if (offlineSupported) parts.push(plural(downloadCount, 'offline track'));
+                        statEl.textContent = parts.join('  •  ');
                     }
                 }
             },
@@ -1877,8 +1968,15 @@
                     ? window.__dtunesIsOffline()
                     : (typeof navigator !== 'undefined' && navigator.onLine === false);
                 if (!offline) return false;
+                const id = song.saavn_id || song.id;
+                if (song.url && (String(song.url).startsWith('dtunes-media://') || String(song.url).startsWith('blob:'))) {
+                    return false;
+                }
+                if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && id && window.dtunesIsOfflineTrack(id)) {
+                    return false;
+                }
                 if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(song.saavn_id || song.id);
+                return !offlineStore.isDownloaded(id);
             },
             notifyOfflineUnavailable: (name) => {
                 const label = name ? `"${name}" is not downloaded` : 'This song is not downloaded';
@@ -2028,7 +2126,13 @@
             },
             createSongPillInner: (song) => {
                 const isCurrent = state.currentTrack && state.currentTrack.id === song.id;
-                const isOffline = typeof offlineStore !== 'undefined' && offlineStore.isDownloaded && offlineStore.isDownloaded(song.id);
+                const songKey = song.saavn_id || song.id;
+                const isOffline = Boolean(
+                    ui.isOfflineFeatureSupported() && (
+                        (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(songKey)) ||
+                        (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(songKey))
+                    )
+                );
                 const offlineBadge = isOffline ? '<svg class="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" title="Available offline" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' : '';
                 const eqMarkup = isCurrent ? `
                     <div class="playing-eq-icon ${state.playing ? '' : 'paused'} flex-shrink-0" title="Playing">
@@ -3980,7 +4084,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
             window.ui = ui;
         }
 
-        // Re-evaluate offline gating for song lists when connectivity changes.
+        // Re-evaluate offline gating for song lists when connectivity or offline downloads change.
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
             const refreshOfflineStates = () => {
                 try { ui.renderLibraryLists(); } catch (_) {}
@@ -3988,6 +4092,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
             };
             window.addEventListener('online', refreshOfflineStates);
             window.addEventListener('offline', refreshOfflineStates);
+            window.addEventListener('dtunes:offline-changed', refreshOfflineStates);
         }
 
         if (typeof module !== 'undefined' && module.exports) {
