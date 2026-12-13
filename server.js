@@ -676,13 +676,17 @@ async function serveStatic(req, res, url) {
 
 if (require.main === module) {
   http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host}`);
     res._dtunesReq = req;
-    res._dtunesPathname = url.pathname;
     try {
+      const host = (req.headers && req.headers.host) || 'localhost';
+      const url = new URL(req.url, `http://${host}`);
+      res._dtunesPathname = url.pathname;
       if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
       return await serveStatic(req, res, url);
     } catch (error) {
+      if (error && error.code === 'ERR_INVALID_URL') {
+        return sendJson(res, 400, { error: 'Invalid request URL' });
+      }
       const status = error && error.status === 413 ? 413 : 500;
       return sendJson(res, status, { error: error.message });
     }
@@ -692,14 +696,18 @@ if (require.main === module) {
 }
 
 module.exports = async (req, res) => {
+  res._dtunesReq = req;
   try {
-    const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
-    const protocol = req.headers['x-forwarded-proto'] || 'https';
+    const headers = req.headers || {};
+    const host = headers['x-forwarded-host'] || headers.host || 'localhost';
+    const protocol = headers['x-forwarded-proto'] || 'https';
     const url = new URL(req.url, `${protocol}://${host}`);
-    res._dtunesReq = req;
     res._dtunesPathname = url.pathname;
     return await handleApi(req, res, url);
   } catch (error) {
+    if (error && error.code === 'ERR_INVALID_URL') {
+      return sendJson(res, 400, { error: 'Invalid request URL' });
+    }
     const status = error && error.status === 413 ? 413 : 500;
     return sendJson(res, status, { error: error.message });
   }
