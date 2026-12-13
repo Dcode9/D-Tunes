@@ -14,12 +14,20 @@ const playerPath = path.join(ROOT, 'src', 'js', 'player.js');
 const pkgPath = path.join(ROOT, 'package.json');
 const preloadPath = path.join(ROOT, 'preload.js');
 const uiPath = path.join(ROOT, 'src', 'js', 'ui.js');
+const buildExePath = path.join(ROOT, 'build_exe.js');
+const swPath = path.join(ROOT, 'sw.js');
+
+function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 test('Beta 1.4 Contract: Version bumps across files', (t) => {
     const indexContent = fs.readFileSync(indexPath, 'utf8');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
     const preloadContent = fs.readFileSync(preloadPath, 'utf8');
     const uiContent = fs.readFileSync(uiPath, 'utf8');
+    const buildExeContent = fs.readFileSync(buildExePath, 'utf8');
+    const swContent = fs.readFileSync(swPath, 'utf8');
 
     // 1. index.html title and beta badge
     assert.match(indexContent, /<title>D'Tunes<\/title>/, 'index.html title must be D\'Tunes only');
@@ -32,13 +40,52 @@ test('Beta 1.4 Contract: Version bumps across files', (t) => {
     assert.ok(indexContent.includes('Downloaded Songs Front & Center'), 'Changelog must detail Downloaded Songs');
     assert.ok(indexContent.includes('Made For You Daily Caching & Expiry'), 'Changelog must detail Made For You caching');
 
-    // 3. package.json and preload.js
-    assert.ok(['1.4.0', '1.4.5', '1.5.0'].includes(pkg.version), 'package.json version must be 1.4.0 or 1.4.5');
-    assert.match(preloadContent, /version:\s*'1\.(4\.[05]|5\.0)'/, 'preload.js version must be 1.4.0 or 1.4.5');
+    // 3. Strict single-source release version parity derived from package.json
+    const releaseVersion = pkg.version;
+    assert.match(releaseVersion, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/, 'package.json version must be valid semver');
+    const escapedVersion = escapeRegExp(releaseVersion);
 
-    // 4. ui.js app_version
-    assert.ok(uiContent.includes('1.4.0-win-desktop') || uiContent.includes('1.4.5-win-desktop') || uiContent.includes('1.5.0-win-desktop'), 'ui.js app_version must be 1.4.x-win-desktop');
-    assert.ok(uiContent.includes('1.4.0-web') || uiContent.includes('1.4.5-web') || uiContent.includes('1.5.0-web'), 'ui.js app_version must be 1.4.x-web');
+    assert.match(
+        preloadContent,
+        new RegExp(`version:\\s*'${escapedVersion}'`),
+        `preload.js version must match package.json (${releaseVersion})`
+    );
+
+    const uiAppVersionLines = uiContent.match(/app_version:[^\n]+/g) || [];
+    assert.ok(uiAppVersionLines.length >= 2, 'src/js/ui.js must define app_version in both report and review payloads');
+    for (const line of uiAppVersionLines) {
+        assert.ok(
+            line.includes(`'${releaseVersion}-win-desktop'`) && line.includes(`'${releaseVersion}-web'`),
+            `ui.js app_version line must match package.json (${releaseVersion}): ${line.trim()}`
+        );
+    }
+
+    assert.match(
+        buildExeContent,
+        new RegExp(`appVersion:\\s*'${escapedVersion}'`),
+        `build_exe.js appVersion must match package.json (${releaseVersion})`
+    );
+
+    assert.match(
+        swContent,
+        new RegExp(`const VERSION = 'dtunes-shell-v${escapedVersion}';`),
+        `sw.js VERSION must match package.json (${releaseVersion})`
+    );
+
+    assert.match(
+        indexContent,
+        new RegExp(`<script\\s+defer\\s+src="dist/app\\.min\\.js\\?v=${escapedVersion}"\\s*></script>`),
+        `index.html dist/app.min.js cache-buster must match package.json (${releaseVersion})`
+    );
+
+    const distVersionRefs = indexContent.match(/dist\/(?:app|glass-ios)\.min\.(?:js|css)\?v=[^"'\s>]+/g) || [];
+    assert.ok(distVersionRefs.length >= 2, 'index.html must reference versioned dist bundles');
+    for (const ref of distVersionRefs) {
+        assert.ok(
+            ref.endsWith(`?v=${releaseVersion}`),
+            `index.html dist asset version must match package.json (${releaseVersion}): ${ref}`
+        );
+    }
 });
 
 test('Beta 1.4 Bug 1: Instant offline execution without timeout stalls', (t) => {
