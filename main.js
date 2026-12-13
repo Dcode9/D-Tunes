@@ -5,6 +5,15 @@ const http = require('http');
 const url = require('url');
 const crypto = require('crypto');
 const winVolume = require('./winVolume');
+const {
+  OFFLINE_MAGIC,
+  encryptOfflineBuffer,
+  decryptOfflineBuffer,
+  parseByteRange,
+  createDecryptedTrackCache,
+  writeJsonAtomic,
+  createSerialQueue
+} = require('./lib/offlineMedia');
 
 const TARGET_URL = 'https://tunes.d-verse.in';
 const MODERN_CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -521,9 +530,10 @@ function handleExternalGoogleAuth(customUrl) {
 const OFFLINE_DIR = path.join(app.getPath('userData'), 'offline_media');
 const OFFLINE_INDEX = path.join(app.getPath('userData'), 'offline_index.json');
 const OFFLINE_KEY_FILE = path.join(app.getPath('userData'), 'offline.key');
-const OFFLINE_MAGIC = Buffer.from('DTUNE1');
 const OFFLINE_MASTER_SALT = Buffer.from('DTunes.Offline.MasterSecret.v1.4', 'utf8');
 let offlineKeyCache = null;
+const decryptedTrackCache = createDecryptedTrackCache({ maxEntries: 3, maxBytes: 50 * 1024 * 1024 });
+const enqueueOfflineIndexMutation = createSerialQueue();
 
 function getMachineIdentity() {
   let machineGuid = '';
@@ -578,30 +588,27 @@ function getOfflineKey() {
 }
 
 function encryptBuffer(plain) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', getOfflineKey(), iv);
-  const enc = Buffer.concat([cipher.update(plain), cipher.final()]);
-  return Buffer.concat([OFFLINE_MAGIC, iv, cipher.getAuthTag(), enc]);
+  return encryptOfflineBuffer(plain, getOfflineKey());
 }
 
 function decryptBuffer(payload) {
-  if (payload.length < 33 || !payload.subarray(0, 6).equals(OFFLINE_MAGIC)) {
+  if (!Buffer.isBuffer(payload) || payload.length < 34 || !payload.subarray(0, 6).equals(OFFLINE_MAGIC)) {
     throw new Error('Not a D-Tunes offline file');
   }
-  const iv = payload.subarray(6, 18);
-  const tag = payload.subarray(18, 34);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', getOfflineKey(), iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(payload.subarray(34)), decipher.final()]);
+  return decryptOfflineBuffer(payload, getOfflineKey());
 }
 
-function readOfflineIndex() {
-  try { return JSON.parse(fs.readFileSync(OFFLINE_INDEX, 'utf8')) || {}; } catch (err) { return {}; }
+async function readOfflineIndex() {
+  try {
+    const raw = await fs.promises.readFile(OFFLINE_INDEX, 'utf8');
+    return JSON.parse(raw) || {};
+  } catch (_err) {
+    return {};
+  }
 }
 
-function writeOfflineIndex(index) {
-  fs.mkdirSync(path.dirname(OFFLINE_INDEX), { recursive: true });
-  fs.writeFileSync(OFFLINE_INDEX, JSON.stringify(index, null, 2));
+async function writeOfflineIndex(index) {
+  await writeJsonAtomic(OFFLINE_INDEX, index);
 }
 
 function offlineFileName(id) {
@@ -667,9 +674,10 @@ async function handleDownloadTrack(data = {}) {
     const plain = Buffer.from(await response.arrayBuffer());
     if (!plain.length) return { success: false, error: 'Empty audio data' };
 
-    fs.mkdirSync(OFFLINE_DIR, { recursive: true });
+    await fs.promises.mkdir(OFFLINE_DIR, { recursive: true });
     const file = offlineFileName(trackId);
-    fs.writeFileSync(path.join(OFFLINE_DIR, file), encryptBuffer(plain));
+    await fs.promises.writeFile(path.join(OFFLINE_DIR, file), encryptBuffer(plain));
+    decryptedTrackCache.delete(trackId);
 
     let artFile = null;
     const imgUrl = extractArtworkUrl(data);
@@ -682,7 +690,7 @@ async function handleDownloadTrack(data = {}) {
           const artBuf = Buffer.from(await artResp.arrayBuffer());
           if (artBuf.length > 0) {
             artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
-            fs.writeFileSync(path.join(OFFLINE_DIR, artFile), artBuf);
+            await fs.promises.writeFile(path.join(OFFLINE_DIR, artFile), artBuf);
           }
         }
       } catch (artErr) {
@@ -690,8 +698,7 @@ async function handleDownloadTrack(data = {}) {
       }
     }
 
-    const index = readOfflineIndex();
-    index[trackId] = {
+    const trackEntry = {
       id: trackId,
       name: data.name || data.title || 'Unknown Track',
       artist: data.artist || '',
@@ -703,9 +710,14 @@ async function handleDownloadTrack(data = {}) {
       size: plain.length,
       downloadedAt: Date.now()
     };
-    writeOfflineIndex(index);
-    console.log(`[Offline] Encrypted "${index[trackId].name}" (${(plain.length / 1048576).toFixed(2)} MB)`);
-    return { success: true, id: trackId, name: index[trackId].name, size: plain.length };
+    await enqueueOfflineIndexMutation(async () => {
+      const index = await readOfflineIndex();
+      index[trackId] = trackEntry;
+      await writeOfflineIndex(index);
+    });
+    decryptedTrackCache.delete(trackId);
+    console.log(`[Offline] Encrypted "${trackEntry.name}" (${(plain.length / 1048576).toFixed(2)} MB)`);
+    return { success: true, id: trackId, name: trackEntry.name, size: plain.length };
   } catch (err) {
     console.error('[Offline] Download failed:', err);
     return { success: false, error: err.message };
@@ -721,11 +733,12 @@ function registerOfflineProtocol() {
         const trackId = reqUrl.hostname === 'art'
           ? decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''))
           : decodeURIComponent(reqUrl.pathname.replace(/^\/art\//, ''));
-        const entry = readOfflineIndex()[trackId];
+        const index = await readOfflineIndex();
+        const entry = index[trackId];
         if (entry && entry.artFile) {
           const artPath = path.join(OFFLINE_DIR, entry.artFile);
-          if (fs.existsSync(artPath)) {
-            const artData = fs.readFileSync(artPath);
+          try {
+            const artData = await fs.promises.readFile(artPath);
             const mime = detectImageMime(artData);
             return new Response(new Uint8Array(artData), {
               status: 200,
@@ -735,6 +748,8 @@ function registerOfflineProtocol() {
                 'Access-Control-Allow-Origin': '*'
               }
             });
+          } catch (artErr) {
+            if (artErr && artErr.code !== 'ENOENT') throw artErr;
           }
         }
         const fallbackCandidates = [
@@ -743,13 +758,15 @@ function registerOfflineProtocol() {
           path.join(__dirname, 'DTunes.svg')
         ];
         for (const fb of fallbackCandidates) {
-          if (fs.existsSync(fb)) {
-            const fbData = fs.readFileSync(fb);
+          try {
+            const fbData = await fs.promises.readFile(fb);
             const fbMime = fb.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
             return new Response(new Uint8Array(fbData), {
               status: 200,
               headers: { 'Content-Type': fbMime, 'Access-Control-Allow-Origin': '*' }
             });
+          } catch (fbErr) {
+            if (fbErr && fbErr.code !== 'ENOENT') throw fbErr;
           }
         }
         return new Response('Not found', { status: 404 });
@@ -758,14 +775,42 @@ function registerOfflineProtocol() {
       const id = reqUrl.hostname === 'track'
         ? decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''))
         : decodeURIComponent(reqUrl.pathname.replace(/^\/track\//, '')) || decodeURIComponent(reqUrl.hostname);
-      const entry = readOfflineIndex()[id];
+      const index = await readOfflineIndex();
+      const entry = index[id];
       if (!entry) return new Response('Not found', { status: 404 });
       const filePath = path.join(OFFLINE_DIR, entry.file);
-      if (!fs.existsSync(filePath)) return new Response('Missing media', { status: 404 });
 
-      const audio = decryptBuffer(fs.readFileSync(filePath));
+      let stat;
+      try {
+        stat = await fs.promises.stat(filePath);
+      } catch (statErr) {
+        if (statErr && statErr.code === 'ENOENT') {
+          decryptedTrackCache.delete(id);
+          return new Response('Missing media', { status: 404 });
+        }
+        throw statErr;
+      }
+
+      let cached = decryptedTrackCache.get(id, stat.mtimeMs);
+      if (!cached) {
+        let encrypted;
+        try {
+          encrypted = await fs.promises.readFile(filePath);
+        } catch (readErr) {
+          if (readErr && readErr.code === 'ENOENT') {
+            decryptedTrackCache.delete(id);
+            return new Response('Missing media', { status: 404 });
+          }
+          throw readErr;
+        }
+        const audio = decryptBuffer(encrypted);
+        const mime = detectAudioMime(audio);
+        cached = { audio, mime, mtimeMs: stat.mtimeMs };
+        decryptedTrackCache.set(id, cached);
+      }
+
+      const { audio, mime } = cached;
       const total = audio.length;
-      const mime = detectAudioMime(audio);
       const headers = {
         'Content-Type': mime,
         'Accept-Ranges': 'bytes',
@@ -773,20 +818,23 @@ function registerOfflineProtocol() {
         'Access-Control-Allow-Origin': '*'
       };
 
-      const rangeHeader = request.headers.get('range');
-      if (rangeHeader) {
-        const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
-        if (match) {
-          let start = match[1] ? parseInt(match[1], 10) : 0;
-          let end = match[2] ? parseInt(match[2], 10) : total - 1;
-          if (!Number.isFinite(start)) start = 0;
-          if (!Number.isFinite(end) || end >= total) end = total - 1;
-          if (start > end) { start = 0; end = total - 1; }
-          const slice = audio.subarray(start, end + 1);
-          headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
-          headers['Content-Length'] = String(slice.length);
-          return new Response(new Uint8Array(slice), { status: 206, headers });
-        }
+      const parsedRange = parseByteRange(request.headers.get('range'), total);
+      if (parsedRange.status === 'unsatisfiable') {
+        return new Response(null, {
+          status: 416,
+          headers: {
+            ...headers,
+            'Content-Range': parsedRange.contentRange,
+            'Content-Length': '0'
+          }
+        });
+      }
+
+      if (parsedRange.status === 'ok') {
+        const slice = audio.subarray(parsedRange.start, parsedRange.end + 1);
+        headers['Content-Range'] = parsedRange.contentRange;
+        headers['Content-Length'] = String(slice.length);
+        return new Response(new Uint8Array(slice), { status: 206, headers });
       }
 
       headers['Content-Length'] = String(total);
@@ -1270,21 +1318,28 @@ ipcMain.on('media-state-update', (_event, state = {}) => {
 });
 
 ipcMain.handle('download-track', (_event, data) => handleDownloadTrack(data));
-ipcMain.handle('offline-list', () => Object.values(readOfflineIndex()));
-ipcMain.handle('offline-delete', (_event, id) => {
+ipcMain.handle('offline-list', async () => Object.values(await readOfflineIndex()));
+ipcMain.handle('offline-delete', async (_event, id) => {
   try {
-    const index = readOfflineIndex();
-    const entry = index[id];
-    if (entry) {
-      const filePath = path.join(OFFLINE_DIR, entry.file);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-      if (entry.artFile) {
-        const artPath = path.join(OFFLINE_DIR, entry.artFile);
-        if (fs.existsSync(artPath)) fs.unlinkSync(artPath);
+    await enqueueOfflineIndexMutation(async () => {
+      const index = await readOfflineIndex();
+      const entry = index[id];
+      if (entry) {
+        const filePath = path.join(OFFLINE_DIR, entry.file);
+        await fs.promises.unlink(filePath).catch((err) => {
+          if (err && err.code !== 'ENOENT') throw err;
+        });
+        if (entry.artFile) {
+          const artPath = path.join(OFFLINE_DIR, entry.artFile);
+          await fs.promises.unlink(artPath).catch((err) => {
+            if (err && err.code !== 'ENOENT') throw err;
+          });
+        }
+        delete index[id];
+        await writeOfflineIndex(index);
       }
-      delete index[id];
-      writeOfflineIndex(index);
-    }
+      decryptedTrackCache.delete(id);
+    });
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };

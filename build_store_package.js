@@ -37,6 +37,7 @@ async function build() {
       },
       files: [
         'main.js',
+        'lib/offlineMedia.js',
         'preload.js',
         'winVolume.js',
         'error.html',
