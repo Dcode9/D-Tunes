@@ -599,7 +599,7 @@ test('ui.createCard wires playlist cards to playContext and window.playContext f
 
     await playCtxSandbox.window.playContext('playlist', 'pl_123');
 
-    assert.deepEqual(requestedUrls, ['https://api.example/api/playlists?id=pl_123']);
+    assert.deepEqual(requestedUrls, ['/api/catalog/playlists?id=pl_123']);
     assert.equal(playCtxState.queue.length, 2);
     assert.deepEqual(Array.from(playCtxState.userQueue), []);
     assert.equal(playCtxState.idx, 0);
