@@ -87,10 +87,26 @@
             },
 
             finish: () => {
-                sleepTimer.cancel();
-                if (typeof player !== 'undefined' && player.pause) player.pause();
-                if (typeof audio !== 'undefined' && audio) audio.volume = sleepTimer.originalVolume;
-                if (ui.showToast) ui.showToast('Sleep timer finished: Playback paused', 'info');
+                const wasFading = sleepTimer.isFading;
+                if (sleepTimer.intervalId) clearInterval(sleepTimer.intervalId);
+                sleepTimer.intervalId = null;
+                sleepTimer.targetEndTime = 0;
+                sleepTimer.durationMs = 0;
+                sleepTimer.mode = 'off';
+                sleepTimer.isFading = false;
+                if (wasFading && typeof audio !== 'undefined' && audio) {
+                    audio.volume = 0;
+                }
+                if (typeof player !== 'undefined' && typeof player.pause === 'function') {
+                    player.pause();
+                } else if (typeof audio !== 'undefined' && audio && typeof audio.pause === 'function') {
+                    audio.pause();
+                }
+                if (typeof audio !== 'undefined' && audio) {
+                    audio.volume = sleepTimer.originalVolume;
+                }
+                sleepTimer.updateUI();
+                if (typeof ui !== 'undefined' && ui && ui.showToast) ui.showToast('Sleep timer finished: Playback paused', 'info');
             },
 
             onTrackEnded: () => {

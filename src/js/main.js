@@ -1222,12 +1222,24 @@
                 if (iosBadge) iosBadge.classList.remove('hidden');
             }
 
-            const unlockAudioContext = () => {
-                if (window.audioCtx && window.audioCtx.state === 'suspended') {
-                    window.audioCtx.resume().catch(() => {});
-                }
+            const detachAudioUnlockListeners = () => {
                 document.removeEventListener('touchstart', unlockAudioContext, { passive: true });
                 document.removeEventListener('pointerdown', unlockAudioContext, { passive: true });
+            };
+            const unlockAudioContext = () => {
+                const ctx = window.audioCtx || (typeof audioContext !== 'undefined' ? audioContext : null);
+                if (!ctx) return;
+                if (ctx.state === 'running') {
+                    detachAudioUnlockListeners();
+                    return;
+                }
+                if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+                    Promise.resolve(ctx.resume()).then(() => {
+                        if (ctx.state === 'running') {
+                            detachAudioUnlockListeners();
+                        }
+                    }).catch(() => {});
+                }
             };
             document.addEventListener('touchstart', unlockAudioContext, { passive: true });
             document.addEventListener('pointerdown', unlockAudioContext, { passive: true });

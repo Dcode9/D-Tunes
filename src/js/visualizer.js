@@ -57,6 +57,7 @@
                 const AudioCtx = window.AudioContext || window.webkitAudioContext;
                 if (!AudioCtx) return;
                 audioContext = new AudioCtx();
+                window.audioCtx = audioContext;
                 if (audioContext.state === 'suspended') {
                     audioContext.resume().catch(() => {});
                 }
