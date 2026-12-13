@@ -855,16 +855,75 @@
   }
 
   let activeGetSessionPromise = null;
+  let activeRefreshSessionPromise = null;
 
-  async function getSession() {
+  function isOfflineModeNow() {
+    try {
+      return (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+        ? window.__dtunesIsOffline()
+        : (typeof navigator !== 'undefined' && navigator.onLine === false);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function refreshSession() {
+    if (!client) return null;
+    if (isOfflineModeNow()) return null;
+    if (activeRefreshSessionPromise) return activeRefreshSessionPromise;
+
+    activeRefreshSessionPromise = (async () => {
+      try {
+        if (typeof client.auth.refreshSession === 'function') {
+          const { data, error } = await client.auth.refreshSession();
+          if (!error && data?.session?.access_token) {
+            currentSession = data.session;
+            if (client?.rest?.headers) {
+              client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
+            }
+            persistTokens(currentSession);
+            if (typeof window !== 'undefined' && window.cloudLibrary) {
+              window.cloudLibrary.session = currentSession;
+            }
+            return currentSession;
+          }
+        }
+      } catch (_) {}
+
+      const fallbackTokens = currentSession?.refresh_token
+        ? { access_token: currentSession.access_token, refresh_token: currentSession.refresh_token }
+        : readPersistedTokens();
+      if (fallbackTokens?.refresh_token) {
+        const restored = await restoreOrRefreshSession(fallbackTokens);
+        if (restored?.access_token) {
+          currentSession = restored;
+          if (client?.rest?.headers) {
+            client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
+          }
+          persistTokens(currentSession);
+          if (typeof window !== 'undefined' && window.cloudLibrary) {
+            window.cloudLibrary.session = currentSession;
+          }
+          return currentSession;
+        }
+      }
+
+      currentSession = null;
+      return null;
+    })().finally(() => {
+      activeRefreshSessionPromise = null;
+    });
+
+    return activeRefreshSessionPromise;
+  }
+
+  async function getSession(options = {}) {
     if (!client) return null;
     // Offline: never try to refresh tokens or reach the auth bridge. Use the
     // in-memory session if we have one, otherwise fail immediately instead of
     // waiting for a network timeout.
     try {
-      const offline = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
-        ? window.__dtunesIsOffline()
-        : (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const offline = isOfflineModeNow();
       if (offline) {
         if (currentSession) return currentSession;
         const persisted = readPersistedTokens();
@@ -879,6 +938,9 @@
         return currentSession || null;
       }
     } catch (_) {}
+    if (options && options.forceRefresh) {
+      return refreshSession();
+    }
     if (currentSession) {
       const expiresAtMs = (currentSession.expires_at || 0) * 1000;
       if (expiresAtMs === 0 || expiresAtMs > (Date.now() + 60000)) {
@@ -1811,6 +1873,7 @@
     isConfigured: ready,
     universalStorage,
     getSession,
+    refreshSession,
     bootstrapFromPortal,
     onAuthStateChange,
     signInWithGoogle,

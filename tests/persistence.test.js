@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const store = require('../lib/jsonStore');
 
 const USER_ID = '11111111-2222-4333-8444-555555555555';
+const TEST_ACCESS_TOKEN = 'test-user-jwt-token-value';
 
 function jsonResponse(rows, status = 200) {
   return {
@@ -85,7 +86,7 @@ test('remote history, likes, and library hydrate into engine events', async () =
     dtunes_library: [LIBRARY_ROW],
   });
 
-  const events = await store.hydrateUserEvents(USER_ID, { enabled: true, fetch: fakeFetch });
+  const events = await store.hydrateUserEvents(USER_ID, { enabled: true, fetch: fakeFetch, accessToken: TEST_ACCESS_TOKEN });
   assert.equal(events.length, 3);
   assert.equal(fakeFetch.calls.length, 3);
 
@@ -120,7 +121,7 @@ test('remote history, likes, and library hydrate into engine events', async () =
     HISTORY_ROW.played_at,
   ]);
 
-  const scores = await store.getUserSongScoresForUser(USER_ID, { enabled: true, fetch: fakeFetch });
+  const scores = await store.getUserSongScoresForUser(USER_ID, { enabled: true, fetch: fakeFetch, accessToken: TEST_ACCESS_TOKEN });
   const trackOne = scores.find((row) => row.saavn_id === 'track-1');
   assert.ok(trackOne);
   assert.equal(trackOne.like_count, 1);
@@ -135,7 +136,7 @@ test('remote hydration builds a taste profile from durable signals', async () =>
     dtunes_library: [LIBRARY_ROW],
   });
 
-  const profile = await store.getTasteProfileForUser(USER_ID, { enabled: true, fetch: fakeFetch });
+  const profile = await store.getTasteProfileForUser(USER_ID, { enabled: true, fetch: fakeFetch, accessToken: TEST_ACCESS_TOKEN });
 
   assert.equal(profile.user_id, USER_ID);
   assert.ok(profile.language_scores_json.Hindi > 0);
@@ -156,10 +157,10 @@ test('failed remote reads fall back to the local JSON store', async () => {
   };
   const httpErrorFetch = async () => jsonResponse([], 503);
 
-  const profile = await store.getTasteProfileForUser(USER_ID, { enabled: true, fetch: networkFetch });
+  const profile = await store.getTasteProfileForUser(USER_ID, { enabled: true, fetch: networkFetch, accessToken: TEST_ACCESS_TOKEN });
   assert.deepEqual(profile, { ...localProfile, user_id: USER_ID });
 
-  const snapshot = await store.getRecommendationTasteData(USER_ID, { hours: 24 }, { enabled: true, fetch: httpErrorFetch });
+  const snapshot = await store.getRecommendationTasteData(USER_ID, { hours: 24 }, { enabled: true, fetch: httpErrorFetch, accessToken: TEST_ACCESS_TOKEN });
   assert.deepEqual(snapshot.profile, { ...localProfile, user_id: USER_ID });
   assert.deepEqual(snapshot.userSongScores, localScores);
   assert.ok(Array.isArray(snapshot.recentEvents));

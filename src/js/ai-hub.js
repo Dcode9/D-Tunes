@@ -140,15 +140,38 @@
         updateMixRatingButtons(playlistId, { isLiked });
 
         try {
-            const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
-                ? window.fetch.bind(window)
-                : (typeof fetch === 'function' ? fetch : null);
-            if (fetchFn) {
-                await fetchFn('/api/music/feedback', {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
+            const requestInit = {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(payload)
+            };
+            if (typeof window !== 'undefined' && window.dtunesMusicApi && typeof window.dtunesMusicApi.fetchWithAuth === 'function') {
+                await window.dtunesMusicApi.fetchWithAuth('/api/music/feedback', requestInit);
+            } else {
+                const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
+                    ? window.fetch.bind(window)
+                    : (typeof fetch === 'function' ? fetch : null);
+                if (fetchFn) {
+                    const headers = { ...requestInit.headers };
+                    try {
+                        let token = null;
+                        if (typeof window !== 'undefined' && window.dverse && typeof window.dverse.getSession === 'function') {
+                            const session = await window.dverse.getSession();
+                            if (session && typeof session.access_token === 'string' && session.access_token.trim()) {
+                                token = session.access_token.trim();
+                            }
+                        }
+                        if (!token && typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) {
+                            const candidate = String(window.cloudLibrary.session.access_token).trim();
+                            if (candidate) token = candidate;
+                        }
+                        if (token) headers.Authorization = `Bearer ${token}`;
+                    } catch (_) {}
+                    await fetchFn('/api/music/feedback', {
+                        ...requestInit,
+                        headers
+                    });
+                }
             }
         } catch (_) {}
 

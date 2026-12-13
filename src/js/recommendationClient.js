@@ -140,6 +140,32 @@
     });
   }
 
+  async function authFetch(url, init = {}) {
+    if (typeof window !== 'undefined' && window.dtunesMusicApi && typeof window.dtunesMusicApi.fetchWithAuth === 'function') {
+      return window.dtunesMusicApi.fetchWithAuth(url, init);
+    }
+    const baseInit = init && typeof init === 'object' ? { ...init } : {};
+    const headers = baseInit.headers ? { ...baseInit.headers } : {};
+    try {
+      let token = null;
+      if (typeof window !== 'undefined' && window.dverse && typeof window.dverse.getSession === 'function') {
+        const session = await window.dverse.getSession();
+        if (session && typeof session.access_token === 'string' && session.access_token.trim()) {
+          token = session.access_token.trim();
+        }
+      }
+      if (!token && typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) {
+        const candidate = String(window.cloudLibrary.session.access_token).trim();
+        if (candidate) token = candidate;
+      }
+      if (token) headers.Authorization = `Bearer ${token}`;
+    } catch (_) {}
+    if (Object.keys(headers).length > 0) {
+      baseInit.headers = headers;
+    }
+    return fetch(url, baseInit);
+  }
+
   async function recordEvent(eventType, song, details = {}) {
     if (!song || !(song.id || song.saavn_id)) return;
     const now = Date.now();
@@ -160,7 +186,7 @@
 
     if (isOffline()) return;
     try {
-      const response = await fetch('/api/music/event', {
+      const response = await authFetch('/api/music/event', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
@@ -269,7 +295,7 @@
           : `/api/music/playlist?${params.toString()}`;
 
       try {
-        const response = await fetch(endpoint, { signal: makeTimeoutSignal(API_TIMEOUT_MS) });
+        const response = await authFetch(endpoint, { signal: makeTimeoutSignal(API_TIMEOUT_MS) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json().catch(() => null);
         const songs = normalizeSongs(data && data.songs);

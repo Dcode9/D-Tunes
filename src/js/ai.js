@@ -490,6 +490,25 @@ Requirements:
             .map(String);
     }
 
+    async function resolveFallbackAuthHeaders(baseHeaders = {}) {
+        const headers = { ...baseHeaders };
+        try {
+            let token = null;
+            if (typeof window !== 'undefined' && window.dverse && typeof window.dverse.getSession === 'function') {
+                const session = await window.dverse.getSession();
+                if (session && typeof session.access_token === 'string' && session.access_token.trim()) {
+                    token = session.access_token.trim();
+                }
+            }
+            if (!token && typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) {
+                const candidate = String(window.cloudLibrary.session.access_token).trim();
+                if (candidate) token = candidate;
+            }
+            if (token) headers.Authorization = `Bearer ${token}`;
+        } catch (_) {}
+        return headers;
+    }
+
     async function postMusicApi(path, payload) {
         if (isOfflineNow()) return null;
         let controller = null;
@@ -499,12 +518,18 @@ Requirements:
                 controller = new AbortController();
                 timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
             }
-            const res = await fetch(path, {
+            const requestInit = {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(payload),
                 signal: controller ? controller.signal : undefined
-            });
+            };
+            const res = (typeof window !== 'undefined' && window.dtunesMusicApi && typeof window.dtunesMusicApi.fetchWithAuth === 'function')
+                ? await window.dtunesMusicApi.fetchWithAuth(path, requestInit)
+                : await fetch(path, {
+                    ...requestInit,
+                    headers: await resolveFallbackAuthHeaders(requestInit.headers)
+                });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return await res.json();
         } catch (e) {
