@@ -3295,6 +3295,29 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const countCont = document.getElementById('fullscreen-queue-count');
                 if (!queueCont) return;
 
+                if (!queueCont.dataset.fullscreenQueueBound) {
+                    queueCont.dataset.fullscreenQueueBound = '1';
+                    queueCont.addEventListener('click', (event) => {
+                        const target = event.target;
+                        const btn = target && typeof target.closest === 'function'
+                            ? target.closest('button[data-like-song-id]')
+                            : null;
+                        if (btn && queueCont.contains(btn)) {
+                            event.stopPropagation();
+                            if (typeof player !== 'undefined' && typeof player.toggleLike === 'function') {
+                                player.toggleLike(btn.dataset.likeSongId);
+                            }
+                            return;
+                        }
+                        const row = target && typeof target.closest === 'function'
+                            ? target.closest('[data-queue-store-id]')
+                            : null;
+                        if (row && queueCont.contains(row) && typeof playSongById === 'function') {
+                            playSongById(row.dataset.queueStoreId);
+                        }
+                    });
+                }
+
                 const manual = state.userQueue || [];
                 const auto = (state.queue || []).slice(state.idx + 1);
                 const allSongs = [...manual, ...auto];
@@ -3308,8 +3331,10 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 queueCont.innerHTML = allSongs.slice(0, 50).map((s, idx) => {
                     const isLiked = (typeof player !== 'undefined' && player.isLiked) ? player.isLiked(s.id) : (Array.isArray(state.likedIds) ? state.likedIds.includes(String(s.id)) : false);
+                    const safeSongId = utils.escapeHtml(String(s.id ?? ''));
+                    const safeStoreId = utils.escapeHtml(String(songStore.add(s)));
                     return `
-                    <div class="swipe-song np-row flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all cursor-pointer group" onclick="playSongById('${songStore.add(s)}')">
+                    <div class="swipe-song np-row flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all cursor-pointer group" data-queue-store-id="${safeStoreId}">
                         <div class="flex items-center gap-3 min-w-0">
                             <span class="text-[11px] font-mono text-zinc-500 w-5 text-center group-hover:text-white transition-colors">${idx + 1}</span>
                             <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
@@ -3319,7 +3344,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                             </div>
                         </div>
                         <div class="flex items-center gap-3 flex-shrink-0">
-                            <button onclick="player.toggleLike('${s.id}'); event.stopPropagation();" class="text-zinc-500 hover:text-white p-1 rounded-full transition active:scale-90 ${isLiked ? 'text-white' : ''}" title="Like">
+                            <button type="button" data-like-song-id="${safeSongId}" class="text-zinc-500 hover:text-white p-1 rounded-full transition active:scale-90 ${isLiked ? 'text-white' : ''}" title="Like">
                                 <svg class="heart-glyph" width="15" height="15" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             </button>
                             <span class="text-[11px] font-mono text-zinc-500">${utils.formatTime(s.duration || 0)}</span>
