@@ -550,7 +550,7 @@ async function serveStatic(req, res, url) {
 }
 
 if (require.main === module) {
-  http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     res._dtunesReq = req;
     res._dtunesPathname = url.pathname;
@@ -564,6 +564,32 @@ if (require.main === module) {
   }).listen(PORT, '0.0.0.0', () => {
     console.log(`D'Tunes listening on http://0.0.0.0:${PORT}`);
   });
+
+  let shuttingDown = false;
+  const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    server.close(async () => {
+      try {
+        await store.flushStore();
+      } catch {
+        // Best-effort flush during shutdown
+      }
+      process.exit(0);
+    });
+    const forceTimer = setTimeout(async () => {
+      try {
+        await store.flushStore();
+      } catch {
+        // Ignore
+      }
+      process.exit(0);
+    }, 5000);
+    if (typeof forceTimer.unref === 'function') forceTimer.unref();
+  };
+
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
 
 module.exports = async (req, res) => {
