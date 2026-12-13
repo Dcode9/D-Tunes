@@ -376,3 +376,326 @@ test('R5: Queue & Media Actions Suite', async (t) => {
     });
 
 });
+
+// --- REAL src/js/player.js LIKED SONGS HYDRATION TESTS ---
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+function loadRealPlayer({
+    likedIds = [],
+    libraryIds = [],
+    playHistory = [],
+    queue = [],
+    userQueue = [],
+    currentTrack = null,
+    playlists = {},
+    songStoreEntries = [],
+    getSong = async () => null,
+    localStorageImpl = null
+} = {}) {
+    const playerSrc = fs.readFileSync(path.join(__dirname, '../src/js/player.js'), 'utf8');
+
+    const storageMap = new Map();
+    const localStorage = localStorageImpl || {
+        getItem: (k) => (storageMap.has(String(k)) ? storageMap.get(String(k)) : null),
+        setItem: (k, v) => { storageMap.set(String(k), String(v)); },
+        removeItem: (k) => { storageMap.delete(String(k)); }
+    };
+
+    const songsMap = new Map();
+    for (const s of songStoreEntries) {
+        songsMap.set(String(s.id ?? s.saavn_id), s);
+    }
+    const songStore = {
+        songs: songsMap,
+        get: (id) => songsMap.get(String(id)),
+        getByTrackId: (id) => songsMap.get(String(id)),
+        add: (song) => {
+            const key = String(song.id ?? song.saavn_id);
+            songsMap.set(key, song);
+            return key;
+        }
+    };
+
+    const state = {
+        likedIds: [...likedIds],
+        libraryIds: [...libraryIds],
+        playHistory: [...playHistory],
+        queue: [...queue],
+        userQueue: [...userQueue],
+        currentTrack,
+        playlists: { ...playlists },
+        idx: -1,
+        playing: false,
+        shuffle: false,
+        repeat: 0
+    };
+
+    const toasts = [];
+    let renderQueueCalls = 0;
+    let persistSaveCalls = 0;
+
+    const ui = {
+        renderQueue: () => { renderQueueCalls++; },
+        showToast: (msg, type) => { toasts.push({ msg, type }); },
+        setPlayerLoading: () => {},
+        updatePlayBtn: () => {},
+        updateMetadata: () => {},
+        renderPlaylists: () => {},
+        renderLibraryLists: () => {}
+    };
+
+    const persist = {
+        save: () => { persistSaveCalls++; }
+    };
+
+    const createAudioMock = () => ({
+        crossOrigin: '',
+        preload: '',
+        src: '',
+        paused: true,
+        currentTime: 0,
+        duration: 0,
+        setAttribute: () => {},
+        addEventListener: () => {},
+        load: () => {},
+        play: async () => {},
+        pause: () => {}
+    });
+
+    const audioEl = createAudioMock();
+    const windowObj = {
+        addEventListener: () => {},
+        ui
+    };
+    const documentObj = {
+        getElementById: (id) => (id === 'audio-el' ? audioEl : null),
+        addEventListener: () => {}
+    };
+
+    const ctx = {
+        window: windowObj,
+        document: documentObj,
+        navigator: { userAgent: 'node-test', platform: 'Linux', maxTouchPoints: 0, onLine: true },
+        Audio: function MockAudio() { return createAudioMock(); },
+        localStorage,
+        state,
+        songStore,
+        jiosaavnAPI: { getSong },
+        ui,
+        persist,
+        recommendationEvents: { record: () => {} },
+        cloudLibrary: { setLiked: () => {}, setLibrary: () => {}, flushPlaybackState: () => {} },
+        console,
+        setTimeout,
+        clearTimeout,
+        setInterval: () => 0,
+        clearInterval: () => {},
+        Promise,
+        Map,
+        Set,
+        Array,
+        Object,
+        JSON,
+        Number,
+        String,
+        Boolean,
+        Math
+    };
+    ctx.globalThis = ctx;
+
+    vm.createContext(ctx);
+    vm.runInContext(playerSrc, ctx);
+
+    return {
+        player: ctx.window.player,
+        state,
+        toasts,
+        localStorage,
+        storageMap,
+        getRenderQueueCalls: () => renderQueueCalls,
+        getPersistSaveCalls: () => persistSaveCalls
+    };
+}
+
+test('Liked Songs hydration: caches, bounded concurrency, ordering, persistence, and edge cases', async (t) => {
+
+    await t.test('resolves string IDs from all local cache sources without network calls and persists likedIds', async () => {
+        const networkCalls = [];
+        const sStore = { id: 'id-store', name: 'From Store', url: 'https://cdn.example/store.mp3' };
+        const sCurrent = { id: 'id-current', name: 'From Current', url: 'https://cdn.example/current.mp3' };
+        const sQueue = { id: 'id-queue', name: 'From Queue', url: 'https://cdn.example/queue.mp3' };
+        const sUserQueue = { id: 'id-userq', name: 'From UserQueue', url: 'https://cdn.example/userq.mp3' };
+        const sHistory = { id: 'id-history', name: 'From History', url: 'https://cdn.example/history.mp3' };
+        const sLibrary = { id: 'id-library', name: 'From Library', url: 'https://cdn.example/library.mp3' };
+        const sDirect = { id: 'id-direct', name: 'Already Object', url: 'https://cdn.example/direct.mp3' };
+
+        const env = loadRealPlayer({
+            likedIds: ['id-store', 'id-current', 'id-queue', 'id-userq', 'id-history', 'id-library', sDirect],
+            songStoreEntries: [sStore],
+            currentTrack: sCurrent,
+            queue: [sQueue],
+            userQueue: [sUserQueue],
+            playHistory: [sHistory],
+            libraryIds: ['bare-library-string', sLibrary],
+            getSong: async (id) => {
+                networkCalls.push(id);
+                return { id, name: `Network ${id}` };
+            }
+        });
+
+        await env.player.addPlaylistNext('Liked Songs');
+
+        assert.deepEqual(networkCalls, [], 'should not call jiosaavnAPI.getSong when all tracks exist in local caches');
+        assert.deepEqual(
+            env.state.userQueue.slice(0, 7).map((s) => s.id),
+            ['id-store', 'id-current', 'id-queue', 'id-userq', 'id-history', 'id-library', 'id-direct']
+        );
+        assert.equal(env.state.userQueue[7].id, 'id-userq', 'existing userQueue track stays after unshifted tracks');
+        assert.equal(env.state.likedIds.every((item) => typeof item === 'object' && item !== null), true);
+
+        const persisted = JSON.parse(env.localStorage.getItem('likedIds'));
+        assert.deepEqual(
+            persisted.map((s) => s.id),
+            ['id-store', 'id-current', 'id-queue', 'id-userq', 'id-history', 'id-library', 'id-direct']
+        );
+        assert.equal(env.toasts[0].msg, 'Added 7 tracks to play next');
+        assert.equal(env.getRenderQueueCalls(), 1);
+        assert.equal(env.getPersistSaveCalls(), 1);
+    });
+
+    await t.test('hydrates uncached string IDs with bounded concurrency of 6 and preserves original order', async () => {
+        const total = 15;
+        const ids = Array.from({ length: total }, (_, i) => `song-${i}`);
+        let inFlight = 0;
+        let maxInFlight = 0;
+
+        const env = loadRealPlayer({
+            likedIds: ids,
+            userQueue: [{ id: 'existing-head', name: 'Existing' }],
+            getSong: async (id) => {
+                inFlight++;
+                if (inFlight > maxInFlight) maxInFlight = inFlight;
+                const idx = Number(id.split('-')[1]);
+                // Reverse-staggered latency so later items resolve before earlier ones
+                const delayMs = 25 - (idx % 6) * 3;
+                await new Promise((r) => setTimeout(r, delayMs));
+                inFlight--;
+                return { id, name: `Track ${idx}` };
+            }
+        });
+
+        await env.player.addPlaylistToQueue('Liked Songs');
+
+        assert.equal(maxInFlight, 6, `expected max concurrency to be 6, got ${maxInFlight}`);
+        assert.equal(env.state.userQueue[0].id, 'existing-head');
+        assert.deepEqual(
+            env.state.userQueue.slice(1).map((s) => s.id),
+            ids,
+            'queued tracks must preserve original likedIds order despite out-of-order network responses'
+        );
+        assert.deepEqual(
+            env.state.likedIds.map((s) => s.id),
+            ids,
+            'state.likedIds must be hydrated in place in original order'
+        );
+        const persisted = JSON.parse(env.localStorage.getItem('likedIds'));
+        assert.deepEqual(persisted.map((s) => s.id), ids);
+        assert.equal(env.toasts[0].msg, 'Added 15 tracks to queue');
+    });
+
+    await t.test('handles partial getSong failures (null and rejections) without aborting or overwriting failed string IDs', async () => {
+        const cachedTrack = { id: 'cached-1', name: 'Cached 1' };
+        const env = loadRealPlayer({
+            likedIds: ['ok-1', 'returns-null', 'cached-1', 'rejects-err', 'ok-2'],
+            songStoreEntries: [cachedTrack],
+            getSong: async (id) => {
+                await new Promise((r) => setTimeout(r, 5));
+                if (id === 'returns-null') return null;
+                if (id === 'rejects-err') throw new Error('Network timeout');
+                return { id, name: `Fetched ${id}` };
+            }
+        });
+
+        await env.player.addPlaylistToQueue('Liked Songs');
+
+        assert.deepEqual(
+            env.state.userQueue.map((s) => s.id),
+            ['ok-1', 'cached-1', 'ok-2']
+        );
+        assert.equal(env.state.likedIds[0].id, 'ok-1');
+        assert.equal(env.state.likedIds[1], 'returns-null', 'null result leaves bare string ID unchanged');
+        assert.equal(env.state.likedIds[2].id, 'cached-1');
+        assert.equal(env.state.likedIds[3], 'rejects-err', 'rejected call leaves bare string ID unchanged');
+        assert.equal(env.state.likedIds[4].id, 'ok-2');
+
+        const persisted = JSON.parse(env.localStorage.getItem('likedIds'));
+        assert.equal(persisted[0].id, 'ok-1');
+        assert.equal(persisted[1], 'returns-null');
+        assert.equal(persisted[3], 'rejects-err');
+        assert.equal(env.toasts[0].msg, 'Added 3 tracks to queue');
+    });
+
+    await t.test('guards against mid-flight state.likedIds edits so shifted slots are not corrupted', async () => {
+        let env;
+        env = loadRealPlayer({
+            likedIds: ['s-0', 's-1', 's-2'],
+            getSong: async (id) => {
+                await new Promise((r) => setTimeout(r, 10));
+                if (id === 's-0') {
+                    // Simulate user unliking s-0 mid-flight, shifting indices
+                    env.state.likedIds.splice(0, 1);
+                }
+                return { id, name: `Track ${id}` };
+            }
+        });
+
+        await env.player.addPlaylistNext('Liked Songs');
+
+        // After splice(0, 1), state.likedIds became ['s-1', 's-2'].
+        // s-0's writeback checks state.likedIds[0] === 's-0' (false, it's 's-1') -> must NOT overwrite index 0 with s-0!
+        assert.equal(env.state.likedIds.length, 2);
+        assert.equal(env.state.likedIds[0], 's-1');
+        assert.equal(env.state.likedIds[1], 's-2');
+    });
+
+    await t.test('completes queueing even when localStorage.setItem throws QuotaExceededError', async () => {
+        const throwingStorage = {
+            getItem: () => null,
+            setItem: () => { throw new Error('QuotaExceededError'); },
+            removeItem: () => {}
+        };
+
+        const env = loadRealPlayer({
+            likedIds: ['s-a', 's-b'],
+            localStorageImpl: throwingStorage,
+            getSong: async (id) => ({ id, name: `Track ${id}` })
+        });
+
+        await env.player.addPlaylistNext('Liked Songs');
+
+        assert.deepEqual(env.state.userQueue.map((s) => s.id), ['s-a', 's-b']);
+        assert.equal(env.toasts[0].msg, 'Added 2 tracks to play next');
+    });
+
+    await t.test('keeps regular playlist queueing and empty Liked Songs behavior unchanged', async () => {
+        const env = loadRealPlayer({
+            likedIds: [],
+            playlists: {
+                'Favorites': [{ id: 'p-1', name: 'P1' }, { id: 'p-2', name: 'P2' }]
+            }
+        });
+
+        await env.player.addPlaylistNext('Liked Songs');
+        assert.equal(env.state.userQueue.length, 0);
+        assert.equal(env.toasts[0].msg, 'No tracks in playlist to add');
+        assert.equal(env.toasts[0].type, 'error');
+
+        await env.player.addPlaylistToQueue('Favorites');
+        assert.deepEqual(env.state.userQueue.map((s) => s.id), ['p-1', 'p-2']);
+        assert.equal(env.toasts[1].msg, 'Added 2 tracks to queue');
+    });
+
+});
+
