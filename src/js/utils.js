@@ -3,6 +3,32 @@
         // ============================================
         let _decodeEl = null;
         const _ALT_TRACK_REGEX = /remix|acoustic|lofi|lo-fi|live|slowed|sped up|orchestral|piano|instrumental|karaoke|club mix/i;
+        const _NON_ALNUM_SPACE_RE = /[^\p{L}\p{N}\s]/gu;
+        const _MULTI_SPACE_RE = /\s+/g;
+        const _ESCAPE_REGEX_RE = /[.*+?^${}()|[\]\\]/g;
+        const _PACKAGING_BRACKET_RE = /\s*[\(\[\{]\s*(?:from\s+["']?[^()\[\]]+["']?|original\s+motion\s+picture\s+soundtrack|original\s+soundtrack|soundtrack\s+version|ost\s+version|ost|(?:official\s+)?(?:music\s+)?video|(?:official\s+)?(?:music\s+)?audio|video\s+song|audio\s+song|full\s+song|lyric\s+video|lyrics|official|clean|explicit|deluxe(?:\s+edition)?|bonus\s+track|single\s+version|album\s+version|remaster(?:ed)?(?:\s+\d+)?)\s*[\)\]\}]/gi;
+        const _PACKAGING_DASH_RE = /\s*-\s*(?:from\s+["']?[^-\n]+["']?|soundtrack(?:\s+version)?|single\s+version|album\s+version|(?:official\s+)?(?:music\s+)?(?:audio|video)|remaster(?:ed)?(?:\s+\d+)?).*$/i;
+        const _FEAT_RE = /\s*[\(\[\{]?(?:feat\.?|ft\.?|featuring|with)\s+[^()\[\]]+[\)\]\}]?/gi;
+        const _TITLE_ROOT_SPLIT_RE = /[\(\[\{\-]/;
+        const _ARTIST_SPLIT_RE = /[,&/|]/;
+        const _ALBUM_REGEX_CACHE_MAX = 256;
+        const _albumRegexCache = new Map();
+
+        function _getAlbumRegexPair(albClean) {
+            let pair = _albumRegexCache.get(albClean);
+            if (pair) return pair;
+            const escaped = albClean.replace(_ESCAPE_REGEX_RE, '\\$&');
+            pair = [
+                new RegExp(`[\\(\\[\\{]\\s*(?:from\\s+)?["']?${escaped}["']?\\s*[\\)\\]\\}]`, 'gi'),
+                new RegExp(`\\s*-\\s*(?:from\\s+)?["']?${escaped}["']?.*$`, 'gi')
+            ];
+            if (_albumRegexCache.size >= _ALBUM_REGEX_CACHE_MAX) {
+                const oldestKey = _albumRegexCache.keys().next().value;
+                _albumRegexCache.delete(oldestKey);
+            }
+            _albumRegexCache.set(albClean, pair);
+            return pair;
+        }
 
         const utils = {
             decodeHtml: (html) => {
@@ -48,29 +74,33 @@
             },
             cleanTitle: (rawTitle = '', album = '') => {
                 let t = utils.decodeHtml(rawTitle || '').toLowerCase();
-                if (album) {
-                    const albClean = utils.decodeHtml(album).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
-                    if (albClean.length > 2) {
-                        const escaped = albClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                        t = t.replace(new RegExp(`[\\(\\[\\{]\\s*(?:from\\s+)?["']?${escaped}["']?\\s*[\\)\\]\\}]`, 'gi'), ' ');
-                        t = t.replace(new RegExp(`\\s*-\\s*(?:from\\s+)?["']?${escaped}["']?.*$`, 'gi'), ' ');
+                const hasBracket = t.includes('(') || t.includes('[') || t.includes('{');
+                const hasDash = t.includes('-');
+                if (hasBracket || hasDash) {
+                    if (album) {
+                        const albClean = utils.decodeHtml(album).toLowerCase().replace(_NON_ALNUM_SPACE_RE, ' ').trim();
+                        if (albClean.length > 2 && t.includes(albClean)) {
+                            const [bracketRe, dashRe] = _getAlbumRegexPair(albClean);
+                            if (hasBracket) t = t.replace(bracketRe, ' ');
+                            if (hasDash) t = t.replace(dashRe, ' ');
+                        }
                     }
+                    if (hasBracket) t = t.replace(_PACKAGING_BRACKET_RE, ' ');
+                    if (hasDash) t = t.replace(_PACKAGING_DASH_RE, ' ');
                 }
-                t = t.replace(/\s*[\(\[\{]\s*(?:from\s+["']?[^()\[\]]+["']?|original\s+motion\s+picture\s+soundtrack|original\s+soundtrack|soundtrack\s+version|ost\s+version|ost|(?:official\s+)?(?:music\s+)?video|(?:official\s+)?(?:music\s+)?audio|video\s+song|audio\s+song|full\s+song|lyric\s+video|lyrics|official|clean|explicit|deluxe(?:\s+edition)?|bonus\s+track|single\s+version|album\s+version|remaster(?:ed)?(?:\s+\d+)?)\s*[\)\]\}]/gi, ' ');
-                t = t.replace(/\s*-\s*(?:from\s+["']?[^-\n]+["']?|soundtrack(?:\s+version)?|single\s+version|album\s+version|(?:official\s+)?(?:music\s+)?(?:audio|video)|remaster(?:ed)?(?:\s+\d+)?).*$/i, ' ');
-                t = t.replace(/\s*[\(\[\{]?(?:feat\.?|ft\.?|featuring|with)\s+[^()\[\]]+[\)\]\}]?/gi, ' ');
-                return t.replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+                t = t.replace(_FEAT_RE, ' ');
+                return t.replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim();
             },
             getTitleRoot: (rawTitle = '') => {
                 let t = utils.decodeHtml(rawTitle || '').toLowerCase();
-                const idx = t.search(/[\(\[\{\-]/);
+                const idx = t.search(_TITLE_ROOT_SPLIT_RE);
                 if (idx > 0) t = t.slice(0, idx);
-                return t.replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+                return t.replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim();
             },
             getArtistTokens: (rawArtist = '') => {
                 let a = utils.decodeHtml(rawArtist || '').toLowerCase();
-                return a.split(/[,&/|]/)
-                    .map((p) => p.replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim())
+                return a.split(_ARTIST_SPLIT_RE)
+                    .map((p) => p.replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim())
                     .filter((p) => p.length > 1);
             },
             areDuplicateTracks: (songA, songB) => {
@@ -228,17 +258,60 @@
             'assets/icon.png'
         ];
         const FALLBACK_ART = 'DTunes.svg';
+        const DEFAULT_COVER_COLOR = '#0ea5e9';
+        const _UNSAFE_URL_CHARS = /["'<>\s\x00-\x1f\x7f]/;
+        const _HEX_COLOR_REGEX = /^#[0-9a-fA-F]{3,8}$/;
 
         const sanitizeImageUrl = (value) => {
-            let url = String(value || '').trim();
+            let url = String(value ?? '').trim();
             if (!url || url === 'undefined' || url === 'null') {
                 return FALLBACK_ART;
+            }
+            if (_UNSAFE_URL_CHARS.test(url)) {
+                return FALLBACK_ART;
+            }
+            if (FALLBACK_ART_CANDIDATES.includes(url)) {
+                return url;
             }
             if (url.startsWith('http://')) {
                 url = 'https://' + url.slice(7);
             }
-            return url;
+            try {
+                const parsed = new URL(url);
+                if (parsed.protocol === 'http:') {
+                    parsed.protocol = 'https:';
+                }
+                const isAllowedOfflineArt =
+                    (parsed.protocol === 'dtunes-media:' && parsed.hostname === 'art') ||
+                    (parsed.protocol === 'blob:' && /^(https?:\/\/|null\/|dtunes\/)/i.test(parsed.pathname));
+                if (!isAllowedOfflineArt && (parsed.protocol !== 'https:' || !parsed.hostname)) {
+                    return FALLBACK_ART;
+                }
+                if (_UNSAFE_URL_CHARS.test(parsed.href)) {
+                    return FALLBACK_ART;
+                }
+                return parsed.href;
+            } catch (_) {
+                return FALLBACK_ART;
+            }
         };
+
+        const sanitizeCssColor = (value) => {
+            const color = String(value ?? '').trim();
+            if (!color) {
+                return DEFAULT_COVER_COLOR;
+            }
+            if (_HEX_COLOR_REGEX.test(color)) {
+                return color;
+            }
+            if (typeof PLAYLIST_COVER_COLORS !== 'undefined' && Array.isArray(PLAYLIST_COVER_COLORS) && PLAYLIST_COVER_COLORS.includes(color)) {
+                return color;
+            }
+            return DEFAULT_COVER_COLOR;
+        };
+
+        utils.sanitizeImageUrl = sanitizeImageUrl;
+        utils.sanitizeCssColor = sanitizeCssColor;
 
         const installGlobalImageFallback = () => {
             document.addEventListener('error', (event) => {

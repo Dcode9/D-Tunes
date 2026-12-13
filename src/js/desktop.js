@@ -534,6 +534,9 @@
         slider.value = v;
       }
     }
+    if (typeof window.updateVolumeUI === 'function' && (!fromSystem || !slider || !slider._dtunesUserDragging)) {
+      window.updateVolumeUI(v);
+    }
     const el = audioEl();
     if (isDesktop && api && api.setSystemVolume) {
       if (!fromSystem) {
