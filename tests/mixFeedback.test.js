@@ -177,17 +177,34 @@ test('buildMixes includes disliked mix reasons in the AI prompt', async () => {
   assert.ok(prompt.includes('Curate exactly 1'));
 });
 
-test('buildAutoplay uses the legacy prompt and defaults to 8 songs', async () => {
+test('buildAutoplay includes taste, language, capped sessionHistory, and mixFeedback in the AI prompt and defaults to 8 songs', async () => {
   let prompt = '';
   const sessionHistory = Array.from({ length: 12 }, (_, index) => ({
+    id: `h${index + 1}`,
     title: `History ${index + 1}`,
     artist: `History Artist ${index + 1}`,
   }));
+  const rows = [
+    { mix_key: 'chill-vibes', is_liked: false, reason: 'too much rap' },
+  ];
+  const store = {
+    ...createFeedbackStore(rows),
+    getTasteProfile: async () => ({
+      artist_scores_json: { 'Arijit Singh': 42, 'Pritam': 28, 'Shreya Ghoshal': 19, 'Extra Artist': 5 },
+      language_scores_json: { Hindi: 50, Punjabi: 20, Tamil: 5 },
+    }),
+  };
 
   const result = await buildAutoplay(
-    { seedSongId: 'seed-1', sessionHistory },
+    {
+      userId: 'user-1',
+      seedSongId: 'seed-1',
+      language: 'Hindi',
+      sessionHistory,
+    },
     {
       saavn: createFakeSaavn(),
+      store,
       callAI: async (text) => {
         prompt = text;
         return null;
@@ -197,9 +214,90 @@ test('buildAutoplay uses the legacy prompt and defaults to 8 songs', async () =>
 
   assert.equal(result.songs.length, 8);
   assert.ok(prompt.includes('The listener is currently enjoying "Seed Track" by "Seed Artist".'));
-  assert.ok(prompt.includes('Strict exclusions (never recommend): [None]'));
+  assert.ok(prompt.includes('Preferred language: Hindi'));
+  assert.ok(prompt.includes('Arijit Singh'));
+  assert.ok(prompt.includes('Pritam'));
+  assert.ok(prompt.includes('Hindi'));
+  assert.ok(prompt.includes('History 1'));
+  assert.ok(prompt.includes('History 6'));
+  assert.ok(!prompt.includes('History 12'), 'sessionHistory in prompt must be capped');
+  assert.ok(prompt.includes('too much rap'));
   assert.ok(prompt.includes('Recommend 8 real, popular, and stylistically similar songs'));
-  assert.ok(!prompt.includes('History 1'));
+});
+
+test('buildAutoplay backfills via getRecommendations with SIMILAR, language, avoidedKeywords, and dislikedMixKeys', async () => {
+  let engineOptions = null;
+  const rows = [{ mix_key: 'daily-mix-1', is_liked: false, reason: 'too much rap' }];
+  const saavn = {
+    ...createFakeSaavn(),
+    searchSongs: async (query) => {
+      if (query.startsWith('Playable AI')) return [makeSong(90, { title: 'Playable AI Track', artist: 'AI Artist' })];
+      if (query.startsWith('Broken AI')) return [{ ...makeSong(91, { title: 'Broken AI Track' }), url: '' }];
+      return [];
+    },
+  };
+  const rankedPool = [
+    makeSong(1, { title: 'Clean Track 1' }),
+    makeSong(2, { title: 'Rap Anthem', artist: 'Artist Rap' }),
+    makeSong(3, { title: 'Disliked Track' }),
+    makeSong(4, { title: 'History Track' }),
+    ...Array.from({ length: 12 }, (_, index) => makeSong(index + 5)),
+  ];
+
+  const result = await buildAutoplay(
+    {
+      userId: 'user-1',
+      seedSongId: 'seed-1',
+      language: 'Hindi',
+      limit: 8,
+      dislikedSongIds: ['s3'],
+      sessionHistory: [{ id: 's4', title: 'History Track', artist: 'Artist 4' }],
+    },
+    {
+      saavn,
+      store: createFeedbackStore(rows),
+      callAI: async () => ({
+        songs: [
+          { title: 'Playable AI', artist: 'AI Artist' },
+          { title: 'Broken AI', artist: 'Broken Artist' },
+        ],
+      }),
+      getRecommendations: async (_userId, options) => {
+        engineOptions = options;
+        return rankedPool;
+      },
+    }
+  );
+
+  assert.equal(result.songs.length, 8);
+  assert.equal(result.songs[0].id, 's90');
+  assert.equal(engineOptions.playlistType, 'similar');
+  assert.equal(engineOptions.seedSongId, 'seed-1');
+  assert.equal(engineOptions.language, 'Hindi');
+  assert.deepEqual(engineOptions.avoidedKeywords, ['rap']);
+  assert.deepEqual(engineOptions.dislikedMixKeys, ['daily-mix-1']);
+  assert.ok(result.songs.every((song) => song.id !== 's91'));
+  assert.ok(result.songs.every((song) => song.title !== 'Rap Anthem'));
+  assert.ok(result.songs.every((song) => song.id !== 's3'));
+  assert.ok(result.songs.every((song) => song.id !== 's4'));
+});
+
+test('buildAutoplay tolerates missing or failing taste and feedback stores', async () => {
+  const failingStore = {
+    getTasteProfile: async () => { throw new Error('store unavailable'); },
+    getMixFeedback: async () => { throw new Error('feedback unavailable'); },
+  };
+
+  const result = await buildAutoplay(
+    { userId: 'anonymous', seedSongId: 'seed-1', limit: 8 },
+    {
+      saavn: createFakeSaavn(),
+      store: failingStore,
+      callAI: async () => null,
+    }
+  );
+
+  assert.equal(result.songs.length, 8);
 });
 
 test('buildAutoplay keeps explicit small counts at the 8-song floor', async () => {
