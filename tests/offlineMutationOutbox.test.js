@@ -69,6 +69,7 @@ function createStateSandbox(existingStorage = null, options = {}) {
     windowObj.clearTimeout = clearTimeout;
     windowObj.console = console;
     windowObj.FALLBACK_ART = 'DTunes.svg';
+    windowObj.sanitizeImageUrl = (u, fallback = 'DTunes.svg') => (typeof u === 'string' && u.trim() ? u.trim() : fallback);
     windowObj.audio = env.audio;
     windowObj.utils = {
         escapeHtml: (s) => String(s || ''),
@@ -571,15 +572,17 @@ test('Persistent offline mutation outbox & reconnect flush suite', async (t) => 
 
     await t.test('6. pushLocalSnapshot does not skip repeat plays already in remote history', async () => {
         const song1 = { id: 's1', name: 'Repeat Hit', artist: 'Artist' };
+        const olderRemotePlay = { ...song1, played_at: '2026-12-01T00:00:00Z' };
+        const newerRepeatPlay = { ...song1, played_at: '2026-12-13T08:00:00Z' };
         const cloud = createInMemoryCloud({
-            history: [{ ...song1, played_at: '2026-12-01T00:00:00Z' }]
+            history: [olderRemotePlay]
         });
         const { window: win } = createStateSandbox(null, { dverse: cloud.dverse, onLine: true });
         win.cloudLibrary.session = cloud.session;
 
         await win.cloudLibrary.pushLocalSnapshot(
-            { playHistory: [song1], likedIds: [], libraryIds: [], playlists: {}, playbackState: null },
-            { history: [song1] }
+            { playHistory: [newerRepeatPlay], likedIds: [], libraryIds: [], playlists: {}, playbackState: null },
+            { history: [olderRemotePlay] }
         );
 
         const playCalls = cloud.calls.filter((c) => c.op === 'recordPlay' && c.id === 's1');
