@@ -290,7 +290,7 @@ async function handleApi(req, res, url) {
     const userId = await resolveUserId(req, body.userId);
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = userId;
-    return sendJson(res, 200, await recordFeedback(body));
+    return sendJson(res, 200, await recordFeedback(body, { accessToken: bearerToken(req) }));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/recommendations') {
@@ -549,33 +549,53 @@ async function serveStatic(req, res, url) {
   res.end(payload);
 }
 
-if (require.main === module) {
-  http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host}`);
-    res._dtunesReq = req;
-    res._dtunesPathname = url.pathname;
-    try {
-      if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
-      return await serveStatic(req, res, url);
-    } catch (error) {
-      const status = error && error.status === 413 ? 413 : 500;
-      return sendJson(res, status, { error: error.message });
+function parseRequestUrl(req, protocol = 'http', host = 'localhost') {
+  try {
+    return new URL(req.url, `${protocol}://${host}`);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      const invalidUrlError = new Error('Invalid request URL');
+      invalidUrlError.status = 400;
+      throw invalidUrlError;
     }
-  }).listen(PORT, '0.0.0.0', () => {
+    throw error;
+  }
+}
+
+async function handleStandaloneRequest(req, res) {
+  res._dtunesReq = req;
+  try {
+    const host = (req.headers && req.headers.host) || 'localhost';
+    const url = parseRequestUrl(req, 'http', host);
+    res._dtunesPathname = url.pathname;
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+    return await serveStatic(req, res, url);
+  } catch (error) {
+    const status = error && (error.status === 400 || error.status === 413) ? error.status : 500;
+    return sendJson(res, status, { error: error.message });
+  }
+}
+
+if (require.main === module) {
+  http.createServer(handleStandaloneRequest).listen(PORT, '0.0.0.0', () => {
     console.log(`D'Tunes listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-module.exports = async (req, res) => {
+async function handleServerlessRequest(req, res) {
+  res._dtunesReq = req;
   try {
-    const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
-    const protocol = req.headers['x-forwarded-proto'] || 'https';
-    const url = new URL(req.url, `${protocol}://${host}`);
-    res._dtunesReq = req;
+    const host = (req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'localhost';
+    const protocol = (req.headers && req.headers['x-forwarded-proto']) || 'https';
+    const url = parseRequestUrl(req, protocol, host);
     res._dtunesPathname = url.pathname;
     return await handleApi(req, res, url);
   } catch (error) {
-    const status = error && error.status === 413 ? 413 : 500;
+    const status = error && (error.status === 400 || error.status === 413) ? error.status : 500;
     return sendJson(res, status, { error: error.message });
   }
-};
+}
+
+handleServerlessRequest.handleStandaloneRequest = handleStandaloneRequest;
+
+module.exports = handleServerlessRequest;

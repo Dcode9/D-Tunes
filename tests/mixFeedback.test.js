@@ -256,3 +256,84 @@ test('migration 007 creates the durable mix feedback contract', () => {
   assert.match(sql, /dtunes_mix_feedback_user_created_idx/);
   assert.match(sql, /alter publication supabase_realtime add table public\.dtunes_mix_feedback/);
 });
+
+test('recordFeedback and getMixFeedbackExclusions persist through the default jsonStore', async () => {
+  const userId = `default-store-mix-user-${Date.now()}`;
+
+  const result = await recordFeedback({
+    userId,
+    mixKey: 'chill-vibes',
+    mixTitle: 'Chill Vibes',
+    isLiked: false,
+    reason: 'too much rap',
+    customFeedback: 'prefer acoustic tracks',
+  });
+
+  assert.deepEqual(result, { ok: true });
+
+  const exclusions = await getMixFeedbackExclusions(userId);
+  assert.deepEqual(exclusions.dislikedMixKeys, ['chill-vibes']);
+  assert.ok(exclusions.reasons.includes('too much rap'));
+  assert.ok(exclusions.keywords.includes('rap'));
+  assert.ok(exclusions.promptHints.includes('chill-vibes (too much rap)'));
+});
+
+test('POST /api/music/feedback forwards bearer token to Supabase mix feedback persistence', async () => {
+  const serverHandler = require('../server');
+  const prevRemote = process.env.DTUNES_REMOTE_TASTE;
+  const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevFetch = globalThis.fetch;
+  const calls = [];
+
+  try {
+    process.env.DTUNES_REMOTE_TASTE = 'true';
+    delete process.env.DTUNES_REQUIRE_AUTH;
+    globalThis.fetch = async (url, options = {}) => {
+      calls.push({ url, options });
+      return {
+        ok: true,
+        status: 201,
+        json: async () => [JSON.parse(options.body)],
+      };
+    };
+
+    const userId = '33333333-4444-4555-8666-777777777777';
+    let statusCode = null;
+    let responseBody = '';
+    const req = {
+      method: 'POST',
+      url: '/api/music/feedback',
+      headers: {
+        host: 'localhost:3000',
+        authorization: 'Bearer test-supabase-access-token',
+        'content-type': 'application/json',
+      },
+      body: {
+        userId,
+        mixKey: 'daily-mix-1',
+        mixTitle: 'Daily Mix 1',
+        isLiked: false,
+        reason: 'too slow',
+      },
+    };
+    const res = {
+      writeHead(code) { statusCode = code; },
+      end(payload) { responseBody = payload ? payload.toString('utf8') : ''; },
+    };
+
+    await serverHandler(req, res);
+
+    assert.equal(statusCode, 200);
+    assert.deepEqual(JSON.parse(responseBody), { ok: true });
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/rest\/v1\/dtunes_mix_feedback$/);
+    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(calls[0].options.headers.authorization, 'Bearer test-supabase-access-token');
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevRemote === undefined) delete process.env.DTUNES_REMOTE_TASTE;
+    else process.env.DTUNES_REMOTE_TASTE = prevRemote;
+    if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
+    else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+  }
+});

@@ -2,6 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
+const net = require('node:net');
+
+const serverHandler = require('../server');
 
 const {
   normalizeUserId,
@@ -204,13 +208,64 @@ test('isAuthRequired is opt-in through DTUNES_REQUIRE_AUTH', () => {
   try {
     delete process.env.DTUNES_REQUIRE_AUTH;
     assert.equal(isAuthRequired(), false);
+    process.env.DTUNES_REQUIRE_AUTH = '';
+    assert.equal(isAuthRequired(), false);
+    process.env.DTUNES_REQUIRE_AUTH = '   ';
+    assert.equal(isAuthRequired(), false);
     process.env.DTUNES_REQUIRE_AUTH = '0';
     assert.equal(isAuthRequired(), false);
+    process.env.DTUNES_REQUIRE_AUTH = 'false';
+    assert.equal(isAuthRequired(), false);
+    process.env.DTUNES_REQUIRE_AUTH = 'FALSE';
+    assert.equal(isAuthRequired(), false);
     process.env.DTUNES_REQUIRE_AUTH = '1';
+    assert.equal(isAuthRequired(), true);
+    process.env.DTUNES_REQUIRE_AUTH = ' 1 ';
+    assert.equal(isAuthRequired(), true);
+    process.env.DTUNES_REQUIRE_AUTH = 'true';
+    assert.equal(isAuthRequired(), true);
+    process.env.DTUNES_REQUIRE_AUTH = 'TRUE';
+    assert.equal(isAuthRequired(), true);
+    process.env.DTUNES_REQUIRE_AUTH = ' True ';
     assert.equal(isAuthRequired(), true);
   } finally {
     if (previous === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = previous;
+  }
+});
+
+test('standalone server returns 400 on malformed Host header instead of crashing and defaults missing Host to localhost', async () => {
+  const server = http.createServer(serverHandler.handleStandaloneRequest);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  const sendRawHttp = (rawRequest) => new Promise((resolve, reject) => {
+    const socket = net.connect({ host: '127.0.0.1', port }, () => {
+      socket.write(rawRequest);
+    });
+    let data = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk) => { data += chunk; });
+    socket.on('end', () => resolve(data));
+    socket.on('error', reject);
+  });
+
+  try {
+    const badHostResponse = await sendRawHttp(
+      'GET /api/music/unknown HTTP/1.1\r\nHost: bad:host:invalid\r\nConnection: close\r\n\r\n'
+    );
+    assert.match(badHostResponse, /^HTTP\/1\.1 400 /);
+    const bodyText = badHostResponse.split('\r\n\r\n')[1];
+    assert.deepEqual(JSON.parse(bodyText), { error: 'Invalid request URL' });
+
+    // Server must still be alive and handle requests with missing Host (HTTP/1.0)
+    const missingHostResponse = await sendRawHttp(
+      'GET /api/music/unknown HTTP/1.0\r\nConnection: close\r\n\r\n'
+    );
+    assert.match(missingHostResponse, /^HTTP\/1\.1 404 /);
+    assert.deepEqual(JSON.parse(missingHostResponse.split('\r\n\r\n')[1]), { error: 'Not found' });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 });
 
