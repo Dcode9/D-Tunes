@@ -1066,6 +1066,29 @@
                     setTimeout(() => toast.remove(), 300);
                 }, duration);
             },
+            renderInlineError: (container, { title = 'Something went wrong.', message = 'Check your connection and try again.', onRetry = null, retryLabel = 'Try again' } = {}) => {
+                const target = typeof container === 'string' ? document.getElementById(container) : container;
+                if (!target) return null;
+                target.innerHTML = `
+                    <div data-inline-error="true" class="w-full flex-shrink-0 flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-[#111114]/80 px-6 py-12 text-center backdrop-blur-sm">
+                        <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/5 text-gray-300">
+                            <svg aria-hidden="true" class="h-5 w-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <line x1="12" x2="12" y1="8" y2="12"></line>
+                                <line x1="12" x2="12.01" y1="16" y2="16"></line>
+                            </svg>
+                        </div>
+                        <p class="text-sm font-semibold text-white">${utils.escapeHtml(title)}</p>
+                        ${message ? `<p class="mt-1 text-xs text-gray-400">${utils.escapeHtml(message)}</p>` : ''}
+                        ${typeof onRetry === 'function' ? `<button type="button" data-inline-retry="true" class="mt-5 rounded-full bg-white px-5 py-2 text-xs font-bold text-black transition hover:bg-gray-200 active:scale-95 cursor-pointer">${utils.escapeHtml(retryLabel)}</button>` : ''}
+                    </div>
+                `;
+                const retryBtn = target.querySelector('[data-inline-retry="true"]');
+                if (retryBtn && typeof onRetry === 'function') {
+                    retryBtn.addEventListener('click', () => onRetry());
+                }
+                return target.firstElementChild;
+            },
             toggleSleepTimerModal: (show) => {
                 const modal = document.getElementById('sleep-timer-modal');
                 if (!modal) return;
@@ -1480,6 +1503,13 @@
                     updateMarquees();
                 } catch (e) {
                     if (subtitleEl) subtitleEl.textContent = 'Error loading artist details.';
+                    if (topSongsEl) {
+                        ui.renderInlineError(topSongsEl, {
+                            title: `Couldn't load ${fallbackName || 'artist'} right now.`,
+                            message: 'Check your connection and try again.',
+                            onRetry: () => ui.openArtist(artistId, fallbackName)
+                        });
+                    }
                 }
             },
             activeLibraryTab: 'all',
@@ -3443,7 +3473,18 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 if (featureBadge) featureBadge.textContent = options.feature || 'Generative AI Content';
                 if (summaryText) summaryText.textContent = options.contentSummary || 'User-initiated AI music curation';
-                if (issueType) issueType.selectedIndex = 0;
+                if (issueType) {
+                    if (options.defaultIssueType) {
+                        const opts = issueType.options ? Array.from(issueType.options) : [];
+                        if (opts.length === 0 || opts.some(opt => opt.value === options.defaultIssueType)) {
+                            issueType.value = options.defaultIssueType;
+                        } else {
+                            issueType.selectedIndex = 0;
+                        }
+                    } else {
+                        issueType.selectedIndex = 0;
+                    }
+                }
                 if (detailsInput) detailsInput.value = '';
                 if (userName && !userName.value && typeof state !== 'undefined' && state.username && state.username !== 'Guest User') {
                     userName.value = state.username;

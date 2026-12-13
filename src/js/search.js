@@ -783,16 +783,8 @@
                 // Always render Trending so the homescreen has immediate, vibrant hits for both new and returning users
                 document.getElementById('section-trending').classList.remove('hidden');
                 const trendingGrid = document.getElementById('trending-grid');
-                if (trendingGrid && trendingGrid.children.length === 0) {
-                    trendingGrid.innerHTML = Array(16).fill('<div class="scroll-card h-[200px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
-                    jiosaavnAPI.getTrending().then(trendingSongs => {
-                        if (trendingSongs && trendingSongs.length) {
-                            trendingGrid.innerHTML = trendingSongs.slice(0, 16).map(song => ui.createCard(song)).join('');
-                            if (window.aiHome && window.aiHome.writeTrendingCache) window.aiHome.writeTrendingCache(trendingSongs);
-                            updateMarquees();
-                            if (window.setupShelfNavButtons) setupShelfNavButtons();
-                        }
-                    }).catch(() => {});
+                if (trendingGrid && (trendingGrid.children.length === 0 || trendingGrid.querySelector('[data-inline-error="true"]'))) {
+                    homeView.loadTrending();
                 }
 
                 if (!isNewUser) {
@@ -804,6 +796,33 @@
                 }
                 updateMarquees();
                 if (window.setupShelfNavButtons) setupShelfNavButtons();
+            },
+            loadTrending: () => {
+                const trendingGrid = document.getElementById('trending-grid');
+                if (!trendingGrid) return;
+                const renderTrendingError = () => {
+                    if (typeof ui !== 'undefined' && ui.renderInlineError) {
+                        ui.renderInlineError(trendingGrid, {
+                            title: "Couldn't load Trending right now.",
+                            message: 'Check your connection and try again.',
+                            onRetry: () => homeView.loadTrending()
+                        });
+                    }
+                    if (window.setupShelfNavButtons) setupShelfNavButtons();
+                };
+                trendingGrid.innerHTML = Array(16).fill('<div class="scroll-card h-[200px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
+                return jiosaavnAPI.getTrending().then(trendingSongs => {
+                    if (trendingSongs && trendingSongs.length) {
+                        trendingGrid.innerHTML = trendingSongs.slice(0, 16).map(song => ui.createCard(song)).join('');
+                        if (window.aiHome && window.aiHome.writeTrendingCache) window.aiHome.writeTrendingCache(trendingSongs);
+                        updateMarquees();
+                        if (window.setupShelfNavButtons) setupShelfNavButtons();
+                    } else {
+                        renderTrendingError();
+                    }
+                }).catch(() => {
+                    renderTrendingError();
+                });
             },
             renderDiscoverSection: async (forceRefresh = false) => {
                 const grid = document.getElementById('discover-grid');

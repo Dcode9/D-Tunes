@@ -273,9 +273,15 @@
                     }
                 }
 
+                if (typeof ui !== 'undefined' && ui.showToast) {
+                    ui.showToast("Couldn't play this track. Skipping to next...", 'error', 4000);
+                }
                 player.next();
             } catch (e) {
                 if (state._audioRetryCount > 4 || state._usingStreamProxy) {
+                    if (typeof ui !== 'undefined' && ui.showToast) {
+                        ui.showToast("Couldn't play this track. Skipping to next...", 'error', 4000);
+                    }
                     player.next();
                 }
             } finally {
@@ -693,6 +699,13 @@
                         state.loading = false;
                         ui.setPlayerLoading(false);
                         ui.updatePlayBtn();
+                        if (error?.name !== 'AbortError' && typeof ui !== 'undefined' && ui.showToast) {
+                            const trackTitle = track?.name || track?.title;
+                            const msg = trackTitle
+                                ? `Couldn't play "${trackTitle}". Try again or pick another track.`
+                                : "Couldn't play this track. Try again or pick another track.";
+                            ui.showToast(msg, 'error', 4000);
+                        }
                     }
                 } finally {
                     clearTimeout(safetyTimer);
