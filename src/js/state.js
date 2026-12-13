@@ -1737,16 +1737,47 @@
                     cloudLibrary.setStatus('Could not sync liked songs.');
                 });
             },
+            _playlistSaveSeq: {},
+            playlistSaveRetryDelaysMs: [400, 1200],
+            _isTransientSyncError: (error) => {
+                if (!error) return false;
+                const status = Number(error.status ?? error.statusCode ?? 0);
+                if (status >= 400 && status < 500 && status !== 408 && status !== 429) return false;
+                const code = String(error.code || '');
+                if (code === '42501' || code === '22P02' || code === '22023' || code === '23503' || code === '23505') return false;
+                return true;
+            },
             savePlaylist: (name) => {
-                if (!cloudLibrary.session || !name || !state.playlists[name]) return;
-                window.dverse.dtunes.savePlaylist(
-                    name,
-                    state.playlists[name],
-                    state.playlistStyles[name] || null
-                ).catch((error) => {
-                    console.error('[DVerse] Failed to sync playlist:', error);
-                    cloudLibrary.setStatus('Could not sync playlist changes.');
-                });
+                if (!cloudLibrary.session || !name || !state.playlists[name]) return Promise.resolve(null);
+                const seq = (cloudLibrary._playlistSaveSeq[name] || 0) + 1;
+                cloudLibrary._playlistSaveSeq[name] = seq;
+                const delays = Array.isArray(cloudLibrary.playlistSaveRetryDelaysMs)
+                    ? cloudLibrary.playlistSaveRetryDelaysMs
+                    : [400, 1200];
+
+                const attemptSave = async (attempt) => {
+                    if (!cloudLibrary.session || !state.playlists[name]) return null;
+                    if (cloudLibrary._playlistSaveSeq[name] !== seq) return null;
+                    try {
+                        return await window.dverse.dtunes.savePlaylist(
+                            name,
+                            state.playlists[name],
+                            state.playlistStyles[name] || null
+                        );
+                    } catch (error) {
+                        if (cloudLibrary._playlistSaveSeq[name] !== seq) return null;
+                        if (attempt < delays.length && cloudLibrary._isTransientSyncError(error)) {
+                            const waitMs = Math.max(0, Number(delays[attempt]) || 0);
+                            await new Promise((resolve) => setTimeout(resolve, waitMs));
+                            return attemptSave(attempt + 1);
+                        }
+                        console.error('[DVerse] Failed to sync playlist:', error);
+                        cloudLibrary.setStatus('Could not sync playlist changes.');
+                        return null;
+                    }
+                };
+
+                return attemptSave(0);
             },
             deletePlaylist: (name) => {
                 if (!cloudLibrary.session || !name) return;
