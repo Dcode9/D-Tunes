@@ -354,6 +354,91 @@
             }
         };
 
+        const LIKED_SONG_HYDRATION_CONCURRENCY = 6;
+        const resolveLikedSongs = async () => {
+            if (!Array.isArray(state.likedIds) || state.likedIds.length === 0) return [];
+            const entries = state.likedIds.slice();
+            const resolved = new Array(entries.length).fill(null);
+            const pending = [];
+            let localCache = null;
+            let mutated = false;
+
+            const getLocalCache = () => {
+                if (localCache) return localCache;
+                localCache = new Map();
+                const indexSong = (song) => {
+                    if (!song || typeof song !== 'object') return;
+                    const sid = song.id ?? song.saavn_id;
+                    if (sid !== undefined && sid !== null && String(sid) !== '') {
+                        const key = String(sid);
+                        if (!localCache.has(key)) localCache.set(key, song);
+                    }
+                };
+                indexSong(state.currentTrack);
+                for (const list of [state.queue, state.userQueue, state.playHistory, state.libraryIds]) {
+                    if (!Array.isArray(list)) continue;
+                    for (const item of list) indexSong(item);
+                }
+                return localCache;
+            };
+
+            const findLocalSong = (id) => {
+                if (typeof songStore !== 'undefined' && songStore && typeof songStore.getByTrackId === 'function') {
+                    const stored = songStore.getByTrackId(id);
+                    if (stored && typeof stored === 'object') return stored;
+                }
+                return getLocalCache().get(String(id)) || null;
+            };
+
+            for (let i = 0; i < entries.length; i++) {
+                const entry = entries[i];
+                if (typeof entry === 'string') {
+                    if (!entry) continue;
+                    const cached = findLocalSong(entry);
+                    if (cached) {
+                        resolved[i] = cached;
+                        if (state.likedIds[i] === entry) {
+                            state.likedIds[i] = cached;
+                            mutated = true;
+                        }
+                    } else {
+                        pending.push({ index: i, id: entry });
+                    }
+                } else if (entry && typeof entry === 'object') {
+                    resolved[i] = entry;
+                }
+            }
+
+            if (pending.length > 0) {
+                const workerCount = Math.min(LIKED_SONG_HYDRATION_CONCURRENCY, pending.length);
+                let cursor = 0;
+                const runWorker = async () => {
+                    while (cursor < pending.length) {
+                        const { index, id } = pending[cursor++];
+                        try {
+                            const fetched = await jiosaavnAPI.getSong(id);
+                            if (fetched && typeof fetched === 'object') {
+                                resolved[index] = fetched;
+                                if (state.likedIds[index] === id) {
+                                    state.likedIds[index] = fetched;
+                                    mutated = true;
+                                }
+                            }
+                        } catch (_) {}
+                    }
+                };
+                await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+            }
+
+            if (mutated) {
+                try {
+                    localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
+                } catch (_) {}
+            }
+
+            return resolved.filter(Boolean);
+        };
+
         const player = {
             removeFromQueue: (section, index) => {
                 index = Number(index);
@@ -902,19 +987,9 @@
                 if (ui.showToast) ui.showToast(`Added "${song.name || 'Song'}" to queue`);
             },
             addPlaylistNext: async (name) => {
-                let songs = [];
-                if (name === 'Liked Songs') {
-                    const loaded = [];
-                    for (let i = 0; i < state.likedIds.length; i++) {
-                        if (typeof state.likedIds[i] === 'string') {
-                            const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
-                            if (fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
-                        } else { loaded.push(state.likedIds[i]); }
-                    }
-                    songs = loaded;
-                } else {
-                    songs = state.playlists[name] || [];
-                }
+                const songs = name === 'Liked Songs'
+                    ? await resolveLikedSongs()
+                    : (state.playlists[name] || []);
                 if (songs.length === 0) { if (ui.showToast) ui.showToast('No tracks in playlist to add', 'error'); return; }
                 state.userQueue.unshift(...songs);
                 ui.renderQueue();
@@ -923,19 +998,9 @@
                 if (ui.showToast) ui.showToast(`Added ${songs.length} tracks to play next`);
             },
             addPlaylistToQueue: async (name) => {
-                let songs = [];
-                if (name === 'Liked Songs') {
-                    const loaded = [];
-                    for (let i = 0; i < state.likedIds.length; i++) {
-                        if (typeof state.likedIds[i] === 'string') {
-                            const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
-                            if (fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
-                        } else { loaded.push(state.likedIds[i]); }
-                    }
-                    songs = loaded;
-                } else {
-                    songs = state.playlists[name] || [];
-                }
+                const songs = name === 'Liked Songs'
+                    ? await resolveLikedSongs()
+                    : (state.playlists[name] || []);
                 if (songs.length === 0) { if (ui.showToast) ui.showToast('No tracks in playlist to add', 'error'); return; }
                 state.userQueue.push(...songs);
                 ui.renderQueue();
