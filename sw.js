@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.2-beta6';
+const VERSION = 'dtunes-shell-v1.5.3-beta6';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -125,16 +125,68 @@ async function cacheFirstBounded(request, cacheName, maxEntries) {
   }
 }
 
-async function networkFirst(request, fallbackKey) {
+const NAVIGATION_ROUTE_KEYS = {
+  '/': '/index.html',
+  '/index.html': '/index.html',
+  '/d-tunes': '/index.html',
+  '/d-tunes/': '/index.html',
+  '/d-tunes/index.html': '/index.html',
+  '/wrapped': '/wrapped/index.html',
+  '/wrapped/': '/wrapped/index.html',
+  '/wrapped/index.html': '/wrapped/index.html',
+  '/about': '/about/index.html',
+  '/about/': '/about/index.html',
+  '/about/index.html': '/about/index.html',
+  '/download': '/downloads/index.html',
+  '/download/': '/downloads/index.html',
+  '/downloads': '/downloads/index.html',
+  '/downloads/': '/downloads/index.html',
+  '/downloads/index.html': '/downloads/index.html'
+};
+
+function resolveNavigationCacheKey(pathname) {
+  if (!pathname || typeof pathname !== 'string') return null;
+  const normalized = pathname.toLowerCase();
+  if (
+    normalized === '/auth'
+    || normalized === '/auth/'
+    || normalized === '/auth.html'
+    || normalized === '/api'
+    || normalized.startsWith('/api/')
+  ) {
+    return null;
+  }
+  return Object.prototype.hasOwnProperty.call(NAVIGATION_ROUTE_KEYS, normalized)
+    ? NAVIGATION_ROUTE_KEYS[normalized]
+    : null;
+}
+
+function isHtmlResponse(response) {
+  if (!response || !response.ok || !response.headers) return false;
+  const contentType = response.headers.get('content-type') || '';
+  return contentType.toLowerCase().includes('text/html');
+}
+
+async function matchNavigationCache(cache, cacheKey) {
+  if (!cacheKey) return null;
+  const cached = await cache.match(cacheKey);
+  if (cached) return cached;
+  if (cacheKey === '/index.html') {
+    return cache.match('/');
+  }
+  return null;
+}
+
+async function networkFirst(request, cacheKey) {
   const cache = await caches.open(VERSION);
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const cached = (await cache.match(fallbackKey))
-      || (await cache.match('/index.html'))
-      || (await cache.match('/'));
+    const cached = await matchNavigationCache(cache, cacheKey);
     if (cached) return cached;
   }
   const network = fetch(request).then((response) => {
-    if (response && response.ok) cache.put(fallbackKey, response.clone());
+    if (cacheKey && isHtmlResponse(response)) {
+      cache.put(cacheKey, response.clone()).catch(() => {});
+    }
     return response;
   });
   let timer;
@@ -144,9 +196,7 @@ async function networkFirst(request, fallbackKey) {
   try {
     return await Promise.race([network, timeout]);
   } catch (err) {
-    const cached = (await cache.match(fallbackKey))
-      || (await cache.match('/index.html'))
-      || (await cache.match('/'));
+    const cached = await matchNavigationCache(cache, cacheKey);
     if (cached) {
       network.catch(() => {});
       return cached;
@@ -200,7 +250,9 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, '/index.html'));
+    if (url.origin !== self.location.origin) return;
+    const cacheKey = resolveNavigationCacheKey(url.pathname);
+    event.respondWith(networkFirst(request, cacheKey));
     return;
   }
 
