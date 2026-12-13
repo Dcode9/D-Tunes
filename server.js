@@ -12,7 +12,9 @@ const {
   normalizeUserId,
   buildCorsHeaders,
   buildSecurityHeaders,
+  STREAM_HEALTH_MAX_BODY_BYTES,
 } = require('./lib/apiSecurity');
+const { ingestStreamHealthBatch } = require('./lib/streamHealthTelemetry');
 const lyricsService = require('./lib/lyricsService');
 const saavnClient = require('./lib/saavnClient');
 const { handleStreamProxy } = require('./lib/streamProxy');
@@ -252,23 +254,23 @@ function bodyTooLargeError() {
   return error;
 }
 
-function isBodyTooLarge(value) {
+function isBodyTooLarge(value, maxBytes = MAX_JSON_BODY_BYTES) {
   try {
-    return Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_JSON_BODY_BYTES;
+    return Buffer.byteLength(JSON.stringify(value), 'utf8') > maxBytes;
   } catch (error) {
     return false;
   }
 }
 
-function parseBody(req) {
+function parseBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   if (req.body !== undefined && req.body !== null) {
     if (typeof req.body === 'object') {
-      return isBodyTooLarge(req.body)
+      return isBodyTooLarge(req.body, maxBytes)
         ? Promise.reject(bodyTooLargeError())
         : Promise.resolve(req.body);
     }
     if (typeof req.body === 'string') {
-      if (Buffer.byteLength(req.body, 'utf8') > MAX_JSON_BODY_BYTES) return Promise.reject(bodyTooLargeError());
+      if (Buffer.byteLength(req.body, 'utf8') > maxBytes) return Promise.reject(bodyTooLargeError());
       try {
         const parsed = req.body ? JSON.parse(req.body) : {};
         return Promise.resolve(parsed && typeof parsed === 'object' ? parsed : {});
@@ -282,7 +284,7 @@ function parseBody(req) {
     req.on('data', (chunk) => {
       if (settled) return;
       bytes += typeof chunk === 'string' ? Buffer.byteLength(chunk, 'utf8') : chunk.length;
-      if (bytes > MAX_JSON_BODY_BYTES) {
+      if (bytes > maxBytes) {
         settled = true;
         reject(bodyTooLargeError());
         return;
@@ -338,6 +340,30 @@ async function handleApi(req, res, url) {
       if (typeof req.resume === 'function') req.resume();
       return sendJson(res, 413, { error: 'Request body too large' });
     }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/telemetry/stream-health') {
+    const declaredLength = Number(req.headers && req.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > STREAM_HEALTH_MAX_BODY_BYTES) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(res, 413, { error: 'Request body too large' });
+    }
+    let body;
+    try {
+      body = await parseBody(req, STREAM_HEALTH_MAX_BODY_BYTES);
+    } catch (error) {
+      if (error && error.status === 413) {
+        return sendJson(res, 413, { error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { error: 'Invalid JSON payload' });
+    }
+    const result = await ingestStreamHealthBatch(body, {
+      authorization: req.headers && req.headers.authorization,
+    });
+    if (!result.ok) {
+      return sendJson(res, result.status || 400, { error: result.error });
+    }
+    return sendJson(res, 202, { accepted: result.accepted, persisted: result.persisted });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/event') {

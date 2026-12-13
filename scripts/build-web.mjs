@@ -68,6 +68,7 @@ const jsOrder = [
   'src/js/musicAuth.js',
   'src/js/ai.js',
   'src/js/recommendationClient.js',
+  'src/js/streamHealthClient.js',
   'src/js/utils.js',
   'src/js/api.js',
   'src/js/spotify.js',
