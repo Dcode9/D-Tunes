@@ -346,7 +346,7 @@
 
                 if (history.length === 0) {
                     listEl.innerHTML = `
-                        <div class="py-8 text-center text-gray-500 text-sm">
+                        <div class="py-8 text-center text-faint text-sm">
                             No recent searches yet. Search for your favorite songs, artists, or albums.
                         </div>`;
                     return;
@@ -497,7 +497,7 @@
                         <div class="flex flex-col gap-1 py-2 border-b border-white/5">
                             <div class="flex items-center justify-between text-xs font-bold">
                                 <span class="text-white flex items-center gap-2 truncate">
-                                    <span class="w-5 text-gray-500 font-mono">#${index + 1}</span>
+                                    <span class="w-5 text-faint font-mono">#${index + 1}</span>
                                     <span class="truncate">${utils.escapeHtml(name)}</span>
                                 </span>
                                 <span class="text-gray-400 font-mono">${count} plays</span>
@@ -507,7 +507,7 @@
                             </div>
                         </div>`;
                     }).join('')
-                    : '<p class="text-sm text-gray-500 py-3">No artist data yet.</p>';
+                    : '<p class="text-sm text-faint py-3">No artist data yet.</p>';
 
                 // Top 5 Tracks ranking with artwork
                 let topTracksList = [];
@@ -554,7 +554,7 @@
                             </div>
                         </div>`;
                     }).join('')
-                    : '<p class="text-sm text-gray-500 py-3">Play more songs to build track stats.</p>';
+                    : '<p class="text-sm text-faint py-3">Play more songs to build track stats.</p>';
 
                 // 7-day / Daily Listening Activity
                 let dailyList = daily.length > 0 ? daily.slice(0, 7) : [];
@@ -576,7 +576,7 @@
                             <span class="text-gray-400 font-mono">${row.play_count || 0} plays · ${statsView.formatDuration(row.total_duration_ms || 0)}</span>
                         </div>
                     `).join('')
-                    : '<p class="text-sm text-gray-500 py-3">Listening activity will appear as you play songs.</p>';
+                    : '<p class="text-sm text-faint py-3">Listening activity will appear as you play songs.</p>';
 
                 container.innerHTML = `
                     <!-- 4 Metric Cards -->
@@ -968,7 +968,7 @@
             },
             renderRecentlyPlayed: () => {
                 const grid = document.getElementById('recent-grid'); if(!grid) return;
-                if(state.playHistory.length === 0) { grid.innerHTML = '<p class="text-gray-500 pl-8">Play some songs to see them here.</p>'; return; }
+                if(state.playHistory.length === 0) { grid.innerHTML = '<p class="text-faint pl-8">Play some songs to see them here.</p>'; return; }
                 const dedupedHistory = utils.deduplicateSongs(state.playHistory);
                 grid.innerHTML = dedupedHistory.slice(0, 8).map(song => ui.createCard(song)).join('');
                 updateMarquees();

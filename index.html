@@ -115,7 +115,7 @@
                 '<h1 style="font-size:1.35rem;font-weight:700;margin:0 0 0.5rem;color:#ffffff;">Signed In Successfully</h1>' +
                 '<p style="color:#a1a1aa;font-size:0.92rem;line-height:1.5;margin:0 0 1.75rem;">Returning to your D\'Tunes app…</p>' +
                 '<a id="dtunes-early-open-btn" href="' + primaryUrl + '" style="display:block;width:100%;box-sizing:border-box;background:#22d3ee;color:#09090b;font-weight:700;font-size:1rem;padding:0.9rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 6px 24px rgba(34,211,238,0.35);cursor:pointer;">Open D\'Tunes App</a>' +
-                '<div style="margin-top:1.25rem;font-size:0.78rem;color:#71717a;">Tap anywhere on screen if the app doesn\'t open automatically.</div>' +
+                '<div style="margin-top:1.25rem;font-size:0.78rem;color:#8b919d;">Tap anywhere on screen if the app doesn\'t open automatically.</div>' +
                 '</div>';
               document.body.appendChild(d);
 
@@ -194,7 +194,7 @@
     <div id="profile-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden">
         <div class="glass-panel p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-transform flex flex-col">
             <h3 class="text-xl font-medium text-white mb-4 flex-shrink-0">Edit Profile</h3>
-            <input type="text" id="edit-username-input" placeholder="Your Name" class="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 text-white mb-6 focus:outline-none focus:border-white/40 transition flex-shrink-0" autocomplete="off" maxlength="20">
+            <input type="text" id="edit-username-input" placeholder="Your Name" class="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 text-white mb-6 focus:border-white/40 transition flex-shrink-0" autocomplete="off" maxlength="20">
             <div class="flex justify-end gap-3 pt-2">
                 <button onclick="ui.toggleProfileModal(false)" class="px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
                 <button onclick="ui.saveProfile()" class="px-6 py-2 rounded-lg bg-white text-black font-bold hover:scale-105 transition shadow-lg shadow-black/40">Save</button>
@@ -227,7 +227,7 @@
                     <div id="pl-cover-preview" class="w-16 h-16 rounded-2xl flex items-center justify-center text-white shadow-xl border border-white/15 overflow-hidden flex-shrink-0" style="background:#0ea5e9"></div>
                     <div class="flex-1 min-w-0">
                         <label for="new-playlist-name" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 block mb-1.5">Playlist Name</label>
-                        <input type="text" id="new-playlist-name" placeholder="My Awesome Mix" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-4 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/40 transition" autocomplete="off">
+                        <input type="text" id="new-playlist-name" placeholder="My Awesome Mix" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-4 py-2.5 text-sm text-white placeholder-faint focus:border-white/40 transition" autocomplete="off">
                     </div>
                 </div>
 
@@ -259,7 +259,7 @@
                 <div class="relative">
                     <div class="relative flex items-center">
                         <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                        <input type="text" id="pl-song-search" placeholder="Search songs to add..." class="w-full bg-white/[0.06] border border-white/12 rounded-full pl-10 pr-4 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/35 transition" autocomplete="off">
+                        <input type="text" id="pl-song-search" placeholder="Search songs to add..." class="w-full bg-white/[0.06] border border-white/12 rounded-full pl-10 pr-4 py-2.5 text-sm text-white placeholder-faint focus:border-white/35 transition" autocomplete="off">
                     </div>
                     <div id="pl-search-results" class="max-h-40 overflow-y-auto mt-2 flex flex-col gap-1.5 custom-scrollbar"></div>
                 </div>
@@ -301,7 +301,7 @@
                 <!-- Prompt Input -->
                 <div>
                     <label for="vibe-input" class="text-xs font-bold text-gray-300 mb-1.5 block">What vibe are you feeling?</label>
-                    <textarea id="vibe-input" rows="2" placeholder="e.g. Rainy midnight drive through the neon city, 90s acoustic chill, high-energy gym cardio..." class="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-sm"></textarea>
+                    <textarea id="vibe-input" rows="2" placeholder="e.g. Rainy midnight drive through the neon city, 90s acoustic chill, high-energy gym cardio..." class="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-faint focus:border-white/40 transition resize-none text-sm"></textarea>
                 </div>
 
                 <!-- Quick Vibe Pills -->
@@ -325,7 +325,7 @@
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer">
                         <input type="checkbox" id="vibe-infuse-taste" checked class="sr-only peer">
-                        <div class="w-11 h-6 bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-white"></div>
+                        <div class="w-11 h-6 bg-white/20 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus peer-focus-visible:shadow-[0_0_0_2px_#000000] rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-white"></div>
                     </label>
                 </div>
 
@@ -420,7 +420,7 @@
             <!-- Input state -->
             <div id="sp-input-section" class="flex flex-col gap-3 flex-shrink-0 mb-3">
                 <div class="relative">
-                    <input type="text" id="sp-link-input" placeholder="https://open.spotify.com/playlist/... or Track - Artist" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-[#1DB954] transition placeholder-gray-500" autocomplete="off">
+                    <input type="text" id="sp-link-input" placeholder="https://open.spotify.com/playlist/... or Track - Artist" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:border-[#1DB954] transition placeholder-faint" autocomplete="off">
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <button onclick="spotifyImporterWeb.pasteFromClipboard()" class="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition flex items-center gap-1.5">
@@ -497,7 +497,7 @@
             </div>
 
             <div class="flex items-center gap-2 pt-2 border-t border-white/10">
-                <input type="number" id="custom-timer-input" min="1" max="300" placeholder="Custom mins" class="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40">
+                <input type="number" id="custom-timer-input" min="1" max="300" placeholder="Custom mins" class="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:border-white/40">
                 <button onclick="const m = parseInt(document.getElementById('custom-timer-input').value); if(m > 0) sleepTimer.start(m);" class="px-4 py-2 rounded-xl bg-white text-black text-xs font-bold hover:scale-105 transition">Set</button>
             </div>
         </div>
@@ -524,7 +524,7 @@
             <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 pr-1">
                 <div>
                     <label class="text-xs font-bold text-gray-300 mb-1.5 block">Playlist Name</label>
-                    <input type="text" id="edit-pl-name-input" class="w-full bg-white/5 border border-white/10 rounded-full px-4 py-2.5 text-sm text-white focus:outline-none focus:border-white/40">
+                    <input type="text" id="edit-pl-name-input" class="w-full bg-white/5 border border-white/10 rounded-full px-4 py-2.5 text-sm text-white focus:border-white/40">
                 </div>
 
                 <div>
@@ -623,7 +623,7 @@
                 <!-- Past Releases Header -->
                 <div class="flex items-center justify-between pt-1 px-1">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Previous Releases</span>
-                    <span class="text-[10px] text-zinc-500">Tap to expand archive</span>
+                    <span class="text-[10px] text-faint">Tap to expand archive</span>
                 </div>
 
                 <!-- Custom Interactive Accordion for Previous Releases -->
@@ -1147,7 +1147,7 @@
                     <!-- In-Library Filter -->
                     <div class="relative w-full md:w-64 flex-shrink-0">
                         <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                        <input type="text" id="library-filter-input" placeholder="Filter library..." oninput="ui.filterLibraryContent(this.value)" class="w-full bg-white/5 border border-white/10 rounded-full pl-9 pr-3.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40 transition">
+                        <input type="text" id="library-filter-input" placeholder="Filter library..." oninput="ui.filterLibraryContent(this.value)" class="w-full bg-white/5 border border-white/10 rounded-full pl-9 pr-3.5 py-1.5 text-xs text-white placeholder-faint focus:border-white/40 transition">
                     </div>
                 </div>
             </div>
@@ -1526,7 +1526,7 @@
                             <p class="text-xs text-zinc-400">Default streaming bitrate (applied to next track).</p>
                         </div>
                     </div>
-                    <select id="setting-audio-quality" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-white/30 transition appearance-none cursor-pointer" onchange="ui.updateSettings('quality', this.value)">
+                    <select id="setting-audio-quality" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:border-white/30 transition appearance-none cursor-pointer" onchange="ui.updateSettings('quality', this.value)">
                         <option value="low" class="bg-zinc-900 text-white">Low (Data Saver • 96 kbps)</option>
                         <option value="medium" class="bg-zinc-900 text-white">Medium (Standard • 160 kbps)</option>
                         <option value="high" class="bg-zinc-900 text-white">High (Best Fidelity • 320 kbps)</option>
@@ -1820,7 +1820,7 @@
                         </div>
                         <div id="sidebar-lyrics-scroll" class="lyrics-container queue-panel-list custom-scrollbar flex-1 overflow-y-auto px-4 py-5 flex flex-col gap-3 text-center select-none">
                             <div class="text-zinc-400 my-auto text-sm py-12 flex flex-col items-center gap-3">
-                                <svg class="w-8 h-8 text-zinc-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <svg class="w-8 h-8 text-faint animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                                     <line x1="12" y1="19" x2="12" y2="22" stroke-width="2"/>
@@ -2016,7 +2016,7 @@
                 <!-- Issue Category Dropdown -->
                 <div>
                     <label for="ai-report-issue-type" class="text-xs font-bold text-gray-300 mb-1.5 block">Reason for Report <span class="text-red-400">*</span></label>
-                    <select id="ai-report-issue-type" class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none focus:border-white/40 transition appearance-none cursor-pointer">
+                    <select id="ai-report-issue-type" class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs focus:border-white/40 transition appearance-none cursor-pointer">
                         <option value="Inappropriate Content" class="bg-gray-900">Inappropriate / Harmful Content</option>
                         <option value="Offensive / Hate Speech" class="bg-gray-900">Offensive / Hate Speech / Profanity</option>
                         <option value="Hallucinated or Misleading" class="bg-gray-900">Incorrect / Misleading / Hallucinated Song</option>
@@ -2029,18 +2029,18 @@
                 <!-- Detailed Explanation Textarea -->
                 <div>
                     <label for="ai-report-details" class="text-xs font-bold text-gray-300 mb-1.5 block">Details <span class="text-red-400">*</span></label>
-                    <textarea id="ai-report-details" rows="3" placeholder="Please describe specifically why this AI-generated result is inappropriate or problematic..." class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-xs" maxlength="1500"></textarea>
+                    <textarea id="ai-report-details" rows="3" placeholder="Please describe specifically why this AI-generated result is inappropriate or problematic..." class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-faint focus:border-white/40 transition resize-none text-xs" maxlength="1500"></textarea>
                 </div>
 
                 <!-- Optional Reporter Info -->
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label for="ai-report-name" class="text-[11px] font-semibold text-gray-400 mb-1 block">Your Name (Optional)</label>
-                        <input type="text" id="ai-report-name" placeholder="Listener" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs focus:outline-none focus:border-white/40">
+                        <input type="text" id="ai-report-name" placeholder="Listener" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-faint text-xs focus:border-white/40">
                     </div>
                     <div>
                         <label for="ai-report-email" class="text-[11px] font-semibold text-gray-400 mb-1 block">Your Email (Optional)</label>
-                        <input type="email" id="ai-report-email" placeholder="listener@example.com" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs focus:outline-none focus:border-white/40">
+                        <input type="email" id="ai-report-email" placeholder="listener@example.com" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-faint text-xs focus:border-white/40">
                     </div>
                 </div>
             </div>
@@ -2111,7 +2111,7 @@
                 <!-- Category Selector -->
                 <div>
                     <label for="review-category-select" class="text-xs font-bold text-gray-300 mb-1.5 block">Review Category</label>
-                    <select id="review-category-select" class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none focus:border-white/40 transition appearance-none cursor-pointer">
+                    <select id="review-category-select" class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs focus:border-white/40 transition appearance-none cursor-pointer">
                         <option value="general" class="bg-gray-900">🌟 General Experience</option>
                         <option value="ai" class="bg-gray-900">🤖 AI Mixes & Recommendations</option>
                         <option value="audio_quality" class="bg-gray-900">🎵 Audio Quality & Playback</option>
@@ -2123,18 +2123,18 @@
                 <!-- Review Text -->
                 <div>
                     <label for="review-text-message" class="text-xs font-bold text-gray-300 mb-1.5 block">Your Thoughts <span class="text-red-400">*</span></label>
-                    <textarea id="review-text-message" rows="3" placeholder="Tell the community what you like about D'Tunes or how we can make it even better..." class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-xs" maxlength="2000"></textarea>
+                    <textarea id="review-text-message" rows="3" placeholder="Tell the community what you like about D'Tunes or how we can make it even better..." class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-faint focus:border-white/40 transition resize-none text-xs" maxlength="2000"></textarea>
                 </div>
 
                 <!-- Author details -->
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label for="review-author-name" class="text-[11px] font-semibold text-gray-400 mb-1 block">Display Name (Optional)</label>
-                        <input type="text" id="review-author-name" placeholder="Listener Name" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs focus:outline-none focus:border-white/40">
+                        <input type="text" id="review-author-name" placeholder="Listener Name" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-faint text-xs focus:border-white/40">
                     </div>
                     <div>
                         <label for="review-author-email" class="text-[11px] font-semibold text-gray-400 mb-1 block">Email (Optional)</label>
-                        <input type="email" id="review-author-email" placeholder="name@example.com" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs focus:outline-none focus:border-white/40">
+                        <input type="email" id="review-author-email" placeholder="name@example.com" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-faint text-xs focus:border-white/40">
                     </div>
                 </div>
             </div>
@@ -2215,7 +2215,7 @@
                 <div id="fullscreen-lyrics-panel" class="fullscreen-lyrics-panel">
                     <div id="fullscreen-lyrics-scroll" class="lyrics-container custom-scrollbar flex-1 overflow-y-auto px-6 py-10 flex flex-col gap-5 select-none">
                         <div class="text-zinc-400 my-auto text-sm py-16 flex flex-col items-center gap-3">
-                            <svg class="w-10 h-10 text-zinc-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg class="w-10 h-10 text-faint animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                             </svg>
@@ -2228,7 +2228,7 @@
                 <div id="fullscreen-queue-panel" class="fullscreen-queue-panel rounded-2xl border border-white/10 bg-black/40 backdrop-blur-xl p-4 overflow-hidden">
                     <div class="flex items-center justify-between pb-3 mb-2 border-b border-white/10 flex-shrink-0">
                         <span class="text-xs font-mono uppercase tracking-widest text-zinc-400 font-bold">Upcoming Queue</span>
-                        <span id="fullscreen-queue-count" class="text-xs font-mono text-zinc-500"></span>
+                        <span id="fullscreen-queue-count" class="text-xs font-mono text-faint"></span>
                     </div>
                     <div id="fullscreen-queue-list" class="custom-scrollbar flex-1 overflow-y-auto flex flex-col gap-1.5"></div>
                 </div>

@@ -1243,7 +1243,7 @@ async function renderOfflineHome(container) {
                 writeTrendingCache(songs);
                 paint(songs);
             } else if (!cached?.songs?.length) {
-                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+                grid.innerHTML = '<p class="text-faint pl-8 text-xs">Trending hits temporarily unavailable.</p>';
             }
         } catch (e) {
             console.warn("[Trending] Error loading trending hits:", e);

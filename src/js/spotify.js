@@ -280,7 +280,7 @@
                 listEl.innerHTML = tracks.map((t, idx) => `
                     <div id="sp-item-${idx}" class="sp-track-item flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5 text-xs">
                         <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="w-5 text-gray-500 font-mono text-[10px] text-center">${idx + 1}</span>
+                            <span class="w-5 text-faint font-mono text-[10px] text-center">${idx + 1}</span>
                             <div class="min-w-0">
                                 <p class="font-bold text-white truncate">${utils.escapeHtml(t.title)}</p>
                                 <p class="text-[11px] text-gray-400 truncate">${utils.escapeHtml(t.artist || 'Searching...')}</p>
