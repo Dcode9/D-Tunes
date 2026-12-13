@@ -48,7 +48,7 @@
         }
 
         function renderPlaylistCoverMarkup(style = {}, sizeClass = 'w-12 h-12') {
-            const color = style.color || '#0ea5e9';
+            const color = utils.escapeHtml(utils.sanitizeCssColor(style.color));
             const icon = PLAYLIST_COVER_ICONS[style.icon] || PLAYLIST_COVER_ICONS.MusicNote;
             const shapeStyle = playlistShapeCss(style);
             const iconWrap = style.shape === 'RotatedPill'
@@ -97,6 +97,15 @@
                 input.addEventListener('focus', () => { 
                     const q = input.value.trim();
                     if (q.length >= 2 && results.innerHTML !== '') dropWrapper.classList.add('active'); 
+                    if (typeof ui !== 'undefined' && ui.updateMobileSearchPosition) {
+                        ui.updateMobileSearchPosition();
+                        setTimeout(() => ui.updateMobileSearchPosition(), 180);
+                    }
+                });
+                input.addEventListener('blur', () => {
+                    if (typeof ui !== 'undefined' && ui.updateMobileSearchPosition) {
+                        setTimeout(() => ui.updateMobileSearchPosition(), 120);
+                    }
                 });
                 
                 // Outside click dismiss that never breaks when interacting with search result actions (e.g. like, swipe)
@@ -353,7 +362,7 @@
                         ? 'recent-search-pill opacity-45 grayscale cursor-not-allowed relative z-10'
                         : 'swipe-song-card recent-search-pill relative z-10';
                     const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
-                    const safeImg = utils.sanitizeImageUrl ? utils.sanitizeImageUrl(song.img || fallbackArt) : (song.img || fallbackArt);
+                    const safeImg = utils.escapeHtml(utils.sanitizeImageUrl ? utils.sanitizeImageUrl(song.img || fallbackArt) : sanitizeImageUrl(song.img || fallbackArt));
                     const innerCopy = `
                             <div class="np-art">
                                 <img src="${safeImg}" onerror="this.onerror=null;this.src='${fallbackArt}'" class="np-art-img" loading="lazy" decoding="async" alt="">
@@ -414,12 +423,13 @@
                 const topStoreId = songStore.add(data.top);
                 const topBlocked = ui.isOfflineUnavailable(data.top);
                 const topLikeAttr = topBlocked ? '' : `ondblclick="player.likeSong('${utils.escapeJs(data.top.id)}')"`;
+                const topImg = utils.escapeHtml(sanitizeImageUrl(data.top.img || FALLBACK_ART));
                 document.getElementById('search-top-result').innerHTML = `
                     <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
-                        <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
+                        <img src="${topImg}" class="scroll-card-ambient-img" alt="">
                     </div>
                     <div class="relative z-10 flex flex-col gap-4 ${topBlocked ? 'opacity-45 grayscale' : ''}" ${topBlocked ? 'aria-disabled="true"' : ''}>
-                        <img src="${data.top.img}" class="w-28 h-28 md:w-36 md:h-36 rounded-2xl shadow-2xl object-cover border border-white/10" ${topLikeAttr}>
+                        <img src="${topImg}" class="w-28 h-28 md:w-36 md:h-36 rounded-2xl shadow-2xl object-cover border border-white/10" ${topLikeAttr}>
                         
                         <div class="flex flex-col gap-1">
                             <h2 class="text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight" title="${utils.escapeHtml(data.top.name)}">${utils.escapeHtml(data.top.name)}</h2>
@@ -536,7 +546,7 @@
                         const blocked = ui.isOfflineUnavailable(song);
                         const innerHtml = `
                             <span class="w-5 text-center text-xs font-mono font-bold text-gray-400 flex-shrink-0">#${index + 1}</span>
-                            <img src="${song.img || FALLBACK_ART}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" alt="">
+                            <img src="${utils.escapeHtml(sanitizeImageUrl(song.img || FALLBACK_ART))}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" alt="">
                             <span class="min-w-0 flex-1 block">
                                 <span class="block text-xs font-bold ${blocked ? 'text-gray-400' : 'text-white'} truncate">${utils.escapeHtml(song.name || song.title || 'Track')}</span>
                                 <span class="block text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist || 'Artist')}</span>
