@@ -147,7 +147,40 @@ function pickEncoding(req) {
   return null;
 }
 
-function apiCacheControl(req, pathname, status, searchParams) {
+function getAuthorizationHeader(req) {
+  if (!req || !req.headers) return null;
+  const header = req.headers.authorization || req.headers.Authorization;
+  return typeof header === 'string' && header.trim().length > 0 ? header : null;
+}
+
+function resolveSearchParams(req, urlOrSearchParams) {
+  if (urlOrSearchParams && typeof urlOrSearchParams.get === 'function') return urlOrSearchParams;
+  if (urlOrSearchParams && urlOrSearchParams.searchParams && typeof urlOrSearchParams.searchParams.get === 'function') {
+    return urlOrSearchParams.searchParams;
+  }
+  if (req && typeof req.url === 'string') {
+    try {
+      return new URL(req.url, 'http://localhost').searchParams;
+    } catch (_) {}
+  }
+  return null;
+}
+
+function isPersonalizedRequest(req, urlOrSearchParams) {
+  if (getAuthorizationHeader(req)) return true;
+  const searchParams = resolveSearchParams(req, urlOrSearchParams);
+  const rawUserId = searchParams && searchParams.get('userId');
+  if (typeof rawUserId === 'string') {
+    const trimmed = rawUserId.trim();
+    if (trimmed.length > 0 && trimmed.toLowerCase() !== 'anonymous') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function apiCacheControl(req, pathname, status, urlOrSearchParams) {
+  const searchParams = resolveSearchParams(req, urlOrSearchParams);
   if (
     req &&
     req.method === 'GET' &&
@@ -156,12 +189,15 @@ function apiCacheControl(req, pathname, status, searchParams) {
     (PUBLIC_CACHEABLE_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams))
   ) {
     if (isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
+    if (pathname === '/api/music/artist-radio' && isPersonalizedRequest(req, urlOrSearchParams)) {
+      return PRIVATE_API_CACHE_CONTROL;
+    }
     return PUBLIC_API_CACHE_CONTROL;
   }
   return PRIVATE_API_CACHE_CONTROL;
 }
 
-function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesSearchParams) {
+function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesUrl || res._dtunesSearchParams) {
   const rawBuffer = Buffer.from(JSON.stringify(body), 'utf8');
   const encoding = rawBuffer.length > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
   const headers = {
@@ -188,15 +224,15 @@ function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtune
 }
 
 function bearerToken(req) {
-  const header = req.headers && req.headers.authorization;
-  if (typeof header !== 'string') return null;
+  const header = getAuthorizationHeader(req);
+  if (!header) return null;
   const match = header.match(/^Bearer\s+(.+)$/i);
   return match ? match[1].trim() : null;
 }
 
 async function resolveUserId(req, supplied) {
   if (isAuthRequired()) {
-    return verifySupabaseJwt(req.headers && req.headers.authorization);
+    return verifySupabaseJwt(getAuthorizationHeader(req));
   }
   return normalizeUserId(supplied);
 }
@@ -273,6 +309,7 @@ function toIdArray(value) {
 async function handleApi(req, res, url) {
   res._dtunesReq = req;
   res._dtunesPathname = url.pathname;
+  res._dtunesUrl = url;
   res._dtunesSearchParams = url.searchParams;
 
   if (req.method === 'OPTIONS') {
@@ -398,18 +435,26 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/music/artist-radio') {
     const seedArtist = url.searchParams.get('artist');
-    const userId = url.searchParams.get('userId') || 'anonymous';
+    const userId = await resolveUserId(req, url.searchParams.get('userId'));
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ seedArtist });
+    const deps = await recommendationDeps(
+      { seedArtist },
+      { userId, accessToken: bearerToken(req) }
+    );
     const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist }, deps);
     return sendJson(res, 200, { songs: deduplicateSongs(songs) });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/playlist') {
     const type = url.searchParams.get('type') || PLAYLIST_TYPES.LATE_NIGHT;
-    const userId = url.searchParams.get('userId') || 'anonymous';
+    const userId = await resolveUserId(req, url.searchParams.get('userId'));
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ language: url.searchParams.get('language') });
+    const deps = await recommendationDeps(
+      { language: url.searchParams.get('language') },
+      { userId, accessToken: bearerToken(req) }
+    );
     const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
     return sendJson(res, 200, { songs: deduplicateSongs(songs) });
   }
@@ -796,6 +841,7 @@ module.exports = async (req, res) => {
     const protocol = headers['x-forwarded-proto'] || 'https';
     const url = new URL(req.url, `${protocol}://${host}`);
     res._dtunesPathname = url.pathname;
+    res._dtunesUrl = url;
     return await handleApi(req, res, url);
   } catch (error) {
     if (error && error.code === 'ERR_INVALID_URL') {
@@ -805,3 +851,4 @@ module.exports = async (req, res) => {
     return sendJson(res, status, { error: error.message });
   }
 };
+module.exports.apiCacheControl = apiCacheControl;

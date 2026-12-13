@@ -143,12 +143,20 @@
             const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
                 ? window.fetch.bind(window)
                 : (typeof fetch === 'function' ? fetch : null);
-            if (fetchFn) {
-                await fetchFn('/api/music/feedback', {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
+            const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
+            const reqInit = {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(payload)
+            };
+            if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
+                await musicAuth.fetchWithAuth('/api/music/feedback', reqInit, { fetch: fetchFn });
+            } else if (fetchFn) {
+                const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
+                if (typeof token === 'string' && token.trim()) {
+                    reqInit.headers.Authorization = `Bearer ${token.trim()}`;
+                }
+                await fetchFn('/api/music/feedback', reqInit);
             }
         } catch (_) {}
 
