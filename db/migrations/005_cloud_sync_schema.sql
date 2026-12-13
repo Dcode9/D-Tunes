@@ -18,7 +18,7 @@ create table if not exists public.dtunes_tracks (
 create table if not exists public.dtunes_history (
   id bigserial primary key,
   user_id uuid not null references auth.users (id) on delete cascade,
-  track_id text not null references public.dtunes_tracks (id) on delete cascade,
+  track_id text not null references public.dtunes_tracks (id) on delete restrict,
   played_at timestamptz not null default timezone('utc', now()),
   started_at timestamptz,
   ended_at timestamptz,
@@ -39,14 +39,14 @@ create index if not exists dtunes_history_user_played_idx
 
 create table if not exists public.dtunes_likes (
   user_id uuid not null references auth.users (id) on delete cascade,
-  track_id text not null references public.dtunes_tracks (id) on delete cascade,
+  track_id text not null references public.dtunes_tracks (id) on delete restrict,
   created_at timestamptz not null default timezone('utc', now()),
   primary key (user_id, track_id)
 );
 
 create table if not exists public.dtunes_library (
   user_id uuid not null references auth.users (id) on delete cascade,
-  track_id text not null references public.dtunes_tracks (id) on delete cascade,
+  track_id text not null references public.dtunes_tracks (id) on delete restrict,
   created_at timestamptz not null default timezone('utc', now()),
   primary key (user_id, track_id)
 );
@@ -64,7 +64,7 @@ alter table public.dtunes_playlists add column if not exists style jsonb default
 
 create table if not exists public.dtunes_playlist_items (
   playlist_id uuid not null references public.dtunes_playlists (id) on delete cascade,
-  track_id text not null references public.dtunes_tracks (id) on delete cascade,
+  track_id text not null references public.dtunes_tracks (id) on delete restrict,
   position integer not null default 0,
   primary key (playlist_id, track_id)
 );
@@ -79,7 +79,7 @@ create table if not exists public.dtunes_playback_state (
 create table if not exists public.dtunes_search_history (
   id bigserial primary key,
   user_id uuid not null references auth.users (id) on delete cascade,
-  track_id text references public.dtunes_tracks (id) on delete cascade,
+  track_id text references public.dtunes_tracks (id) on delete restrict,
   query text,
   searched_at timestamptz not null default timezone('utc', now()),
   created_at timestamptz not null default timezone('utc', now())
@@ -91,7 +91,7 @@ create index if not exists dtunes_search_history_user_idx
 
 create table if not exists public.dtunes_listening_stats (
   user_id uuid not null references auth.users (id) on delete cascade,
-  track_id text not null references public.dtunes_tracks (id) on delete cascade,
+  track_id text not null references public.dtunes_tracks (id) on delete restrict,
   play_count integer not null default 0,
   total_duration_ms bigint not null default 0,
   last_played_at timestamptz,
@@ -148,7 +148,7 @@ declare
   policy_name text;
 begin
   foreach t in array array[
-    'dtunes_tracks', 'dtunes_history', 'dtunes_likes', 'dtunes_library',
+    'dtunes_history', 'dtunes_likes', 'dtunes_library',
     'dtunes_playlists', 'dtunes_playlist_items', 'dtunes_playback_state',
     'dtunes_search_history', 'dtunes_listening_stats', 'dtunes_listening_daily',
     'dtunes_daily_mixes', 'dtunes_feedback'
@@ -158,12 +158,7 @@ begin
       select 1 from pg_policies
       where schemaname = 'public' and tablename = t and policyname = policy_name
     ) then
-      if t = 'dtunes_tracks' then
-        execute format(
-          'create policy "Users manage own %I rows" on public.%I for all to authenticated using (true) with check (true)',
-          t, t
-        );
-      elsif t = 'dtunes_playlist_items' then
+      if t = 'dtunes_playlist_items' then
         execute format(
           'create policy "Users manage own %I rows" on public.%I for all ' ||
           'using (exists (select 1 from public.dtunes_playlists p where p.id = playlist_id and p.user_id = auth.uid())) ' ||
@@ -180,6 +175,24 @@ begin
     end if;
   end loop;
 
+  drop policy if exists "Users manage own dtunes_tracks rows" on public.dtunes_tracks;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'dtunes_tracks' and policyname = 'Authenticated users can read dtunes_tracks'
+  ) then
+    create policy "Authenticated users can read dtunes_tracks"
+      on public.dtunes_tracks for select to authenticated using (true);
+  end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'dtunes_tracks' and policyname = 'Authenticated users can insert dtunes_tracks'
+  ) then
+    create policy "Authenticated users can insert dtunes_tracks"
+      on public.dtunes_tracks for insert to authenticated with check (true);
+  end if;
+
   if not exists (
     select 1 from pg_policies
     where schemaname = 'public' and tablename = 'dtunes_feedback' and policyname = 'Anyone can submit feedback'
@@ -188,6 +201,8 @@ begin
       on public.dtunes_feedback for insert to anon with check (true);
   end if;
 end $$;
+
+revoke update, delete on table public.dtunes_tracks from authenticated, anon;
 
 do $$
 declare

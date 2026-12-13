@@ -28,7 +28,7 @@
                 sleepTimer.mode = 'duration';
                 sleepTimer.durationMs = mins * 60 * 1000;
                 sleepTimer.targetEndTime = Date.now() + sleepTimer.durationMs;
-                sleepTimer.originalVolume = (typeof audio !== 'undefined' && audio) ? (audio.volume || 1) : 1;
+                sleepTimer.originalVolume = (typeof audio !== 'undefined' && audio && Number.isFinite(audio.volume)) ? audio.volume : 1;
                 sleepTimer.isFading = false;
 
                 sleepTimer.intervalId = setInterval(sleepTimer.tick, 1000);
@@ -37,10 +37,10 @@
                 ui.toggleSleepTimerModal(false);
             },
 
-            cancel: (options = {}) => {
+            cancel: ({ restoreVolume = true, silent = false } = {}) => {
                 const wasActive = sleepTimer.mode !== 'off';
                 if (sleepTimer.intervalId) clearInterval(sleepTimer.intervalId);
-                if (sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
+                if (restoreVolume && sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
                     audio.volume = sleepTimer.originalVolume;
                 }
                 sleepTimer.intervalId = null;
@@ -49,7 +49,7 @@
                 sleepTimer.mode = 'off';
                 sleepTimer.isFading = false;
                 sleepTimer.updateUI();
-                if (wasActive && !options.silent && typeof window !== 'undefined' && window.announcer) {
+                if (wasActive && !silent && typeof window !== 'undefined' && window.announcer) {
                     window.announcer.announce('Sleep timer cancelled', { politeness: 'polite' });
                 }
             },
@@ -91,16 +91,16 @@
             },
 
             finish: () => {
-                sleepTimer.cancel({ silent: true });
-                if (typeof player !== 'undefined' && player.pause) player.pause();
+                if (typeof player !== 'undefined' && typeof player.pause === 'function') player.pause();
+                sleepTimer.cancel({ restoreVolume: false, silent: true });
                 if (typeof audio !== 'undefined' && audio) audio.volume = sleepTimer.originalVolume;
                 if (ui.showToast) ui.showToast('Sleep timer finished: Playback paused', 'info');
             },
 
             onTrackEnded: () => {
                 if (sleepTimer.mode === 'end-of-track') {
+                    if (typeof player !== 'undefined' && typeof player.pause === 'function') player.pause();
                     sleepTimer.cancel({ silent: true });
-                    if (typeof player !== 'undefined' && player.pause) player.pause();
                     if (ui.showToast) ui.showToast('Sleep timer finished: End of track reached', 'info');
                     return true;
                 }
