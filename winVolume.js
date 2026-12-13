@@ -64,36 +64,85 @@ class MMDeviceEnumerator { }
 public static class DTunesAudio {
     static readonly Guid IID_IAudioEndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
     static IAudioEndpointVolume endpoint;
+    static string endpointId = null;
     static float lastVol = -1f;
     static Thread watchThread;
     static volatile bool running = false;
     static readonly object syncRoot = new object();
 
-    static void Ensure() {
-        if (endpoint != null) return;
-        var enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-        IMMDevice device;
-        Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0, 0, out device));
-        object o;
-        Guid iid = IID_IAudioEndpointVolume;
-        Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, IntPtr.Zero, out o));
-        endpoint = (IAudioEndpointVolume)o;
+    static void ReleaseCom(object obj) {
+        if (obj != null) {
+            try { Marshal.ReleaseComObject(obj); } catch {}
+        }
+    }
+
+    static void ResetEndpoint() {
+        lock (syncRoot) {
+            if (endpoint != null) {
+                ReleaseCom(endpoint);
+                endpoint = null;
+            }
+            endpointId = null;
+        }
+    }
+
+    static IAudioEndpointVolume EnsureEndpoint() {
+        IMMDeviceEnumerator enumerator = null;
+        IMMDevice device = null;
+        try {
+            enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+            Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0, 0, out device));
+            string curId = null;
+            try {
+                device.GetId(out curId);
+            } catch {}
+
+            lock (syncRoot) {
+                if (endpoint != null && curId != null && curId == endpointId) {
+                    return endpoint;
+                }
+                if (endpoint != null) {
+                    ReleaseCom(endpoint);
+                    endpoint = null;
+                    endpointId = null;
+                }
+                object o;
+                Guid iid = IID_IAudioEndpointVolume;
+                Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, IntPtr.Zero, out o));
+                endpoint = (IAudioEndpointVolume)o;
+                endpointId = curId;
+                return endpoint;
+            }
+        } finally {
+            ReleaseCom(device);
+            ReleaseCom(enumerator);
+        }
     }
 
     public static void Set(float v) {
-        Ensure();
         if (v < 0f) v = 0f;
         if (v > 1f) v = 1f;
         lock (syncRoot) {
             lastVol = v;
         }
-        Marshal.ThrowExceptionForHR(endpoint.SetMasterVolumeLevelScalar(v, Guid.Empty));
+        IAudioEndpointVolume ep = EnsureEndpoint();
+        try {
+            Marshal.ThrowExceptionForHR(ep.SetMasterVolumeLevelScalar(v, Guid.Empty));
+        } catch {
+            ResetEndpoint();
+            throw;
+        }
     }
 
     public static float Get() {
-        Ensure();
+        IAudioEndpointVolume ep = EnsureEndpoint();
         float v;
-        Marshal.ThrowExceptionForHR(endpoint.GetMasterVolumeLevelScalar(out v));
+        try {
+            Marshal.ThrowExceptionForHR(ep.GetMasterVolumeLevelScalar(out v));
+        } catch {
+            ResetEndpoint();
+            throw;
+        }
         return v;
     }
 
@@ -109,9 +158,9 @@ public static class DTunesAudio {
             while (running) {
                 try {
                     Thread.Sleep(150);
-                    Ensure();
+                    IAudioEndpointVolume ep = EnsureEndpoint();
                     float cur;
-                    if (endpoint.GetMasterVolumeLevelScalar(out cur) == 0) {
+                    if (ep.GetMasterVolumeLevelScalar(out cur) == 0) {
                         bool changed = false;
                         lock (syncRoot) {
                             if (lastVol < 0f || Math.Abs(cur - lastVol) >= 0.008f) {
@@ -122,9 +171,11 @@ public static class DTunesAudio {
                         if (changed) {
                             Console.WriteLine("VOL " + cur.ToString(System.Globalization.CultureInfo.InvariantCulture));
                         }
+                    } else {
+                        ResetEndpoint();
                     }
                 } catch {
-                    endpoint = null;
+                    ResetEndpoint();
                 }
             }
         });
@@ -134,6 +185,7 @@ public static class DTunesAudio {
 
     public static void StopWatcher() {
         running = false;
+        ResetEndpoint();
     }
 }
 '@
@@ -149,15 +201,26 @@ if ($?) {
 while (($line = [Console]::In.ReadLine()) -ne $null) {
     $line = $line.Trim()
     if ($line.Length -eq 0) { continue }
-    if ($line -eq 'GET') {
-        try { [Console]::Out.WriteLine('VAL ' + [DTunesAudio]::Get().ToString([Globalization.CultureInfo]::InvariantCulture)) }
-        catch { [Console]::Out.WriteLine('ERR') }
-    } else {
+    $parts = $line -split '\s+'
+    $cmd = $parts[0]
+    $reqId = if ($parts.Length -ge 2) { $parts[1] } else { '' }
+    if ($cmd -eq 'GET') {
         try {
-            $v = [float]::Parse($line, [Globalization.CultureInfo]::InvariantCulture)
+            $val = [DTunesAudio]::Get().ToString([Globalization.CultureInfo]::InvariantCulture)
+            [Console]::Out.WriteLine("GET_OK $reqId $val")
+        } catch {
+            [Console]::Out.WriteLine("GET_ERR $reqId")
+        }
+    } elseif ($cmd -eq 'SET' -and $parts.Length -ge 3) {
+        try {
+            $v = [float]::Parse($parts[2], [Globalization.CultureInfo]::InvariantCulture)
             [DTunesAudio]::Set($v)
-            [Console]::Out.WriteLine('OK')
-        } catch { [Console]::Out.WriteLine('ERR') }
+            [Console]::Out.WriteLine("SET_OK $reqId")
+        } catch {
+            [Console]::Out.WriteLine("SET_ERR $reqId")
+        }
+    } else {
+        [Console]::Out.WriteLine("SET_ERR $reqId")
     }
     [Console]::Out.Flush()
 }
@@ -174,7 +237,9 @@ class WinVolumeManager extends EventEmitter {
     this.lastKnown = null;
     this.stdoutBuf = '';
     this.waiters = [];
-    this.getQueue = [];
+    this.pendingGets = new Map();
+    this.pendingSets = new Map();
+    this.nextReqId = 1;
     this.scriptPath = null;
   }
 
@@ -182,31 +247,75 @@ class WinVolumeManager extends EventEmitter {
     return process.platform === 'win32';
   }
 
+  _drainWaiters(ok) {
+    while (this.waiters.length) {
+      const waiter = this.waiters.shift();
+      try { waiter(ok); } catch (_) {}
+    }
+  }
+
+  _drainPendingGets() {
+    for (const [id, entry] of this.pendingGets.entries()) {
+      this.pendingGets.delete(id);
+      if (entry.timer) clearTimeout(entry.timer);
+      try { entry.resolve(this.lastKnown); } catch (_) {}
+    }
+  }
+
+  _attachChild(child) {
+    this.child = child;
+    this.stdoutBuf = '';
+    if (child.stdout) {
+      if (typeof child.stdout.setEncoding === 'function') {
+        child.stdout.setEncoding('utf8');
+      }
+      child.stdout.on('data', (chunk) => this._onData(chunk));
+    }
+    if (child.stderr) {
+      if (typeof child.stderr.setEncoding === 'function') {
+        child.stderr.setEncoding('utf8');
+      }
+      child.stderr.on('data', () => {});
+    }
+    child.on('exit', () => {
+      if (this.child === child) {
+        this.child = null;
+      }
+      this.ready = false;
+      this._drainWaiters(false);
+      this._drainPendingGets();
+      this.pendingSets.clear();
+      try { if (this.scriptPath && fs.existsSync(this.scriptPath)) fs.unlinkSync(this.scriptPath); } catch (_) {}
+    });
+    child.on('error', () => {
+      this.startFailed = true;
+      if (this.child === child) {
+        this.child = null;
+      }
+      this.ready = false;
+      this._drainWaiters(false);
+      this._drainPendingGets();
+      this.pendingSets.clear();
+    });
+  }
+
   start() {
     if (this.child || this.startFailed || process.platform !== 'win32') return;
     try {
       this.scriptPath = path.join(os.tmpdir(), `dtunes-volume-${process.pid}.ps1`);
       fs.writeFileSync(this.scriptPath, PS_SCRIPT, 'utf8');
-      this.child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptPath], {
+      const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptPath], {
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe']
       });
-      this.child.stdout.setEncoding('utf8');
-      this.child.stdout.on('data', (chunk) => this._onData(chunk));
-      this.child.stderr.setEncoding('utf8');
-      this.child.stderr.on('data', () => {});
-      this.child.on('exit', () => {
-        this.child = null;
-        this.ready = false;
-        try { if (this.scriptPath && fs.existsSync(this.scriptPath)) fs.unlinkSync(this.scriptPath); } catch (_) {}
-      });
-      this.child.on('error', () => {
-        this.startFailed = true;
-        this.child = null;
-      });
+      this._attachChild(child);
     } catch (err) {
       this.startFailed = true;
       this.child = null;
+      this.ready = false;
+      this._drainWaiters(false);
+      this._drainPendingGets();
+      this.pendingSets.clear();
     }
   }
 
@@ -218,13 +327,16 @@ class WinVolumeManager extends EventEmitter {
       this.stdoutBuf = this.stdoutBuf.slice(nl + 1);
       if (line === 'VOLREADY') {
         this.ready = true;
-        if (this.lastSet !== null) this._writeLine(this.lastSet);
-        while (this.waiters.length) this.waiters.shift()(true);
+        if (this.lastSet !== null) this._writeSet(this.lastSet);
+        this._drainWaiters(true);
         continue;
       }
       if (line === 'VOLFAIL') {
         this.unusable = true;
-        while (this.waiters.length) this.waiters.shift()(false);
+        this.ready = false;
+        this._drainWaiters(false);
+        this._drainPendingGets();
+        this.pendingSets.clear();
         continue;
       }
       if (line.startsWith('VOL ')) {
@@ -235,38 +347,80 @@ class WinVolumeManager extends EventEmitter {
         }
         continue;
       }
-      if (line.startsWith('VAL ')) {
-        const cb = this.getQueue.shift();
-        const vol = parseFloat(line.slice(4));
-        if (Number.isFinite(vol)) this.lastKnown = vol;
-        if (cb) cb(vol);
+      if (line.startsWith('GET_OK ')) {
+        const parts = line.split(/\s+/);
+        const reqId = parts[1];
+        const vol = parseFloat(parts[2]);
+        const entry = this.pendingGets.get(reqId);
+        if (entry) {
+          this.pendingGets.delete(reqId);
+          if (entry.timer) clearTimeout(entry.timer);
+          if (Number.isFinite(vol)) {
+            this.lastKnown = vol;
+            entry.resolve(vol);
+          } else {
+            entry.resolve(this.lastKnown);
+          }
+        } else if (Number.isFinite(vol)) {
+          this.lastKnown = vol;
+        }
         continue;
       }
-      if (line === 'ERR') {
-        const cb = this.getQueue.shift();
-        if (cb) cb(null);
+      if (line.startsWith('GET_ERR ')) {
+        const reqId = line.slice(8).trim();
+        const entry = this.pendingGets.get(reqId);
+        if (entry) {
+          this.pendingGets.delete(reqId);
+          if (entry.timer) clearTimeout(entry.timer);
+          entry.resolve(this.lastKnown);
+        }
+        continue;
+      }
+      if (line.startsWith('SET_OK ')) {
+        const reqId = line.slice(7).trim();
+        this.pendingSets.delete(reqId);
+        continue;
+      }
+      if (line.startsWith('SET_ERR ')) {
+        const reqId = line.slice(8).trim();
+        this.pendingSets.delete(reqId);
         continue;
       }
     }
   }
 
-  _writeLine(value) {
+  _writeSet(value) {
     if (!this.child || !this.ready) return;
-    try { this.child.stdin.write(`${value}\n`); } catch (err) {}
+    const reqId = String(this.nextReqId++);
+    this.pendingSets.set(reqId, value);
+    try {
+      this.child.stdin.write(`SET ${reqId} ${value}\n`);
+    } catch (err) {
+      this.pendingSets.delete(reqId);
+    }
   }
 
   whenReady(timeoutMs, cb) {
     if (this.ready) { cb(true); return; }
     if (this.unusable || this.startFailed) { cb(false); return; }
     this.start();
+    if (!this.child && !this.ready) { cb(false); return; }
     let done = false;
-    const timer = setTimeout(() => { if (!done) { done = true; cb(false); } }, timeoutMs);
-    this.waiters.push((ok) => {
+    const waiter = (ok) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       cb(ok);
-    });
+    };
+    const timer = setTimeout(() => {
+      if (!done) {
+        done = true;
+        const idx = this.waiters.indexOf(waiter);
+        if (idx !== -1) this.waiters.splice(idx, 1);
+        cb(false);
+      }
+    }, timeoutMs);
+    this.waiters.push(waiter);
   }
 
   setVolume(value) {
@@ -274,27 +428,31 @@ class WinVolumeManager extends EventEmitter {
     if (!Number.isFinite(val)) return;
     this.lastSet = val;
     this.lastKnown = val;
-    if (this.ready) { this._writeLine(val); return; }
-    this.whenReady(10000, (ok) => { if (ok) this._writeLine(this.lastSet); });
+    if (this.ready) { this._writeSet(val); return; }
+    this.whenReady(10000, (ok) => { if (ok) this._writeSet(this.lastSet); });
   }
 
   getVolume(timeoutMs = 8000) {
     return new Promise((resolve) => {
-      if (this.lastKnown !== null && this.ready) {
-        // Return known volume quickly if available
-      }
       this.whenReady(timeoutMs, (ok) => {
-        if (!ok || !this.ready) { resolve(this.lastKnown); return; }
+        if (!ok || !this.ready || !this.child) { resolve(this.lastKnown); return; }
+        const reqId = String(this.nextReqId++);
         let settled = false;
-        const timer = setTimeout(() => { if (!settled) { settled = true; resolve(this.lastKnown); } }, timeoutMs);
-        this.getQueue.push((v) => {
+        const finish = (val) => {
           if (settled) return;
           settled = true;
+          this.pendingGets.delete(reqId);
           clearTimeout(timer);
-          resolve(v !== null ? v : this.lastKnown);
-        });
-        try { this.child.stdin.write('GET\n'); } catch (err) {
-          if (!settled) { settled = true; clearTimeout(timer); resolve(this.lastKnown); }
+          resolve(val !== null && val !== undefined ? val : this.lastKnown);
+        };
+        const timer = setTimeout(() => {
+          finish(this.lastKnown);
+        }, timeoutMs);
+        this.pendingGets.set(reqId, { resolve: finish, timer });
+        try {
+          this.child.stdin.write(`GET ${reqId}\n`);
+        } catch (err) {
+          finish(this.lastKnown);
         }
       });
     });
@@ -306,6 +464,9 @@ class WinVolumeManager extends EventEmitter {
       this.child = null;
     }
     this.ready = false;
+    this._drainWaiters(false);
+    this._drainPendingGets();
+    this.pendingSets.clear();
     try { if (this.scriptPath && fs.existsSync(this.scriptPath)) fs.unlinkSync(this.scriptPath); } catch (_) {}
   }
 }
@@ -314,5 +475,8 @@ const manager = new WinVolumeManager();
 if (process.platform === 'win32') {
   manager.start();
 }
+
+manager.WinVolumeManager = WinVolumeManager;
+manager.PS_SCRIPT = PS_SCRIPT;
 
 module.exports = manager;

@@ -531,7 +531,7 @@
       }
     }
     const el = audioEl();
-    if (isDesktop && api && api.setSystemVolume) {
+    if (isDesktop && systemVolumeEnabled && api && api.setSystemVolume) {
       if (!fromSystem) {
         pushSystemVolume(v);
       }
@@ -586,8 +586,23 @@
           window.addEventListener('focus', async () => {
             try {
               const v = await api.getSystemVolume();
-              if (typeof v === 'number' && v >= 0) applyVolume(v, true);
-            } catch (err) { /* ignore */ }
+              if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+                systemVolumeEnabled = true;
+                applyVolume(v, true);
+              } else {
+                systemVolumeEnabled = false;
+                const fallbackVol = typeof window.dtunesVolume === 'number'
+                  ? window.dtunesVolume
+                  : (slider ? Number(slider.value) : 1);
+                applyVolume(fallbackVol, false);
+              }
+            } catch (err) {
+              systemVolumeEnabled = false;
+              const fallbackVol = typeof window.dtunesVolume === 'number'
+                ? window.dtunesVolume
+                : (slider ? Number(slider.value) : 1);
+              applyVolume(fallbackVol, false);
+            }
           });
           return;
         }
@@ -596,6 +611,13 @@
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
+
+    // System volume unavailable after retries: fall back cleanly to HTML audio volume
+    systemVolumeEnabled = false;
+    const fallbackVol = typeof window.dtunesVolume === 'number'
+      ? window.dtunesVolume
+      : (slider ? Number(slider.value) : 1);
+    applyVolume(fallbackVol, false);
   }
 
   // ----- Connectivity feedback & mode switching -----

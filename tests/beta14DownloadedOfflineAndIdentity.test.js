@@ -17,7 +17,8 @@ describe('Beta 1.4 Downloaded Songs, Artwork, Playback & Windows Control Center 
   });
 
   test('2. Start Menu shortcut maintains System.AppUserModel.ID for Windows 11 Control Center', () => {
-    assert.match(mainContent, /9F4C2855-9F79-48A1-6840-02C66A2B3D25/, "Shortcut script must set PKEY_AppUserModel_ID");
+    assert.match(mainContent, /shell\.writeShortcutLink\(/, "Shortcut setup must use Electron shell.writeShortcutLink");
+    assert.match(mainContent, /appUserModelId:\s*['"]DhairyaShah\.DTunes['"]/, "Shortcut must set appUserModelId to DhairyaShah.DTunes");
     assert.match(mainContent, /DhairyaShah\.DTunes/, "Shortcut must embed DhairyaShah.DTunes");
   });
 

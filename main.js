@@ -1,18 +1,19 @@
 const { app, BrowserWindow, ipcMain, shell, globalShortcut, Menu, session, protocol, safeStorage, nativeImage, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const http = require('http');
-const url = require('url');
 const crypto = require('crypto');
 const winVolume = require('./winVolume');
+const { createAuthLoopbackServer, DEFAULT_AUTH_PORT } = require('./lib/authLoopback');
+const { AsyncMutex, readOfflineIndex: readOfflineIndexFile, writeOfflineIndex: writeOfflineIndexFile } = require('./lib/offlineIndex');
 
 const TARGET_URL = 'https://tunes.d-verse.in';
 const MODERN_CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-const AUTH_PORT = 49200;
+const AUTH_PORT = DEFAULT_AUTH_PORT;
 
 let mainWindow = null;
 let isQuitting = false;
 let authServer = null;
+let authLoopback = null;
 let pendingAuthUrl = null;
 let lastHandledCode = null;
 let lastHandledToken = null;
@@ -316,184 +317,30 @@ function applySessionToWindow(sessionData) {
 }
 
 function startAuthLoopbackServer() {
-  if (authServer) return;
+  if (!authLoopback) {
+    authLoopback = createAuthLoopbackServer({
+      preferredPort: AUTH_PORT,
+      onSession: applySessionToWindow,
+      onCode: applyCodeToWindow
+    });
+  }
 
-  authServer = http.createServer((req, res) => {
-    // CORS headers and Private Network Access headers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('Access-Control-Allow-Private-Network', 'true');
-
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
-    const parsedUrl = url.parse(req.url, true);
-
-    if (parsedUrl.pathname === '/callback') {
-      const queryCode = parsedUrl.query?.code;
-      const queryAccessToken = parsedUrl.query?.access_token;
-      const queryRefreshToken = parsedUrl.query?.refresh_token;
-
-      if (queryAccessToken && queryRefreshToken) {
-        console.log('[Auth Server] Captured session tokens directly from /callback query');
-        applySessionToWindow({ access_token: queryAccessToken, refresh_token: queryRefreshToken });
-      } else if (queryCode) {
-        console.log('[Auth Server] Captured auth code directly from /callback query');
-        applyCodeToWindow(queryCode);
-      }
-
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>D'Tunes - Sign In Successful</title>
-          <style>
-            body {
-              background: #09090b;
-              color: #f4f4f5;
-              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              height: 100vh;
-              margin: 0;
-              text-align: center;
-            }
-            .card {
-              background: rgba(24, 24, 27, 0.85);
-              border: 1px solid rgba(255, 255, 255, 0.12);
-              padding: 2.5rem 3rem;
-              border-radius: 1.5rem;
-              box-shadow: 0 20px 40px rgba(0,0,0,0.5);
-              max-width: 380px;
-            }
-            .check {
-              width: 56px;
-              height: 56px;
-              border-radius: 50%;
-              background: rgba(34, 211, 238, 0.15);
-              color: #22d3ee;
-              display: inline-flex;
-              align-items: center;
-              justify-content: center;
-              font-size: 28px;
-              margin-bottom: 1.25rem;
-            }
-            h1 { font-size: 1.45rem; margin: 0 0 0.5rem; font-weight: 700; color: #fff; }
-            p { color: #a1a1aa; font-size: 0.95rem; margin: 0 0 1.5rem; line-height: 1.4; }
-            .btn {
-              display: inline-block;
-              background: #22d3ee;
-              color: #000;
-              font-weight: 700;
-              font-size: 0.9rem;
-              padding: 0.65rem 1.4rem;
-              border-radius: 9999px;
-              text-decoration: none;
-              box-shadow: 0 4px 14px rgba(34, 211, 238, 0.35);
-              transition: transform 0.2s, background 0.2s;
-            }
-            .btn:hover {
-              background: #67e8f9;
-              transform: scale(1.04);
-            }
-          </style>
-        </head>
-        <body>
-          <div class="card">
-            <div class="check">✓</div>
-            <h1>Signed In Successfully</h1>
-            <p id="status-msg">Redirecting you back to the D'Tunes app...</p>
-            <a id="btn-open-app" href="dtunes://auth" class="btn">Open D'Tunes</a>
-          </div>
-          <script>
-            const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-            const searchParams = new URLSearchParams(window.location.search.replace(/^\?/, ''));
-            
-            const payload = {
-              access_token: hashParams.get('access_token') || searchParams.get('access_token'),
-              refresh_token: hashParams.get('refresh_token') || searchParams.get('refresh_token'),
-              expires_in: hashParams.get('expires_in') || searchParams.get('expires_in'),
-              token_type: hashParams.get('token_type') || searchParams.get('token_type'),
-              code: searchParams.get('code') || hashParams.get('code')
-            };
-
-            const deepLinkUrl = 'dtunes://auth' + window.location.search + (window.location.hash || '');
-            const openBtn = document.getElementById('btn-open-app');
-            if (openBtn) openBtn.href = deepLinkUrl;
-
-            fetch('/token', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            }).then(() => {
-              window.location.href = deepLinkUrl;
-              const status = document.getElementById('status-msg');
-              if (status) status.textContent = "You can close this tab now.";
-              setTimeout(() => { window.close(); }, 1500);
-            }).catch(() => {
-              window.location.href = deepLinkUrl;
-              setTimeout(() => { window.close(); }, 1500);
-            });
-          </script>
-        </body>
-        </html>
-      `);
-      return;
-    }
-
-    if (parsedUrl.pathname === '/token' && req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', async () => {
-        try {
-          const data = JSON.parse(body || '{}');
-          if (data.access_token && data.refresh_token) {
-            applySessionToWindow(data);
-          } else if (data.code) {
-            applyCodeToWindow(data.code);
-          }
-
-          res.writeHead(200, {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Private-Network': 'true'
-          });
-          res.end(JSON.stringify({ ok: true }));
-        } catch (err) {
-          res.writeHead(400, {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Private-Network': 'true'
-          });
-          res.end(JSON.stringify({ error: err.message }));
-        }
-      });
-      return;
-    }
-
-    res.writeHead(404);
-    res.end();
-  });
-
-  authServer.listen(AUTH_PORT, '127.0.0.1', () => {
-    console.log(`[Auth Server] Listening on http://127.0.0.1:${AUTH_PORT}/callback`);
-  });
-
-  authServer.on('error', (err) => {
-    console.warn('[Auth Server] Error:', err.message);
-  });
+  return authLoopback.start()
+    .then((info) => {
+      authServer = info.server;
+      return info;
+    })
+    .catch((err) => {
+      console.warn('[Auth Server] Failed to start loopback server:', err ? err.message : err);
+      authServer = null;
+      authLoopback = null;
+      return null;
+    });
 }
 
-function handleExternalGoogleAuth(customUrl) {
-  const loopbackCallback = `http://127.0.0.1:${AUTH_PORT}/callback`;
+async function handleExternalGoogleAuth(customUrl) {
+  const info = await startAuthLoopbackServer();
+  const loopbackCallback = (info && info.callbackUrl) || `http://127.0.0.1:${AUTH_PORT}/callback`;
   let oauthUrl = customUrl;
   if (oauthUrl) {
     try {
@@ -595,13 +442,14 @@ function decryptBuffer(payload) {
   return Buffer.concat([decipher.update(payload.subarray(34)), decipher.final()]);
 }
 
+const offlineIndexMutex = new AsyncMutex();
+
 function readOfflineIndex() {
-  try { return JSON.parse(fs.readFileSync(OFFLINE_INDEX, 'utf8')) || {}; } catch (err) { return {}; }
+  return readOfflineIndexFile(OFFLINE_INDEX);
 }
 
 function writeOfflineIndex(index) {
-  fs.mkdirSync(path.dirname(OFFLINE_INDEX), { recursive: true });
-  fs.writeFileSync(OFFLINE_INDEX, JSON.stringify(index, null, 2));
+  writeOfflineIndexFile(index, OFFLINE_INDEX);
 }
 
 function offlineFileName(id) {
@@ -667,11 +515,11 @@ async function handleDownloadTrack(data = {}) {
     const plain = Buffer.from(await response.arrayBuffer());
     if (!plain.length) return { success: false, error: 'Empty audio data' };
 
-    fs.mkdirSync(OFFLINE_DIR, { recursive: true });
     const file = offlineFileName(trackId);
-    fs.writeFileSync(path.join(OFFLINE_DIR, file), encryptBuffer(plain));
+    const encryptedAudio = encryptBuffer(plain);
 
     let artFile = null;
+    let artBuf = null;
     const imgUrl = extractArtworkUrl(data);
     if (imgUrl) {
       try {
@@ -679,10 +527,10 @@ async function handleDownloadTrack(data = {}) {
           headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' }
         });
         if (artResp.ok) {
-          const artBuf = Buffer.from(await artResp.arrayBuffer());
-          if (artBuf.length > 0) {
+          const fetchedArt = Buffer.from(await artResp.arrayBuffer());
+          if (fetchedArt.length > 0) {
             artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
-            fs.writeFileSync(path.join(OFFLINE_DIR, artFile), artBuf);
+            artBuf = fetchedArt;
           }
         }
       } catch (artErr) {
@@ -690,22 +538,31 @@ async function handleDownloadTrack(data = {}) {
       }
     }
 
-    const index = readOfflineIndex();
-    index[trackId] = {
-      id: trackId,
-      name: data.name || data.title || 'Unknown Track',
-      artist: data.artist || '',
-      album: data.album || '',
-      img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
-      artFile: artFile || undefined,
-      duration: Number(data.duration) || 0,
-      file,
-      size: plain.length,
-      downloadedAt: Date.now()
-    };
-    writeOfflineIndex(index);
-    console.log(`[Offline] Encrypted "${index[trackId].name}" (${(plain.length / 1048576).toFixed(2)} MB)`);
-    return { success: true, id: trackId, name: index[trackId].name, size: plain.length };
+    const entry = await offlineIndexMutex.runExclusive(async () => {
+      fs.mkdirSync(OFFLINE_DIR, { recursive: true });
+      fs.writeFileSync(path.join(OFFLINE_DIR, file), encryptedAudio);
+      if (artFile && artBuf) {
+        fs.writeFileSync(path.join(OFFLINE_DIR, artFile), artBuf);
+      }
+
+      const index = readOfflineIndex();
+      index[trackId] = {
+        id: trackId,
+        name: data.name || data.title || 'Unknown Track',
+        artist: data.artist || '',
+        album: data.album || '',
+        img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
+        artFile: artFile || undefined,
+        duration: Number(data.duration) || 0,
+        file,
+        size: plain.length,
+        downloadedAt: Date.now()
+      };
+      writeOfflineIndex(index);
+      return index[trackId];
+    });
+    console.log(`[Offline] Encrypted "${entry.name}" (${(plain.length / 1048576).toFixed(2)} MB)`);
+    return { success: true, id: trackId, name: entry.name, size: plain.length };
   } catch (err) {
     console.error('[Offline] Download failed:', err);
     return { success: false, error: err.message };
@@ -806,94 +663,20 @@ function ensureWindowsAppIdentity() {
     const lnkPath = path.join(lnkDir, "D'Tunes.lnk");
     const exePath = process.execPath;
     const iconPath = path.join(__dirname, 'assets', 'icon.ico');
-
-    const script = `
-$lnk = [System.IO.Path]::Combine($env:APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'D''Tunes.lnk')
-$exe = '${exePath.replace(/'/g, "''")}'
-$icon = '${iconPath.replace(/'/g, "''")}'
-$code = @"
-using System;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
-
-public class AppIdentityShortcut {
-    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
-    internal class ShellLink {}
-
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
-    internal interface IShellLinkW {
-        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszFile, int cch, IntPtr pfd, int fFlags);
-        void GetIDList(out IntPtr ppidl);
-        void SetIDList(IntPtr pidl);
-        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszName, int cch);
-        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
-        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszDir, int cch);
-        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
-        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszArgs, int cch);
-        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
-        void GetHotkey(out short pwHotkey);
-        void SetHotkey(short wHotkey);
-        void GetShowCmd(out int piShowCmd);
-        void SetShowCmd(int iShowCmd);
-        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder pszIconPath, int cch, out int piIcon);
-        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
-        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, int dwReserved);
-        void Resolve(IntPtr hwnd, int fFlags);
-        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+    const options = {
+      target: exePath,
+      cwd: path.dirname(exePath),
+      icon: fs.existsSync(iconPath) ? iconPath : exePath,
+      iconIndex: 0,
+      description: "D'Tunes Music",
+      appUserModelId: 'DhairyaShah.DTunes'
+    };
+    const ok = shell.writeShortcutLink(lnkPath, 'create', options);
+    if (ok) {
+      console.log('[AppIdentity] Windows Start Menu identity verified');
+    } else {
+      console.warn('[AppIdentity] shell.writeShortcutLink returned false');
     }
-
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")]
-    internal interface IPropertyStore {
-        void GetCount(out uint cProps);
-        void GetAt(uint iProp, out PropertyKey pkey);
-        void GetValue(ref PropertyKey key, out PropVariant pv);
-        void SetValue(ref PropertyKey key, ref PropVariant pv);
-        void Commit();
-    }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 4)]
-    internal struct PropertyKey {
-        public Guid fmtid;
-        public uint pid;
-        public PropertyKey(Guid guid, uint id) { fmtid = guid; pid = id; }
-    }
-
-    [StructLayout(LayoutKind.Explicit)]
-    internal struct PropVariant {
-        [FieldOffset(0)] public ushort vt;
-        [FieldOffset(8)] public IntPtr pwszVal;
-    }
-
-    public static void CreateOrUpdate(string lnk, string exe, string appId, string icon, string desc) {
-        var link = (IShellLinkW)new ShellLink();
-        link.SetPath(exe);
-        link.SetWorkingDirectory(System.IO.Path.GetDirectoryName(exe));
-        if (!string.IsNullOrEmpty(icon) && System.IO.File.Exists(icon)) link.SetIconLocation(icon, 0);
-        if (!string.IsNullOrEmpty(desc)) link.SetDescription(desc);
-        var propStore = (IPropertyStore)link;
-        var pkey = new PropertyKey(new Guid("9F4C2855-9F79-48A1-6840-02C66A2B3D25"), 5);
-        var pv = new PropVariant();
-        pv.vt = 31;
-        pv.pwszVal = Marshal.StringToCoTaskMemUni(appId);
-        try {
-            propStore.SetValue(ref pkey, ref pv);
-            propStore.Commit();
-        } finally {
-            Marshal.FreeCoTaskMem(pv.pwszVal);
-        }
-        var file = (IPersistFile)link;
-        file.Save(lnk, true);
-    }
-}
-"@
-Add-Type -TypeDefinition $code -Language CSharp
-[AppIdentityShortcut]::CreateOrUpdate($lnk, $exe, "DhairyaShah.DTunes", $icon, "D''Tunes Music")
-`;
-    const cp = require('child_process');
-    cp.exec(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "${script.replace(/\r?\n/g, ' ')}"`, (err) => {
-      if (err) console.warn('[AppIdentity] Shortcut setup note:', err.message);
-      else console.log('[AppIdentity] Windows Start Menu identity verified');
-    });
   } catch (err) {
     console.warn('[AppIdentity] Error ensuring identity:', err);
   }
@@ -1197,9 +980,14 @@ ipcMain.handle('is-window-maximized', () => {
   return mainWindow ? mainWindow.isMaximized() : false;
 });
 
-ipcMain.handle('app-start-google-login', (_event, customUrl) => {
-  handleExternalGoogleAuth(customUrl);
+ipcMain.handle('app-start-google-login', async (_event, customUrl) => {
+  await handleExternalGoogleAuth(customUrl);
   return { ok: true };
+});
+
+ipcMain.handle('app-get-auth-callback-url', async () => {
+  const info = await startAuthLoopbackServer();
+  return info ? info.callbackUrl : null;
 });
 
 ipcMain.handle('app-open-external-url', async (_event, targetUrl) => {
@@ -1237,7 +1025,8 @@ ipcMain.handle('fetch-spotify-embed', async (_event, embedUrl) => {
   }
 });
 
-ipcMain.on('app-clear-storage-and-logout', async () => {
+ipcMain.handle('app-clear-storage-and-logout', async () => {
+  let ok = true;
   try {
     const ses = session.fromPartition('persist:dtunes_main');
     // Keep service workers + cache storage so the offline app shell survives sign-out.
@@ -1248,12 +1037,14 @@ ipcMain.on('app-clear-storage-and-logout', async () => {
     await ses.clearAuthCache();
     console.log('[App] Cleared all local storage, cookies, and cache on sign-out.');
   } catch (err) {
+    ok = false;
     console.warn('[App] Error clearing storage data:', err);
   }
 
-  if (mainWindow) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.loadURL(TARGET_URL);
   }
+  return { ok };
 });
 
 // ----- Native desktop integrations -----
@@ -1271,24 +1062,26 @@ ipcMain.on('media-state-update', (_event, state = {}) => {
 
 ipcMain.handle('download-track', (_event, data) => handleDownloadTrack(data));
 ipcMain.handle('offline-list', () => Object.values(readOfflineIndex()));
-ipcMain.handle('offline-delete', (_event, id) => {
-  try {
-    const index = readOfflineIndex();
-    const entry = index[id];
-    if (entry) {
-      const filePath = path.join(OFFLINE_DIR, entry.file);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-      if (entry.artFile) {
-        const artPath = path.join(OFFLINE_DIR, entry.artFile);
-        if (fs.existsSync(artPath)) fs.unlinkSync(artPath);
+ipcMain.handle('offline-delete', async (_event, id) => {
+  return offlineIndexMutex.runExclusive(async () => {
+    try {
+      const index = readOfflineIndex();
+      const entry = index[id];
+      if (entry) {
+        const filePath = path.join(OFFLINE_DIR, entry.file);
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        if (entry.artFile) {
+          const artPath = path.join(OFFLINE_DIR, entry.artFile);
+          if (fs.existsSync(artPath)) fs.unlinkSync(artPath);
+        }
+        delete index[id];
+        writeOfflineIndex(index);
       }
-      delete index[id];
-      writeOfflineIndex(index);
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message };
     }
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
+  });
 });
 
 ipcMain.on('system-volume-set', (_event, value) => winVolume.setVolume(value));
@@ -1330,9 +1123,13 @@ app.whenReady().then(() => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
-  if (authServer) {
+  if (authLoopback) {
+    authLoopback.stop();
+    authLoopback = null;
+  } else if (authServer) {
     authServer.close();
   }
+  authServer = null;
   winVolume.dispose();
 });
 

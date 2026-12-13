@@ -939,7 +939,17 @@
     if (isDesktop) {
       console.log('[DVerse] Desktop app detected: initiating OAuth with loopback redirect to Windows app...');
       try {
-        const loopbackRedirect = 'http://127.0.0.1:49200/callback';
+        let loopbackRedirect = 'http://127.0.0.1:49200/callback';
+        if (window.electronAPI && typeof window.electronAPI.getAuthCallbackUrl === 'function') {
+          try {
+            const dynamicCallbackUrl = await window.electronAPI.getAuthCallbackUrl();
+            if (typeof dynamicCallbackUrl === 'string' && dynamicCallbackUrl.length > 0) {
+              loopbackRedirect = dynamicCallbackUrl;
+            }
+          } catch (cbErr) {
+            console.warn('[DVerse] Failed to resolve dynamic loopback callback URL:', cbErr);
+          }
+        }
         const { data, error } = await client.auth.signInWithOAuth({
           provider: 'google',
           options: {
@@ -1046,6 +1056,13 @@
     const { error } = await client.auth.signOut();
     if (error) console.warn('[DVerse] signOut warning:', error);
     await bridgeRequest({ type: 'dverse-auth:sign-out' }, 1500);
+    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.clearStorageAndLogout === 'function') {
+      try {
+        await window.electronAPI.clearStorageAndLogout();
+      } catch (err) {
+        console.warn('[DVerse] Desktop clearStorageAndLogout warning:', err);
+      }
+    }
   }
 
   // Normalizes a song coming from either client (web player item or Android

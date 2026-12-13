@@ -10,7 +10,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isMaximized: () => ipcRenderer.invoke('is-window-maximized'),
   openExternalUrl: (url) => ipcRenderer.invoke('app-open-external-url', url),
   startGoogleLogin: (customUrl) => ipcRenderer.invoke('app-start-google-login', customUrl),
-  clearStorageAndLogout: () => ipcRenderer.send('app-clear-storage-and-logout'),
+  getAuthCallbackUrl: () => ipcRenderer.invoke('app-get-auth-callback-url'),
+  clearStorageAndLogout: () => ipcRenderer.invoke('app-clear-storage-and-logout'),
   sendMediaState: (state) => ipcRenderer.send('media-state-update', state),
   downloadTrack: (data) => ipcRenderer.invoke('download-track', data),
   listOfflineTracks: () => ipcRenderer.invoke('offline-list'),
@@ -75,8 +76,6 @@ function updateMaxIcon(isMax, iconElem) {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  window.isDTunesDesktop = true;
-
   const style = document.createElement('style');
   style.id = 'dtunes-desktop-styles';
   style.textContent = `
@@ -185,27 +184,4 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
-
-  function patchAuthHooks() {
-    if (window.dverse && !window.dverse.__desktopHooked) {
-      window.dverse.__desktopHooked = true;
-      const originalSignOut = window.dverse.signOut;
-      window.dverse.signOut = async function() {
-        try {
-          if (originalSignOut) await originalSignOut();
-        } catch (e) { }
-
-        try {
-          localStorage.clear();
-          sessionStorage.clear();
-        } catch (e) { }
-
-        ipcRenderer.send('app-clear-storage-and-logout');
-      };
-    }
-  }
-
-  patchAuthHooks();
-  window.addEventListener('dverse:ready', patchAuthHooks);
-  setInterval(patchAuthHooks, 1000);
 });
