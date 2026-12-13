@@ -1361,32 +1361,41 @@
             <div class="flex flex-col md:flex-row gap-8">
                 <div class="md:w-[30%] flex-shrink-0 md:sticky md:top-32 self-start h-auto md:max-h-[calc(100vh-10rem)] overflow-y-auto custom-scrollbar pb-8">
                     <div class="flex flex-col items-center md:items-start text-center md:text-left gap-4 hover-pause">
-                        <button class="self-start w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel hover:bg-white/10 flex items-center justify-center text-white transition mb-1 md:mb-2 active:scale-95" onclick="ui.switchView('library')" aria-label="Back to Library">
+                        <button id="playlist-back-btn" class="self-start w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel hover:bg-white/10 flex items-center justify-center text-white transition mb-1 md:mb-2 active:scale-95" onclick="ui.switchView('library')" aria-label="Back to Library">
                             <svg class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                         </button>
-                        <div id="pl-view-art" class="w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden">
+                        <div id="pl-view-art" class="w-48 h-48 md:w-full md:max-w-[320px] md:h-auto md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden">
                             <!-- Injected by JS -->
                         </div>
                         <div class="w-full flex flex-col min-w-0">
                             <div class="marquee-container mb-1 w-full"><h2 class="text-2xl md:text-4xl font-medium text-white marquee-text font-medium" id="playlist-view-title">Name</h2></div>
-                            <p class="text-gray-400 mb-4 text-sm" id="playlist-view-count">0 tracks • 0 min</p>
+                            <p class="text-gray-400 mb-2 text-sm" id="playlist-view-count">0 tracks • 0 min</p>
+                            <p class="text-xs text-zinc-400 mb-4 leading-relaxed hidden" id="playlist-view-description"></p>
                             
-                            <div class="flex flex-col gap-2 w-full max-w-xs mx-auto md:mx-0">
+                            <div class="flex flex-col gap-2.5 w-full max-w-xs mx-auto md:mx-0">
                                 <div class="flex items-center gap-2">
-                                    <button id="playlist-play-all" class="flex-1 bg-white text-black py-3 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-2">
+                                    <button id="playlist-play-all" class="flex-1 bg-white text-black py-3 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-2 cursor-pointer">
                                         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play All
                                     </button>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <button id="playlist-play-next" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5" title="Play playlist next">
+                                    <button id="playlist-shuffle" class="hidden flex-1 py-2.5 rounded-xl border border-white/10 bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition items-center justify-center gap-1.5 cursor-pointer" title="Shuffle playlist">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                                        <span>Shuffle</span>
+                                    </button>
+                                    <button id="playlist-play-next" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5 cursor-pointer" title="Play playlist next">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                                         <span>Play Next</span>
                                     </button>
-                                    <button id="playlist-add-queue" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5" title="Add playlist to queue">
-                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
+                                    <button id="playlist-add-queue" class="flex-1 py-2.5 rounded-xl border border-white/10 bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5 cursor-pointer" title="Add playlist to queue">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                                         <span>Add Queue</span>
                                     </button>
                                 </div>
+                                <button id="playlist-save-library" class="hidden w-full py-2.5 px-3 rounded-xl border border-white/15 bg-transparent text-zinc-200 text-xs font-bold hover:border-white/30 hover:bg-white/5 hover:text-white transition items-center justify-center gap-2 cursor-pointer" title="Save mix to your Library">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+                                    <span>Save to Library</span>
+                                </button>
                                 <div id="playlist-custom-actions" class="flex items-center gap-2 pt-1">
                                     <button id="playlist-btn-edit" class="flex-1 py-2 rounded-xl border border-white/15 bg-white/5 text-gray-300 text-xs font-bold hover:text-white hover:bg-white/10 transition flex items-center justify-center gap-1.5">
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
