@@ -5,6 +5,7 @@ const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const { getRecommendations, PLAYLIST_TYPES } = require('./lib/recommendationEngine');
 const { deduplicateSongs } = require('./lib/deduplication');
+const { serializeApiSong } = require('./lib/recommendationHelpers');
 const store = require('./lib/jsonStore');
 const { verifySupabaseJwt, isAuthRequired, normalizeUserId } = require('./lib/apiSecurity');
 const lyricsService = require('./lib/lyricsService');
@@ -303,7 +304,7 @@ async function handleApi(req, res, url) {
       { userId, accessToken: bearerToken(req) }
     );
     const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    return sendJson(res, 200, { songs: deduplicateSongs(songs).map(serializeApiSong) });
   }
 
   if ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/api/music/autoplay') {
@@ -329,7 +330,7 @@ async function handleApi(req, res, url) {
     const limit = Number(url.searchParams.get('limit') || 25);
     const deps = await recommendationDeps({ seedSongId });
     const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    return sendJson(res, 200, { songs: deduplicateSongs(songs).map(serializeApiSong) });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/artist-radio') {
@@ -338,7 +339,7 @@ async function handleApi(req, res, url) {
     const limit = Number(url.searchParams.get('limit') || 25);
     const deps = await recommendationDeps({ seedArtist });
     const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    return sendJson(res, 200, { songs: deduplicateSongs(songs).map(serializeApiSong) });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/playlist') {
@@ -347,7 +348,7 @@ async function handleApi(req, res, url) {
     const limit = Number(url.searchParams.get('limit') || 25);
     const deps = await recommendationDeps({ language: url.searchParams.get('language') });
     const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    return sendJson(res, 200, { songs: deduplicateSongs(songs).map(serializeApiSong) });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/lyrics') {

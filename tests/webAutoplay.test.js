@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { clampLimit, applyExclusions, withDualAliases, normalizeSongKey } = require('../lib/recommendationHelpers');
+const { clampLimit, applyExclusions, serializeApiSong, withDualAliases, normalizeSongKey } = require('../lib/recommendationHelpers');
 const { parseJsonSafe } = require('../lib/aiClient');
 const { buildAutoplay, buildRecommendations, buildMixes } = require('../lib/recommendationRoutes');
 
@@ -78,14 +78,18 @@ test('applyExclusions filters by id, normalized key, negative title, queue, and 
   assert.equal(applyExclusions(songs, {}).length, 4);
 });
 
-test('withDualAliases exposes both web and Android-compatible keys', () => {
-  const aliased = withDualAliases({
+test('withDualAliases exposes both web and Android-compatible keys and strips raw_metadata_json', () => {
+  const input = {
     saavn_id: 'x1',
     name: 'Song',
     artist: 'Artist',
     artwork_url: 'https://cdn.example.com/art.jpg',
     play_url: 'https://cdn.example.com/audio.mp3',
-  });
+    recommendationScore: 0.92,
+    source: 'jiosaavn',
+    raw_metadata_json: { id: 'x1', downloadUrl: [{ quality: '320kbps', url: 'https://cdn.example.com/audio.mp3' }] },
+  };
+  const aliased = withDualAliases(input);
   assert.equal(aliased.id, 'x1');
   assert.equal(aliased.saavn_id, 'x1');
   assert.equal(aliased.title, 'Song');
@@ -96,6 +100,44 @@ test('withDualAliases exposes both web and Android-compatible keys', () => {
   assert.equal(aliased.artwork_url, 'https://cdn.example.com/art.jpg');
   assert.equal(aliased.url, 'https://cdn.example.com/audio.mp3');
   assert.equal(aliased.play_url, 'https://cdn.example.com/audio.mp3');
+  assert.equal(aliased.recommendationScore, 0.92);
+  assert.equal(aliased.source, 'jiosaavn');
+  assert.equal(Object.prototype.hasOwnProperty.call(aliased, 'raw_metadata_json'), false);
+  assert.ok(input.raw_metadata_json, 'must not mutate input song');
+
+  // Tolerates null, undefined, and non-object inputs without throwing
+  assert.equal(withDualAliases(null).id, '');
+  assert.equal(withDualAliases(undefined).title, '');
+  assert.equal(withDualAliases('invalid').artist, '');
+});
+
+test('serializeApiSong omits raw_metadata_json, preserves extra fields, and avoids extra allocations', () => {
+  const withRaw = {
+    saavn_id: 's1',
+    title: 'Track 1',
+    primary_artists: 'Artist 1',
+    recommendationScore: 0.85,
+    source: 'jiosaavn',
+    raw_metadata_json: { huge: 'payload' },
+  };
+  const stripped = serializeApiSong(withRaw);
+  assert.notEqual(stripped, withRaw);
+  assert.equal(Object.prototype.hasOwnProperty.call(stripped, 'raw_metadata_json'), false);
+  assert.equal(stripped.saavn_id, 's1');
+  assert.equal(stripped.title, 'Track 1');
+  assert.equal(stripped.recommendationScore, 0.85);
+  assert.equal(stripped.source, 'jiosaavn');
+  assert.deepEqual(withRaw.raw_metadata_json, { huge: 'payload' });
+
+  // Returns original object reference when raw_metadata_json is already absent
+  const clean = { saavn_id: 's2', title: 'Track 2', source: 'jiosaavn' };
+  assert.equal(serializeApiSong(clean), clean);
+
+  // Tolerates null, undefined, and non-object inputs without throwing
+  assert.equal(serializeApiSong(null), null);
+  assert.equal(serializeApiSong(undefined), undefined);
+  assert.equal(serializeApiSong('not-an-object'), 'not-an-object');
+  assert.equal(serializeApiSong(42), 42);
 });
 
 test('parseJsonSafe handles fenced and surrounded JSON without throwing', () => {
