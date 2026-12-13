@@ -1,11 +1,5 @@
 const handler = require('../server');
-
-const API_CORS_HEADERS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET,POST,OPTIONS',
-  'access-control-allow-headers': 'Content-Type, Authorization, X-Requested-With',
-  'access-control-max-age': '86400',
-};
+const { buildCorsHeaders, mergeVaryHeader } = require('../lib/apiSecurity');
 
 const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/music/lyrics',
@@ -29,9 +23,14 @@ function resolveApiCacheControl(method, pathname, statusCode = 200) {
   return PRIVATE_API_CACHE_CONTROL;
 }
 
-function applyApiHeaders(res, pathname, method, statusCode = 200) {
+function applyApiHeaders(req, res, pathname, method, statusCode = 200) {
   if (typeof res.setHeader !== 'function') return;
-  for (const [key, value] of Object.entries(API_CORS_HEADERS)) {
+  const existingVary = typeof res.getHeader === 'function' ? res.getHeader('vary') : undefined;
+  const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
+    preflight: method === 'OPTIONS',
+    existingVary: Array.isArray(existingVary) ? existingVary.join(', ') : existingVary,
+  });
+  for (const [key, value] of Object.entries(corsHeaders)) {
     try { res.setHeader(key, value); } catch (_) {}
   }
   if (pathname && pathname.startsWith('/api/')) {
@@ -40,15 +39,15 @@ function applyApiHeaders(res, pathname, method, statusCode = 200) {
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
-  const protocol = req.headers['x-forwarded-proto'] || 'https';
+  const host = (req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'localhost';
+  const protocol = (req.headers && req.headers['x-forwarded-proto']) || 'https';
   let pathname = '/';
   try {
     pathname = new URL(req.url || '/', `${protocol}://${host}`).pathname;
   } catch (_) {}
 
   if (req.method === 'OPTIONS') {
-    applyApiHeaders(res, pathname, req.method, 204);
+    applyApiHeaders(req, res, pathname, req.method, 204);
     res.statusCode = 204;
     if (typeof res.end === 'function') return res.end();
     return;
@@ -64,7 +63,21 @@ module.exports = async (req, res) => {
         outStatusMessage = undefined;
       }
       const merged = { ...(outHeaders || {}) };
-      for (const [key, value] of Object.entries(API_CORS_HEADERS)) merged[key] = value;
+      let existingVary;
+      for (const key of Object.keys(merged)) {
+        const lower = key.toLowerCase();
+        if (lower === 'vary') {
+          existingVary = existingVary ? mergeVaryHeader(existingVary, String(merged[key])) : String(merged[key]);
+          delete merged[key];
+        } else if (lower === 'access-control-allow-origin') {
+          delete merged[key];
+        }
+      }
+      const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
+        preflight: req.method === 'OPTIONS',
+        existingVary,
+      });
+      for (const [key, value] of Object.entries(corsHeaders)) merged[key] = value;
       if (pathname && pathname.startsWith('/api/')) {
         const hasCacheControl = Object.keys(merged).some((k) => k.toLowerCase() === 'cache-control');
         if (!hasCacheControl) {
@@ -76,7 +89,7 @@ module.exports = async (req, res) => {
         : originalWriteHead(statusCode, merged);
     };
   } else {
-    applyApiHeaders(res, pathname, req.method);
+    applyApiHeaders(req, res, pathname, req.method);
   }
 
   try {
