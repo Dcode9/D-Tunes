@@ -495,20 +495,20 @@
                     ? summary.topArtists.map(([name, count], index) => {
                         const pct = Math.max(8, Math.round((count / maxArtistPlays) * 100));
                         return `
-                        <div class="flex flex-col gap-1 py-2 border-b border-white/5">
+                        <div class="flex flex-col gap-1.5 py-2.5 border-b border-white/[0.06] last:border-b-0">
                             <div class="flex items-center justify-between text-xs font-bold">
                                 <span class="text-white flex items-center gap-2 truncate">
-                                    <span class="w-5 text-gray-500 font-mono">#${index + 1}</span>
+                                    <span class="w-5 text-zinc-500 font-mono">#${index + 1}</span>
                                     <span class="truncate">${utils.escapeHtml(name)}</span>
                                 </span>
-                                <span class="text-gray-400 font-mono">${count} plays</span>
+                                <span class="text-zinc-400 font-mono">${count} plays</span>
                             </div>
-                            <div class="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
+                            <div class="w-full bg-white/[0.06] h-1.5 rounded-full overflow-hidden">
                                 <div class="bg-[var(--accent-color)] h-full rounded-full transition-all duration-500" style="width: ${pct}%;"></div>
                             </div>
                         </div>`;
                     }).join('')
-                    : '<p class="text-sm text-gray-500 py-3">No artist data yet.</p>';
+                    : '<p class="text-sm text-zinc-500 py-3">No artist data yet.</p>';
 
                 // Top 5 Tracks ranking with artwork
                 let topTracksList = [];
@@ -541,13 +541,13 @@
                         const storeId = songStore.add(song);
                         const blocked = ui.isOfflineUnavailable(song);
                         return `
-                        <div class="flex items-center justify-between p-2 rounded-xl bg-white/5 gap-3 ${blocked ? 'opacity-45 grayscale cursor-not-allowed select-none' : 'hover:bg-white/10 transition cursor-pointer'}"
+                        <div class="flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.07] gap-3 ${blocked ? 'opacity-45 grayscale cursor-not-allowed select-none' : 'hover:bg-white/[0.08] hover:border-white/15 transition cursor-pointer'}"
                             ${blocked ? 'aria-disabled="true" title="Not downloaded — unavailable offline"' : `onclick="playSongById('${storeId}')"`}>
-                            <span class="w-5 text-center text-xs font-mono font-bold text-gray-400 flex-shrink-0">#${index + 1}</span>
-                            <img src="${utils.escapeHtml(sanitizeImageUrl(song.img || FALLBACK_ART))}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0">
+                            <span class="w-5 text-center text-xs font-mono font-bold text-zinc-500 flex-shrink-0">#${index + 1}</span>
+                            <img src="${utils.escapeHtml(sanitizeImageUrl(song.img || FALLBACK_ART))}" class="w-10 h-10 rounded-xl object-cover flex-shrink-0">
                             <div class="min-w-0 flex-1">
-                                <p class="text-xs font-bold ${blocked ? 'text-gray-400' : 'text-white'} truncate">${utils.escapeHtml(song.name || song.title || 'Track')}</p>
-                                <p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist || 'Artist')}</p>
+                                <p class="text-xs font-bold ${blocked ? 'text-zinc-400' : 'text-white'} truncate">${utils.escapeHtml(song.name || song.title || 'Track')}</p>
+                                <p class="text-[10px] text-zinc-400 truncate">${utils.escapeHtml(song.artist || 'Artist')}</p>
                             </div>
                             <div class="text-right flex-shrink-0 flex flex-col items-end gap-1">
                                 ${blocked ? ui.notDownloadedBadge() : ''}
@@ -555,7 +555,7 @@
                             </div>
                         </div>`;
                     }).join('')
-                    : '<p class="text-sm text-gray-500 py-3">Play more songs to build track stats.</p>';
+                    : '<p class="text-sm text-zinc-500 py-3">Play more songs to build track stats.</p>';
 
                 // 7-day / Daily Listening Activity
                 let dailyList = daily.length > 0 ? daily.slice(0, 7) : [];
@@ -572,56 +572,56 @@
 
                 const dailyHtml = dailyList.length
                     ? dailyList.map(row => `
-                        <div class="flex items-center justify-between py-2 border-b border-white/5 text-xs">
-                            <span class="text-white font-bold">${utils.escapeHtml(row.day)}</span>
-                            <span class="text-gray-400 font-mono">${row.play_count || 0} plays · ${statsView.formatDuration(row.total_duration_ms || 0)}</span>
+                        <div class="flex items-center justify-between py-2.5 border-b border-white/[0.06] last:border-b-0 text-xs">
+                            <span class="text-white font-semibold">${utils.escapeHtml(row.day)}</span>
+                            <span class="text-zinc-400 font-mono">${row.play_count || 0} plays · ${statsView.formatDuration(row.total_duration_ms || 0)}</span>
                         </div>
                     `).join('')
-                    : '<p class="text-sm text-gray-500 py-3">Listening activity will appear as you play songs.</p>';
+                    : '<p class="text-sm text-zinc-500 py-3">Listening activity will appear as you play songs.</p>';
 
                 container.innerHTML = `
                     <!-- 4 Metric Cards -->
                     <div class="grid grid-cols-2 gap-4 lg:col-span-2">
-                        <div class="glass-panel rounded-2xl p-5 border border-white/10 flex flex-col justify-between">
-                            <span class="text-[11px] font-extrabold uppercase tracking-wider text-gray-400">Total Listening Time</span>
+                        <div class="glass-panel rounded-3xl p-5 border border-white/10 flex flex-col justify-between">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Total Listening Time</span>
                             <p class="text-2xl md:text-3xl font-bold font-display text-[var(--accent-color)] mt-2">${totalListeningTime}</p>
                         </div>
-                        <div class="glass-panel rounded-2xl p-5 border border-white/10 flex flex-col justify-between">
-                            <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Total Plays</span>
+                        <div class="glass-panel rounded-3xl p-5 border border-white/10 flex flex-col justify-between">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Total Plays</span>
                             <p class="text-2xl md:text-3xl font-bold font-display text-white mt-2">${summary.totalPlays || 0}</p>
                         </div>
-                        <div class="glass-panel rounded-2xl p-5 border border-white/10 flex flex-col justify-between">
-                            <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Unique Tracks</span>
+                        <div class="glass-panel rounded-3xl p-5 border border-white/10 flex flex-col justify-between">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Unique Tracks</span>
                             <p class="text-2xl md:text-3xl font-bold font-display text-white mt-2">${summary.uniqueTracks || 0}</p>
                         </div>
-                        <div class="glass-panel rounded-2xl p-5 border border-white/10 flex flex-col justify-between">
-                            <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Top Artist</span>
+                        <div class="glass-panel rounded-3xl p-5 border border-white/10 flex flex-col justify-between">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Top Artist</span>
                             <p class="text-xl md:text-2xl font-bold font-display text-white truncate mt-2">${utils.escapeHtml(summary.favArtist || (summary.topArtists?.[0]?.[0] || 'None'))}</p>
                         </div>
                     </div>
 
                     <!-- Top 5 Artists Ranking -->
-                    <section class="glass-panel rounded-2xl p-6 border border-white/10">
-                        <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
-                            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6-4a3 3 0 11-3-3 3 3 0 013 3zM6 7a3 3 0 113 3 3 3 0 01-3-3z"/></svg>
+                    <section class="glass-panel rounded-3xl p-6 border border-white/10">
+                        <h3 class="text-base font-bold font-display text-white mb-4 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6-4a3 3 0 11-3-3 3 3 0 013 3zM6 7a3 3 0 113 3 3 3 0 01-3-3z"/></svg>
                             <span>Top Artists</span>
                         </h3>
                         <div class="flex flex-col gap-1">${topArtistHtml}</div>
                     </section>
 
                     <!-- Top 5 Tracks Ranking -->
-                    <section class="glass-panel rounded-2xl p-6 border border-white/10">
-                        <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
-                            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+                    <section class="glass-panel rounded-3xl p-6 border border-white/10">
+                        <h3 class="text-base font-bold font-display text-white mb-4 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
                             <span>Top Tracks</span>
                         </h3>
                         <div class="flex flex-col gap-2">${topTrackHtml}</div>
                     </section>
 
                     <!-- 7-Day Listening Timeline -->
-                    <section class="glass-panel rounded-2xl p-6 border border-white/10 lg:col-span-2">
-                        <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
-                            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <section class="glass-panel rounded-3xl p-6 border border-white/10 lg:col-span-2">
+                        <h3 class="text-base font-bold font-display text-white mb-4 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                             <span>Recent Daily Activity</span>
                         </h3>
                         <div class="flex flex-col">${dailyHtml}</div>
@@ -631,7 +631,7 @@
             render: async () => {
                 const container = document.getElementById('stats-content');
                 if (!container) return;
-                container.innerHTML = '<p class="text-gray-400 col-span-full py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading stats...</p>';
+                container.innerHTML = '<div class="text-zinc-400 col-span-full py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading stats...</div>';
                 try {
                     if (cloudLibrary.session && window.dverse?.dtunes?.fetchListeningStats) {
                         const [topTracks, daily] = await Promise.all([

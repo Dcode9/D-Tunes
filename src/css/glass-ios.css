@@ -332,6 +332,10 @@ html[data-os="ios"] #context-menu {
     box-shadow: var(--mzb-hi), 0 18px 44px rgba(0, 0, 0, 0.58);
 }
 
+html[data-os="android"][data-ui-mode="mobile"] .mezzotint-modal-card,
+html[data-os="ios"] .mezzotint-modal-card,
+html[data-os="android"][data-ui-mode="mobile"] .changelog-glass-card,
+html[data-os="ios"] .changelog-glass-card,
 html[data-os="android"][data-ui-mode="mobile"] #profile-modal .glass-panel,
 html[data-os="ios"] #profile-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #playlist-modal .glass-panel,
@@ -341,8 +345,16 @@ html[data-os="ios"] #playlist-selector-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #equalizer-modal .glass-panel,
 html[data-os="ios"] #equalizer-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #spotify-modal .glass-panel,
-html[data-os="ios"] #spotify-modal .glass-panel {
-    background: rgba(14, 14, 18, 0.84);
+html[data-os="ios"] #spotify-modal .glass-panel,
+html[data-os="android"][data-ui-mode="mobile"] #vibe-mix-modal .glass-panel,
+html[data-os="ios"] #vibe-mix-modal .glass-panel,
+html[data-os="android"][data-ui-mode="mobile"] #sleep-timer-modal .glass-panel,
+html[data-os="ios"] #sleep-timer-modal .glass-panel,
+html[data-os="android"][data-ui-mode="mobile"] #ai-report-modal .glass-panel,
+html[data-os="ios"] #ai-report-modal .glass-panel,
+html[data-os="android"][data-ui-mode="mobile"] #review-submit-modal .glass-panel,
+html[data-os="ios"] #review-submit-modal .glass-panel {
+    background: rgba(14, 14, 18, 0.88);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
     border: 1px solid var(--mzb-line);
