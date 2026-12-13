@@ -259,25 +259,50 @@
                 });
             },
             normalizeSong: (song) => {
-                if (!song) return null; let bestUrl = null; const dUrls = song.downloadUrl || [];
-                
-                if(dUrls.length > 0) {
-                    if (state.quality === 'low') bestUrl = dUrls[0].url; 
-                    else if (state.quality === 'medium') bestUrl = dUrls[Math.floor(dUrls.length/2)].url; 
-                    else bestUrl = dUrls[dUrls.length - 1].url; 
+                if (!song) return null;
+                let bestUrl = null;
+                const dUrls = Array.isArray(song.downloadUrl) ? song.downloadUrl : [];
+
+                if (dUrls.length > 0) {
+                    const quality = getQualityKey();
+                    const preferredIdx = quality === 'low'
+                        ? 0
+                        : (quality === 'medium' ? Math.floor(dUrls.length / 2) : dUrls.length - 1);
+                    const preferredCandidate = dUrls[preferredIdx]?.url;
+                    if (jiosaavnAPI.isStreamingUrl(preferredCandidate)) {
+                        bestUrl = preferredCandidate;
+                    } else if (quality === 'low') {
+                        for (let i = 0; i < dUrls.length; i++) {
+                            const candidate = dUrls[i]?.url;
+                            if (jiosaavnAPI.isStreamingUrl(candidate)) {
+                                bestUrl = candidate;
+                                break;
+                            }
+                        }
+                    } else {
+                        for (let i = dUrls.length - 1; i >= 0; i--) {
+                            const candidate = dUrls[i]?.url;
+                            if (jiosaavnAPI.isStreamingUrl(candidate)) {
+                                bestUrl = candidate;
+                                break;
+                            }
+                        }
+                    }
                 }
-                
+
+                if (!jiosaavnAPI.isStreamingUrl(bestUrl)) return null;
+
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
-                    url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
+                    url: bestUrl,
                     duration: song.duration || 0,
                     source: 'jiosaavn'
                 };
             },
-            isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://')))
+            isStreamingUrl: (url) => typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'))
         };
 
 

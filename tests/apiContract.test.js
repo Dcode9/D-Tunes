@@ -151,7 +151,7 @@ test('fallback behavior: HTTP error/empty/malformed responses fall back to local
   let i = 0;
   const fetchImpl = async () => badResponses[i++];
   const jiosaavnAPI = {
-    async searchSongs() { return [{ id: 'j1', name: 'J One', artist: 'JA', img: '', url: '', duration: 1 }]; },
+    async searchSongs() { return [{ id: 'j1', name: 'J One', artist: 'JA', img: '', url: 'https://cdn.example.com/j1.mp4', duration: 1 }]; },
     async getTrending() { return []; },
     async getSong() { return null; },
   };
@@ -177,7 +177,7 @@ test('fallback behavior: offline uses local jiosaavn fallback instead of returni
   let fetchCalled = false;
   const fetchImpl = async () => { fetchCalled = true; return { ok: true, json: async () => ({ songs: [] }) }; };
   const jiosaavnAPI = {
-    async searchSongs() { return [{ id: 'o1', name: 'Offline Song', artist: 'OA' }]; },
+    async searchSongs() { return [{ id: 'o1', name: 'Offline Song', artist: 'OA', url: 'dtunes-media://o1.mp4' }]; },
     async getTrending() { return []; },
     async getSong() { return null; },
   };
@@ -193,9 +193,9 @@ test('contract hardening: normalizes/dedupes API song arrays and preserves anony
     ok: true,
     json: async () => ({
       songs: [
-        { saavn_id: 'dup', title: 'A', primary_artists: 'X' },
-        { id: 'dup', name: 'A copy', artist: 'X' },
-        { saavn_id: 'u2', title: 'B', primary_artists: 'Y' },
+        { saavn_id: 'dup', title: 'A', primary_artists: 'X', play_url: 'https://cdn.example.com/dup.mp4' },
+        { id: 'dup', name: 'A copy', artist: 'X', url: 'https://cdn.example.com/dup-copy.mp4' },
+        { saavn_id: 'u2', title: 'B', primary_artists: 'Y', play_url: 'https://cdn.example.com/u2.mp4' },
         null,
         {},
       ],

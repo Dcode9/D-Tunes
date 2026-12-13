@@ -464,19 +464,28 @@
                         });
                     } else if (track.id) {
                         const rawId = String(track.id).replace('jiosaavn://', '');
-                        if (window.saavnClient?.getSongDetails) {
-                            window.saavnClient.getSongDetails(rawId).then(details => {
-                                const dl = details?.downloadUrl?.[details.downloadUrl.length - 1]?.url || details?.url;
-                                if (dl) {
-                                    state.currentTrack.url = dl;
-                                    audio.src = dl;
-                                    audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                                        audio.currentTime = timeSec;
-                                        currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                                        document.getElementById('seek-bar').value = timeSec;
+                        const restoredTrackId = String(track.id);
+                        if (window.jiosaavnAPI?.getSong) {
+                            Promise.resolve(window.jiosaavnAPI.getSong(rawId)).then(details => {
+                                const dl = details?.url;
+                                const isValidStream = typeof window.jiosaavnAPI?.isStreamingUrl === 'function'
+                                    ? window.jiosaavnAPI.isStreamingUrl(dl)
+                                    : (typeof dl === 'string' && (dl.startsWith('http://') || dl.startsWith('https://')));
+                                if (!isValidStream) return;
+                                if (!state.currentTrack || String(state.currentTrack.id) !== restoredTrackId) return;
+                                state.currentTrack.url = dl;
+                                audio.src = dl;
+                                audio.addEventListener('loadedmetadata', function onMetaLoad() {
+                                    if (!state.currentTrack || String(state.currentTrack.id) !== restoredTrackId) {
                                         audio.removeEventListener('loadedmetadata', onMetaLoad);
-                                    });
-                                }
+                                        return;
+                                    }
+                                    audio.currentTime = timeSec;
+                                    currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
+                                    const seekBar = document.getElementById('seek-bar');
+                                    if (seekBar) seekBar.value = timeSec;
+                                    audio.removeEventListener('loadedmetadata', onMetaLoad);
+                                });
                             }).catch(() => {});
                         }
                     }
