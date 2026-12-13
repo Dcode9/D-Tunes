@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const { clampLimit, applyExclusions, withDualAliases, normalizeSongKey } = require('../lib/recommendationHelpers');
 const { parseJsonSafe } = require('../lib/aiClient');
 const { buildAutoplay, buildRecommendations, buildMixes } = require('../lib/recommendationRoutes');
@@ -174,4 +177,137 @@ test('buildMixes drops festive AI mixes and hydrates the legacy fallbacks instea
   assert.deepEqual(result.mixes.map((mix) => mix.key), ['daily-mix-1', 'daily-mix-2', 'daily-mix-3', 'daily-mix-4']);
   assert.ok(result.mixes.every((mix) => mix.songs.length === 5));
   assert.ok(result.mixes.every((mix) => !/diwali|festive|festival/i.test(`${mix.categoryTitle} ${mix.title} ${mix.description}`)));
+});
+
+function extractMethodBody(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, `Could not find ${signature}`);
+  const braceStart = source.indexOf('{', start + signature.length);
+  let depth = 0;
+  for (let i = braceStart; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1;
+    else if (source[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return source.slice(braceStart, i + 1);
+    }
+  }
+  throw new Error(`Unbalanced braces for ${signature}`);
+}
+
+test('ai-hub autoplayNextIntelligentTracks sends language and sessionHistory and filters client fallbacks', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai-hub.js'), 'utf8');
+  const body = extractMethodBody(source, 'homeView.autoplayNextIntelligentTracks = async () =>');
+
+  let receivedPayload = null;
+  const state = {
+    currentTrack: makeSong(1),
+    queue: [makeSong(1), makeSong(2)],
+    dislikedSongs: [{ id: 's3', name: 'Track 3', artist: 'Artist 3' }],
+    playHistory: [makeSong(1), makeSong(4)],
+  };
+  const fallbackSongs = [
+    makeSong(2), // already in queue
+    makeSong(3), // disliked
+    makeSong(4), // in playHistory
+    makeSong(5), // valid new track
+    makeSong(6), // valid new track
+  ];
+
+  const context = vm.createContext({
+    state,
+    window: {
+      ai: {
+        fetchServerAutoplay: async (payload) => {
+          receivedPayload = payload;
+          return [];
+        },
+      },
+      jiosaavnAPI: {
+        searchSongs: async () => fallbackSongs,
+      },
+      ui: { showToast: () => {}, renderQueue: () => {} },
+    },
+    jiosaavnAPI: {
+      searchSongs: async () => fallbackSongs,
+    },
+    ui: { showToast: () => {}, renderQueue: () => {} },
+    hydrateApiSongs: async (songs) => songs,
+    document: {
+      getElementById: (id) => (id === 'preferred-language-select' ? { value: 'Hindi' } : null),
+    },
+    localStorage: {
+      getItem: () => 'Punjabi',
+    },
+    console,
+  });
+
+  const fn = vm.runInContext(`(async () => ${body})`, context);
+  const ok = await fn();
+
+  assert.equal(ok, true);
+  assert.equal(receivedPayload.language, 'Hindi');
+  assert.equal(receivedPayload.sessionHistory.length, 2);
+  assert.equal(receivedPayload.sessionHistory[0].id, 's1');
+  assert.equal(receivedPayload.sessionHistory[1].id, 's4');
+  assert.deepEqual(state.queue.map((song) => song.id), ['s1', 's2', 's5', 's6']);
+});
+
+test('player triggerQueueAutoplay sends language and sessionHistory and filters client fallbacks', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'player.js'), 'utf8');
+  const body = extractMethodBody(source, 'triggerQueueAutoplay: async (count = 8) =>');
+
+  let receivedPayload = null;
+  const state = {
+    currentTrack: makeSong(1),
+    queue: [makeSong(1), makeSong(2)],
+    dislikedSongs: [{ id: 's3', name: 'Track 3', artist: 'Artist 3' }],
+    playHistory: [makeSong(1), makeSong(4)],
+  };
+  const fallbackSongs = [
+    makeSong(2), // already in queue
+    makeSong(3), // disliked
+    makeSong(4), // in playHistory
+    makeSong(7), // valid new track
+    makeSong(8), // valid new track
+  ];
+
+  const context = vm.createContext({
+    state,
+    FALLBACK_ART: 'fallback.svg',
+    window: {
+      ai: {
+        fetchServerAutoplay: async (payload) => {
+          receivedPayload = payload;
+          return [];
+        },
+      },
+      jiosaavnAPI: {
+        searchSongs: async () => fallbackSongs,
+      },
+      ui: { showToast: () => {}, renderQueue: () => {} },
+    },
+    jiosaavnAPI: {
+      searchSongs: async () => fallbackSongs,
+    },
+    ui: { showToast: () => {}, renderQueue: () => {} },
+    primeNextTrack: () => {},
+    persist: { save: () => {} },
+    document: {
+      getElementById: () => null,
+    },
+    localStorage: {
+      getItem: (key) => (key === 'preferredLanguage' ? 'Tamil' : null),
+    },
+    console,
+  });
+
+  const fn = vm.runInContext(`(async (count = 8) => ${body})`, context);
+  const ok = await fn(8);
+
+  assert.equal(ok, true);
+  assert.equal(receivedPayload.language, 'Tamil');
+  assert.equal(receivedPayload.sessionHistory.length, 2);
+  assert.equal(receivedPayload.sessionHistory[0].id, 's1');
+  assert.equal(receivedPayload.sessionHistory[1].id, 's4');
+  assert.deepEqual(state.queue.map((song) => song.id), ['s1', 's2', 's7', 's8']);
 });
