@@ -706,6 +706,20 @@
                 if(key === 'quality') {
                     state.quality = val;
                     localStorage.setItem('audioQuality', val);
+                } else if (key === 'language') {
+                    const normalized = typeof val === 'string' ? val.trim().toLowerCase() : '';
+                    if (normalized) {
+                        localStorage.setItem('preferredLanguage', normalized);
+                    } else {
+                        localStorage.removeItem('preferredLanguage');
+                    }
+                    state.discoverMixes = {};
+                    state.forYouSongs = [];
+                    try { localStorage.removeItem('dtunes_daily_mixes_cache_v1'); } catch (_) {}
+                    try { localStorage.removeItem('dtunes_made_for_you_cache'); } catch (_) {}
+                    if (window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+                        window.aiHome.invalidateDailyMixCache();
+                    }
                 }
             },
             renderEqualizerSettings: () => {

@@ -442,11 +442,26 @@
         }
     }
 
+    function getPreferredLanguage() {
+        try {
+            const el = typeof document !== 'undefined' ? document.getElementById('preferred-language-select') : null;
+            const fromDom = el && typeof el.value === 'string' ? el.value.trim() : '';
+            if (fromDom) return fromDom;
+        } catch (_) {}
+        try {
+            const fromStorage = typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '';
+            return typeof fromStorage === 'string' ? fromStorage.trim() : '';
+        } catch (_) {
+            return '';
+        }
+    }
+
     async function fetchDailyMixesFromApi(userId) {
         if (!window.ai || typeof window.ai.fetchServerMixes !== 'function') return null;
         const disliked = state.dislikedSongs || [];
         const taste = await buildDailyMixTastePayload();
-        const mixes = await window.ai.fetchServerMixes({
+        const language = getPreferredLanguage();
+        const requestOptions = {
             userId,
             limit: 20,
             currentQueueIds: state.queue || [],
@@ -454,7 +469,9 @@
             dislikedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
             negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : '').filter(Boolean),
             taste: taste || undefined
-        });
+        };
+        if (language) requestOptions.language = language;
+        const mixes = await window.ai.fetchServerMixes(requestOptions);
         if (!mixes || mixes.length === 0) return null;
         const playlists = [];
         for (let i = 0; i < mixes.length; i++) {
@@ -477,12 +494,15 @@
         try {
             let mix = null;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
-                const serverMixes = await window.ai.fetchServerMixes({
+                const language = getPreferredLanguage();
+                const requestOptions = {
                     userId,
                     type: 'your-mix',
                     limit: 20,
                     currentQueueIds: state.queue || []
-                });
+                };
+                if (language) requestOptions.language = language;
+                const serverMixes = await window.ai.fetchServerMixes(requestOptions);
                 if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
             }
             if (!mix && window.ai && typeof window.ai.getLocalYourMix === 'function') {
@@ -529,12 +549,17 @@
     function markLocalMixWrite() {
         _lastLocalMixWriteAt = Date.now();
     }
-    async function refreshDailyMixesFromCloud() {
-        if (Date.now() - _lastLocalMixWriteAt < 10000) return;
+    function invalidateDailyMixCache() {
         clearDailyMixCache();
+        try { localStorage.removeItem(LOCAL_MADE_FOR_YOU_CACHE_KEY); } catch (_) {}
         _lastRenderedUserId = null;
         _lastRenderedDateKey = null;
         _cachedDailyPlaylists = null;
+    }
+
+    async function refreshDailyMixesFromCloud() {
+        if (Date.now() - _lastLocalMixWriteAt < 10000) return;
+        invalidateDailyMixCache();
         await renderAIHome(false);
     }
 
@@ -1300,7 +1325,8 @@ async function renderOfflineHome(container) {
         openMixFeedback,
         submitMixFeedback,
         getMixRating,
-        refreshDailyMixesFromCloud
+        refreshDailyMixesFromCloud,
+        invalidateDailyMixCache
     };
 
     // Override homeView cleanly
