@@ -929,7 +929,7 @@
                     localStorage.setItem('playlists', JSON.stringify(state.playlists)); 
                     cloudLibrary.savePlaylist(playlistName);
                 }
-                ui.renderPlaylists(); ui.openPlaylist(playlistName);
+                ui.renderPlaylists(); ui.openPlaylist(playlistName, { preserveFilterState: true });
                 if(state.currentTrack && state.currentTrack.id === songId) ui.updateMetadata(state.currentTrack);
             },
             deletePlaylist: (name) => {
@@ -941,16 +941,29 @@
                 cloudLibrary.deletePlaylist(name);
                 ui.renderPlaylists(); ui.switchView('home');
             },
-            playPlaylist: async (name) => {
-                let songs = [];
-                if (name === 'Liked Songs') { 
-                    songs = state.likedIds.map(item => typeof item === 'object' ? item : null).filter(Boolean);
-                    if(songs.length !== state.likedIds.length) {
-                        const fetched = await Promise.all(state.likedIds.map(async id => typeof id === 'string' ? await jiosaavnAPI.getSong(id) : id));
-                        songs = fetched.filter(Boolean);
+            playPlaylist: async (name, options = {}) => {
+                let songs = null;
+                if (options && options.useVisibleOrder) {
+                    songs = ui.getActivePlaylistSongs(name);
+                } else if (typeof ui.getActivePlaylistSongs === 'function') {
+                    songs = ui.getActivePlaylistSongs(name);
+                }
+                if (songs !== null) {
+                    if (songs.length === 0) {
+                        if (ui.showToast) ui.showToast('No matching tracks to play', 'error');
+                        return;
                     }
-                } 
-                else { songs = state.playlists[name] || []; }
+                } else {
+                    songs = [];
+                    if (name === 'Liked Songs') { 
+                        songs = state.likedIds.map(item => typeof item === 'object' ? item : null).filter(Boolean);
+                        if(songs.length !== state.likedIds.length) {
+                            const fetched = await Promise.all(state.likedIds.map(async id => typeof id === 'string' ? await jiosaavnAPI.getSong(id) : id));
+                            songs = fetched.filter(Boolean);
+                        }
+                    } 
+                    else { songs = state.playlists[name] || []; }
+                }
                 if (songs.length > 0) { state.queue = [...songs]; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
             },
             getPlaylistStyle: (name) => {
@@ -1155,8 +1168,141 @@
                 ui.openPlaylist(newName);
                 ui.showToast(`Saved changes to "${newName}"`, 'success');
             },
-            openPlaylist: async (name) => {
+            playlistViewState: {
+                name: null,
+                query: '',
+                sortBy: 'custom',
+                songs: [],
+                visibleSongs: []
+            },
+            getFilteredAndSortedPlaylistSongs: (songs = [], query = '', sortBy = 'custom') => {
+                const list = Array.isArray(songs) ? songs : [];
+                const q = String(query || '').trim().toLowerCase();
+                let entries = list.map((song, index) => ({ song, index })).filter(entry => Boolean(entry.song));
+
+                if (q) {
+                    entries = entries.filter(({ song }) => {
+                        const nameStr = String(song.name || '').toLowerCase();
+                        const artistStr = String(song.artist || '').toLowerCase();
+                        return nameStr.includes(q) || artistStr.includes(q);
+                    });
+                }
+
+                const mode = sortBy || 'custom';
+                entries.sort((a, b) => {
+                    switch (mode) {
+                        case 'date_desc':
+                            return b.index - a.index;
+                        case 'date_asc':
+                            return a.index - b.index;
+                        case 'title_asc':
+                            return String(a.song.name || '').localeCompare(String(b.song.name || ''), undefined, { sensitivity: 'base' }) || (a.index - b.index);
+                        case 'title_desc':
+                            return String(b.song.name || '').localeCompare(String(a.song.name || ''), undefined, { sensitivity: 'base' }) || (a.index - b.index);
+                        case 'artist_asc':
+                            return String(a.song.artist || '').localeCompare(String(b.song.artist || ''), undefined, { sensitivity: 'base' }) || (a.index - b.index);
+                        case 'artist_desc':
+                            return String(b.song.artist || '').localeCompare(String(a.song.artist || ''), undefined, { sensitivity: 'base' }) || (a.index - b.index);
+                        case 'duration_asc':
+                            return ((parseInt(a.song.duration, 10) || 0) - (parseInt(b.song.duration, 10) || 0)) || (a.index - b.index);
+                        case 'duration_desc':
+                            return ((parseInt(b.song.duration, 10) || 0) - (parseInt(a.song.duration, 10) || 0)) || (a.index - b.index);
+                        case 'custom':
+                        default:
+                            return a.index - b.index;
+                    }
+                });
+
+                return entries.map(entry => entry.song);
+            },
+            getActivePlaylistSongs: (name) => {
+                const viewEl = document.getElementById('view-playlist');
+                if (!viewEl || viewEl.classList.contains('hidden')) return null;
+                if (!ui.playlistViewState || ui.playlistViewState.name !== name) return null;
+                return [...(ui.playlistViewState.visibleSongs || [])];
+            },
+            setPlaylistSearch: (query) => {
+                ui.playlistViewState.query = typeof query === 'string' ? query : '';
+                ui.renderPlaylistTracks();
+            },
+            clearPlaylistSearch: () => {
+                ui.playlistViewState.query = '';
+                const inputEl = document.getElementById('playlist-search-input');
+                if (inputEl) {
+                    inputEl.value = '';
+                    if (typeof inputEl.focus === 'function') inputEl.focus();
+                }
+                ui.renderPlaylistTracks();
+            },
+            setPlaylistSort: (sortBy) => {
+                ui.playlistViewState.sortBy = sortBy || 'custom';
+                ui.renderPlaylistTracks();
+            },
+            renderPlaylistTracks: () => {
+                const { name, songs, query, sortBy } = ui.playlistViewState;
+                const total = Array.isArray(songs) ? songs.length : 0;
+                const visibleSongs = ui.getFilteredAndSortedPlaylistSongs(songs, query, sortBy);
+                ui.playlistViewState.visibleSongs = visibleSongs;
+
+                const searchInput = document.getElementById('playlist-search-input');
+                if (searchInput && searchInput.value !== query) {
+                    searchInput.value = query;
+                }
+
+                const clearBtn = document.getElementById('playlist-search-clear');
+                if (clearBtn) {
+                    if (query.length > 0) {
+                        clearBtn.classList.remove('hidden');
+                        clearBtn.classList.add('flex');
+                    } else {
+                        clearBtn.classList.add('hidden');
+                        clearBtn.classList.remove('flex');
+                    }
+                }
+
+                const sortSelect = document.getElementById('playlist-sort-select');
+                if (sortSelect && sortSelect.value !== sortBy) {
+                    sortSelect.value = sortBy;
+                }
+
+                const filterCountEl = document.getElementById('playlist-filter-count');
+                if (filterCountEl) {
+                    if (query.trim().length > 0) {
+                        filterCountEl.textContent = `Showing ${visibleSongs.length} of ${total} ${total === 1 ? 'track' : 'tracks'}`;
+                        filterCountEl.classList.remove('hidden');
+                    } else {
+                        filterCountEl.textContent = '';
+                        filterCountEl.classList.add('hidden');
+                    }
+                }
+
+                const listEl = document.getElementById('playlist-songs-list');
+                if (!listEl) return;
+
+                if (total === 0) {
+                    listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>';
+                } else if (visibleSongs.length === 0) {
+                    listEl.innerHTML = `
+                        <div class="playlist-empty-search flex flex-col items-center justify-center text-center py-12 px-6 rounded-2xl glass-panel border border-white/10 bg-white/[0.02]">
+                            <p class="text-sm font-medium text-white mb-1">No tracks match "${utils.escapeHtml(query.trim())}"</p>
+                            <p class="text-xs text-zinc-400 mb-4">Try searching by another song title or artist.</p>
+                            <button type="button" id="playlist-empty-clear-btn" onclick="ui.clearPlaylistSearch()" class="px-4 py-2 rounded-full bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition active:scale-95">Clear search</button>
+                        </div>
+                    `;
+                } else {
+                    listEl.innerHTML = visibleSongs.map(song => ui.createListRow(song, name)).join('');
+                    if (typeof updateMarquees === 'function') updateMarquees();
+                }
+            },
+            openPlaylist: async (name, options = {}) => {
                 ui.switchView('playlist');
+                const isDifferentPlaylist = ui.playlistViewState.name !== name;
+                if (isDifferentPlaylist && !(options && options.preserveFilterState)) {
+                    ui.playlistViewState.query = '';
+                    ui.playlistViewState.sortBy = 'custom';
+                }
+                ui.playlistViewState.name = name;
+
                 document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
                 let songs = [];
                 if (name === 'Liked Songs') { 
@@ -1171,6 +1317,8 @@
                     songs = loaded;
                 } 
                 else { songs = state.playlists[name] || []; }
+
+                ui.playlistViewState.songs = [...songs];
 
                 let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration) || 0), 0);
                 let durationStr = totalSec > 3600 ? `${Math.floor(totalSec / 3600)} hr ${Math.floor((totalSec % 3600) / 60)} min` : `${Math.floor(totalSec / 60)} min`;
@@ -1187,14 +1335,13 @@
                 }
 
                 const listEl = document.getElementById('playlist-songs-list');
-                if (songs.length === 0) { listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>'; } 
-                else { listEl.innerHTML = songs.map(song => ui.createListRow(song, name)).join(''); }
+                ui.renderPlaylistTracks();
                 
-                document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name);
+                document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name, { useVisibleOrder: true });
                 const plPlayNext = document.getElementById('playlist-play-next');
-                if (plPlayNext) plPlayNext.onclick = () => player.addPlaylistNext(name);
+                if (plPlayNext) plPlayNext.onclick = () => player.addPlaylistNext(name, { useVisibleOrder: true });
                 const plAddQueue = document.getElementById('playlist-add-queue');
-                if (plAddQueue) plAddQueue.onclick = () => player.addPlaylistToQueue(name);
+                if (plAddQueue) plAddQueue.onclick = () => player.addPlaylistToQueue(name, { useVisibleOrder: true });
                 const plBtnEdit = document.getElementById('playlist-btn-edit');
                 if (plBtnEdit) plBtnEdit.onclick = () => ui.openPlaylistEditor(name);
                 const plBtnDelete = document.getElementById('playlist-btn-delete');
@@ -1423,12 +1570,16 @@
                     activePanel.classList.remove('hidden');
                 }
                 ui.renderLibrary();
+                const libFilterInput = document.getElementById('library-filter-input');
+                if (libFilterInput && libFilterInput.value) {
+                    ui.filterLibraryContent(libFilterInput.value);
+                }
             },
             filterLibraryContent: (query) => {
                 const q = (query || '').trim().toLowerCase();
                 const activePanel = document.getElementById(`library-tab-content-${ui.activeLibraryTab || 'all'}`);
                 if (!activePanel) return;
-                const items = activePanel.querySelectorAll('.scroll-card, .np-row, .swipe-song');
+                const items = activePanel.querySelectorAll('.scroll-card, .np-row, .swipe-song, .pl-card:not(.pl-action-card)');
                 items.forEach(el => {
                     if (!q) {
                         el.style.display = '';
