@@ -433,11 +433,20 @@
       }
       if (track && track.id && window.offlineStore && offlineStore.isDownloaded(track.id)) {
         return (async () => {
-          const playUrl = await offlineStore.getPlayUrl(track.id);
-          return originalPlayDirect.call(window.player, Object.assign({}, track, {
-            url: playUrl || track.url,
-            isOffline: true
-          }));
+          const acquire = typeof offlineStore.acquirePlayUrl === 'function'
+            ? offlineStore.acquirePlayUrl
+            : offlineStore.getPlayUrl;
+          const playUrl = await acquire(track.id).catch(() => null);
+          try {
+            return await originalPlayDirect.call(window.player, Object.assign({}, track, {
+              offlineUrl: playUrl || null,
+              isOffline: Boolean(playUrl)
+            }));
+          } finally {
+            if (playUrl && typeof offlineStore.releasePlayUrl === 'function') {
+              offlineStore.releasePlayUrl(track.id, playUrl);
+            }
+          }
         })();
       }
       return originalPlayDirect.call(window.player, track);

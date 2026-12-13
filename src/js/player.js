@@ -17,6 +17,36 @@
         let isPlaybackPending = false;
         let isAudioRecoveryPending = false;
         let playRequestId = 0;
+        let activeAudioLease = null;
+        let activePreloadLease = null;
+
+        const acquireOfflinePlayUrl = (id) => {
+            if (typeof offlineStore === 'undefined' || !offlineStore) return Promise.resolve(null);
+            const fn = typeof offlineStore.acquirePlayUrl === 'function'
+                ? offlineStore.acquirePlayUrl
+                : offlineStore.getPlayUrl;
+            return typeof fn === 'function' ? fn(id).catch(() => null) : Promise.resolve(null);
+        };
+
+        const releaseOfflinePlayUrl = (id, url) => {
+            if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.releasePlayUrl === 'function') {
+                offlineStore.releasePlayUrl(id, url);
+            }
+        };
+
+        const releaseAudioLease = () => {
+            if (!activeAudioLease) return;
+            const prev = activeAudioLease;
+            activeAudioLease = null;
+            releaseOfflinePlayUrl(prev.id, prev.url);
+        };
+
+        const releasePreloadLease = () => {
+            if (!activePreloadLease) return;
+            const prev = activePreloadLease;
+            activePreloadLease = null;
+            releaseOfflinePlayUrl(prev.id, prev.url);
+        };
 
 
         const generateShuffledQueue = () => {
@@ -81,21 +111,40 @@
 
         const primeNextTrack = async () => {
             const nextTrack = getUpcomingTrack();
-            if (!nextTrack?.id || state.nextTrackPreloadId === nextTrack.id) return;
+            if (!nextTrack?.id) {
+                state.nextTrackPreloadId = null;
+                releasePreloadLease();
+                return;
+            }
+            if (state.nextTrackPreloadId === nextTrack.id) return;
             state.nextTrackPreloadId = nextTrack.id;
+            releasePreloadLease();
+            let acquiredOfflineUrl = null;
+            const nextOfflineId = String(nextTrack.saavn_id || nextTrack.id);
             try {
-                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextTrack.id))
-                    ? await offlineStore.getPlayUrl(nextTrack.id).catch(() => null)
+                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextOfflineId))
+                    ? await acquireOfflinePlayUrl(nextOfflineId)
                     : null;
+                acquiredOfflineUrl = offlineUrl;
                 const freshDetails = nextTrack.url || offlineUrl ? null : await jiosaavnAPI.getSong(nextTrack.id);
                 const playUrl = offlineUrl || freshDetails?.url || nextTrack.url;
-                if (!playUrl || state.nextTrackPreloadId !== nextTrack.id) return;
+                if (!playUrl || state.nextTrackPreloadId !== nextTrack.id) {
+                    if (acquiredOfflineUrl) releaseOfflinePlayUrl(nextOfflineId, acquiredOfflineUrl);
+                    return;
+                }
+                if (acquiredOfflineUrl) {
+                    activePreloadLease = { id: nextOfflineId, url: acquiredOfflineUrl };
+                }
                 if (freshDetails) Object.assign(nextTrack, freshDetails, { url: playUrl });
                 if (preloadAudio) {
                     preloadAudio.src = playUrl;
                     preloadAudio.load();
                 }
-            } catch (e) {}
+            } catch (e) {
+                if (acquiredOfflineUrl && (!activePreloadLease || activePreloadLease.url !== acquiredOfflineUrl)) {
+                    releaseOfflinePlayUrl(nextOfflineId, acquiredOfflineUrl);
+                }
+            }
         };
 
         const updateMediaPosition = () => {
@@ -176,9 +225,37 @@
             const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                 ? window.__dtunesIsOffline()
                 : (typeof navigator !== 'undefined' && !navigator.onLine);
-            const isDownloadedNow = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+            const trackOfflineId = state.currentTrack.saavn_id || state.currentTrack.id;
+            const currentSrc = String(audio.currentSrc || audio.src || '');
+            const isOfflineBlobError = currentSrc.startsWith('blob:')
+                || Boolean(activeAudioLease && activeAudioLease.id === String(trackOfflineId));
+            const isDownloadedNow = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(trackOfflineId);
 
-            if (isOfflineNow && !isDownloadedNow) {
+            if (isOfflineBlobError) {
+                releaseAudioLease();
+                if (activePreloadLease && activePreloadLease.id === String(trackOfflineId)) {
+                    releasePreloadLease();
+                }
+                if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.remove === 'function') {
+                    await offlineStore.remove(trackOfflineId).catch(() => {});
+                }
+                if (String(state.currentTrack.url || '').startsWith('blob:')) {
+                    state.currentTrack.url = null;
+                }
+                if (isOfflineNow) {
+                    audio.pause();
+                    state.playing = false;
+                    state.loading = false;
+                    isAudioRecoveryPending = false;
+                    ui.setPlayerLoading(false);
+                    ui.updatePlayBtn();
+                    if (window.ui && ui.showToast) {
+                        ui.showToast('Offline download is corrupted and was removed. Skipping to next track.', 'warning', 4000);
+                    }
+                    player.next();
+                    return;
+                }
+            } else if (isOfflineNow && !isDownloadedNow) {
                 // If offline and current track is an online stream, stop retries and pause gracefully
                 const pausedTime = Math.max(0, audio.currentTime || 0);
                 audio.pause();
@@ -206,10 +283,16 @@
             state._audioRetryCount = (state._audioRetryCount || 0) + 1;
 
             try {
-                // Attempt 0: an offline copy is always preferred over the network
-                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(state.currentTrack.id)) {
-                    const offlineUrl = await offlineStore.getPlayUrl(state.currentTrack.id).catch(() => null);
+                // Attempt 0: an offline copy is preferred over the network unless the failing source was already an offline blob
+                if (!isOfflineBlobError && typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(trackOfflineId)) {
+                    if (activeAudioLease && activeAudioLease.id !== String(trackOfflineId)) {
+                        releaseAudioLease();
+                    }
+                    const offlineUrl = await acquireOfflinePlayUrl(trackOfflineId);
                     if (offlineUrl) {
+                        const prevLease = activeAudioLease;
+                        activeAudioLease = { id: String(trackOfflineId), url: offlineUrl };
+                        if (prevLease) releaseOfflinePlayUrl(prevLease.id, prevLease.url);
                         audio.crossOrigin = 'anonymous';
                         audio.src = offlineUrl;
                         audio.load();
@@ -222,8 +305,9 @@
                 }
 
                 // Attempts 1 & 2: Smooth retry at current timestamp before skipping track
-                if (state._audioRetryCount <= 2 && state.currentTrack.url) {
-                    await new Promise(r => setTimeout(r, 400));
+                if (state._audioRetryCount <= 2 && state.currentTrack.url && !String(state.currentTrack.url).startsWith('blob:')) {
+                    if (!isOfflineBlobError) await new Promise(r => setTimeout(r, 400));
+                    releaseAudioLease();
                     audio.crossOrigin = 'anonymous';
                     audio.src = state.currentTrack.url;
                     audio.load();
@@ -238,6 +322,7 @@
                 const refreshed = await jiosaavnAPI.getSong(state.currentTrack.id);
                 if (refreshed?.url) {
                     state.currentTrack.url = refreshed.url;
+                    releaseAudioLease();
                     audio.crossOrigin = 'anonymous';
                     audio.src = refreshed.url;
                     audio.load();
@@ -252,6 +337,7 @@
                     const retried = await jiosaavnAPI.getSong(state.currentTrack.id);
                     if (retried?.url) {
                         state.currentTrack.url = retried.url;
+                        releaseAudioLease();
                         audio.crossOrigin = 'anonymous';
                         audio.src = retried.url;
                         audio.load();
@@ -429,7 +515,14 @@
                     }
                 }, 8000);
 
-                const setupAndStartPlayback = async (urlToPlay) => {
+                const setupAndStartPlayback = async (urlToPlay, lease = null) => {
+                    if (lease) {
+                        const prevLease = activeAudioLease;
+                        activeAudioLease = { id: lease.id, url: lease.url };
+                        if (prevLease) releaseOfflinePlayUrl(prevLease.id, prevLease.url);
+                    } else {
+                        releaseAudioLease();
+                    }
                     audio.crossOrigin = 'anonymous';
                     audio.preload = 'auto';
                     audio.src = urlToPlay;
@@ -523,13 +616,56 @@
                     // Offline copies play instantly and need no network round-trip
                     const offlineId = track.saavn_id || track.id;
                     if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId)) {
-                        const offlineUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
-                        if (offlineUrl) {
-                            await setupAndStartPlayback(offlineUrl);
+                        if (activeAudioLease && activeAudioLease.id !== String(offlineId)) {
+                            releaseAudioLease();
+                        }
+                        const offlineUrl = await acquireOfflinePlayUrl(offlineId);
+                        if (currentRequestId !== playRequestId) {
+                            if (offlineUrl) releaseOfflinePlayUrl(offlineId, offlineUrl);
                             return;
                         }
+                        if (offlineUrl) {
+                            try {
+                                await setupAndStartPlayback(offlineUrl, { id: String(offlineId), url: offlineUrl });
+                                return;
+                            } catch (offlinePlayErr) {
+                                const errName = offlinePlayErr && offlinePlayErr.name ? String(offlinePlayErr.name) : '';
+                                const isDecodeOrSourceFailure = errName === 'NotSupportedError'
+                                    || (audio.error && audio.error.code >= 2);
+                                if (currentRequestId !== playRequestId) return;
+                                if (!isDecodeOrSourceFailure) throw offlinePlayErr;
+                                releaseAudioLease();
+                                if (typeof offlineStore.remove === 'function') {
+                                    await offlineStore.remove(offlineId).catch(() => {});
+                                }
+                                const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
+                                    ? window.__dtunesIsOffline()
+                                    : (typeof navigator !== 'undefined' && !navigator.onLine);
+                                if (isOfflineNow) {
+                                    if (window.ui && ui.showToast) {
+                                        ui.showToast('Offline download is corrupted and was removed. Skipping to next track.', 'warning', 4000);
+                                    }
+                                    player.next();
+                                    return;
+                                }
+                            }
+                        } else {
+                            if (typeof offlineStore.remove === 'function') {
+                                await offlineStore.remove(offlineId).catch(() => {});
+                            }
+                            const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
+                                ? window.__dtunesIsOffline()
+                                : (typeof navigator !== 'undefined' && !navigator.onLine);
+                            if (isOfflineNow) {
+                                if (window.ui && ui.showToast) {
+                                    ui.showToast('Offline download is corrupted and was removed. Skipping to next track.', 'warning', 4000);
+                                }
+                                player.next();
+                                return;
+                            }
+                        }
                     }
-                    const hasStreamUrl = Boolean(track.url && (jiosaavnAPI.isStreamingUrl(track.url) || track.url.startsWith('http')));
+                    const hasStreamUrl = Boolean(track.url && !String(track.url).startsWith('blob:') && (jiosaavnAPI.isStreamingUrl(track.url) || track.url.startsWith('http')));
                     if (hasStreamUrl) {
                         // Instant playback with known streaming URL
                         await setupAndStartPlayback(track.url);
