@@ -137,15 +137,17 @@
                 if (!dragging) persist.save();
             };
 
-                        const initVolSlider = document.getElementById('volume-slider');
+            const initialVolume = (typeof state !== 'undefined' && state && Number.isFinite(state.volume)) ? state.volume : 1;
+            audio.volume = initialVolume;
+            const initVolSlider = document.getElementById('volume-slider');
             if (initVolSlider) {
                 initVolSlider.addEventListener('input', (e) => {
                     if (window.player && window.player.setVolume) {
                         player.setVolume(e.target.value);
                     }
                 });
-                window.updateVolumeUI(audio.volume || 1);
             }
+            window.updateVolumeUI(initialVolume);
 
             const nextBtn = document.getElementById('btn-next');
             if (nextBtn) {
@@ -962,7 +964,7 @@
                         }
                         break;
                     case 'm':
-                        player.setVolume((Number.isFinite(window.dtunesVolume) ? window.dtunesVolume : audio.volume) > 0 ? 0 : 0.8);
+                        player.toggleMute();
                         break;
                     case 'escape':
                         ui.toggleLyricsModal(false);

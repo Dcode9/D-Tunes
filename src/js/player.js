@@ -859,7 +859,41 @@
                     player.playDirect(state.queue[prevIdx]);
                 }
             },
-            setVolume: (val) => { audio.volume = Math.max(0, Math.min(1, val)); },
+            setVolume: (val) => {
+                if (val === null || val === undefined || val === '') return;
+                const numeric = Number(val);
+                if (!Number.isFinite(numeric)) return;
+                const v = Math.max(0, Math.min(1, numeric));
+                audio.volume = v;
+                if (typeof state !== 'undefined' && state) {
+                    state.volume = v;
+                    if (v > 0) {
+                        state.lastNonZeroVolume = v;
+                        if (typeof safeStorage !== 'undefined') safeStorage.set('lastNonZeroVolume', String(v));
+                    }
+                }
+                if (typeof safeStorage !== 'undefined') safeStorage.set('audioVolume', String(v));
+                if (typeof window !== 'undefined' && typeof window.updateVolumeUI === 'function') {
+                    window.updateVolumeUI(v);
+                }
+            },
+            toggleMute: () => {
+                const currentVol = (typeof window !== 'undefined' && Number.isFinite(window.dtunesVolume))
+                    ? window.dtunesVolume
+                    : (typeof state !== 'undefined' && state && Number.isFinite(state.volume) ? state.volume : audio.volume);
+                if (currentVol > 0) {
+                    if (typeof state !== 'undefined' && state) {
+                        state.lastNonZeroVolume = currentVol;
+                        if (typeof safeStorage !== 'undefined') safeStorage.set('lastNonZeroVolume', String(currentVol));
+                    }
+                    player.setVolume(0);
+                } else {
+                    const fallbackVol = (typeof state !== 'undefined' && state && Number.isFinite(state.lastNonZeroVolume) && state.lastNonZeroVolume > 0)
+                        ? state.lastNonZeroVolume
+                        : 0.8;
+                    player.setVolume(fallbackVol);
+                }
+            },
             toggleShuffle: () => { 
                 state.shuffle = !state.shuffle; 
                 localStorage.setItem('playShuffle', state.shuffle);

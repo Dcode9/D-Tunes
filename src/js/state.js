@@ -135,12 +135,23 @@
             }
         };
 
+        const parseStoredVolume = (key, fallback, { allowZero = true } = {}) => {
+            const raw = safeStorage.get(key, null);
+            if (raw === null || raw === undefined || String(raw).trim() === '') return fallback;
+            const parsed = Number(raw);
+            if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) return fallback;
+            if (!allowZero && parsed <= 0) return fallback;
+            return parsed;
+        };
+
         const state = { 
             queue: safeStorage.getJSON('savedQueue', safeStorage.getJSON('playbackState', {}).q || []),
             userQueue: safeStorage.getJSON('savedUserQueue', safeStorage.getJSON('playbackState', {}).uq || []),
             idx: -1, playing: false, loading: false, loaded: false,
             shuffle: safeStorage.get('playShuffle') === 'true',
             repeat: parseInt(safeStorage.get('playRepeat', '0'), 10) || 0,
+            volume: parseStoredVolume('audioVolume', 1),
+            lastNonZeroVolume: parseStoredVolume('lastNonZeroVolume', 0.8, { allowZero: false }),
             shuffledOrder: [], shufflePointer: 0, _audioRetryCount: 0,
             currentTrack: null,
             likedIds: safeStorage.getJSON('likedIds', []),
