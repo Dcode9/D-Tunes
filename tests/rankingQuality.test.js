@@ -1,3 +1,6 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getRecommendations, diversify, scoreCandidate, DEFAULT_WEIGHTS } = require('../lib/recommendationEngine');
@@ -235,4 +238,108 @@ test('identical pools ordered for different mix types do not replay the same seq
   const forYouOrder = forYou.map((song) => song.id).join(',');
   const dailyOrder = dailyMix.map((song) => song.id).join(',');
   assert.notEqual(forYouOrder, dailyOrder);
+});
+
+test('album stripping handles regex special characters and bounded cache eviction', () => {
+  assert.equal(cleanTitle('Tum Hi Ho (From "Aashiqui 2")', 'Aashiqui 2'), 'tum hi ho');
+  assert.equal(cleanTitle('Tum Hi Ho (Aashiqui 2)', '[Aashiqui 2]!*?'), 'tum hi ho');
+  assert.equal(cleanTitle('Sooraj Dooba Hain - Roy', 'Roy?+*'), 'sooraj dooba hain');
+  assert.equal(cleanTitle('Plain Title', 'Special [Album] (2024) + * ?'), 'plain title');
+
+  // Exercise cache beyond 256 unique albums to ensure bounded eviction works cleanly
+  for (let i = 0; i < 300; i += 1) {
+    const album = `Album Name ${i}`;
+    assert.equal(cleanTitle(`Track Title (${album})`, album), 'track title');
+  }
+  // Re-verify an evicted entry still strips properly on re-insertion
+  assert.equal(cleanTitle('Track Title (Album Name 0)', 'Album Name 0'), 'track title');
+});
+
+test('deduplicateSongs short-circuits exact ID matches and upgrades missing URLs cleanly', () => {
+  const songs = [
+    makeSong('lead', { title: 'Echoes', primary_artists: 'Luna', artist: 'Luna', duration_seconds: 210, duration: 210 }),
+    {
+      id: 'dup-id',
+      saavn_id: 'dup-saavn',
+      title: 'Starlight',
+      primary_artists: 'Solaris',
+      album: 'Cosmos',
+      duration_seconds: 200,
+      url: '',
+      play_url: '',
+    },
+    {
+      id: 'dup-id',
+      title: 'Starlight (Official Audio)',
+      primary_artists: 'Solaris',
+      duration_seconds: 200,
+      play_url: 'https://cdn.example.com/audio/starlight.mp3',
+    },
+    // Cross-field ID duplicate at nonzero index with already-populated URL should be dropped without altering index 1
+    {
+      id: 'other-id',
+      saavn_id: 'dup-saavn',
+      title: 'Echoes',
+      primary_artists: 'Luna',
+      duration_seconds: 210,
+      play_url: 'https://cdn.example.com/audio/other.mp3',
+    },
+  ];
+
+  const deduped = deduplicateSongs(songs);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped[0].id, 'lead');
+  assert.equal(deduped[1].id, 'dup-id');
+  assert.equal(deduped[1].play_url, 'https://cdn.example.com/audio/starlight.mp3');
+  assert.equal(deduped[1].album, 'Cosmos');
+  assert.equal(deduped[1].saavn_id, 'dup-saavn');
+});
+
+test('client utils.cleanTitle guards and caches album regexes consistently with backend', () => {
+  const fakeDoc = {
+    createElement() {
+      let _val = '';
+      return {
+        set innerHTML(v) {
+          _val = String(v)
+            .replace(/&amp;/g, '&')
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;/g, "'")
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>');
+        },
+        get value() { return _val; },
+      };
+    },
+    querySelectorAll() { return []; },
+  };
+  const ctx = vm.createContext({
+    document: fakeDoc,
+    window: {},
+    navigator: {},
+    console,
+    IntersectionObserver: class { observe() {} },
+    FALLBACK_ART: 'DTunes.svg',
+  });
+  const utilsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'utils.js'), 'utf8');
+  vm.runInContext(`${utilsSrc}\nthis.__utils = utils;`, ctx);
+  const clientUtils = ctx.__utils;
+
+  assert.equal(clientUtils.cleanTitle('Tum Hi Ho (Aashiqui 2)', 'Aashiqui 2'), 'tum hi ho');
+  assert.equal(clientUtils.cleanTitle('Skyfall - From "Skyfall OST"', 'Skyfall OST'), 'skyfall');
+  assert.equal(clientUtils.cleanTitle('Plain Title', 'Album [Special] (1+2)'), 'plain title');
+  for (let i = 0; i < 300; i += 1) {
+    const album = `Client Album ${i}`;
+    assert.equal(clientUtils.cleanTitle(`Song (${album})`, album), 'song');
+  }
+  assert.equal(clientUtils.cleanTitle('Song (Client Album 0)', 'Client Album 0'), 'song');
+
+  const clientDeduped = clientUtils.deduplicateSongs([
+    { id: 'c1', name: 'Midnight', artist: 'Nova', duration: 200, url: '' },
+    { id: 'c1', name: 'Midnight (Official Audio)', artist: 'Nova', duration: 200, url: 'https://cdn.example.com/c1.mp3' },
+    { id: 'c2', name: 'Midnight (Acoustic)', artist: 'Nova', duration: 200, url: 'https://cdn.example.com/c2.mp3' },
+  ]);
+  assert.equal(clientDeduped.length, 2);
+  assert.equal(clientDeduped[0].url, 'https://cdn.example.com/c1.mp3');
+  assert.equal(clientDeduped[1].id, 'c2');
 });

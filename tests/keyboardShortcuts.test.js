@@ -97,7 +97,8 @@ function createKeydownHarness(initialEnabled = true) {
         prev: () => calls.push(['player.prev']),
         next: () => calls.push(['player.next']),
         seek: (t) => calls.push(['player.seek', t]),
-        setVolume: (v) => calls.push(['player.setVolume', Number(v.toFixed(2))])
+        setVolume: (v) => calls.push(['player.setVolume', Number(v.toFixed(2))]),
+        toggleMute: () => calls.push(['player.toggleMute'])
     };
 
     const ui = {
@@ -266,7 +267,7 @@ test('global keydown fires single-character shortcuts (including Shift combos) w
         ['ui.toggleEqualizerModal', undefined],
         ['search.focus'],
         ['search.select'],
-        ['player.setVolume', 0]
+        ['player.toggleMute']
     ]);
 });
 
