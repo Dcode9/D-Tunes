@@ -1313,6 +1313,8 @@ async function renderOfflineHome(container) {
             if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
             const audioQualitySelect = document.getElementById('setting-audio-quality');
             if (audioQualitySelect) audioQualitySelect.value = state.quality || 'high';
+            const characterShortcutsToggle = document.getElementById('setting-character-shortcuts');
+            if (characterShortcutsToggle) characterShortcutsToggle.checked = state.characterShortcutsEnabled !== false;
 
             if (ui.renderEqualizerSettings) ui.renderEqualizerSettings();
             if (ui.renderPlaylists) ui.renderPlaylists();
