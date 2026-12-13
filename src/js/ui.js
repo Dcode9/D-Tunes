@@ -1802,7 +1802,7 @@
                     <span>Not downloaded</span>
                 </span>`,
 
-            createCard: (item) => {
+            createCard: (item, shelfContext = null) => {
                 const storeId = songStore.add(item);
                 const isContext = item.type === 'album' || item.type === 'artist';
                 const offlineBlocked = !isContext && ui.isOfflineUnavailable(item);
@@ -1833,7 +1833,11 @@
                         </div>
                     </div>`;
                 }
-                const clickHandler = item.type === 'album' ? `ui.openAlbum('${utils.escapeJs(item.id)}')` : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : `playSongById('${storeId}')`);
+                const hasShelfContext = !isContext && shelfContext && shelfContext.shelfId !== undefined && shelfContext.shelfId !== null && String(shelfContext.shelfId) !== '';
+                const songClickHandler = hasShelfContext
+                    ? `playSongById('${storeId}', '${utils.escapeJs(String(shelfContext.shelfId))}', ${Number.isInteger(shelfContext.index) ? shelfContext.index : -1})`
+                    : `playSongById('${storeId}')`;
+                const clickHandler = item.type === 'album' ? `ui.openAlbum('${utils.escapeJs(item.id)}')` : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : songClickHandler);
                 const dblClickHandler = isContext ? "" : `ondblclick="player.likeSong('${utils.escapeJs(item.id)}')"`;
                 const artistLiked = item.type === 'artist' && state.likedArtists.some(artist => (artist.id || artist.name) === item.id);
                 
@@ -1848,12 +1852,15 @@
 
                 // Lets the hover icon show Pause on the card whose song is playing right now (kept in sync by main.js)
                 const isCurrentCard = !isContext && !!state.currentTrack && String(state.currentTrack.id) === String(item.id);
-                const scIdAttr = isContext ? '' : `data-sc-id="${utils.escapeHtml(String(item.id))}"`;
+                const isPlayingCard = isCurrentCard && !!state.playing;
+                const safeItemName = utils.escapeHtml(item.name || 'song');
+                const scIdAttr = isContext ? '' : `data-sc-id="${utils.escapeHtml(String(item.id))}" data-sc-name="${safeItemName}" aria-label="${isPlayingCard ? 'Pause' : 'Play'} ${safeItemName}"`;
+                const artAriaAttr = isContext ? '' : ` aria-label="${isPlayingCard ? 'Pause' : 'Play'} ${safeItemName}"`;
 
                 return `
-                <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (state.playing ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
+                <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (isPlayingCard ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
                     <div class="sc-bg" aria-hidden="true">${bgLayers}</div>
-                    <div class="sc-art cursor-pointer" onclick="${clickHandler}">
+                    <div class="sc-art cursor-pointer"${artAriaAttr} onclick="${clickHandler}">
                         <img src="${safeImg}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
                         <span class="sc-play" aria-hidden="true"></span>
                     </div>

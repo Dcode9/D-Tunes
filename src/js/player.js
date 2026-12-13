@@ -151,12 +151,14 @@
                 await audio.play();
                 state.playing = true;
                 ui.updatePlayBtn();
+                if (typeof window !== 'undefined' && typeof window.syncCardPlayState === 'function') window.syncCardPlayState();
             } catch (e) {
                 console.warn('[DTunes] Playback failed, resetting state:', e);
                 state.playing = false;
                 state.loading = false;
                 ui.setPlayerLoading(false);
                 ui.updatePlayBtn();
+                if (typeof window !== 'undefined' && typeof window.syncCardPlayState === 'function') window.syncCardPlayState();
             }
         };
 
@@ -165,6 +167,7 @@
             audio.pause();
             state.playing = false;
             ui.updatePlayBtn();
+            if (typeof window !== 'undefined' && typeof window.syncCardPlayState === 'function') window.syncCardPlayState();
         };
 
         const recoverFromAudioError = async () => {
@@ -298,20 +301,57 @@
             }
         };
 
-        window.playSongById = (storeId) => {
+        window.playSongById = (storeId, shelfId = null, trackIndex = -1) => {
             const song = songStore.get(storeId);
-            if (song) {
-                if (isOfflineBlockedTrack(song)) {
-                    notifyOfflineBlockedTrack(song);
-                    return;
+            if (!song) return;
+
+            if (isOfflineBlockedTrack(song)) {
+                notifyOfflineBlockedTrack(song);
+                return;
+            }
+
+            const clickedId = String(song.id ?? song.saavn_id ?? '');
+            const currentId = state.currentTrack ? String(state.currentTrack.id ?? state.currentTrack.saavn_id ?? '') : '';
+            if (clickedId && currentId === clickedId && state.loaded) {
+                player.togglePlay();
+                return;
+            }
+
+            if (shelfId !== null && shelfId !== undefined && String(shelfId) !== '' &&
+                typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.get === 'function') {
+                const shelfTracks = shelfStore.get(shelfId);
+                if (Array.isArray(shelfTracks) && shelfTracks.length > 0) {
+                    let resolvedIdx = -1;
+                    const playableTracks = [];
+                    for (let i = 0; i < shelfTracks.length; i++) {
+                        const candidate = shelfTracks[i];
+                        if (!candidate || isOfflineBlockedTrack(candidate)) continue;
+                        if (i === trackIndex) {
+                            resolvedIdx = playableTracks.length;
+                        }
+                        playableTracks.push(candidate);
+                    }
+                    if (resolvedIdx === -1 && clickedId) {
+                        resolvedIdx = playableTracks.findIndex(t => String(t.id ?? t.saavn_id ?? '') === clickedId);
+                    }
+                    if (playableTracks.length > 0 && resolvedIdx >= 0) {
+                        state.queue = playableTracks.map(t => ({ ...t }));
+                        state.idx = resolvedIdx;
+                        state.shuffledOrder = [];
+                        state.shufflePointer = 0;
+                        if (state.shuffle) {
+                            generateShuffledQueue();
+                        }
+                    }
                 }
-                const isSearch = !document.getElementById('view-search')?.classList.contains('hidden') ||
-                                 document.body.classList.contains('mobile-search-open');
-                if (isSearch && typeof searchManager !== 'undefined' && searchManager.addToRecentSearches) {
-                    searchManager.addToRecentSearches(song);
-                }
-                player.playDirect(song);
-            } 
+            }
+
+            const isSearch = !document.getElementById('view-search')?.classList.contains('hidden') ||
+                             document.body.classList.contains('mobile-search-open');
+            if (isSearch && typeof searchManager !== 'undefined' && searchManager.addToRecentSearches) {
+                searchManager.addToRecentSearches(song);
+            }
+            player.playDirect(song);
         };
 
         window.playContext = async (type, id) => {

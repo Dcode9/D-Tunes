@@ -335,6 +335,37 @@
         };
         if (typeof window !== 'undefined') window.songStore = songStore;
 
+        const SHELF_STORE_MAX_ENTRIES = 60;
+        const shelfStore = {
+            shelves: new Map(),
+            set: (shelfId, songs) => {
+                if (!shelfId || !Array.isArray(songs)) return '';
+                const key = String(shelfId);
+                if (shelfStore.shelves.has(key)) {
+                    shelfStore.shelves.delete(key);
+                }
+                shelfStore.shelves.set(key, songs.filter(Boolean));
+                while (shelfStore.shelves.size > SHELF_STORE_MAX_ENTRIES) {
+                    const oldestKey = shelfStore.shelves.keys().next().value;
+                    if (oldestKey === undefined) break;
+                    shelfStore.shelves.delete(oldestKey);
+                }
+                return key;
+            },
+            get: (shelfId) => {
+                if (shelfId === undefined || shelfId === null) return undefined;
+                return shelfStore.shelves.get(String(shelfId));
+            },
+            delete: (shelfId) => {
+                if (shelfId === undefined || shelfId === null) return false;
+                return shelfStore.shelves.delete(String(shelfId));
+            },
+            clear: () => {
+                shelfStore.shelves.clear();
+            }
+        };
+        if (typeof window !== 'undefined') window.shelfStore = shelfStore;
+
         // Cross-client song shape. The web player and the Android app share the
         // `dtunes_playback_state` / `dtunes_history` rows but name their fields
         // differently (`name` vs `title`, `img` vs `artwork_url`, `duration` in

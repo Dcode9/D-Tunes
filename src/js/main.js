@@ -1201,10 +1201,17 @@
                 const cur = state.currentTrack ? String(state.currentTrack.id) : '';
                 document.querySelectorAll('.sc-card[data-sc-id]').forEach((card) => {
                     const isCur = !!cur && card.dataset.scId === cur;
+                    const isPlaying = isCur && !!state.playing;
                     card.classList.toggle('is-current', isCur);
-                    card.classList.toggle('is-playing', isCur && !!state.playing);
+                    card.classList.toggle('is-playing', isPlaying);
+                    const songName = card.dataset.scName || card.querySelector('.sc-title')?.textContent?.trim() || 'song';
+                    const actionLabel = isPlaying ? `Pause ${songName}` : `Play ${songName}`;
+                    card.setAttribute('aria-label', actionLabel);
+                    const artEl = card.querySelector('.sc-art');
+                    if (artEl) artEl.setAttribute('aria-label', actionLabel);
                 });
             };
+            window.syncCardPlayState = syncCardPlayState;
             const cardAudio = document.getElementById('audio-el');
             if (cardAudio) {
                 ['play', 'pause', 'loadstart', 'emptied'].forEach((evt) =>

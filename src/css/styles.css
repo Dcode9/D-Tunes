@@ -4021,6 +4021,11 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     transition: border-color 0.24s ease;
 }
 .scroll-card.sc-card:hover { border-color: rgba(255, 255, 255, 0.24) !important; }
+.scroll-card.sc-card.is-playing {
+    border-color: rgba(255, 255, 255, 0.42) !important;
+    box-shadow: 0 0 24px rgba(255, 255, 255, 0.12), 0 12px 28px -12px rgba(0, 0, 0, 0.7) !important;
+}
+.scroll-card.sc-card.is-playing:hover { border-color: rgba(255, 255, 255, 0.56) !important; }
 .scroll-card.sc-card::before, .scroll-card.sc-card::after { content: none; }
 
 /* --------------------------------------------------------------------------
@@ -4081,6 +4086,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     mask: var(--sc-icon-play) center / 100% 100% no-repeat;
 }
 .sc-card.is-playing .sc-play {
+    display: block;
+    background: rgba(255, 255, 255, 0.28);
     -webkit-mask-image: var(--sc-icon-pause);
     mask-image: var(--sc-icon-pause);
 }

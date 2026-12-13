@@ -690,8 +690,12 @@
             }
 
             // Render native D-Tunes song cards with progressive unblur & fade-in animation
-            const songCardsHtml = validSongs.map(song => {
-                let cardHtml = ui.createCard(song);
+            const mixShelfId = `ai-mix:${playlistId}`;
+            if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+                shelfStore.set(mixShelfId, validSongs);
+            }
+            const songCardsHtml = validSongs.map((song, index) => {
+                let cardHtml = ui.createCard(song, { shelfId: mixShelfId, index });
                 cardHtml = cardHtml.replace(
                     'class="w-full h-full object-cover sc-art-img"',
                     'class="w-full h-full object-cover sc-art-img reveal-blur-img" onload="this.classList.add(\'revealed\'); const p=this.closest(\'.scroll-card\'); if(p) p.querySelectorAll(\'.reveal-text\').forEach(el=>el.classList.add(\'revealed\'));"'
@@ -833,7 +837,11 @@
     }
 
     function buildDownloadsShelf(downloads) {
-        const cards = downloads.map(song => ui.createCard(song)).join('');
+        const shelfId = 'home:downloads';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, downloads);
+        }
+        const cards = downloads.map((song, index) => ui.createCard(song, { shelfId, index })).join('');
         const content = downloads.length
             ? `<div class="relative group/track">
                     <div class="row-blur-left"></div>
@@ -879,7 +887,12 @@
 
         if (librarySongs.length === 0) return '';
 
-        const cards = librarySongs.slice(0, 16).map(song => ui.createCard(song)).join('');
+        const shelfSongs = librarySongs.slice(0, 16);
+        const shelfId = 'home:library';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, shelfSongs);
+        }
+        const cards = shelfSongs.map((song, index) => ui.createCard(song, { shelfId, index })).join('');
         return `
             <div class="mb-10 animate-fade-in">
                 <div class="flex items-center justify-between px-4 md:px-8 mb-4">
@@ -902,7 +915,11 @@
         if (history.length === 0) return '';
         const deduped = utils.deduplicateSongs(history).slice(0, 16);
         if (deduped.length === 0) return '';
-        const cards = deduped.map(song => ui.createCard(song)).join('');
+        const shelfId = 'home:offline-recent';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, deduped);
+        }
+        const cards = deduped.map((song, index) => ui.createCard(song, { shelfId, index })).join('');
         return `
             <div class="mb-10 animate-fade-in">
                 <div class="flex items-center justify-between px-4 md:px-8 mb-4">
@@ -923,7 +940,12 @@
         function buildCachedTrendingShelf() {
         const cached = readTrendingCache();
         if (!cached || !Array.isArray(cached.songs) || cached.songs.length === 0) return "";
-        const cards = cached.songs.slice(0, 16).map(song => ui.createCard(song)).join("");
+        const shelfSongs = cached.songs.slice(0, 16);
+        const shelfId = 'home:cached-trending';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, shelfSongs);
+        }
+        const cards = shelfSongs.map((song, index) => ui.createCard(song, { shelfId, index })).join("");
         return `
             <div class="mb-10 animate-fade-in">
                 <div class="flex items-center justify-between px-4 md:px-8 mb-4">
@@ -1208,7 +1230,11 @@ async function renderOfflineHome(container) {
         if (!grid) return;
 
         const paint = (songs) => {
-            grid.innerHTML = songs.map(s => ui.createCard(s)).join('');
+            const shelfId = 'home:trending';
+            if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+                shelfStore.set(shelfId, songs);
+            }
+            grid.innerHTML = songs.map((s, index) => ui.createCard(s, { shelfId, index })).join('');
             if (section) section.classList.remove('hidden');
             if (window.updateMarquees) updateMarquees();
             if (window.setupShelfNavButtons) setupShelfNavButtons();
@@ -1280,7 +1306,12 @@ async function renderOfflineHome(container) {
 
         section.classList.remove('hidden');
         const deduped = utils.deduplicateSongs(state.playHistory);
-        grid.innerHTML = deduped.slice(0, 16).map(s => ui.createCard(s)).join('');
+        const shelfSongs = deduped.slice(0, 16);
+        const shelfId = 'home:recent';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, shelfSongs);
+        }
+        grid.innerHTML = shelfSongs.map((s, index) => ui.createCard(s, { shelfId, index })).join('');
         if (window.updateMarquees) updateMarquees();
         if (window.setupShelfNavButtons) setupShelfNavButtons();
     }
