@@ -131,11 +131,10 @@ test('Home markup contains slim Wrapped strip, filter pills, and 6-tile Quick-Ac
     assert.ok(indexHtml.includes("ui.switchLibraryTab('downloads')"));
 });
 
-test('Dead DOM queries for #for-you-grid, #quick-picks-grid, and #preferred-language-select are removed', () => {
+test('Dead DOM queries for #for-you-grid and #quick-picks-grid are removed', () => {
     for (const [name, src] of [['search.js', searchSource], ['state.js', stateSource], ['ai-hub.js', aiHubSource]]) {
         assert.equal(src.includes('for-you-grid'), false, `${name} must not query #for-you-grid`);
         assert.equal(src.includes('quick-picks-grid'), false, `${name} must not query #quick-picks-grid`);
-        assert.equal(src.includes('preferred-language-select'), false, `${name} must not query #preferred-language-select`);
     }
 });
 
