@@ -15,6 +15,8 @@
             const IV_BYTES = 12;
             const MAX_TRACK_BYTES = 200 * 1024 * 1024;
             const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+            const MAX_BLOB_URLS = 6;
+            const IMAGE_CACHE_NAME = 'dtunes-images-v1';
 
             const memoryTracks = new Map();
             const memoryMeta = new Map();
@@ -28,6 +30,71 @@
             let dbPromise = null;
             let keyPromise = null;
             let memoryOnly = false;
+            let persistRequested = false;
+
+            const isPlatformSupported = () => {
+                if (typeof window !== 'undefined' && typeof window.__dtunesSupportsOffline === 'function') {
+                    return Boolean(window.__dtunesSupportsOffline());
+                }
+                const isWinWrapper = typeof window !== 'undefined' && Boolean(
+                    (window.electronAPI && window.electronAPI.isDesktopApp && (!window.electronAPI.platform || window.electronAPI.platform === 'windows' || window.electronAPI.platform === 'win32')) ||
+                    window.isDTunesDesktop ||
+                    (window.dtunesDesktop && window.dtunesDesktop.isDesktop) ||
+                    (typeof window.isWindowsApp === 'function' && window.isWindowsApp())
+                );
+                if (isWinWrapper) return true;
+                if (typeof navigator === 'undefined' || !navigator) return true;
+                const ua = navigator.userAgent || '';
+                const platform = navigator.platform || '';
+                const maxTouch = Number(navigator.maxTouchPoints) || 0;
+                return (/iPad|iPhone|iPod/i.test(ua) && !(typeof window !== 'undefined' && window.MSStream)) ||
+                    (platform === 'MacIntel' && maxTouch > 1);
+            };
+
+            const requestPersistentStorage = () => {
+                if (persistRequested) return;
+                persistRequested = true;
+                try {
+                    if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+                        navigator.storage.persist().catch(() => {});
+                    }
+                } catch (_) {}
+            };
+
+            const detectAudioMime = (buffer, headerContentType = '') => {
+                try {
+                    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer || 0);
+                    if (bytes.byteLength >= 12) {
+                        const ftyp = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+                        if (ftyp === 'ftyp') return 'audio/mp4';
+                        const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+                        const wave = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+                        if (riff === 'RIFF' && wave === 'WAVE') return 'audio/wav';
+                    }
+                    if (bytes.byteLength >= 4) {
+                        const head4 = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+                        if (head4 === 'OggS') return 'audio/ogg';
+                        if (head4 === 'fLaC') return 'audio/flac';
+                        if (bytes[0] === 0x1A && bytes[1] === 0x45 && bytes[2] === 0xDF && bytes[3] === 0xA3) return 'audio/webm';
+                    }
+                    if (bytes.byteLength >= 3) {
+                        const head3 = String.fromCharCode(bytes[0], bytes[1], bytes[2]);
+                        if (head3 === 'ID3' || (bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0)) return 'audio/mpeg';
+                    }
+                } catch (_) {}
+                if (typeof headerContentType === 'string') {
+                    const clean = headerContentType.split(';')[0].trim().toLowerCase();
+                    if (clean.startsWith('audio/')) return clean;
+                }
+                return AUDIO_MIME;
+            };
+
+            const isClosingDbError = (err) => {
+                if (!err) return false;
+                const name = String(err.name || '');
+                const msg = String(err.message || '');
+                return name === 'InvalidStateError' || /closing|closed/i.test(msg);
+            };
 
             const hasIndexedDB = () => typeof indexedDB !== 'undefined' && indexedDB && typeof indexedDB.open === 'function';
 
@@ -80,61 +147,76 @@
                         if (!db.objectStoreNames.contains(TRACK_STORE)) db.createObjectStore(TRACK_STORE, { keyPath: 'id' });
                         if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE);
                     };
-                    request.onsuccess = () => resolve(request.result);
-                    request.onerror = () => { memoryOnly = true; resolve(null); };
-                    request.onblocked = () => { memoryOnly = true; resolve(null); };
+                    request.onsuccess = () => {
+                        const db = request.result;
+                        if (db) {
+                            db.onclose = () => { dbPromise = null; };
+                            db.onversionchange = () => {
+                                try { db.close(); } catch (_) {}
+                                dbPromise = null;
+                            };
+                        }
+                        resolve(db);
+                    };
+                    request.onerror = () => { dbPromise = null; memoryOnly = true; resolve(null); };
+                    request.onblocked = () => { dbPromise = null; memoryOnly = true; resolve(null); };
                 });
                 return dbPromise;
             };
 
-            const readTrack = async (id) => {
-                const db = await openDb();
+            const withDbRetry = async (operation) => {
+                try {
+                    const db = await openDb();
+                    return await operation(db);
+                } catch (err) {
+                    if (!isClosingDbError(err)) throw err;
+                    dbPromise = null;
+                    const reopened = await openDb();
+                    return operation(reopened);
+                }
+            };
+
+            const readTrack = (id) => withDbRetry(async (db) => {
                 if (!db) return memoryTracks.get(id) || null;
                 const tx = db.transaction(TRACK_STORE, 'readonly');
                 return requestToPromise(tx.objectStore(TRACK_STORE).get(id));
-            };
+            });
 
-            const writeTrack = async (record) => {
-                const db = await openDb();
+            const writeTrack = (record) => withDbRetry(async (db) => {
                 if (!db) { memoryTracks.set(record.id, record); return; }
                 const tx = db.transaction(TRACK_STORE, 'readwrite');
                 tx.objectStore(TRACK_STORE).put(record);
                 await txDone(tx);
-            };
+            });
 
-            const deleteTrackRecord = async (id) => {
-                const db = await openDb();
+            const deleteTrackRecord = (id) => withDbRetry(async (db) => {
                 if (!db) { memoryTracks.delete(id); return; }
                 const tx = db.transaction(TRACK_STORE, 'readwrite');
                 tx.objectStore(TRACK_STORE).delete(id);
                 await txDone(tx);
-            };
+            });
 
-            const readMeta = async (key) => {
-                const db = await openDb();
+            const readMeta = (key) => withDbRetry(async (db) => {
                 if (!db) return memoryMeta.has(key) ? memoryMeta.get(key) : undefined;
                 const tx = db.transaction(META_STORE, 'readonly');
                 return requestToPromise(tx.objectStore(META_STORE).get(key));
-            };
+            });
 
-            const writeMeta = async (key, value) => {
-                const db = await openDb();
+            const writeMeta = (key, value) => withDbRetry(async (db) => {
                 if (!db) { memoryMeta.set(key, value); return; }
                 const tx = db.transaction(META_STORE, 'readwrite');
                 tx.objectStore(META_STORE).put(value, key);
                 await txDone(tx);
-            };
+            });
 
-            const deleteMeta = async (key) => {
-                const db = await openDb();
+            const deleteMeta = (key) => withDbRetry(async (db) => {
                 if (!db) { memoryMeta.delete(key); return; }
                 const tx = db.transaction(META_STORE, 'readwrite');
                 tx.objectStore(META_STORE).delete(key);
                 await txDone(tx);
-            };
+            });
 
-            const readAllMeta = async () => {
-                const db = await openDb();
+            const readAllMeta = () => withDbRetry(async (db) => {
                 if (!db) {
                     return Array.from(memoryMeta.entries())
                         .filter(([key]) => String(key).startsWith(META_PREFIX))
@@ -152,16 +234,15 @@
                 return keys
                     .map((key, index) => (String(key).startsWith(META_PREFIX) ? values[index] : null))
                     .filter(Boolean);
-            };
+            });
 
-            const clearRecords = async () => {
-                const db = await openDb();
+            const clearRecords = () => withDbRetry(async (db) => {
                 if (!db) { memoryTracks.clear(); memoryMeta.clear(); return; }
                 const tx = db.transaction([TRACK_STORE, META_STORE], 'readwrite');
                 tx.objectStore(TRACK_STORE).clear();
                 tx.objectStore(META_STORE).clear();
                 await txDone(tx);
-            };
+            });
 
             const getKey = () => {
                 if (keyPromise) return keyPromise;
@@ -219,7 +300,7 @@
                 });
             };
 
-            const metaFromSong = (song, size, savedAt) => ({
+            const metaFromSong = (song, size, savedAt, mime = AUDIO_MIME) => ({
                 id: songId(song),
                 name: song.name || song.title || 'Unknown',
                 artist: song.artist || 'Unknown Artist',
@@ -227,14 +308,42 @@
                 duration: Number(song.duration) || 0,
                 quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
                 size: Number(size) || 0,
-                mime: AUDIO_MIME,
+                mime: mime || AUDIO_MIME,
                 savedAt,
                 source: 'offline'
             });
 
+            const getActiveTrackId = () => {
+                try {
+                    const cur = (typeof state !== 'undefined' && state && state.currentTrack)
+                        || (typeof window !== 'undefined' && window.state && window.state.currentTrack);
+                    return cur ? songId(cur) : null;
+                } catch (_) {
+                    return null;
+                }
+            };
+
+            const evictOldestBlobUrl = () => {
+                const activeId = getActiveTrackId();
+                for (const candidateId of blobUrls.keys()) {
+                    if (candidateId === activeId) continue;
+                    releaseUrl(candidateId);
+                    return true;
+                }
+                return false;
+            };
+
             const blobUrlFor = (id, bytes, mime) => {
-                if (blobUrls.has(id)) return blobUrls.get(id);
+                if (blobUrls.has(id)) {
+                    const existing = blobUrls.get(id);
+                    blobUrls.delete(id);
+                    blobUrls.set(id, existing);
+                    return existing;
+                }
                 if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+                while (blobUrls.size >= MAX_BLOB_URLS) {
+                    if (!evictOldestBlobUrl()) break;
+                }
                 const url = URL.createObjectURL(new Blob([bytes], { type: mime || AUDIO_MIME }));
                 blobUrls.set(id, url);
                 return url;
@@ -247,6 +356,45 @@
                     try { URL.revokeObjectURL(url); } catch (_) {}
                 }
                 blobUrls.delete(id);
+            };
+
+            const cacheArtworkBestEffort = (imgUrl) => {
+                try {
+                    if (!imgUrl || !/^https?:/i.test(String(imgUrl))) return;
+                    if (typeof caches === 'undefined' || !caches || typeof caches.open !== 'function') return;
+                    caches.open(IMAGE_CACHE_NAME)
+                        .then((cache) => cache.add(imgUrl).catch(() => {}))
+                        .catch(() => {});
+                } catch (_) {}
+            };
+
+            const fetchAudioWithProxyFallback = async (sourceUrl, signal) => {
+                try {
+                    const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal });
+                    if (response && response.ok) return response;
+                    const status = response && response.status ? response.status : 0;
+                    // On 403/404/CORS-like upstream errors, try stream proxy if available
+                    if (status && status < 500 && status !== 403) {
+                        return response;
+                    }
+                    if (typeof window !== 'undefined' && window.jiosaavnAPI && typeof window.jiosaavnAPI.getStreamProxyUrl === 'function' && /^https:\/\//i.test(sourceUrl)) {
+                        const proxiedUrl = window.jiosaavnAPI.getStreamProxyUrl(sourceUrl);
+                        if (proxiedUrl && proxiedUrl !== sourceUrl) {
+                            const proxiedResp = await fetch(proxiedUrl, { credentials: 'omit', signal }).catch(() => null);
+                            if (proxiedResp && proxiedResp.ok) return proxiedResp;
+                        }
+                    }
+                    return response;
+                } catch (err) {
+                    if (signal && signal.aborted) throw abortError();
+                    if (typeof window !== 'undefined' && window.jiosaavnAPI && typeof window.jiosaavnAPI.getStreamProxyUrl === 'function' && /^https:\/\//i.test(sourceUrl)) {
+                        const proxiedUrl = window.jiosaavnAPI.getStreamProxyUrl(sourceUrl);
+                        if (proxiedUrl && proxiedUrl !== sourceUrl) {
+                            return fetch(proxiedUrl, { credentials: 'omit', signal });
+                        }
+                    }
+                    throw err;
+                }
             };
 
             const readBody = async (response, id, controller) => {
@@ -311,15 +459,19 @@
                 if (inFlight.has(id)) return inFlight.get(id).promise;
 
                 const sourceUrl = song.url || song.streamUrl || (Array.isArray(song.downloadUrl) ? song.downloadUrl[song.downloadUrl.length - 1]?.url : null);
-                if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
+                const hasDirectUrl = Boolean(sourceUrl && /^https?:/i.test(String(sourceUrl)));
+                const canResolveUrl = Boolean(typeof window !== 'undefined' && window.jiosaavnAPI && typeof window.jiosaavnAPI.getSong === 'function');
+                if (!hasDirectUrl && !canResolveUrl) {
                     return Promise.reject(new Error('This track has no downloadable audio source.'));
                 }
                 if (!offlineStore.supported()) {
-                    return Promise.reject(new Error('Offline downloads are not supported in this browser.'));
+                    return Promise.reject(new Error('Offline downloads are only available on the Windows app and iOS.'));
                 }
                 if (offlineStore.usage().bytes >= MAX_TOTAL_BYTES) {
                     return Promise.reject(new Error('Offline storage is full. Remove a few downloads and try again.'));
                 }
+
+                requestPersistentStorage();
 
                 const controller = typeof AbortController === 'function'
                     ? new AbortController()
@@ -330,17 +482,32 @@
 
                 const promise = (async () => {
                     try {
-                        const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
+                        let resolvedUrl = hasDirectUrl ? sourceUrl : null;
+                        if (!resolvedUrl && canResolveUrl) {
+                            const fresh = await window.jiosaavnAPI.getSong(id).catch(() => null);
+                            if (fresh && fresh.url && /^https?:/i.test(String(fresh.url))) {
+                                resolvedUrl = fresh.url;
+                            }
+                        }
+                        if (!resolvedUrl || !/^https?:/i.test(String(resolvedUrl))) {
+                            throw new Error('This track has no downloadable audio source.');
+                        }
+                        const response = await fetchAudioWithProxyFallback(resolvedUrl, controller.signal);
                         if (!response || !response.ok) {
                             throw new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
                         }
+                        const headerContentType = response && response.headers && typeof response.headers.get === 'function'
+                            ? response.headers.get('content-type') || ''
+                            : '';
                         const plain = await readBody(response, id, controller);
                         if (controller.signal.aborted) throw abortError();
+                        const detectedMime = detectAudioMime(plain, headerContentType);
                         const sealed = await encryptBytes(plain);
                         const savedAt = new Date().toISOString();
-                        await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: AUDIO_MIME, savedAt });
-                        const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt);
+                        await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: detectedMime, savedAt });
+                        const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt, detectedMime);
                         await writeMeta(metaKey(id), meta);
+                        cacheArtworkBestEffort(meta.img);
                         downloadedIds.add(id);
                         downloadedSizes.set(id, meta.size);
                         setProgress(id, { received: meta.size, total: meta.size, status: 'done' });
@@ -386,15 +553,23 @@
                 notify();
             };
 
-            const getPlayUrl = async (id) => {
+            const getPlayUrl = async (id, options = {}) => {
                 const key = songId({ id });
                 if (!key) return null;
-                if (blobUrls.has(key)) return blobUrls.get(key);
+                if (options && options.forceRefresh) {
+                    releaseUrl(key);
+                } else if (blobUrls.has(key)) {
+                    const existing = blobUrls.get(key);
+                    blobUrls.delete(key);
+                    blobUrls.set(key, existing);
+                    return existing;
+                }
                 const record = await readTrack(key);
                 if (!record || !record.bytes || !record.iv) return null;
                 try {
                     const plain = await decryptBytes(record.iv, record.bytes);
-                    return blobUrlFor(key, plain, record.mime);
+                    const mime = record.mime || detectAudioMime(plain);
+                    return blobUrlFor(key, plain, mime);
                 } catch (_) {
                     return null;
                 }
@@ -402,6 +577,13 @@
 
             const offlineStore = {
                 init: async () => {
+                    if (!isPlatformSupported()) {
+                        downloadedIds.clear();
+                        downloadedSizes.clear();
+                        notify();
+                        return offlineStore;
+                    }
+                    requestPersistentStorage();
                     await openDb();
                     const metas = await readAllMeta().catch(() => []);
                     downloadedIds.clear();
@@ -485,11 +667,18 @@
                     listeners.add(listener);
                     return () => listeners.delete(listener);
                 },
-                supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
+                supported: () => isPlatformSupported() && Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
+                isPlatformSupported,
                 isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
                 releaseUrl,
-                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
+                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, detectAudioMime, blobUrls, dbName: DB_NAME }
             };
+
+            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                window.addEventListener('pagehide', () => {
+                    Array.from(blobUrls.keys()).forEach(releaseUrl);
+                });
+            }
 
             return offlineStore;
         })();
