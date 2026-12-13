@@ -452,7 +452,17 @@
                     try {
                         await audio.play();
                     } catch (playErr) {
-                        if (audio.crossOrigin) {
+                        const isNonCorsPlayRejection =
+                            currentRequestId !== playRequestId ||
+                            playErr?.name === 'AbortError' ||
+                            playErr?.name === 'NotAllowedError';
+                        if (isNonCorsPlayRejection) {
+                            throw playErr;
+                        }
+                        const isWebAudioBound =
+                            (typeof isAudioContextInitialized !== 'undefined' && isAudioContextInitialized) ||
+                            (typeof source !== 'undefined' && Boolean(source));
+                        if (audio.crossOrigin && !isWebAudioBound) {
                             console.warn('[DTunes] Retrying audio play without crossOrigin:', playErr);
                             audio.removeAttribute('crossorigin');
                             audio.load();
