@@ -106,7 +106,7 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     assert.ok(html.includes('aria-label="Back to Library"'), 'Playlist view must expose a mobile-visible Back button');
     assert.ok(html.includes('aria-label="Go back"'), 'Album view must expose a mobile-visible Back button');
     assert.ok(html.includes('style="--seg-count:3;"'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
-    assert.ok(sw.includes('dtunes-shell-v1.5.2-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
+    assert.ok(sw.includes('dtunes-shell-v1.5.3-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
 });
 
 test('Mobile Motion & Search Cleanup: sliding dock pill, FLIP player morph & clean search header', () => {
@@ -154,3 +154,97 @@ test('Android mobile browsers receive the liquid glass mobile redesign', () => {
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #player-card'), 'glass-ios.css must style floating mini-player card for Android mobile browsers');
     assert.ok(sw.includes("'/dist/glass-ios.min.css'") || sw.includes("'/src/css/glass-ios.css'"), 'sw.js must precache glass-ios.css');
 });
+
+test('Mobile Quick Search Dropdown: clips overflow above keyboard-docked MZB mini-player and keeps bottom dock pinned', () => {
+    const css = read('src/css/styles.css');
+    const glass = read('src/css/glass-ios.css');
+    const ui = read('src/js/ui.js');
+
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-search-open\s+#search-dropdown\s*\{[^}]*overflow:\s*hidden\s*!important/s,
+        'Mobile search dropdown wrapper must clip overflow to its rounded frame'
+    );
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-search-open\s+#search-dropdown\s+\.search-results-content\s*\{[^}]*overflow-y:\s*auto\s*!important/s,
+        'Mobile search results container must override desktop overflow: visible !important with overflow-y: auto !important'
+    );
+    assert.match(
+        css,
+        /body\.mobile-search-open\.mobile-keyboard-open\s+#search-dropdown\s+\.search-results-content\s*\{[^}]*--mobile-visual-height/s,
+        'Quick search dropdown must reserve space for the keyboard-docked mini-player so they never overlap'
+    );
+    assert.match(
+        glass,
+        /body\.mobile-keyboard-open:not\(\.mobile-player-open\)\s+#player-footer:not\(\.opacity-0\)\s*\{[^}]*transform:\s*none\s*!important/s,
+        'iOS/Android MZB mini-player above keyboard must avoid ancestor transforms so backdrop-filter stays active'
+    );
+    assert.ok(
+        !css.includes('body.mobile-search-open #mobile-nav,\nhtml[data-ui-mode="mobile"] body.mobile-keyboard-open #mobile-nav'),
+        'Bottom navigation dock must stay pinned at the bottom during search/keyboard'
+    );
+    assert.ok(
+        ui.includes("'--mobile-visual-height'"),
+        'ui.js must expose --mobile-visual-height from VisualViewport for exact keyboard-aware dropdown height'
+    );
+});
+
+test('Static HTML entry pages allow pinch-to-zoom and preserve index.html keyboard resize behavior', () => {
+    const entryPages = [
+        'index.html',
+        'auth.html',
+        'auth/index.html',
+        'wrapped/index.html',
+        'privacy_policy/index.html',
+        'downloads/index.html',
+        'feedback/index.html',
+        'about/index.html',
+        'about/options/harp/index.html',
+        'about/options/keys/index.html',
+        'about/options/beatpads/index.html',
+    ];
+
+    for (const relPath of entryPages) {
+        const html = read(relPath);
+        const viewportMatch = html.match(/<meta\b[^>]*\bname=["']viewport["'][^>]*>/i);
+        assert.ok(viewportMatch, `${relPath} must define a <meta name="viewport"> tag`);
+
+        const contentMatch = viewportMatch[0].match(/\bcontent=["']([^"']*)["']/i);
+        assert.ok(contentMatch, `${relPath} viewport meta tag must include a content attribute`);
+
+        const content = contentMatch[1];
+        const directives = content
+            .split(/[,;]/)
+            .map((part) => part.trim())
+            .filter(Boolean);
+
+        for (const directive of directives) {
+            const [rawKey, rawVal = ''] = directive.split('=');
+            const key = rawKey.trim().toLowerCase();
+            const val = rawVal.trim().toLowerCase();
+
+            if (key === 'user-scalable') {
+                assert.notEqual(val, 'no', `${relPath} must not set user-scalable=no`);
+                assert.notEqual(val, '0', `${relPath} must not set user-scalable=0`);
+                assert.notEqual(val, 'false', `${relPath} must not set user-scalable=false`);
+            }
+
+            if (key === 'maximum-scale') {
+                const maxScale = Number.parseFloat(val);
+                assert.ok(
+                    !Number.isNaN(maxScale) && maxScale >= 2,
+                    `${relPath} must not restrict maximum-scale below 2 (got "${val}")`
+                );
+            }
+        }
+
+        if (relPath === 'index.html') {
+            assert.ok(
+                directives.some((d) => d.toLowerCase() === 'interactive-widget=resizes-content'),
+                'index.html must keep interactive-widget=resizes-content for mobile virtual keyboard layout'
+            );
+        }
+    }
+});
+
