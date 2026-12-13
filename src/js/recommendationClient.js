@@ -30,6 +30,10 @@
     if (typeof window !== 'undefined' && window.cloudLibrary?.session?.user?.id) {
       return window.cloudLibrary.session.user.id;
     }
+    if (typeof window !== 'undefined' && typeof window.cloudLibrary?.getActiveUserId === 'function') {
+      const cachedUid = window.cloudLibrary.getActiveUserId();
+      if (cachedUid) return cachedUid;
+    }
     let userId = localStorage.getItem(ANON_USER_KEY);
     if (!userId) {
       userId = `anon_${crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random().toString(16).slice(2)}`}`;
@@ -140,6 +144,31 @@
     });
   }
 
+  async function sendEvent(payload) {
+    const response = await fetch('/api/music/event', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return response;
+  }
+
+  async function enqueueOfflineEvent(payload) {
+    if (typeof window !== 'undefined' && window.offlineOutbox && typeof window.offlineOutbox.enqueue === 'function') {
+      try {
+        await window.offlineOutbox.enqueue({
+          type: 'recommendationEvent',
+          userId: payload.userId || null,
+          payload,
+        });
+      } catch (_) {}
+    }
+  }
+
   async function recordEvent(eventType, song, details = {}) {
     if (!song || !(song.id || song.saavn_id)) return;
     const now = Date.now();
@@ -158,19 +187,15 @@
     };
     rememberLocal(payload);
 
-    if (isOffline()) return;
+    if (isOffline()) {
+      await enqueueOfflineEvent(payload);
+      return;
+    }
     try {
-      const response = await fetch('/api/music/event', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
+      await sendEvent(payload);
     } catch (_) {
-      // Offline/static hosting fallback: keep anonymous history in localStorage and sync later.
+      // Offline/static hosting fallback: persist in durable outbox so it replays on reconnect.
+      await enqueueOfflineEvent(payload);
     }
   }
 
@@ -297,6 +322,8 @@
   window.recommendationClient = {
     getUserId,
     recordEvent,
+    sendEvent,
+    clearCache: () => { playlistCache.clear(); },
     fetchPlaylist,
     toAppSong,
     toApiSong,

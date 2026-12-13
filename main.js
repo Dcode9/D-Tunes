@@ -691,11 +691,19 @@ async function handleDownloadTrack(data = {}) {
     }
 
     const index = readOfflineIndex();
+    const artistName = data.artist || data.primary_artists || data.primaryArtists || '';
+    const albumName = typeof data.album === 'object' && data.album
+      ? (data.album.name || data.album.title || '')
+      : (data.album || data.album_name || '');
     index[trackId] = {
       id: trackId,
       name: data.name || data.title || 'Unknown Track',
-      artist: data.artist || '',
-      album: data.album || '',
+      artist: artistName,
+      album: albumName,
+      language: data.language || '',
+      year: data.year ?? data.releaseYear ?? null,
+      primary_artists: data.primary_artists || data.primaryArtists || artistName,
+      featured_artists: data.featured_artists || data.featuredArtists || '',
       img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
       artFile: artFile || undefined,
       duration: Number(data.duration) || 0,
