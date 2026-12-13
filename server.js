@@ -6,7 +6,7 @@ const { promisify } = require('node:util');
 const { getRecommendations, PLAYLIST_TYPES } = require('./lib/recommendationEngine');
 const { deduplicateSongs } = require('./lib/deduplication');
 const store = require('./lib/jsonStore');
-const { verifySupabaseJwt, isAuthRequired, normalizeUserId } = require('./lib/apiSecurity');
+const { verifySupabaseJwt, isAuthRequired, normalizeUserId, validateEventBody } = require('./lib/apiSecurity');
 const lyricsService = require('./lib/lyricsService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
@@ -25,11 +25,6 @@ const PUBLIC_ROOT = __dirname;
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const MAX_STATIC_CACHE_ENTRIES = 100;
 const MIN_COMPRESS_BYTES = 1024;
-
-const ALLOWED_EVENT_TYPES = new Set([
-  'play_start', 'play_complete', 'skip', 'like', 'unlike',
-  'search_play', 'playlist_add', 'repeat', 'queue_add',
-]);
 
 const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/music/lyrics',
@@ -240,19 +235,13 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'POST' && url.pathname === '/api/music/event') {
     const body = await parseBody(req);
-    const songId = body.songSaavnId !== undefined
-      ? body.songSaavnId
-      : (body.song && (body.song.saavn_id !== undefined ? body.song.saavn_id : body.song.id));
-    const validUserId = typeof body.userId === 'string' && body.userId.trim().length > 0;
-    const validEventType = typeof body.eventType === 'string' && ALLOWED_EVENT_TYPES.has(body.eventType);
-    const validSongId = typeof songId === 'string' && songId.trim().length > 0;
-    if (!validUserId || !validEventType || !validSongId) {
-      return sendJson(res, 400, { error: 'userId, eventType, and songSaavnId/song are required' });
+    const validation = validateEventBody(body);
+    if (!validation.ok) {
+      return sendJson(res, validation.status || 400, { error: validation.error });
     }
-    const resolvedUserId = await resolveUserId(req, body.userId);
+    const resolvedUserId = await resolveUserId(req, validation.value.userId);
     if (!resolvedUserId) return sendJson(res, 401, { error: 'Unauthorized' });
-    body.userId = resolvedUserId;
-    const event = store.recordEvent(body);
+    const event = store.recordEvent({ ...validation.value, userId: resolvedUserId });
     return sendJson(res, 201, { event });
   }
 

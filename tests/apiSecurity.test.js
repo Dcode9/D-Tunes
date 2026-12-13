@@ -11,6 +11,7 @@ const {
   validateRecommendationsBody,
   validateMixesBody,
   validateFeedbackBody,
+  validateEventBody,
   isAuthRequired,
   verifySupabaseJwt,
 } = require('../lib/apiSecurity');
@@ -170,6 +171,79 @@ test('validateFeedbackBody derives a safe event type and rejects malformed ids',
   assert.equal(reason.value.reason.length, 256);
 
   assert.equal(validateFeedbackBody('nope').ok, false);
+});
+
+test('validateEventBody accepts valid listening events and caps song/context fields', () => {
+  const valid = validateEventBody({
+    userId: 'user-1',
+    eventType: 'play_complete',
+    songSaavnId: 'song-42',
+    playDurationSeconds: 180,
+    songDurationSeconds: 200,
+    song: {
+      saavn_id: 'song-42',
+      title: 'T'.repeat(500),
+      primary_artists: 'A'.repeat(400),
+      album: 'Album X',
+      language: 'Hindi',
+      year: 2022,
+      duration_seconds: 200,
+      image_url: 'https://cdn.example.com/art.jpg',
+      play_url: 'https://cdn.example.com/audio.mp3',
+      raw_metadata_json: { huge: 'should-be-stripped' },
+      extraField: 'ignored',
+    },
+    context: {
+      source: 'player',
+      mood: 'chill',
+      position: 3,
+      nested: { shouldBeDropped: true },
+      longVal: 'v'.repeat(400),
+    },
+  });
+
+  assert.equal(valid.ok, true);
+  assert.equal(valid.value.userId, 'user-1');
+  assert.equal(valid.value.songSaavnId, 'song-42');
+  assert.equal(valid.value.eventType, 'play_complete');
+  assert.equal(valid.value.song.title.length, 256);
+  assert.equal(valid.value.song.primary_artists.length, 256);
+  assert.equal(valid.value.song.raw_metadata_json, undefined);
+  assert.equal(valid.value.song.extraField, undefined);
+  assert.equal(valid.value.context.source, 'player');
+  assert.equal(valid.value.context.mood, 'chill');
+  assert.equal(valid.value.context.position, 3);
+  assert.equal(valid.value.context.nested, undefined);
+  assert.equal(valid.value.context.longVal.length, 256);
+});
+
+test('validateEventBody rejects invalid, prototype-polluting, and oversized event payloads', () => {
+  assert.equal(validateEventBody(null).status, 400);
+  assert.equal(validateEventBody([]).status, 400);
+  assert.equal(validateEventBody(JSON.parse('{"__proto__":{"polluted":true},"userId":"u1","eventType":"play_start","songSaavnId":"s1"}')).status, 400);
+  assert.equal(validateEventBody({ userId: '', eventType: 'play_start', songSaavnId: 's1' }).status, 400);
+  assert.equal(validateEventBody({ userId: 'u1', eventType: 'invalid_type', songSaavnId: 's1' }).status, 400);
+  assert.equal(validateEventBody({ userId: 'u1', eventType: 'play_start' }).status, 400);
+  assert.equal(validateEventBody({ userId: 'u1', eventType: 'play_start', songSaavnId: 's1', context: 'not-an-object' }).status, 400);
+  assert.equal(validateEventBody({ userId: 'u1', eventType: 'play_start', songSaavnId: 's1', song: 'not-an-object' }).status, 400);
+
+  const oversizedContext = validateEventBody({
+    userId: 'u1',
+    eventType: 'play_start',
+    songSaavnId: 's1',
+    context: { pad: 'A'.repeat(10 * 1024) },
+  });
+  assert.equal(oversizedContext.ok, false);
+  assert.equal(oversizedContext.status, 413);
+
+  const oversizedSong = validateEventBody({
+    userId: 'u1',
+    eventType: 'play_start',
+    songSaavnId: 's1',
+    song: { saavn_id: 's1', title: 'B'.repeat(20 * 1024) },
+  });
+  assert.equal(oversizedSong.ok, false);
+  assert.equal(oversizedSong.status, 413);
 });
 
 test('builders return degraded shapes instead of throwing on malformed bodies', async () => {
