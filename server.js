@@ -21,10 +21,38 @@ const brotliCompress = promisify(zlib.brotliCompress);
 const gzipCompress = promisify(zlib.gzip);
 
 const PORT = Number(process.env.PORT || 3000);
-const PUBLIC_ROOT = __dirname;
+const PUBLIC_ROOT = path.resolve(__dirname);
+const PUBLIC_ROOT_REAL = fs.realpathSync(PUBLIC_ROOT);
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const MAX_STATIC_CACHE_ENTRIES = 100;
 const MIN_COMPRESS_BYTES = 1024;
+
+const PUBLIC_STATIC_FILES = new Set([
+  'index.html',
+  'auth.html',
+  'manifest.json',
+  'robots.txt',
+  'sitemap.xml',
+  'favicon.ico',
+  'apple-touch-icon.png',
+  'DTunes.svg',
+  'sw.js',
+  'haptics.js',
+  'googleb062d678bade36cb.html',
+]);
+
+const PUBLIC_STATIC_DIRS = new Set([
+  'dist',
+  'assets',
+  'src',
+  'about',
+  'auth',
+  'downloads',
+  'feedback',
+  'privacy_policy',
+  'wrapped',
+  '.well-known',
+]);
 
 const ALLOWED_EVENT_TYPES = new Set([
   'play_start', 'play_complete', 'skip', 'like', 'unlike',
@@ -460,6 +488,30 @@ function etagMatches(ifNoneMatch, etag) {
   return ifNoneMatch.split(',').some((tag) => tag.trim() === etag);
 }
 
+function isWithinRoot(rootDir, targetPath) {
+  const rel = path.relative(rootDir, targetPath);
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    return false;
+  }
+  return true;
+}
+
+function isAllowedStaticRelPath(relPath) {
+  if (!relPath || relPath === '.') return false;
+  const segments = relPath.split('/');
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i];
+    if (!seg || seg === '.' || seg === '..') return false;
+    if (seg.startsWith('.') && !(i === 0 && seg === '.well-known')) {
+      return false;
+    }
+  }
+  if (segments.length === 1) {
+    return PUBLIC_STATIC_FILES.has(segments[0]) || PUBLIC_STATIC_DIRS.has(segments[0]);
+  }
+  return PUBLIC_STATIC_DIRS.has(segments[0]);
+}
+
 async function serveStatic(req, res, url) {
   const ALIASES = {
     '/download': '/downloads/index.html',
@@ -467,6 +519,12 @@ async function serveStatic(req, res, url) {
     '/wrapped': '/wrapped/index.html',
     '/wrapped/': '/wrapped/index.html',
   };
+
+  if (typeof url.pathname !== 'string' || url.pathname.includes('\0')) {
+    res.writeHead(400);
+    return res.end('Bad Request');
+  }
+
   let requested;
   try {
     requested = url.pathname === '/'
@@ -477,8 +535,20 @@ async function serveStatic(req, res, url) {
     return res.end('Bad Request');
   }
 
-  let filePath = path.normalize(path.join(PUBLIC_ROOT, requested));
-  if (!filePath.startsWith(PUBLIC_ROOT)) {
+  if (requested.includes('\0') || /%[0-9a-fA-F]{2}/.test(requested)) {
+    res.writeHead(400);
+    return res.end('Bad Request');
+  }
+
+  const normalizedRelInput = requested.replace(/\\/g, '/').replace(/^\/+/, '');
+  let filePath = path.resolve(PUBLIC_ROOT, normalizedRelInput);
+  if (!isWithinRoot(PUBLIC_ROOT, filePath)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+
+  const lexicalRelPath = path.relative(PUBLIC_ROOT, filePath).split(path.sep).join('/');
+  if (!isAllowedStaticRelPath(lexicalRelPath)) {
     res.writeHead(403);
     return res.end('Forbidden');
   }
@@ -490,12 +560,35 @@ async function serveStatic(req, res, url) {
       filePath = path.join(filePath, 'index.html');
       stat = await fs.promises.stat(filePath);
     }
+    if (!stat.isFile()) {
+      res.writeHead(404);
+      return res.end('Not found');
+    }
   } catch {
     res.writeHead(404);
     return res.end('Not found');
   }
 
-  const ext = path.extname(filePath).toLowerCase();
+  let realPath;
+  try {
+    realPath = await fs.promises.realpath(filePath);
+  } catch {
+    res.writeHead(404);
+    return res.end('Not found');
+  }
+
+  if (!isWithinRoot(PUBLIC_ROOT_REAL, realPath)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+
+  const realRelPath = path.relative(PUBLIC_ROOT_REAL, realPath).split(path.sep).join('/');
+  if (!isAllowedStaticRelPath(realRelPath)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+
+  const ext = path.extname(realPath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
   const cacheControl = staticCacheControl(url.pathname, ext);
   const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
@@ -512,13 +605,13 @@ async function serveStatic(req, res, url) {
   }
 
   const encoding = isCompressible && stat.size > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
-  const cacheKey = `${filePath}|${stat.mtimeMs}|${encoding || 'identity'}`;
+  const cacheKey = `${realPath}|${stat.mtimeMs}|${encoding || 'identity'}`;
   let payload = getStaticCache(cacheKey);
 
   if (!payload) {
     let raw;
     try {
-      raw = await fs.promises.readFile(filePath);
+      raw = await fs.promises.readFile(realPath);
     } catch {
       res.writeHead(404);
       return res.end('Not found');
