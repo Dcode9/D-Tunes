@@ -1,7 +1,7 @@
 /*
  * D'Tunes desktop integration (Windows).
  * Loaded as a classic script after main.js so window.player / state / ui exist.
- * Handles: service-worker app shell, offline (encrypted) downloads, offline
+ * Handles: offline (encrypted) downloads, offline
  * playback routing, taskbar media state, and system-level volume sync.
  */
 (function () {
@@ -18,15 +18,6 @@
   let systemVolumeEnabled = false;
 
   function audioEl() { return document.getElementById('audio-el'); }
-
-  // ----- Service worker: offline app shell (web + desktop) -----
-  function registerServiceWorker() {
-    if (!('serviceWorker' in navigator)) return;
-    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
-    });
-  }
 
   // ----- Offline library -----
   function offlineUrl(id) {
@@ -644,7 +635,6 @@
   }
 
   function boot() {
-    registerServiceWorker();
     patchPlayback();
     patchVolume();
     initConnectivity();
