@@ -17,6 +17,72 @@
         let isPlaybackPending = false;
         let isAudioRecoveryPending = false;
         let playRequestId = 0;
+        let playRequestStartedAt = null;
+        let playRequestTrackId = null;
+        let stallStartedAt = null;
+        let stallTrackId = null;
+
+        const isTelemetryOffline = () => {
+            try {
+                if (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function') {
+                    return Boolean(window.__dtunesIsOffline());
+                }
+                return typeof navigator !== 'undefined' && navigator.onLine === false;
+            } catch (_) {
+                return false;
+            }
+        };
+
+        const recordStreamHealth = (eventType, extra = {}, track = state.currentTrack) => {
+            try {
+                const telemetry = typeof streamHealthTelemetry !== 'undefined'
+                    ? streamHealthTelemetry
+                    : (typeof window !== 'undefined' ? window.streamHealthTelemetry : null);
+                if (!telemetry || typeof telemetry.record !== 'function') return;
+                const trackId = track && (track.saavn_id || track.id) ? String(track.saavn_id || track.id) : null;
+                const isOfflineTrack = Boolean(
+                    trackId &&
+                    typeof offlineStore !== 'undefined' &&
+                    offlineStore &&
+                    typeof offlineStore.isDownloaded === 'function' &&
+                    offlineStore.isDownloaded(trackId)
+                );
+                const streamUrl = (track && track.url) || (audio && audio.src) || null;
+                telemetry.record(eventType, {
+                    trackId,
+                    upstreamHost: typeof JIOSAAVN_API === 'string' && JIOSAAVN_API ? JIOSAAVN_API : streamUrl,
+                    streamUrl,
+                    isOnline: !isTelemetryOffline(),
+                    isOfflineTrack,
+                    ...extra,
+                });
+            } catch (_) {}
+        };
+
+        const finalizeActiveStall = (reason = null) => {
+            if (stallStartedAt === null) return;
+            const startedAt = stallStartedAt;
+            const stalledId = stallTrackId;
+            stallStartedAt = null;
+            stallTrackId = null;
+            const stallDurationMs = Math.max(0, Date.now() - startedAt);
+            const track = state.currentTrack && (!stalledId || String(state.currentTrack.saavn_id || state.currentTrack.id) === String(stalledId))
+                ? state.currentTrack
+                : (stalledId ? { id: stalledId } : state.currentTrack);
+            recordStreamHealth('buffer_stall', {
+                stallDurationMs,
+                errorReason: reason || undefined,
+            }, track);
+        };
+
+        try {
+            const telemetry = typeof streamHealthTelemetry !== 'undefined'
+                ? streamHealthTelemetry
+                : (typeof window !== 'undefined' ? window.streamHealthTelemetry : null);
+            if (telemetry && typeof telemetry.registerBeforeFlush === 'function') {
+                telemetry.registerBeforeFlush(() => finalizeActiveStall('page_unload'));
+            }
+        } catch (_) {}
 
 
         const generateShuffledQueue = () => {
@@ -153,6 +219,9 @@
                 ui.updatePlayBtn();
             } catch (e) {
                 console.warn('[DTunes] Playback failed, resetting state:', e);
+                recordStreamHealth('play_failure', {
+                    errorReason: e && (e.name || e.message) ? String(e.name || e.message) : 'request_play_failed',
+                });
                 state.playing = false;
                 state.loading = false;
                 ui.setPlayerLoading(false);
@@ -173,6 +242,9 @@
             if (audio.error && (audio.error.code === 1 || audio.error.code === 0)) {
                 return;
             }
+            const mediaErrorCode = audio.error && Number.isFinite(Number(audio.error.code))
+                ? Number(audio.error.code)
+                : null;
             const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                 ? window.__dtunesIsOffline()
                 : (typeof navigator !== 'undefined' && !navigator.onLine);
@@ -180,6 +252,14 @@
 
             if (isOfflineNow && !isDownloadedNow) {
                 // If offline and current track is an online stream, stop retries and pause gracefully
+                finalizeActiveStall('offline_pause');
+                recordStreamHealth('media_error', {
+                    errorCode: mediaErrorCode,
+                    retryCount: state._audioRetryCount || 0,
+                    errorReason: 'offline_pause',
+                    isOnline: false,
+                    isOfflineTrack: false,
+                });
                 const pausedTime = Math.max(0, audio.currentTime || 0);
                 audio.pause();
                 state.playing = false;
@@ -204,12 +284,26 @@
 
             const resumeTime = Math.max(0, audio.currentTime || 0);
             state._audioRetryCount = (state._audioRetryCount || 0) + 1;
+            recordStreamHealth('media_error', {
+                errorCode: mediaErrorCode,
+                retryCount: state._audioRetryCount,
+                errorReason: 'audio_element_error',
+                isOnline: !isOfflineNow,
+                isOfflineTrack: Boolean(isDownloadedNow),
+            });
 
             try {
                 // Attempt 0: an offline copy is always preferred over the network
                 if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(state.currentTrack.id)) {
                     const offlineUrl = await offlineStore.getPlayUrl(state.currentTrack.id).catch(() => null);
                     if (offlineUrl) {
+                        recordStreamHealth('retry_attempt', {
+                            errorCode: mediaErrorCode,
+                            retryCount: state._audioRetryCount,
+                            errorReason: 'offline_fallback',
+                            isOnline: !isOfflineNow,
+                            isOfflineTrack: true,
+                        });
                         audio.crossOrigin = 'anonymous';
                         audio.src = offlineUrl;
                         audio.load();
@@ -223,6 +317,13 @@
 
                 // Attempts 1 & 2: Smooth retry at current timestamp before skipping track
                 if (state._audioRetryCount <= 2 && state.currentTrack.url) {
+                    recordStreamHealth('retry_attempt', {
+                        errorCode: mediaErrorCode,
+                        retryCount: state._audioRetryCount,
+                        errorReason: 'smooth_retry',
+                        isOnline: !isOfflineNow,
+                        isOfflineTrack: Boolean(isDownloadedNow),
+                    });
                     await new Promise(r => setTimeout(r, 400));
                     audio.crossOrigin = 'anonymous';
                     audio.src = state.currentTrack.url;
@@ -235,6 +336,13 @@
                 }
 
                 // Attempt 3: Refresh song details from API
+                recordStreamHealth('retry_attempt', {
+                    errorCode: mediaErrorCode,
+                    retryCount: state._audioRetryCount,
+                    errorReason: 'api_refresh',
+                    isOnline: !isOfflineNow,
+                    isOfflineTrack: Boolean(isDownloadedNow),
+                });
                 const refreshed = await jiosaavnAPI.getSong(state.currentTrack.id);
                 if (refreshed?.url) {
                     state.currentTrack.url = refreshed.url;
@@ -249,6 +357,13 @@
                 }
 
                 if (switchToNextApi()) {
+                    recordStreamHealth('retry_attempt', {
+                        errorCode: mediaErrorCode,
+                        retryCount: state._audioRetryCount,
+                        errorReason: 'api_switch',
+                        isOnline: !isOfflineNow,
+                        isOfflineTrack: Boolean(isDownloadedNow),
+                    });
                     const retried = await jiosaavnAPI.getSong(state.currentTrack.id);
                     if (retried?.url) {
                         state.currentTrack.url = retried.url;
@@ -263,9 +378,23 @@
                     }
                 }
 
+                recordStreamHealth('forced_skip', {
+                    errorCode: mediaErrorCode,
+                    retryCount: state._audioRetryCount,
+                    errorReason: 'retry_exhausted',
+                    isOnline: !isOfflineNow,
+                    isOfflineTrack: Boolean(isDownloadedNow),
+                });
                 player.next();
             } catch (e) {
                 if (state._audioRetryCount > 2) {
+                    recordStreamHealth('forced_skip', {
+                        errorCode: mediaErrorCode,
+                        retryCount: state._audioRetryCount,
+                        errorReason: e && (e.name || e.message) ? String(e.name || e.message) : 'recovery_failed',
+                        isOnline: !isOfflineNow,
+                        isOfflineTrack: Boolean(isDownloadedNow),
+                    });
                     player.next();
                 }
             } finally {
@@ -403,6 +532,9 @@
                     return;
                 }
                 const currentRequestId = ++playRequestId;
+                finalizeActiveStall('track_change');
+                playRequestStartedAt = Date.now();
+                playRequestTrackId = track.saavn_id || track.id || null;
                 recommendationEvents.maybeRecordSkip();
                 isPlaybackPending = true;
                 
@@ -578,6 +710,11 @@
                 } catch (error) {
                     if (currentRequestId === playRequestId) {
                         console.error('[DTunes] Error playing track:', error);
+                        playRequestStartedAt = null;
+                        playRequestTrackId = null;
+                        recordStreamHealth('play_failure', {
+                            errorReason: error && (error.name || error.message) ? String(error.name || error.message) : 'play_direct_failed',
+                        }, track);
                         state.playing = false;
                         state.loading = false;
                         ui.setPlayerLoading(false);
@@ -1088,6 +1225,7 @@
             if (typeof viz !== 'undefined' && viz.start) viz.start();
         });
         audio.addEventListener('pause', () => { 
+            finalizeActiveStall('paused');
             // Only update play state if the user explicitly requested a pause,
             // or if the playback naturally ended, or if the page is visible.
             if (state.userPaused || audio.ended || document.visibilityState !== 'hidden') {
@@ -1106,6 +1244,16 @@
         });
 
         audio.addEventListener('playing', () => {
+            finalizeActiveStall();
+            if (playRequestStartedAt !== null) {
+                const currentTrackId = state.currentTrack ? (state.currentTrack.saavn_id || state.currentTrack.id || null) : null;
+                if (!playRequestTrackId || !currentTrackId || String(playRequestTrackId) === String(currentTrackId)) {
+                    const timeToFirstAudioMs = Math.max(0, Date.now() - playRequestStartedAt);
+                    playRequestStartedAt = null;
+                    playRequestTrackId = null;
+                    recordStreamHealth('time_to_first_audio', { timeToFirstAudioMs });
+                }
+            }
             state._audioRetryCount = 0;
             state.loading = false;
             ui.setPlayerLoading(false);
@@ -1120,6 +1268,10 @@
                 ui.setPlayerLoading(true);
 
                 if (eventName === 'waiting' || eventName === 'stalled') {
+                    if (stallStartedAt === null) {
+                        stallStartedAt = Date.now();
+                        stallTrackId = state.currentTrack.saavn_id || state.currentTrack.id || null;
+                    }
                     if (stallCheckTimer) clearTimeout(stallCheckTimer);
                     stallCheckTimer = setTimeout(() => {
                         stallCheckTimer = null;
@@ -1129,6 +1281,7 @@
                             : (typeof navigator !== 'undefined' && !navigator.onLine);
                         const isDownloaded = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
                         if (isOffline && !isDownloaded) {
+                            finalizeActiveStall('offline_stall');
                             const pausedTime = Math.max(0, audio.currentTime || 0);
                             audio.pause();
                             state.playing = false;
@@ -1183,6 +1336,9 @@
         });
         ['canplay', 'canplaythrough', 'loadeddata', 'loadedmetadata'].forEach((eventName) => {
             audio.addEventListener(eventName, () => {
+                if (eventName === 'canplay' || eventName === 'canplaythrough') {
+                    finalizeActiveStall();
+                }
                 state.loading = false;
                 ui.setPlayerLoading(false);
             });
