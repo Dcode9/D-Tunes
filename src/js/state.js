@@ -135,6 +135,25 @@
             }
         };
 
+        const getNetworkDefaultQuality = (conn = (typeof navigator !== 'undefined' && (navigator.connection || navigator.mozConnection || navigator.webkitConnection)) || null) => {
+            if (!conn || typeof conn !== 'object') return 'high';
+            if (conn.saveData === true) return 'low';
+            const effectiveType = String(conn.effectiveType || '').toLowerCase();
+            if (effectiveType === 'slow-2g' || effectiveType === '2g') return 'low';
+            if (effectiveType === '3g') return 'medium';
+            return 'high';
+        };
+
+        const resolveInitialAudioQuality = () => {
+            const saved = safeStorage.get('audioQuality', null);
+            if (saved === 'low' || saved === 'medium' || saved === 'high') {
+                return saved;
+            }
+            return getNetworkDefaultQuality();
+        };
+
+        const initialQuality = resolveInitialAudioQuality();
+
         const state = { 
             queue: safeStorage.getJSON('savedQueue', safeStorage.getJSON('playbackState', {}).q || []),
             userQueue: safeStorage.getJSON('savedUserQueue', safeStorage.getJSON('playbackState', {}).uq || []),
@@ -142,6 +161,7 @@
             shuffle: safeStorage.get('playShuffle') === 'true',
             repeat: parseInt(safeStorage.get('playRepeat', '0'), 10) || 0,
             shuffledOrder: [], shufflePointer: 0, _audioRetryCount: 0,
+            _activeStreamTier: initialQuality, _stepDownCount: 0, _legacyRefreshedForTrackId: null,
             currentTrack: null,
             likedIds: safeStorage.getJSON('likedIds', []),
             dislikedSongs: safeStorage.getJSON('dislikedSongs', []),
@@ -154,7 +174,7 @@
             playlistStyles: safeStorage.getJSON('playlistStyles', {}),
             username: safeStorage.get('username', 'Guest User'),
             avatarUrl: safeStorage.get('avatarUrl', ''),
-            quality: safeStorage.get('audioQuality', 'high'),
+            quality: initialQuality,
             equalizer: normalizeEqualizerSettings(safeStorage.getJSON('equalizerSettings', {})),
             forYouSongs: [],
             quickPicks: [],
@@ -164,6 +184,8 @@
             wasPlayingBeforeHidden: false, userPaused: false, historyDirty: false
         };
         window.state = state;
+        window.getNetworkDefaultQuality = getNetworkDefaultQuality;
+        window.resolveInitialAudioQuality = resolveInitialAudioQuality;
 
         const deviceMode = {
             detectMobileBrowser: () => {
