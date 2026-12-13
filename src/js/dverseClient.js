@@ -334,6 +334,7 @@
     const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
 
     const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+    const desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
 
     const dverseSession = searchParams.get('dverse_session') || hashParams.get('dverse_session');
@@ -382,16 +383,17 @@
       try { window.location.href = deepLinkUrl; } catch (__) {}
     }
 
-    // 2. Post to loopback server on port 49200 (for desktop Electron app)
-    if (code || (accessToken && refreshToken)) {
+    // 2. Post to loopback server on port 49200 (only when an active desktop login nonce is present)
+    if (desktopNonce && (code || (accessToken && refreshToken))) {
       try {
         const payload = code
-          ? { code }
+          ? { code, nonce: desktopNonce }
           : {
               access_token: accessToken,
               refresh_token: refreshToken,
               expires_in: expiresIn,
-              token_type: tokenType
+              token_type: tokenType,
+              nonce: desktopNonce
             };
         fetch('http://127.0.0.1:49200/token', {
           method: 'POST',
@@ -722,14 +724,15 @@
   }
 
   
-  function notifyDesktopAppIfRunning(session) {
-    if (!session || typeof window === 'undefined' || window.electronAPI) return;
+  function notifyDesktopAppIfRunning(session, nonce) {
+    if (!session || !nonce || typeof window === 'undefined' || window.electronAPI) return;
     try {
       const payload = {
         access_token: session.access_token,
         refresh_token: session.refresh_token,
         expires_in: session.expires_in,
-        token_type: session.token_type
+        token_type: session.token_type,
+        nonce
       };
       fetch('http://127.0.0.1:49200/token', {
         method: 'POST',
@@ -746,6 +749,7 @@
     const hashText = window.location.hash ? window.location.hash.slice(1) : '';
     const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
     const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+    const desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
     if (!isDesktopAuth) return;
 
@@ -753,13 +757,14 @@
 
     try {
       searchParams.delete('desktop_auth');
+      searchParams.delete('nonce');
       const cleanSearch = searchParams.toString();
       const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
       window.history.replaceState({}, document.title, cleanUrl);
     } catch (_) {}
 
-    // 1. Notify desktop app via loopback server on port 49200
-    notifyDesktopAppIfRunning(session);
+    // 1. Notify desktop app via loopback server on port 49200 (when nonce is present)
+    notifyDesktopAppIfRunning(session, desktopNonce);
 
     // 2. Build deep link URLs
     const deepLinkUrl = `dtunes://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}`;
@@ -954,11 +959,11 @@
         if (error) throw error;
         if (data?.url) {
           console.log('[DVerse] Opening OAuth URL in system browser:', data.url);
-          if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
-            await window.electronAPI.openExternalUrl(data.url);
-            return;
-          } else if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
+          if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
             await window.electronAPI.startGoogleLogin(data.url);
+            return;
+          } else if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
+            await window.electronAPI.openExternalUrl(data.url);
             return;
           }
         }
