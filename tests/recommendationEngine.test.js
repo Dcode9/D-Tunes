@@ -57,3 +57,33 @@ test('rebuildTasteProfile aggregates taste dimensions from events', () => {
   assert.ok(profile.artist_scores_json['Artist One'] > 0);
   assert.ok(profile.decade_scores_json['2010s'] > 0);
 });
+
+test('scoreCandidate matches ctx.language and profile language scores case-insensitively', () => {
+  const emptyProfile = { artist_scores_json: {}, language_scores_json: {}, album_scores_json: {} };
+  const matching = scoreCandidate(
+    { id: 'lang-1', primary_artists: 'Artist A', language: 'Hindi', album: 'Album A', year: 2024 },
+    { profile: emptyProfile, language: 'hindi', userSongScores: new Map(), recentSongIds: new Set() }
+  );
+  const nonMatching = scoreCandidate(
+    { id: 'lang-1', primary_artists: 'Artist A', language: 'English', album: 'Album A', year: 2024 },
+    { profile: emptyProfile, language: 'hindi', userSongScores: new Map(), recentSongIds: new Set() }
+  );
+  assert.ok(
+    matching.recommendationScore > nonMatching.recommendationScore,
+    'Case-insensitive ctx.language match (Hindi vs hindi) must boost recommendationScore'
+  );
+
+  const profileWithUpper = { artist_scores_json: {}, language_scores_json: { Tamil: 10 }, album_scores_json: {} };
+  const lowerSong = scoreCandidate(
+    { id: 'lang-2', primary_artists: 'Artist B', language: 'tamil', album: 'Album B', year: 2024 },
+    { profile: profileWithUpper, userSongScores: new Map(), recentSongIds: new Set() }
+  );
+  const otherSong = scoreCandidate(
+    { id: 'lang-2', primary_artists: 'Artist B', language: 'english', album: 'Album B', year: 2024 },
+    { profile: profileWithUpper, userSongScores: new Map(), recentSongIds: new Set() }
+  );
+  assert.ok(
+    lowerSong.recommendationScore > otherSong.recommendationScore,
+    'Profile language_scores_json must match song.language case-insensitively'
+  );
+});
