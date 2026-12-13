@@ -64,6 +64,7 @@ for (const [srcRel, dstName] of [
 const jsOrder = [
   'src/js/preload.js',
   'src/js/dverseClient.js',
+  'src/js/musicAuth.js',
   'src/js/ai.js',
   'src/js/recommendationClient.js',
   'src/js/utils.js',
