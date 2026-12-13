@@ -186,6 +186,7 @@ function createRuntime() {
         Math,
         RegExp,
         Error,
+        URL,
         HTMLImageElement: function HTMLImageElement() {},
         FALLBACK_ART: 'DTunes.svg',
         state,
