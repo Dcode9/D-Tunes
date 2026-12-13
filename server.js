@@ -6,15 +6,18 @@ const { promisify } = require('node:util');
 const { getRecommendations, PLAYLIST_TYPES } = require('./lib/recommendationEngine');
 const { deduplicateSongs } = require('./lib/deduplication');
 const store = require('./lib/jsonStore');
-const { verifySupabaseJwt, isAuthRequired, normalizeUserId } = require('./lib/apiSecurity');
+const { verifySupabaseJwt, isAuthRequired, normalizeUserId, validateSafetyReportBody } = require('./lib/apiSecurity');
+const { applyExclusions } = require('./lib/recommendationHelpers');
 const lyricsService = require('./lib/lyricsService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   recommendationDeps,
+  getSafetyBlocklistExclusions,
   buildAutoplay,
   buildRecommendations,
   buildMixes,
   recordFeedback,
+  submitSafetyReport,
 } = require('./lib/recommendationRoutes');
 
 const brotliCompress = promisify(zlib.brotliCompress);
@@ -293,17 +296,56 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, await recordFeedback(body));
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/music/safety-report') {
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (error) {
+      if (error && error.status === 413) return sendJson(res, 413, { error: 'Request body too large' });
+      return sendJson(res, 400, { error: 'Invalid JSON body' });
+    }
+    const validated = validateSafetyReportBody(body);
+    if (!validated.ok) {
+      return sendJson(res, 400, { error: validated.error || 'Invalid safety report payload' });
+    }
+    const userId = await resolveUserId(req, validated.value.userId);
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+    const result = await submitSafetyReport(
+      { ...body, userId },
+      { accessToken: bearerToken(req) }
+    );
+    if (!result.ok) {
+      return sendJson(res, result.status || 400, { error: result.error || 'Invalid safety report payload' });
+    }
+    return sendJson(res, 201, {
+      ok: true,
+      reportId: result.reportId,
+      hidden: result.hidden,
+      storage: result.storage,
+      blockedTrack: result.blockedTrack,
+    });
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/music/recommendations') {
     const userId = await resolveUserId(req, url.searchParams.get('userId'));
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     const type = url.searchParams.get('type') || PLAYLIST_TYPES.FOR_YOU;
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps(
-      { language: url.searchParams.get('language') },
-      { userId, accessToken: bearerToken(req) }
-    );
+    const accessToken = bearerToken(req);
+    const [deps, safetyBlocklist] = await Promise.all([
+      recommendationDeps(
+        { language: url.searchParams.get('language') },
+        { userId, accessToken }
+      ),
+      getSafetyBlocklistExclusions(userId, { accessToken }),
+    ]);
     const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    const filtered = applyExclusions(songs, {
+      ids: safetyBlocklist.ids,
+      keys: safetyBlocklist.keys,
+      negativeTitles: safetyBlocklist.titles,
+    });
+    return sendJson(res, 200, { songs: deduplicateSongs(filtered) });
   }
 
   if ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/api/music/autoplay') {
