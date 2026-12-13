@@ -980,16 +980,28 @@
 
                 try {
                     const disliked = state.dislikedSongs || [];
+                    const preferredLanguage = (typeof document !== 'undefined' ? document.getElementById('preferred-language-select')?.value : '')
+                        || (typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '')
+                        || '';
+                    const sessionHistory = (state.playHistory || []).slice(0, 10).map(h => ({
+                        id: h.id || h.saavn_id,
+                        saavn_id: h.saavn_id || h.id,
+                        title: h.name || h.title || '',
+                        artist: h.artist || h.primary_artists || ''
+                    })).filter(h => h.id || h.title);
+
                     let songList = [];
                     if (window.ai && window.ai.fetchServerAutoplay) {
                         songList = await window.ai.fetchServerAutoplay({
                             seedSongId: current?.saavn_id || current?.id,
                             seedTitle,
                             seedArtist,
+                            language: preferredLanguage || undefined,
                             limit: count,
                             currentQueueIds: (state.queue || []).map(s => s.saavn_id || s.id),
                             excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
-                            negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean)
+                            negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
+                            sessionHistory
                         }) || [];
                     }
 
@@ -1001,7 +1013,33 @@
                         songList = await window.ai.generateQueueAutoplay(seedTitle, seedArtist, count, disliked);
                     }
 
+                    const cleanSongId = (val) => String(val || '').replace(/^jiosaavn:\/\//, '').trim();
+                    const normTitle = (val) => String(val || '').trim().toLowerCase();
+                    const excludedIds = new Set();
+                    const excludedTitles = new Set();
+                    const addExcludedEntry = (entry) => {
+                        if (!entry) return;
+                        if (typeof entry === 'string') {
+                            const id = cleanSongId(entry);
+                            if (id) excludedIds.add(id);
+                            const title = normTitle(entry);
+                            if (title) excludedTitles.add(title);
+                            return;
+                        }
+                        if (typeof entry === 'object') {
+                            const id = cleanSongId(entry.id || entry.saavn_id);
+                            if (id) excludedIds.add(id);
+                            const title = normTitle(entry.name || entry.title);
+                            if (title) excludedTitles.add(title);
+                        }
+                    };
+                    for (const item of disliked) addExcludedEntry(item);
+                    for (const item of (state.playHistory || [])) addExcludedEntry(item);
+                    for (const item of (state.queue || [])) addExcludedEntry(item);
+
                     const hydrated = [];
+                    const seenIds = new Set();
+                    const seenTitles = new Set();
                     for (const s of songList) {
                         let track = null;
                         if (s.id && s.url && s.img && !s.img.includes('DTunes.svg')) {
@@ -1013,20 +1051,22 @@
                             if (results && results.length > 0) track = results[0];
                         }
                         if (track && track.url && track.img && !track.img.includes('DTunes.svg') && track.img !== FALLBACK_ART) {
+                            const trackId = cleanSongId(track.id || track.saavn_id);
+                            const normalizedTitle = normTitle(track.name || track.title);
+                            if (trackId && (excludedIds.has(trackId) || seenIds.has(trackId))) continue;
+                            if (normalizedTitle && (excludedTitles.has(normalizedTitle) || seenTitles.has(normalizedTitle))) continue;
+                            if (trackId) seenIds.add(trackId);
+                            if (normalizedTitle) seenTitles.add(normalizedTitle);
                             hydrated.push(track);
                         }
                     }
 
                     if (hydrated.length > 0) {
-                        // Filter out duplicates already in queue
-                        const uniqueToAdd = hydrated.filter(h => !state.queue.some(q => q.id === h.id));
-                        const songsToAdd = uniqueToAdd.length > 0 ? uniqueToAdd : hydrated;
-                        
-                        state.queue.push(...songsToAdd);
+                        state.queue.push(...hydrated);
                         ui.renderQueue();
                         primeNextTrack();
                         persist.save();
-                        if (window.ui?.showToast) ui.showToast(`Added ${songsToAdd.length} songs to Queue`);
+                        if (window.ui?.showToast) ui.showToast(`Added ${hydrated.length} songs to Queue`);
                         return true;
                     }
                 } catch (err) {

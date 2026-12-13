@@ -1344,16 +1344,28 @@ async function renderOfflineHome(container) {
             
             try {
                 const disliked = state.dislikedSongs || [];
+                const preferredLanguage = (typeof document !== 'undefined' ? document.getElementById('preferred-language-select')?.value : '')
+                    || (typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '')
+                    || '';
+                const sessionHistory = (state.playHistory || []).slice(0, 10).map(h => ({
+                    id: h.id || h.saavn_id,
+                    saavn_id: h.saavn_id || h.id,
+                    title: h.name || h.title || '',
+                    artist: h.artist || h.primary_artists || ''
+                })).filter(h => h.id || h.title);
+
                 let songList = [];
                 if (window.ai && window.ai.fetchServerAutoplay) {
                     songList = await window.ai.fetchServerAutoplay({
                         seedSongId: currentTrack.saavn_id || currentTrack.id,
                         seedTitle: trackTitle,
                         seedArtist: trackArtist,
+                        language: preferredLanguage || undefined,
                         limit: 8,
                         currentQueueIds: state.queue || [],
                         excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
-                        negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean)
+                        negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
+                        sessionHistory
                     }) || [];
                 }
 
@@ -1365,12 +1377,42 @@ async function renderOfflineHome(container) {
                     songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
                 }
 
+                const cleanSongId = (val) => String(val || '').replace(/^jiosaavn:\/\//, '').trim();
+                const normTitle = (val) => String(val || '').trim().toLowerCase();
+                const excludedIds = new Set();
+                const excludedTitles = new Set();
+                const addExcludedEntry = (entry) => {
+                    if (!entry) return;
+                    if (typeof entry === 'string') {
+                        const id = cleanSongId(entry);
+                        if (id) excludedIds.add(id);
+                        const title = normTitle(entry);
+                        if (title) excludedTitles.add(title);
+                        return;
+                    }
+                    if (typeof entry === 'object') {
+                        const id = cleanSongId(entry.id || entry.saavn_id);
+                        if (id) excludedIds.add(id);
+                        const title = normTitle(entry.name || entry.title);
+                        if (title) excludedTitles.add(title);
+                    }
+                };
+                for (const item of disliked) addExcludedEntry(item);
+                for (const item of (state.playHistory || [])) addExcludedEntry(item);
+                for (const item of (state.queue || [])) addExcludedEntry(item);
+
                 const hydrated = [];
+                const seenIds = new Set();
+                const seenTitles = new Set();
                 for (const track of await hydrateApiSongs(songList)) {
                     const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
-                    if (!state.queue.some(q => q.id === appTrack.id)) {
-                        hydrated.push(appTrack);
-                    }
+                    const trackId = cleanSongId(appTrack?.id || appTrack?.saavn_id);
+                    const normalizedTitle = normTitle(appTrack?.name || appTrack?.title);
+                    if (trackId && (excludedIds.has(trackId) || seenIds.has(trackId))) continue;
+                    if (normalizedTitle && (excludedTitles.has(normalizedTitle) || seenTitles.has(normalizedTitle))) continue;
+                    if (trackId) seenIds.add(trackId);
+                    if (normalizedTitle) seenTitles.add(normalizedTitle);
+                    hydrated.push(appTrack);
                 }
 
                 if (hydrated.length > 0) {
