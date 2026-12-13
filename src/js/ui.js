@@ -977,7 +977,7 @@
                     area.classList.remove('hidden');
                     list.innerHTML = stagedPlaylistSongs.map(song => `
                         <div class="flex items-center gap-3 p-2 bg-white/5 rounded-lg border border-white/5">
-                            <img src="${song.img}" class="w-8 h-8 rounded-md object-cover" loading="lazy" decoding="async">
+                            <img src="${ui.safeArtAttr(song.img)}" class="w-8 h-8 rounded-md object-cover" loading="lazy" decoding="async">
                             <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p></div>
                         </div>
                     `).join('');
@@ -1171,7 +1171,7 @@
 
                 listEl.innerHTML = ui.editingPlaylistSongs.map((song, index) => `
                     <div class="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5 gap-2">
-                        <img src="${song.img}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0" loading="lazy" decoding="async">
+                        <img src="${ui.safeArtAttr(song.img)}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0" loading="lazy" decoding="async">
                         <div class="flex-1 min-w-0">
                             <p class="text-xs font-bold text-white truncate">${utils.escapeHtml(song.name)}</p>
                             <p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p>
@@ -1458,7 +1458,7 @@
                     } else {
                         if (albumsGridEl) {
                             albumsGridEl.innerHTML = topAlbums.map(alb => {
-                                const albImg = alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART;
+                                const albImg = ui.safeArtAttr(alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART);
                                 const albId = utils.escapeJs(alb.id || alb.albumId || '');
                                 return `
                                 <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
@@ -1834,13 +1834,28 @@
                     }
                 }
             },
+            safeArtUrl: (rawUrl) => {
+                const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+                const candidate = rawUrl || fallbackArt;
+                if (typeof sanitizeImageUrl === 'function') return sanitizeImageUrl(candidate);
+                if (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function') return utils.sanitizeImageUrl(candidate);
+                return candidate;
+            },
+            safeArtAttr: (rawUrl) => {
+                const sanitized = ui.safeArtUrl(rawUrl);
+                return typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function'
+                    ? utils.escapeHtml(sanitized)
+                    : String(sanitized || 'DTunes.svg').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            },
             createArtistCard: (artist) => {
                 const id = utils.escapeJs(artist.id || artist.name);
+                const safeImgUrl = ui.safeArtUrl(artist.img);
+                const safeImg = ui.safeArtAttr(artist.img);
                 return `
                 <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
                     <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
-                        <img src="${artist.img || FALLBACK_ART}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artist.img || FALLBACK_ART)}', type: 'artist' })" title="Unlike artist">
+                        <img src="${safeImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
+                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(safeImgUrl)}', type: 'artist' })" title="Unlike artist">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                         </button>
                     </div>
@@ -1881,7 +1896,8 @@
                 const offlineBlocked = !isContext && ui.isOfflineUnavailable(item);
                 const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
                 const rawImg = item.img || fallbackArt;
-                const safeImg = typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(rawImg) : (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function' ? utils.sanitizeImageUrl(rawImg) : rawImg);
+                const sanitizedImg = typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(rawImg) : (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function' ? utils.sanitizeImageUrl(rawImg) : fallbackArt);
+                const safeImg = utils.escapeHtml(sanitizedImg);
                 // Blur field = 4 copies of the art at falling sharpness (see "SONG CARD" in styles.css).
                 // The flipped half mirrors the art's last rows below it, so colours match exactly where the art ends.
                 const scImg = (cls) => `<img src="${safeImg}" class="${cls}" alt="" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'">`;
@@ -1943,7 +1959,7 @@
             createNowPlayingInner: (song, artistSuffix = '', storeId = null, context = 'island') => {
                 const title = utils.escapeHtml(song.name || song.title || 'Unknown');
                 const artist = utils.escapeHtml(song.artist || 'Unknown');
-                const img = song.img || FALLBACK_ART;
+                const img = ui.safeArtAttr(song.img);
                 const liked = typeof player !== 'undefined' && player.isLiked && player.isLiked(song.id);
                 const safeId = utils.escapeJs(song.id);
 
@@ -2021,9 +2037,10 @@
                         <span class="playing-eq-bar"></span>
                     </div>
                 ` : '';
+                const safeImg = ui.safeArtAttr(song.img);
                 return `
                     <div class="w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 shadow-md border border-white/20 ml-1 relative">
-                        <img src="${song.img}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
+                        <img src="${safeImg}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                         ${isCurrent ? `<div class="absolute inset-0 bg-black/45 flex items-center justify-center">${eqMarkup}</div>` : ''}
                     </div>
                     <div class="flex-1 min-w-0 flex flex-col justify-center ml-3">
@@ -2044,7 +2061,7 @@
                 const storeId = songStore.add(song);
                 const title = utils.escapeHtml(song.name || song.title || 'Unknown');
                 const artist = utils.escapeHtml(song.artist || 'Unknown');
-                const img = song.img || FALLBACK_ART;
+                const img = ui.safeArtAttr(song.img);
                 const safeSection = utils.escapeJs(section);
                 const safeIndex = Number(index);
 
@@ -2128,13 +2145,14 @@
             },
             createListRow: (song, contextPlaylistName = null) => {
                 const storeId = songStore.add(song);
+                const safeImg = ui.safeArtAttr(song.img);
                 const removeBtnHtml = contextPlaylistName ? `<button class="p-2 text-red-400 hover:text-red-500 rounded-full hover:bg-red-500/10 hidden md:block" title="Remove" onclick="event.stopPropagation(); ui.removeSongFromPlaylist('${utils.escapeJs(contextPlaylistName)}', '${utils.escapeJs(song.id)}')"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : '';
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
                         <div class="flex items-center gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden cursor-not-allowed">
-                                <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
+                                <img src="${safeImg}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             </div>
                             <div class="flex-1 min-w-0 flex flex-col justify-center cursor-not-allowed">
                                 <div class="marquee-container w-full"><h4 class="text-gray-400 font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
@@ -2164,7 +2182,7 @@
                     </div>
                     <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-md overflow-hidden" onclick="playSongById('${storeId}')">
-                            <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
+                            <img src="${safeImg}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
                         </div>
                         <div class="flex-1 min-w-0 cursor-pointer flex flex-col justify-center" onclick="playSongById('${storeId}')">
@@ -2181,10 +2199,11 @@
             },
             createForYouCard: (song) => {
                 const storeId = songStore.add(song);
+                const safeImg = ui.safeArtAttr(song.img);
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="for-you-card glass-panel rounded-3xl overflow-hidden relative flex-shrink-0 w-64 h-80 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
-                        <img src="${song.img}" class="absolute inset-0 w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
+                        <img src="${safeImg}" class="absolute inset-0 w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                         <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent"></div>
                         <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 cursor-not-allowed">
                             <svg class="w-6 h-6 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
@@ -2198,7 +2217,7 @@
                 }
                 return `
                 <div class="for-you-card glass-panel rounded-3xl overflow-hidden relative flex-shrink-0 w-64 h-80 group cursor-pointer hover-pause" onclick="playSongById('${storeId}')">
-                    <img src="${song.img}" class="absolute inset-0 w-full h-full object-cover transition duration-700 group-hover:scale-110" decoding="async" loading="lazy" decoding="async">
+                    <img src="${safeImg}" class="absolute inset-0 w-full h-full object-cover transition duration-700 group-hover:scale-110" decoding="async" loading="lazy" decoding="async">
                     <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent"></div>
                     <button class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white text-black font-bold flex items-center justify-center shadow-xl opacity-95 group-hover:scale-110 transition" onclick="event.stopPropagation(); playSongById('${storeId}')">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
@@ -2212,7 +2231,7 @@
             },
             createDiscoverCard: (mix) => {
                 const songs = mix.songs || [];
-                const imgs = songs.map(s => s.img).filter(Boolean).slice(0, 3);
+                const imgs = songs.map(s => s.img).filter(Boolean).slice(0, 3).map(img => ui.safeArtAttr(img));
                 
                 let collageHtml = '';
                 if (imgs.length >= 3) {
@@ -2256,7 +2275,7 @@
                 </div>`;
             },
             generateAbstractCoverMarkup: (mix, songs = []) => {
-                const imgs = songs.map(s => s.img).filter(Boolean).slice(0, 4);
+                const imgs = songs.map(s => s.img).filter(Boolean).slice(0, 4).map(img => ui.safeArtAttr(img));
                 let inner = '';
                 if (imgs.length >= 4) {
                     inner = `<div class="grid grid-cols-2 gap-1 w-full h-full p-1.5">
@@ -3337,7 +3356,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     <div class="swipe-song np-row flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all cursor-pointer group" data-queue-store-id="${safeStoreId}">
                         <div class="flex items-center gap-3 min-w-0">
                             <span class="text-[11px] font-mono text-zinc-500 w-5 text-center group-hover:text-white transition-colors">${idx + 1}</span>
-                            <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
+                            <img src="${ui.safeArtAttr(s.img)}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
                             <div class="min-w-0">
                                 <div class="text-xs font-semibold text-white truncate group-hover:text-white transition-colors">${utils.escapeHtml(s.name || s.title || '')}</div>
                                 <div class="text-[11px] text-zinc-400 truncate mt-0.5">${utils.escapeHtml(s.artist || '')}</div>

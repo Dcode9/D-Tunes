@@ -258,17 +258,57 @@
             'assets/icon.png'
         ];
         const FALLBACK_ART = 'DTunes.svg';
+        const DEFAULT_COVER_COLOR = '#0ea5e9';
+        const _UNSAFE_URL_CHARS = /["'<>\s\x00-\x1f\x7f]/;
+        const _HEX_COLOR_REGEX = /^#[0-9a-fA-F]{3,8}$/;
 
         const sanitizeImageUrl = (value) => {
-            let url = String(value || '').trim();
+            let url = String(value ?? '').trim();
             if (!url || url === 'undefined' || url === 'null') {
                 return FALLBACK_ART;
+            }
+            if (_UNSAFE_URL_CHARS.test(url)) {
+                return FALLBACK_ART;
+            }
+            if (FALLBACK_ART_CANDIDATES.includes(url)) {
+                return url;
             }
             if (url.startsWith('http://')) {
                 url = 'https://' + url.slice(7);
             }
-            return url;
+            try {
+                const parsed = new URL(url);
+                if (parsed.protocol === 'http:') {
+                    parsed.protocol = 'https:';
+                }
+                if (parsed.protocol !== 'https:' || !parsed.hostname) {
+                    return FALLBACK_ART;
+                }
+                if (_UNSAFE_URL_CHARS.test(parsed.href)) {
+                    return FALLBACK_ART;
+                }
+                return parsed.href;
+            } catch (_) {
+                return FALLBACK_ART;
+            }
         };
+
+        const sanitizeCssColor = (value) => {
+            const color = String(value ?? '').trim();
+            if (!color) {
+                return DEFAULT_COVER_COLOR;
+            }
+            if (_HEX_COLOR_REGEX.test(color)) {
+                return color;
+            }
+            if (typeof PLAYLIST_COVER_COLORS !== 'undefined' && Array.isArray(PLAYLIST_COVER_COLORS) && PLAYLIST_COVER_COLORS.includes(color)) {
+                return color;
+            }
+            return DEFAULT_COVER_COLOR;
+        };
+
+        utils.sanitizeImageUrl = sanitizeImageUrl;
+        utils.sanitizeCssColor = sanitizeCssColor;
 
         const installGlobalImageFallback = () => {
             document.addEventListener('error', (event) => {

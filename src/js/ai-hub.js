@@ -711,7 +711,11 @@
             const collageArts = [];
             for (let c = 0; c < 4; c++) {
                 const rawArt = validSongs[c % validSongs.length].img;
-                collageArts.push((typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(rawArt) : rawArt);
+                const sizedArt = (typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(rawArt) : rawArt;
+                const sanitizedArt = (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function')
+                    ? utils.sanitizeImageUrl(sizedArt)
+                    : (typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(sizedArt) : FALLBACK_ART);
+                collageArts.push(utils.escapeHtml(sanitizedArt));
             }
 
             // Render native D-Tunes song cards with progressive unblur & fade-in animation
