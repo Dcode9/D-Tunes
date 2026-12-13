@@ -28,6 +28,7 @@ const MIN_COMPRESS_BYTES = 1024;
 
 const ALLOWED_EVENT_TYPES = new Set([
   'play_start', 'play_complete', 'skip', 'like', 'unlike',
+  'dislike', 'undislike',
   'search_play', 'playlist_add', 'repeat', 'queue_add',
 ]);
 
