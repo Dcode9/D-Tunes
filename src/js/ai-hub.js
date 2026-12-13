@@ -1332,13 +1332,22 @@ async function renderOfflineHome(container) {
         };
 
         // Continuous Autoplay
-        homeView.autoplayNextIntelligentTracks = async () => {
+        homeView.autoplayNextIntelligentTracks = async (options = {}) => {
             const currentTrack = state.currentTrack || (state.playHistory && state.playHistory[0]);
             if (!currentTrack) return false;
 
             const trackTitle = currentTrack.name || currentTrack.title || '';
             const trackArtist = currentTrack.artist || currentTrack.primary_artists || '';
             if (!trackTitle) return false;
+
+            const activePlayer = (typeof player !== 'undefined' && player) || (typeof window !== 'undefined' && window.player) || null;
+            const expectedRequestId = (options && typeof options.requestId === 'number')
+                ? options.requestId
+                : (activePlayer && typeof activePlayer.getPlayRequestId === 'function' ? activePlayer.getPlayRequestId() : null);
+            const isStale = () => expectedRequestId !== null
+                && activePlayer
+                && typeof activePlayer.getPlayRequestId === 'function'
+                && activePlayer.getPlayRequestId() !== expectedRequestId;
 
             if (window.ui?.showToast) ui.showToast("Autoplay: Queuing next tracks...");
             
@@ -1355,18 +1364,24 @@ async function renderOfflineHome(container) {
                         excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
                         negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean)
                     }) || [];
+                    if (isStale()) return false;
                 }
 
                 if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                     songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
+                    if (isStale()) return false;
                 }
 
                 if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                     songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
+                    if (isStale()) return false;
                 }
 
+                const hydratedSongs = await hydrateApiSongs(songList);
+                if (isStale()) return false;
+
                 const hydrated = [];
-                for (const track of await hydrateApiSongs(songList)) {
+                for (const track of hydratedSongs) {
                     const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
                     if (!state.queue.some(q => q.id === appTrack.id)) {
                         hydrated.push(appTrack);
@@ -1374,10 +1389,18 @@ async function renderOfflineHome(container) {
                 }
 
                 if (hydrated.length > 0) {
-                    state.queue.push(...hydrated);
-                    if (window.ui && ui.renderQueue) ui.renderQueue();
-                    if (window.ui?.showToast) ui.showToast(`Autoplay: Added ${hydrated.length} tracks to queue`);
-                    return true;
+                    let addedCount = 0;
+                    if (activePlayer && typeof activePlayer.appendAutoplayTracks === 'function') {
+                        addedCount = activePlayer.appendAutoplayTracks(hydrated, { expectedRequestId });
+                    } else if (!isStale()) {
+                        state.queue.push(...hydrated);
+                        if (window.ui && ui.renderQueue) ui.renderQueue();
+                        addedCount = hydrated.length;
+                    }
+                    if (addedCount > 0) {
+                        if (window.ui?.showToast) ui.showToast(`Autoplay: Added ${addedCount} tracks to queue`);
+                        return true;
+                    }
                 }
             } catch (e) {
                 console.warn("[Autoplay] Error:", e);

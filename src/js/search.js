@@ -940,15 +940,33 @@
                 if (deviceMode.isMobileUI()) ui.toggleMobilePlayer(true);
                 else if (!state.queueExpanded) ui.toggleQueue();
             },
-            autoplayNextIntelligentTracks: async () => {
+            autoplayNextIntelligentTracks: async (options = {}) => {
                 try {
                     const currentSong = state.currentTrack;
                     const seedId = currentSong?.id;
+                    const activePlayer = (typeof player !== 'undefined' && player) || (typeof window !== 'undefined' && window.player) || null;
+                    const expectedRequestId = (options && typeof options.requestId === 'number')
+                        ? options.requestId
+                        : (activePlayer && typeof activePlayer.getPlayRequestId === 'function' ? activePlayer.getPlayRequestId() : null);
+                    const isStale = () => expectedRequestId !== null
+                        && activePlayer
+                        && typeof activePlayer.getPlayRequestId === 'function'
+                        && activePlayer.getPlayRequestId() !== expectedRequestId;
+
                     const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
                     const newSongs = window.recommendationClient 
                         ? await window.recommendationClient.fetchPlaylist('similar', { seedSongId: seedId, limit: 10, language: preferredLanguage })
                         : [];
+                    if (isStale()) return false;
+
                     if (newSongs && newSongs.length > 0) {
+                        if (activePlayer && typeof activePlayer.appendAutoplayTracks === 'function') {
+                            const addedCount = activePlayer.appendAutoplayTracks(newSongs, {
+                                expectedRequestId,
+                                seedTrack: currentSong
+                            });
+                            return addedCount > 0;
+                        }
                         const filtered = newSongs.filter(s => {
                             if (!s || !s.id) return false;
                             if (currentSong && utils.areDuplicateTracks(s, currentSong)) return false;

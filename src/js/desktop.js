@@ -432,13 +432,9 @@
         }));
       }
       if (track && track.id && window.offlineStore && offlineStore.isDownloaded(track.id)) {
-        return (async () => {
-          const playUrl = await offlineStore.getPlayUrl(track.id);
-          return originalPlayDirect.call(window.player, Object.assign({}, track, {
-            url: playUrl || track.url,
-            isOffline: true
-          }));
-        })();
+        return originalPlayDirect.call(window.player, Object.assign({}, track, {
+          isOffline: true
+        }));
       }
       return originalPlayDirect.call(window.player, track);
     };
