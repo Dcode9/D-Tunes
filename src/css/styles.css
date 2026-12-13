@@ -1379,7 +1379,56 @@
         .queue-clear-btn:disabled { opacity: 0.3; pointer-events: none; }
         .queue-clear-btn.hidden { display: none; }
 
+        .queue-save-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 5px 10px;
+            border-radius: 9999px;
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            background: rgba(255, 255, 255, 0.05) !important;
+            color: rgba(255, 255, 255, 0.82);
+            font-family: var(--font-sans);
+            font-size: 11.5px;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            cursor: pointer;
+            transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, transform 0.12s ease;
+        }
+        .queue-save-btn svg { width: 13px; height: 13px; }
+        .queue-save-btn:hover:not(:disabled) {
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.28) !important;
+            background: rgba(255, 255, 255, 0.12) !important;
+        }
+        .queue-save-btn:active:not(:disabled) { transform: scale(0.96); }
+        .queue-save-btn:disabled { opacity: 0.3; pointer-events: none; }
+        .queue-save-btn.hidden { display: none; }
+
+        .queue-show-more-btn {
+            width: 100%;
+            margin-top: 0.65rem;
+            padding: 0.55rem 0.9rem;
+            border-radius: 0.85rem;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.05);
+            color: rgba(255, 255, 255, 0.8);
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 600;
+            text-align: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+        }
+        .queue-show-more-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            border-color: rgba(255, 255, 255, 0.22);
+            color: #ffffff;
+        }
+
         .queue-panel-list {
+            position: relative;
             overflow-y: auto;
             padding: 0.5rem 0.5rem 0.65rem;
             gap: 0.15rem;
@@ -1880,9 +1929,33 @@ html[data-ui-mode="mobile"] .scroll-card .opacity-0.group-hover\:opacity-100 {
 .queue-reorder-row.is-pointer-dragging {
     z-index: 60 !important;
     opacity: 1 !important;
-    box-shadow: 0 20px 38px -4px rgba(0, 0, 0, 0.85), 0 10px 18px -3px rgba(0, 0, 0, 0.7) !important;
+    box-shadow: 0 20px 38px -4px rgba(0, 0, 0, 0.85), 0 10px 18px -3px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.22) !important;
     cursor: grabbing !important;
     will-change: transform, box-shadow;
+}
+.queue-drop-indicator {
+    position: absolute;
+    left: 0.65rem;
+    right: 0.65rem;
+    height: 2px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.65);
+    pointer-events: none;
+    z-index: 55;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+.queue-drop-indicator.is-visible {
+    opacity: 1;
+}
+#fullscreen-queue-list {
+    position: relative;
+}
+#fullscreen-queue-list .queue-drag-handle {
+    width: 26px;
+    height: 32px;
+    margin-right: 0;
 }
 .queue-reorder-row.is-landing {
     z-index: 55 !important;

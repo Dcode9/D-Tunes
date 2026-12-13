@@ -1834,7 +1834,11 @@
                                     <span>History</span>
                                 </button>
                             </div>
-                            <div class="flex items-center gap-1 flex-shrink-0">
+                            <div class="flex items-center gap-1.5 flex-shrink-0">
+                                <button id="btn-save-queue" onclick="ui.saveQueueAsPlaylist(); event.stopPropagation();" class="queue-save-btn" title="Save queue as playlist" aria-label="Save queue as playlist" disabled>
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                                    <span>Save</span>
+                                </button>
                                 <button id="btn-clear-queue" onclick="player.clearQueue(); event.stopPropagation();" class="queue-clear-btn" title="Clear queue" aria-label="Clear queue" disabled>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
                                     <span id="btn-clear-queue-label">Clear</span>
@@ -2280,9 +2284,15 @@
 
                 <!-- Right Queue Panel -->
                 <div id="fullscreen-queue-panel" class="fullscreen-queue-panel rounded-2xl border border-white/10 bg-black/40 backdrop-blur-xl p-4 overflow-hidden">
-                    <div class="flex items-center justify-between pb-3 mb-2 border-b border-white/10 flex-shrink-0">
+                    <div class="flex items-center justify-between gap-2 pb-3 mb-2 border-b border-white/10 flex-shrink-0">
                         <span class="text-xs font-mono uppercase tracking-widest text-zinc-400 font-bold">Upcoming Queue</span>
-                        <span id="fullscreen-queue-count" class="text-xs font-mono text-zinc-500"></span>
+                        <div class="flex items-center gap-2 flex-shrink-0">
+                            <span id="fullscreen-queue-count" class="text-xs font-mono text-zinc-500"></span>
+                            <button id="fs-btn-save-queue" onclick="ui.saveQueueAsPlaylist(); event.stopPropagation();" class="queue-save-btn" title="Save queue as playlist" aria-label="Save queue as playlist" disabled>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                                <span>Save</span>
+                            </button>
+                        </div>
                     </div>
                     <div id="fullscreen-queue-list" class="custom-scrollbar flex-1 overflow-y-auto flex flex-col gap-1.5"></div>
                 </div>
