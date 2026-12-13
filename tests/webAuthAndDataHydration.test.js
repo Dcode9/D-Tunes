@@ -59,6 +59,7 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         let replaceStateCalled = false;
         let cleanUrl = null;
 
+        env.sessionStorage.setItem('dverse_oauth_state', 'test_state');
         env.window.location = {
             origin: 'https://tunes.d-verse.in',
             pathname: '/',
@@ -209,6 +210,7 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         let replaceStateCalled = false;
         let cleanUrl = null;
 
+        env.sessionStorage.setItem('dverse_oauth_state', 'err');
         env.window.location = {
             origin: 'https://tunes.d-verse.in',
             pathname: '/',
@@ -611,7 +613,7 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         assert.ok(!env.window.location.href.includes('d-verse.in/?dverse_return_to='), 'Skips the multi-step D\'Verse portal hop');
     });
 
-    await t.test('Tier 10: Session handoff from URL hash (#dverse_session=...) unpacks and initializes session', async () => {
+    await t.test('Tier 10: Unsolicited URL hash (#dverse_session=...) is stripped and rejected without calling setSession', async () => {
         const env = createTestEnvironment();
         setupSandbox(env);
 
@@ -643,7 +645,7 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         env.window.history = {
             replaceState: (state, title, url) => {
                 replaceStateCalled = true;
-                env.window.location.hash = url.includes('#') ? url.split('#')[1] : '';
+                env.window.location.hash = url.includes('#') ? `#${url.split('#')[1]}` : '';
             }
         };
 
@@ -658,10 +660,8 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
             createClient: () => ({
                 auth: {
                     getSession: async () => ({ data: { session: null }, error: null }),
-                    setSession: async ({ access_token, refresh_token }) => {
+                    setSession: async () => {
                         setSessionCalled = true;
-                        assert.strictEqual(access_token, 'portal_access_token_xyz');
-                        assert.strictEqual(refresh_token, 'portal_refresh_token_xyz');
                         return { data: { session: testSession }, error: null };
                     },
                     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
@@ -675,10 +675,10 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         vm.runInNewContext(codeContent, env.window);
 
         const session = await env.window.dverse.getSession();
-        assert.ok(setSessionCalled, 'setSession called with handoff tokens');
-        assert.ok(session, 'Session returned');
-        assert.strictEqual(session.user.id, 'portal_user_789');
-        assert.ok(replaceStateCalled, 'URL hash cleaned');
-        assert.ok(loadCalled, 'cloudLibrary.load was called');
+        assert.strictEqual(setSessionCalled, false, 'setSession must NOT be called with URL handoff tokens');
+        assert.strictEqual(session, null, 'No session adopted from URL hash');
+        assert.ok(replaceStateCalled, 'URL hash was cleaned');
+        assert.strictEqual(env.window.location.hash, '', 'dverse_session removed from hash');
+        assert.strictEqual(loadCalled, false, 'cloudLibrary.load was not called for rejected URL tokens');
     });
 });
