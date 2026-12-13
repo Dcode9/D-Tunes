@@ -16,9 +16,7 @@
     if (typeof value === 'string' && value.length > 3500) return;
     const expires = new Date(Date.now() + days * 864e5).toUTCString();
     const isSecure = typeof window !== 'undefined' && window.location.protocol === 'https:';
-    const isDverse = typeof window !== 'undefined' && window.location.hostname.endsWith('d-verse.in');
-    const domainAttr = isDverse ? '; domain=.d-verse.in' : '';
-    document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=/${domainAttr}; SameSite=Lax${isSecure ? '; Secure' : ''}`;
+    document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax${isSecure ? '; Secure' : ''}`;
   }
 
   function deleteCookie(name) {
@@ -86,6 +84,7 @@
 
   const DVERSE_TOKENS_COOKIE = 'dverse_auth_tokens';
   const DVERSE_SESSION_CACHE = 'dverse_session_cache';
+  const OAUTH_STATE_STORAGE_KEY = 'dverse_oauth_state';
   let isExplicitSignOut = false;
 
   function persistTokens(session) {
@@ -102,24 +101,13 @@
       try { localStorage.setItem(DVERSE_SESSION_CACHE, serialized); } catch (_) {}
       try { localStorage.setItem(DVERSE_TOKENS_COOKIE, serialized); } catch (_) {}
       try { sessionStorage.setItem(DVERSE_SESSION_CACHE, serialized); } catch (_) {}
-      // Persist across all *.d-verse.in subdomains for 365 days
-      setCookie(DVERSE_TOKENS_COOKIE, serialized, 365);
     } catch (e) {
       console.warn('[DVerse] Failed to persist auth tokens:', e);
     }
   }
 
   function readPersistedTokens() {
-    // 1. Try cross-subdomain memory cookie first (.d-verse.in)
-    try {
-      const rawCookie = getCookie(DVERSE_TOKENS_COOKIE);
-      if (rawCookie) {
-        const parsed = JSON.parse(rawCookie);
-        if (parsed?.refresh_token) return parsed;
-      }
-    } catch (_) {}
-
-    // 2. Try localStorage caches
+    // 1. Try single-origin localStorage caches
     try {
       const raw = localStorage.getItem(DVERSE_SESSION_CACHE) || localStorage.getItem(DVERSE_TOKENS_COOKIE);
       if (raw) {
@@ -128,7 +116,7 @@
       }
     } catch (_) {}
 
-    // 3. Try sessionStorage
+    // 2. Try sessionStorage
     try {
       const raw = sessionStorage.getItem(DVERSE_SESSION_CACHE);
       if (raw) {
@@ -137,7 +125,7 @@
       }
     } catch (_) {}
 
-    // 4. Fallback: check Supabase persisted auth token in storage
+    // 3. Fallback: check Supabase persisted auth token in single-origin localStorage
     try {
       const rawSb = localStorage.getItem('dverse_supabase_auth_token');
       if (rawSb) {
@@ -267,12 +255,12 @@
     sessionStorage.removeItem('dverse_desktop_auth');
   } catch (_) {}
 
-  // Purge any bloated legacy auth/verifier cookies to keep headers lean and prevent HTTP 431/400 errors
+  // Purge any bloated legacy auth/verifier cookies and legacy cross-subdomain dverse_auth_tokens cookie
   try {
     if (typeof document !== 'undefined' && document.cookie) {
       document.cookie.split(';').forEach(c => {
         const name = c.split('=')[0].trim();
-        if (name && name !== DVERSE_TOKENS_COOKIE && (name.includes('code-verifier') || name.startsWith('sb-') || name.includes('supabase-auth-token'))) {
+        if (name && (name === DVERSE_TOKENS_COOKIE || name.includes('code-verifier') || name.startsWith('sb-') || name.includes('supabase-auth-token'))) {
           deleteCookie(name);
           try {
             document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax; Secure`;
@@ -382,102 +370,64 @@
   }
   checkImmediateDesktopAuthHandoff();
 
-  function takeSessionHandoffFromUrl() {
-    if (checkedUrlHandoff || typeof window === 'undefined') return null;
+  function stripUnsolicitedUrlAuthParams() {
+    if (checkedUrlHandoff || typeof window === 'undefined' || !window.location) return;
     checkedUrlHandoff = true;
 
     if (window.__STOP_DVERSE_WEB_APP__) {
-      return null;
+      return;
     }
 
-    // 1. Check for ?dverse_session=... in search query
-    const searchParams = new URLSearchParams(window.location.search);
-    let encodedSession = searchParams.get('dverse_session');
-    if (encodedSession) {
-      searchParams.delete('dverse_session');
-      const cleanSearch = searchParams.toString();
-      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
-      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
-      try {
-        return base64UrlDecode(encodedSession);
-      } catch (err) {
-        console.warn('[DVerse] Invalid dverse_session in search params:', err);
+    const forbiddenParams = [
+      'dverse_session',
+      'access_token',
+      'refresh_token',
+      'expires_in',
+      'token_type',
+      'provider_token',
+      'provider_refresh_token'
+    ];
+
+    let changed = false;
+    const searchParams = new URLSearchParams(window.location.search || '');
+    for (const key of forbiddenParams) {
+      if (searchParams.has(key)) {
+        searchParams.delete(key);
+        changed = true;
       }
     }
 
-    // 2. Check for #dverse_session=... in hash
-    const hashText = window.location.hash ? window.location.hash.slice(1) : '';
-    if (hashText && hashText.includes('dverse_session=')) {
-      const params = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-      encodedSession = params.get('dverse_session');
-      params.delete('dverse_session');
-
-      const cleanHash = params.toString();
-      const cleanUrl = `${window.location.pathname}${window.location.search}${cleanHash ? `#${cleanHash}` : ''}`;
-      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
-
-      if (encodedSession) {
-        try {
-          return base64UrlDecode(encodedSession);
-        } catch (error) {
-          console.warn('[DVerse] Ignored invalid session handoff:', error);
+    let nextHash = window.location.hash || '';
+    const hashText = nextHash ? nextHash.slice(1) : '';
+    if (hashText && forbiddenParams.some((key) => hashText.includes(`${key}=`))) {
+      const hashQuery = hashText.startsWith('?') ? hashText.slice(1) : hashText;
+      const hashParams = new URLSearchParams(hashQuery);
+      let hashChanged = false;
+      for (const key of forbiddenParams) {
+        if (hashParams.has(key)) {
+          hashParams.delete(key);
+          hashChanged = true;
         }
       }
-    }
-
-    // 3. Check for standard Supabase OAuth hash: #access_token=...&refresh_token=...
-    if (hashText && (hashText.includes('access_token=') || hashText.includes('refresh_token='))) {
-      const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-      const accessToken = hashParams.get('access_token');
-      const refreshToken = hashParams.get('refresh_token');
-      if (accessToken && refreshToken) {
-        return {
-          access_token: accessToken,
-          refresh_token: refreshToken
-        };
+      if (hashChanged) {
+        const cleanHash = hashParams.toString();
+        nextHash = cleanHash ? `#${cleanHash}` : '';
+        changed = true;
       }
     }
 
-    return null;
+    if (changed) {
+      const cleanSearch = searchParams.toString();
+      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${nextHash}`;
+      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
+    }
   }
 
   async function restoreSessionFromHandoff(sessionProbeCache = null) {
     if (!client) return null;
 
-    // 1. Check URL query / hash handoffs
-    const session = takeSessionHandoffFromUrl();
-    if (session?.access_token && session?.refresh_token) {
-      try {
-        const { data, error } = await client.auth.setSession({
-          access_token: session.access_token,
-          refresh_token: session.refresh_token
-        });
-        if (!error && data?.session) {
-          currentSession = data.session;
-          if (client?.rest?.headers && currentSession?.access_token) {
-            client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
-          }
-          persistTokens(currentSession);
-          try {
-            if (window.location.hash && (window.location.hash.includes('access_token=') || window.location.hash.includes('dverse_session='))) {
-              window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
-            }
-          } catch (_) {}
-          syncSessionToPortal(currentSession);
-          handleDesktopHandoffIfRequested(currentSession);
-          if (typeof window !== 'undefined' && window.cloudLibrary) {
-            window.cloudLibrary.session = currentSession;
-            window.cloudLibrary.updateUI();
-            if (typeof window.cloudLibrary.load === 'function') {
-              window.cloudLibrary.load().catch(() => {});
-            }
-          }
-          return currentSession;
-        }
-      } catch (err) {
-        console.warn('[DVerse] Failed to set session from handoff:', err);
-      }
-    }
+    // 1. Strip any unsolicited raw token parameters from URL without adopting them
+    stripUnsolicitedUrlAuthParams();
 
     // 2. Check if client already has an active valid session before doing any code exchange
     try {
@@ -496,7 +446,7 @@
           if (client?.rest?.headers && currentSession?.access_token) {
             client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
           }
-          // Clean URL if code/state parameters are present so we never re-exchange
+          // Clean URL if code/state parameters are present so we never re-exchange or overwrite an active session
           const searchParams = new URLSearchParams(window.location.search);
           if (searchParams.has('code') || searchParams.has('state')) {
             searchParams.delete('code');
@@ -526,7 +476,7 @@
       }
     } catch (_) {}
 
-    // 3. Check for PKCE authorization code exchange (?code=...)
+    // 3. Check for PKCE authorization code exchange (?code=...&state=...)
     const searchParams = new URLSearchParams(window.location.search);
     const code = searchParams.get('code');
     if (code && typeof client.auth.exchangeCodeForSession === 'function') {
@@ -535,15 +485,33 @@
         // Handled directly by checkImmediateDesktopAuthHandoff() and Electron mainWindow
         return null;
       }
+
+      const returnedState = searchParams.get('state');
+      let expectedState = null;
       try {
-        const { data, error } = await client.auth.exchangeCodeForSession(code);
-        // Always clean code and state from URL after exchange attempt to avoid infinite retry loops
+        expectedState = sessionStorage.getItem(OAUTH_STATE_STORAGE_KEY);
+        sessionStorage.removeItem(OAUTH_STATE_STORAGE_KEY);
+      } catch (_) {}
+
+      const cleanCodeParamsFromUrl = () => {
         searchParams.delete('code');
         searchParams.delete('state');
         const cleanSearch = searchParams.toString();
         try {
           window.history.replaceState({}, document.title, `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`);
         } catch (_) {}
+      };
+
+      if (!expectedState || !returnedState || expectedState !== returnedState) {
+        console.warn('[DVerse] Rejected PKCE callback with missing or mismatched state verifier.');
+        cleanCodeParamsFromUrl();
+        return null;
+      }
+
+      try {
+        const { data, error } = await client.auth.exchangeCodeForSession(code);
+        // Always clean code and state from URL after exchange attempt to avoid infinite retry loops
+        cleanCodeParamsFromUrl();
 
         if (!error && data?.session) {
           currentSession = data.session;
@@ -566,12 +534,7 @@
         }
       } catch (err) {
         console.warn('[DVerse] Exception during code exchange:', err);
-        try {
-          searchParams.delete('code');
-          searchParams.delete('state');
-          const cleanSearch = searchParams.toString();
-          window.history.replaceState({}, document.title, `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`);
-        } catch (_) {}
+        cleanCodeParamsFromUrl();
       }
     }
 
@@ -976,7 +939,9 @@
     );
     if (isLocalhost) {
       try {
-        const redirectUrl = `${window.location.origin}${window.location.pathname}`;
+        const oauthState = newUuid();
+        try { sessionStorage.setItem(OAUTH_STATE_STORAGE_KEY, oauthState); } catch (_) {}
+        const redirectUrl = `${window.location.origin}${window.location.pathname}?state=${encodeURIComponent(oauthState)}`;
         const { data, error } = await client.auth.signInWithOAuth({
           provider: 'google',
           options: {
