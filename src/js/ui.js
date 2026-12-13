@@ -1116,6 +1116,58 @@
                 }
                 return target.firstElementChild;
             },
+            hideUpdatePrompt: () => {
+                const existing = document.getElementById('sw-update-toast');
+                if (!existing) return;
+                existing.classList.remove('translate-y-0', 'opacity-100');
+                existing.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => {
+                    if (existing.parentNode) existing.remove();
+                }, 300);
+            },
+            showUpdatePrompt: ({ onReload, onDismiss } = {}) => {
+                const container = document.getElementById('toast-container');
+                if (!container) return;
+                const existing = document.getElementById('sw-update-toast');
+                if (existing) existing.remove();
+
+                const toast = document.createElement('div');
+                toast.id = 'sw-update-toast';
+                toast.setAttribute('role', 'status');
+                toast.setAttribute('aria-live', 'polite');
+                toast.className = 'flex items-center gap-2.5 px-4 py-2.5 rounded-2xl glass-panel shadow-2xl border border-white/15 bg-zinc-900/95 text-white text-xs font-bold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0';
+                toast.innerHTML = `
+                    <span class="flex items-center gap-2">
+                        <svg class="w-3.5 h-3.5 flex-shrink-0 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        <span>Update ready</span>
+                    </span>
+                    <button type="button" data-sw-action="reload" class="px-2.5 py-1 rounded-full bg-white text-black text-[11px] font-bold hover:bg-zinc-200 transition cursor-pointer">Reload</button>
+                    <button type="button" data-sw-action="dismiss" aria-label="Dismiss update prompt" class="p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition cursor-pointer">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                `;
+
+                const reloadBtn = toast.querySelector('[data-sw-action="reload"]');
+                const dismissBtn = toast.querySelector('[data-sw-action="dismiss"]');
+                if (reloadBtn) {
+                    reloadBtn.addEventListener('click', () => {
+                        ui.hideUpdatePrompt();
+                        if (typeof onReload === 'function') onReload();
+                    });
+                }
+                if (dismissBtn) {
+                    dismissBtn.addEventListener('click', () => {
+                        ui.hideUpdatePrompt();
+                        if (typeof onDismiss === 'function') onDismiss();
+                    });
+                }
+
+                container.appendChild(toast);
+                requestAnimationFrame(() => {
+                    toast.classList.remove('translate-y-4', 'opacity-0');
+                    toast.classList.add('translate-y-0', 'opacity-100');
+                });
+            },
             toggleSleepTimerModal: (show) => {
                 const modal = document.getElementById('sleep-timer-modal');
                 if (!modal) return;
