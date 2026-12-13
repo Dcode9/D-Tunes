@@ -1370,6 +1370,15 @@ async function renderOfflineHome(container) {
             const trackArtist = currentTrack.artist || currentTrack.primary_artists || '';
             if (!trackTitle) return false;
 
+            const activePlayer = (typeof player !== 'undefined' && player) || (typeof window !== 'undefined' && window.player) || null;
+            const expectedRequestId = (activePlayer && typeof activePlayer.getPlayRequestId === 'function')
+                ? activePlayer.getPlayRequestId()
+                : null;
+            const isStale = () => expectedRequestId !== null
+                && activePlayer
+                && typeof activePlayer.getPlayRequestId === 'function'
+                && activePlayer.getPlayRequestId() !== expectedRequestId;
+
             if (window.ui?.showToast) ui.showToast("Autoplay: Queuing next tracks...");
             
             try {
@@ -1397,15 +1406,21 @@ async function renderOfflineHome(container) {
                         negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
                         sessionHistory
                     }) || [];
+                    if (isStale()) return false;
                 }
 
                 if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                     songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
+                    if (isStale()) return false;
                 }
 
                 if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                     songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
+                    if (isStale()) return false;
                 }
+
+                const hydratedSongs = await hydrateApiSongs(songList);
+                if (isStale()) return false;
 
                 const cleanSongId = (val) => String(val || '').replace(/^jiosaavn:\/\//, '').trim();
                 const normTitle = (val) => String(val || '').trim().toLowerCase();
@@ -1434,7 +1449,7 @@ async function renderOfflineHome(container) {
                 const hydrated = [];
                 const seenIds = new Set();
                 const seenTitles = new Set();
-                for (const track of await hydrateApiSongs(songList)) {
+                for (const track of hydratedSongs) {
                     const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
                     const trackId = cleanSongId(appTrack?.id || appTrack?.saavn_id);
                     const normalizedTitle = normTitle(appTrack?.name || appTrack?.title);
@@ -1446,10 +1461,18 @@ async function renderOfflineHome(container) {
                 }
 
                 if (hydrated.length > 0) {
-                    state.queue.push(...hydrated);
-                    if (window.ui && ui.renderQueue) ui.renderQueue();
-                    if (window.ui?.showToast) ui.showToast(`Autoplay: Added ${hydrated.length} tracks to queue`);
-                    return true;
+                    let addedCount = 0;
+                    if (activePlayer && typeof activePlayer.appendAutoplayTracks === 'function') {
+                        addedCount = activePlayer.appendAutoplayTracks(hydrated, { expectedRequestId });
+                    } else if (!isStale()) {
+                        state.queue.push(...hydrated);
+                        if (window.ui && ui.renderQueue) ui.renderQueue();
+                        addedCount = hydrated.length;
+                    }
+                    if (addedCount > 0) {
+                        if (window.ui?.showToast) ui.showToast(`Autoplay: Added ${addedCount} tracks to queue`);
+                        return true;
+                    }
                 }
             } catch (e) {
                 console.warn("[Autoplay] Error:", e);
