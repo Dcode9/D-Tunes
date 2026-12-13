@@ -51,6 +51,7 @@
                 const resetKeyboardVars = () => {
                     document.documentElement.style.setProperty('--mobile-keyboard-offset', '0px');
                     document.documentElement.style.setProperty('--mobile-keyboard-lift', '0px');
+                    document.documentElement.style.setProperty('--mobile-visual-height', '100dvh');
                     document.body.classList.remove('mobile-keyboard-open');
                 };
 
@@ -69,8 +70,10 @@
                         const vk = navigator.virtualKeyboard.boundingRect;
                         if (vk && vk.height > 0) {
                             const vkHeight = Math.round(vk.height);
+                            const visualH = Math.max(240, Math.round(window.innerHeight - vkHeight));
                             document.documentElement.style.setProperty('--mobile-keyboard-offset', `${vkHeight}px`);
                             document.documentElement.style.setProperty('--mobile-keyboard-lift', `${vkHeight}px`);
+                            document.documentElement.style.setProperty('--mobile-visual-height', `${visualH}px`);
                             document.body.classList.toggle('mobile-keyboard-open', document.body.classList.contains('mobile-search-open'));
                             return;
                         }
@@ -87,8 +90,10 @@
                 const offset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
                 const lift = isIOS ? Math.min(offset, Math.round(window.innerHeight * 0.48)) : Math.min(offset, 280);
 
+                const visualH = Math.max(240, Math.round(vv.height));
                 document.documentElement.style.setProperty('--mobile-keyboard-offset', `${offset}px`);
                 document.documentElement.style.setProperty('--mobile-keyboard-lift', `${lift}px`);
+                document.documentElement.style.setProperty('--mobile-visual-height', `${visualH}px`);
                 const keyboardOpen = offset > 12 && document.body.classList.contains('mobile-search-open');
                 document.body.classList.toggle('mobile-keyboard-open', keyboardOpen);
                 if (keyboardOpen && isIOS) {
@@ -150,6 +155,7 @@
                         document.body.classList.remove('mobile-search-open');
                         document.documentElement.style.setProperty('--mobile-keyboard-offset', '0px');
                         document.documentElement.style.setProperty('--mobile-keyboard-lift', '0px');
+                        document.documentElement.style.setProperty('--mobile-visual-height', '100dvh');
                         document.body.classList.remove('mobile-keyboard-open');
                     }
                 }
@@ -313,6 +319,7 @@
                 document.body.classList.remove('mobile-search-open');
                 document.documentElement.style.setProperty('--mobile-keyboard-offset', '0px');
                 document.documentElement.style.setProperty('--mobile-keyboard-lift', '0px');
+                document.documentElement.style.setProperty('--mobile-visual-height', '100dvh');
                 document.body.classList.remove('mobile-keyboard-open');
 
                 if (clearQuickState) {
