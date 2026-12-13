@@ -1,6 +1,9 @@
         // ============================================
         // UI & RENDERING
         // ============================================
+        const QUEUE_PAGE_SIZE = 25;
+        let queueAutoVisibleCount = QUEUE_PAGE_SIZE;
+
         const ui = {
             getCurrentView: () => {
                 if (!document.getElementById('view-home').classList.contains('hidden')) return 'home';
@@ -1977,7 +1980,7 @@
 
                 return `
                 <div class="queue-reorder-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full" draggable="true" data-queue-section="${safeSection}" data-queue-index="${safeIndex}" data-store-id="${storeId}">
-                    <div class="swipe-song-card np-pill cursor-pointer relative z-10 flex items-center w-full" onclick="playSongById('${storeId}')" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                    <div class="swipe-song-card np-pill cursor-pointer relative z-10 flex items-center w-full" onclick="player.playFromQueue('${safeSection}', ${safeIndex})" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         <!-- Drag Handle -->
                         <button class="queue-drag-handle np-drag text-zinc-500 hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing ml-0.5 mr-1" title="Drag to rearrange" aria-label="Rearrange track" onclick="event.stopPropagation()" type="button">
                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
@@ -2848,6 +2851,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const qList = document.getElementById('queue-list');
                 const hList = document.getElementById('history-list');
                 const clearQ = document.getElementById('btn-clear-queue');
+                const saveQ = document.getElementById('btn-save-queue');
                 const clearH = document.getElementById('btn-clear-history');
 
                 if (tabSwitch) tabSwitch.style.setProperty('--seg-index', isUpNext ? '0' : '1');
@@ -2862,6 +2866,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (qList) qList.classList.toggle('hidden', !isUpNext);
                 if (hList) hList.classList.toggle('hidden', isUpNext);
                 if (clearQ) clearQ.classList.toggle('hidden', !isUpNext);
+                if (saveQ) saveQ.classList.toggle('hidden', !isUpNext);
                 if (clearH) clearH.classList.toggle('hidden', isUpNext);
                 ui.adjustQueueMaxHeight();
 
@@ -2880,28 +2885,128 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 }
                 updateMarquees();
             },
+            getActiveQueueTracks: () => {
+                const tracks = [];
+                const seen = new Set();
+                const pushUnique = (song) => {
+                    if (!song) return;
+                    const key = song.id != null ? String(song.id) : null;
+                    if (key && seen.has(key)) return;
+                    if (key) seen.add(key);
+                    tracks.push(song);
+                };
+                if (state.currentTrack) pushUnique(state.currentTrack);
+                (state.userQueue || []).forEach(pushUnique);
+                const upcomingAuto = (typeof player !== 'undefined' && player.getUpcomingAutoTracks)
+                    ? player.getUpcomingAutoTracks()
+                    : (state.queue || []).slice(state.idx + 1);
+                upcomingAuto.forEach(pushUnique);
+                return tracks;
+            },
+            saveQueueAsPlaylist: () => {
+                const tracks = ui.getActiveQueueTracks();
+                if (tracks.length === 0) return;
+                ui.toggleModal(true);
+                stagedPlaylistSongs = tracks.map(song => ({ ...song }));
+                ui.renderStagedSongs();
+            },
+            showMoreQueue: () => {
+                queueAutoVisibleCount += QUEUE_PAGE_SIZE;
+                ui.renderQueue();
+            },
+            resetQueuePagination: () => {
+                queueAutoVisibleCount = QUEUE_PAGE_SIZE;
+            },
             queueTrackForSection: (section, index) => {
                 if (section === 'manual') return state.userQueue[index] || null;
-                const upcoming = state.shuffle ? state.queue.filter((_, i) => i !== state.idx) : state.queue.slice(state.idx + 1);
+                const upcoming = (typeof player !== 'undefined' && player.getUpcomingAutoTracks)
+                    ? player.getUpcomingAutoTracks()
+                    : state.queue.slice(state.idx + 1);
                 return upcoming[index] || null;
             },
             reorderQueueItem: (fromSection, fromIndex, toSection, toIndex) => {
-                if (fromSection !== toSection) return;
                 const from = Number(fromIndex);
                 const to = Number(toIndex);
-                if (!Number.isInteger(from) || !Number.isInteger(to) || from === to) return;
-                if (fromSection === 'manual') {
+                if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0) return;
+                if (fromSection === toSection && from === to) return;
+
+                if (state.shuffle && (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length)) {
+                    generateShuffledQueue();
+                }
+
+                if (fromSection === 'manual' && toSection === 'manual') {
+                    if (!state.userQueue || from >= state.userQueue.length) return;
                     const [item] = state.userQueue.splice(from, 1);
                     if (!item) return;
-                    state.userQueue.splice(to, 0, item);
-                } else if (fromSection === 'auto' && !state.shuffle) {
-                    const base = state.idx + 1;
-                    const [item] = state.queue.splice(base + from, 1);
+                    const clampedTo = Math.max(0, Math.min(to, state.userQueue.length));
+                    state.userQueue.splice(clampedTo, 0, item);
+                } else if (fromSection === 'auto' && toSection === 'auto') {
+                    if (state.shuffle) {
+                        const base = state.shufflePointer + 1;
+                        const fromPtr = base + from;
+                        if (fromPtr >= state.shuffledOrder.length) return;
+                        const [movedIdx] = state.shuffledOrder.splice(fromPtr, 1);
+                        if (movedIdx === undefined) return;
+                        const maxOffset = Math.max(0, state.shuffledOrder.length - base);
+                        const clampedTo = Math.max(0, Math.min(to, maxOffset));
+                        state.shuffledOrder.splice(base + clampedTo, 0, movedIdx);
+                    } else {
+                        const base = state.idx + 1;
+                        if (base + from >= state.queue.length) return;
+                        const [item] = state.queue.splice(base + from, 1);
+                        if (!item) return;
+                        const maxOffset = Math.max(0, state.queue.length - base);
+                        const clampedTo = Math.max(0, Math.min(to, maxOffset));
+                        state.queue.splice(base + clampedTo, 0, item);
+                    }
+                } else if (fromSection === 'auto' && toSection === 'manual') {
+                    let item = null;
+                    if (state.shuffle) {
+                        const fromPtr = state.shufflePointer + 1 + from;
+                        if (fromPtr >= state.shuffledOrder.length) return;
+                        const origIdx = state.shuffledOrder[fromPtr];
+                        item = state.queue[origIdx];
+                        if (!item) return;
+                        state.shuffledOrder.splice(fromPtr, 1);
+                        state.queue.splice(origIdx, 1);
+                        if (state.idx > origIdx) {
+                            state.idx--;
+                        }
+                        for (let i = 0; i < state.shuffledOrder.length; i++) {
+                            if (state.shuffledOrder[i] > origIdx) {
+                                state.shuffledOrder[i]--;
+                            }
+                        }
+                    } else {
+                        const fromIdx = state.idx + 1 + from;
+                        if (fromIdx >= state.queue.length) return;
+                        [item] = state.queue.splice(fromIdx, 1);
+                        if (!item) return;
+                    }
+                    if (!state.userQueue) state.userQueue = [];
+                    const clampedTo = Math.max(0, Math.min(to, state.userQueue.length));
+                    state.userQueue.splice(clampedTo, 0, item);
+                } else if (fromSection === 'manual' && toSection === 'auto') {
+                    if (!state.userQueue || from >= state.userQueue.length) return;
+                    const [item] = state.userQueue.splice(from, 1);
                     if (!item) return;
-                    state.queue.splice(base + to, 0, item);
+                    if (state.shuffle) {
+                        const newQueueIdx = state.queue.length;
+                        state.queue.push(item);
+                        const base = state.shufflePointer + 1;
+                        const maxOffset = Math.max(0, state.shuffledOrder.length - base);
+                        const clampedTo = Math.max(0, Math.min(to, maxOffset));
+                        state.shuffledOrder.splice(base + clampedTo, 0, newQueueIdx);
+                    } else {
+                        const base = state.idx + 1;
+                        const maxOffset = Math.max(0, state.queue.length - base);
+                        const clampedTo = Math.max(0, Math.min(to, maxOffset));
+                        state.queue.splice(base + clampedTo, 0, item);
+                    }
                 } else {
                     return;
                 }
+
                 ui.renderQueue();
                 primeNextTrack();
                 persist.save();
@@ -2909,38 +3014,46 @@ const mPlayBtn = document.getElementById('m-icon-play');
             renderQueue: () => {
                 const listEl = document.getElementById('queue-list');
                 const clearBtn = document.getElementById('btn-clear-queue');
+                const saveBtn = document.getElementById('btn-save-queue');
                 const manualCount = state.userQueue.length;
-                if (state.shuffle && (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length)) {
-                    generateShuffledQueue();
+                const allUpcoming = (typeof player !== 'undefined' && player.getUpcomingAutoTracks)
+                    ? player.getUpcomingAutoTracks()
+                    : (state.queue || []).slice(state.idx + 1);
+                const autoCount = allUpcoming.length;
+                if (autoCount <= QUEUE_PAGE_SIZE) {
+                    queueAutoVisibleCount = QUEUE_PAGE_SIZE;
                 }
-                const autoCount = state.shuffle 
-                    ? Math.max(0, state.shuffledOrder.length - state.shufflePointer - 1)
-                    : Math.max(0, state.queue.length - state.idx - 1);
                 if (clearBtn) {
                     clearBtn.disabled = manualCount + autoCount === 0;
                     const clearLabel = document.getElementById('btn-clear-queue-label');
                     if (clearLabel) clearLabel.textContent = 'Clear';
                 }
-                const totalQueueCount = manualCount + autoCount;
+                if (saveBtn) {
+                    saveBtn.disabled = ui.getActiveQueueTracks().length === 0;
+                }
                 const badge = document.getElementById('queue-badge-count');
                 if (badge) badge.remove();
                 ui.adjustQueueMaxHeight();
                 let html = '';
                 if (state.userQueue.length > 0) {
-                    html += `<div class="queue-section-label">Queued by you</div>`;
+                    html += `<div class="queue-section-label" data-queue-section-header="manual">Queued by you</div>`;
                     html += state.userQueue.map((song, index) => ui.createQueuePill(song, 'manual', index)).join('');
                 }
-                const upcoming = state.shuffle 
-                    ? state.shuffledOrder.slice(state.shufflePointer + 1, state.shufflePointer + 11).map(i => state.queue[i]).filter(Boolean)
-                    : state.queue.slice(state.idx + 1, state.idx + 11);
-                if (upcoming.length > 0) {
-                    html += `<div class="queue-section-label" style="margin-top:12px">Next in line</div>`;
-                    html += upcoming.map((song, index) => ui.createQueuePill(song, 'auto', index)).join('');
+                const visibleUpcoming = allUpcoming.slice(0, queueAutoVisibleCount);
+                if (visibleUpcoming.length > 0) {
+                    html += `<div class="queue-section-label" data-queue-section-header="auto" style="${state.userQueue.length > 0 ? 'margin-top:12px' : ''}">Next in line</div>`;
+                    html += visibleUpcoming.map((song, index) => ui.createQueuePill(song, 'auto', index)).join('');
                 }
-                listEl.innerHTML = html === '' ? '<div class="queue-empty-state">Queue is empty. Add songs and they will appear here instantly.</div>' : html;
+                const remainingCount = allUpcoming.length - visibleUpcoming.length;
+                if (remainingCount > 0) {
+                    html += `<button type="button" class="queue-show-more-btn" onclick="ui.showMoreQueue(); event.stopPropagation();">Show more (${remainingCount} remaining)</button>`;
+                }
+                if (listEl) {
+                    listEl.innerHTML = html === '' ? '<div class="queue-empty-state">Queue is empty. Add songs and they will appear here instantly.</div>' : html;
+                }
                 updateMarquees();
                 if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
-                if (ui.initQueuePointerReorder) ui.initQueuePointerReorder();
+                if (ui.initQueuePointerReorder && listEl) ui.initQueuePointerReorder(listEl);
                 if (state.fullscreenMode && ui.updateFullscreenQueue) ui.updateFullscreenQueue();
             },
             renderHistory: () => {
@@ -2970,8 +3083,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 updateMarquees();
                 ui.adjustQueueMaxHeight();
             },
-            initQueuePointerReorder: () => {
-                const list = document.getElementById('queue-list');
+            initQueuePointerReorder: (listEl) => {
+                const list = listEl || document.getElementById('queue-list');
                 if (!list) return;
 
                 let activeDrag = null;
@@ -2982,35 +3095,123 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     if (!row || !handle) return;
                     if (!handle.contains(e.target)) return;
 
-                    const section = row.dataset.queueSection;
+                    const fromSection = row.dataset.queueSection;
                     const fromIndex = Number(row.dataset.queueIndex);
                     if (!Number.isInteger(fromIndex)) return;
 
-                    const allRows = Array.from(list.querySelectorAll(`.queue-reorder-row[data-queue-section="${section}"]`));
+                    const allRows = Array.from(list.querySelectorAll('.queue-reorder-row'));
                     if (allRows.length <= 1) return;
+
+                    const fromFlatIndex = allRows.indexOf(row);
+                    if (fromFlatIndex === -1) return;
 
                     e.preventDefault();
                     try { handle.setPointerCapture(e.pointerId); } catch (_) {}
 
+                    const manualRows = allRows.filter(r => r.dataset.queueSection === 'manual');
+                    const autoRows = allRows.filter(r => r.dataset.queueSection === 'auto');
+                    const autoHeader = list.querySelector('[data-queue-section-header="auto"]');
+                    const autoHeaderMidY = autoHeader
+                        ? (autoHeader.getBoundingClientRect().top + autoHeader.getBoundingClientRect().height / 2)
+                        : null;
+
                     const rowRect = row.getBoundingClientRect();
                     const rowHeight = rowRect.height || 54;
                     const startY = e.clientY;
-                    const itemTops = allRows.map(r => r.getBoundingClientRect().top);
+                    const itemRects = allRows.map(r => r.getBoundingClientRect());
+
+                    const indicator = document.createElement('div');
+                    indicator.className = 'queue-drop-indicator';
+                    list.appendChild(indicator);
 
                     row.classList.add('is-pointer-dragging');
                     row.style.zIndex = '60';
+
+                    const resolveTarget = (centerY) => {
+                        const manualCount = manualRows.length;
+                        const autoCount = autoRows.length;
+
+                        let insertFlatIdx = allRows.length;
+                        for (let i = 0; i < itemRects.length; i++) {
+                            const midY = itemRects[i].top + itemRects[i].height / 2;
+                            if (centerY < midY) {
+                                insertFlatIdx = i;
+                                break;
+                            }
+                        }
+
+                        let toSection = fromSection;
+                        let rawSectionIdx = fromIndex;
+
+                        if (manualCount > 0 && autoCount > 0) {
+                            if (insertFlatIdx < manualCount) {
+                                toSection = 'manual';
+                                rawSectionIdx = insertFlatIdx;
+                            } else if (insertFlatIdx > manualCount) {
+                                toSection = 'auto';
+                                rawSectionIdx = insertFlatIdx - manualCount;
+                            } else {
+                                // At the exact boundary between manual and auto
+                                if (autoHeaderMidY !== null && centerY < autoHeaderMidY) {
+                                    toSection = 'manual';
+                                    rawSectionIdx = manualCount;
+                                } else {
+                                    toSection = 'auto';
+                                    rawSectionIdx = 0;
+                                }
+                            }
+                        } else if (manualCount > 0) {
+                            toSection = 'manual';
+                            rawSectionIdx = insertFlatIdx;
+                        } else {
+                            toSection = 'auto';
+                            rawSectionIdx = insertFlatIdx;
+                        }
+
+                        let toIndex = rawSectionIdx;
+                        if (toSection === fromSection && fromIndex < rawSectionIdx) {
+                            toIndex = Math.max(0, rawSectionIdx - 1);
+                        }
+
+                        return { insertFlatIdx, toSection, toIndex };
+                    };
+
+                    const updateIndicator = (insertFlatIdx, toSection) => {
+                        const listRect = list.getBoundingClientRect();
+                        let topPx = 0;
+                        if (insertFlatIdx === 0) {
+                            topPx = itemRects[0].top - listRect.top + list.scrollTop - 3;
+                        } else if (insertFlatIdx >= itemRects.length) {
+                            const lastRect = itemRects[itemRects.length - 1];
+                            topPx = lastRect.bottom - listRect.top + list.scrollTop + 1;
+                        } else if (toSection === 'auto' && manualRows.length > 0 && insertFlatIdx === manualRows.length) {
+                            topPx = itemRects[insertFlatIdx].top - listRect.top + list.scrollTop - 4;
+                        } else if (toSection === 'manual' && manualRows.length > 0 && insertFlatIdx === manualRows.length) {
+                            const prevRect = itemRects[manualRows.length - 1];
+                            topPx = prevRect.bottom - listRect.top + list.scrollTop + 1;
+                        } else {
+                            const prevRect = itemRects[insertFlatIdx - 1];
+                            const nextRect = itemRects[insertFlatIdx];
+                            topPx = ((prevRect.bottom + nextRect.top) / 2) - listRect.top + list.scrollTop - 1;
+                        }
+                        indicator.style.top = `${Math.max(0, topPx)}px`;
+                        indicator.classList.add('is-visible');
+                    };
 
                     activeDrag = {
                         pointerId: e.pointerId,
                         handle,
                         row,
-                        section,
+                        fromSection,
                         fromIndex,
-                        currentIndex: fromIndex,
+                        fromFlatIndex,
+                        toSection: fromSection,
+                        toIndex: fromIndex,
                         rowHeight,
                         startY,
                         allRows,
-                        itemTops
+                        itemRects,
+                        indicator
                     };
 
                     const onPointerMove = (moveEvt) => {
@@ -3018,42 +3219,11 @@ const mPlayBtn = document.getElementById('m-icon-play');
                         const deltaY = moveEvt.clientY - activeDrag.startY;
                         activeDrag.row.style.transform = `translateY(${deltaY}px)`;
 
-                        const currentCenterY = activeDrag.itemTops[activeDrag.fromIndex] + deltaY + activeDrag.rowHeight / 2;
-                        let targetIndex = activeDrag.fromIndex;
-
-                        for (let i = 0; i < activeDrag.allRows.length; i++) {
-                            const top = activeDrag.itemTops[i];
-                            const bottom = top + activeDrag.rowHeight;
-                            if (currentCenterY >= top && currentCenterY <= bottom) {
-                                targetIndex = i;
-                                break;
-                            } else if (i === 0 && currentCenterY < top) {
-                                targetIndex = 0;
-                                break;
-                            } else if (i === activeDrag.allRows.length - 1 && currentCenterY > bottom) {
-                                targetIndex = activeDrag.allRows.length - 1;
-                                break;
-                            }
-                        }
-
-                        if (targetIndex !== activeDrag.currentIndex) {
-                            activeDrag.currentIndex = targetIndex;
-                            activeDrag.allRows.forEach((r, idx) => {
-                                if (idx === activeDrag.fromIndex) return;
-                                let shift = 0;
-                                if (activeDrag.fromIndex < activeDrag.currentIndex) {
-                                    if (idx > activeDrag.fromIndex && idx <= activeDrag.currentIndex) {
-                                        shift = -activeDrag.rowHeight;
-                                    }
-                                } else if (activeDrag.fromIndex > activeDrag.currentIndex) {
-                                    if (idx >= activeDrag.currentIndex && idx < activeDrag.fromIndex) {
-                                        shift = activeDrag.rowHeight;
-                                    }
-                                }
-                                r.style.transition = 'transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1)';
-                                r.style.transform = shift ? `translateY(${shift}px)` : 'none';
-                            });
-                        }
+                        const currentCenterY = activeDrag.itemRects[activeDrag.fromFlatIndex].top + deltaY + activeDrag.rowHeight / 2;
+                        const resolved = resolveTarget(currentCenterY);
+                        activeDrag.toSection = resolved.toSection;
+                        activeDrag.toIndex = resolved.toIndex;
+                        updateIndicator(resolved.insertFlatIdx, resolved.toSection);
                     };
 
                     const onPointerUp = (upEvt) => {
@@ -3064,28 +3234,32 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                         try { activeDrag.handle.releasePointerCapture(upEvt.pointerId); } catch (_) {}
 
-                        const { row: draggedRow, fromIndex: fIdx, currentIndex: cIdx, section: s, rowHeight: rh, allRows: rows } = activeDrag;
+                        const {
+                            row: draggedRow,
+                            fromSection: fSec,
+                            fromIndex: fIdx,
+                            toSection: tSec,
+                            toIndex: tIdx,
+                            allRows: rows,
+                            indicator: dropIndicator
+                        } = activeDrag;
                         activeDrag = null;
 
-                        const finalShift = (cIdx - fIdx) * rh;
-                        draggedRow.classList.remove('is-pointer-dragging');
-                        draggedRow.classList.add('is-landing');
-                        draggedRow.style.transition = 'transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.25s ease';
-                        draggedRow.style.transform = `translateY(${finalShift}px)`;
-                        draggedRow.style.boxShadow = '0 0 0 rgba(0,0,0,0)';
+                        if (dropIndicator && dropIndicator.parentNode) {
+                            dropIndicator.parentNode.removeChild(dropIndicator);
+                        }
 
-                        setTimeout(() => {
-                            rows.forEach(r => {
-                                r.style.transform = '';
-                                r.style.transition = '';
-                                r.style.boxShadow = '';
-                                r.style.zIndex = '';
-                                r.classList.remove('is-landing', 'is-pointer-dragging');
-                            });
-                            if (fIdx !== cIdx) {
-                                ui.reorderQueueItem(s, fIdx, s, cIdx);
-                            }
-                        }, 250);
+                        rows.forEach(r => {
+                            r.style.transform = '';
+                            r.style.transition = '';
+                            r.style.boxShadow = '';
+                            r.style.zIndex = '';
+                            r.classList.remove('is-landing', 'is-pointer-dragging');
+                        });
+
+                        if (fSec !== tSec || fIdx !== tIdx) {
+                            ui.reorderQueueItem(fSec, fIdx, tSec, tIdx);
+                        }
                     };
 
                     window.addEventListener('pointermove', onPointerMove, { passive: false });
@@ -3220,39 +3394,72 @@ const mPlayBtn = document.getElementById('m-icon-play');
             updateFullscreenQueue: () => {
                 const queueCont = document.getElementById('fullscreen-queue-list');
                 const countCont = document.getElementById('fullscreen-queue-count');
+                const fsSaveBtn = document.getElementById('fs-btn-save-queue');
                 if (!queueCont) return;
 
                 const manual = state.userQueue || [];
-                const auto = (state.queue || []).slice(state.idx + 1);
-                const allSongs = [...manual, ...auto];
+                const auto = (typeof player !== 'undefined' && player.getUpcomingAutoTracks)
+                    ? player.getUpcomingAutoTracks()
+                    : (state.queue || []).slice(state.idx + 1);
+                const totalCount = manual.length + auto.length;
 
-                if (countCont) countCont.textContent = `${allSongs.length} track${allSongs.length === 1 ? '' : 's'}`;
+                if (countCont) countCont.textContent = `${totalCount} track${totalCount === 1 ? '' : 's'}`;
+                if (fsSaveBtn) fsSaveBtn.disabled = ui.getActiveQueueTracks().length === 0;
 
-                if (allSongs.length === 0) {
+                if (totalCount === 0) {
                     queueCont.innerHTML = '<div class="text-zinc-500 text-xs py-8 text-center">Queue is empty</div>';
                     return;
                 }
 
-                queueCont.innerHTML = allSongs.slice(0, 50).map((s, idx) => {
+                const renderFsRow = (s, section, index) => {
+                    const safeSection = utils.escapeJs(section);
+                    const safeIndex = Number(index);
+                    const safeId = utils.escapeJs(s.id || '');
                     const isLiked = (typeof player !== 'undefined' && player.isLiked) ? player.isLiked(s.id) : (Array.isArray(state.likedIds) ? state.likedIds.includes(String(s.id)) : false);
                     return `
-                    <div class="swipe-song np-row flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all cursor-pointer group" onclick="playSongById('${songStore.add(s)}')">
-                        <div class="flex items-center gap-3 min-w-0">
-                            <span class="text-[11px] font-mono text-zinc-500 w-5 text-center group-hover:text-white transition-colors">${idx + 1}</span>
-                            <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
-                            <div class="min-w-0">
+                    <div class="queue-reorder-row swipe-song np-row flex items-center justify-between p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all cursor-pointer group select-none flex-shrink-0 w-full" draggable="true" data-queue-section="${safeSection}" data-queue-index="${safeIndex}" onclick="player.playFromQueue('${safeSection}', ${safeIndex})">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                            <button type="button" class="queue-drag-handle text-zinc-500 hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing" title="Drag to rearrange" aria-label="Rearrange track" onclick="event.stopPropagation()">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                                    <path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/>
+                                </svg>
+                            </button>
+                            <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-9 h-9 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
+                            <div class="min-w-0 flex-1">
                                 <div class="text-xs font-semibold text-white truncate group-hover:text-white transition-colors">${utils.escapeHtml(s.name || s.title || '')}</div>
                                 <div class="text-[11px] text-zinc-400 truncate mt-0.5">${utils.escapeHtml(s.artist || '')}</div>
                             </div>
                         </div>
-                        <div class="flex items-center gap-3 flex-shrink-0">
-                            <button onclick="player.toggleLike('${s.id}'); event.stopPropagation();" class="text-zinc-500 hover:text-white p-1 rounded-full transition active:scale-90 ${isLiked ? 'text-white' : ''}" title="Like">
-                                <svg class="heart-glyph" width="15" height="15" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                        <div class="flex items-center gap-1.5 flex-shrink-0 ml-2">
+                            <button type="button" onclick="player.likeSong('${safeId}'); ui.updateFullscreenQueue(); event.stopPropagation();" class="text-zinc-500 hover:text-white p-1 rounded-full transition active:scale-90 ${isLiked ? 'text-white' : ''}" title="Like" aria-label="Like track">
+                                <svg class="heart-glyph" width="14" height="14" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             </button>
-                            <span class="text-[11px] font-mono text-zinc-500">${utils.formatTime(s.duration || 0)}</span>
+                            <button type="button" class="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90" title="Remove from queue" aria-label="Remove from queue" onclick="event.stopPropagation(); player.removeFromQueue('${safeSection}', ${safeIndex})">
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M18 6L6 18M6 6l12 12"/>
+                                </svg>
+                            </button>
                         </div>
                     </div>`;
-                }).join('');
+                };
+
+                let html = '';
+                if (manual.length > 0) {
+                    html += `<div class="queue-section-label" data-queue-section-header="manual">Queued by you</div>`;
+                    html += manual.map((s, idx) => renderFsRow(s, 'manual', idx)).join('');
+                }
+                const visibleAuto = auto.slice(0, queueAutoVisibleCount);
+                if (visibleAuto.length > 0) {
+                    html += `<div class="queue-section-label" data-queue-section-header="auto" style="${manual.length > 0 ? 'margin-top:10px' : ''}">Next in line</div>`;
+                    html += visibleAuto.map((s, idx) => renderFsRow(s, 'auto', idx)).join('');
+                }
+                const remainingCount = auto.length - visibleAuto.length;
+                if (remainingCount > 0) {
+                    html += `<button type="button" class="queue-show-more-btn" onclick="ui.showMoreQueue(); event.stopPropagation();">Show more (${remainingCount} remaining)</button>`;
+                }
+
+                queueCont.innerHTML = html;
+                if (ui.initQueuePointerReorder) ui.initQueuePointerReorder(queueCont);
             },
             handleFullscreenSeek: (e) => {
                 const track = document.getElementById('fs-seek-bar-container') || document.getElementById('fs-seek-track');

@@ -355,6 +355,70 @@
         };
 
         const player = {
+            getUpcomingAutoTracks: () => {
+                if (!state.queue || state.queue.length === 0) return [];
+                if (state.shuffle) {
+                    if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
+                        generateShuffledQueue();
+                    }
+                    return state.shuffledOrder
+                        .slice(state.shufflePointer + 1)
+                        .map(i => state.queue[i])
+                        .filter(Boolean);
+                }
+                return state.queue.slice(state.idx + 1).filter(Boolean);
+            },
+            playFromQueue: (section, index) => {
+                index = Number(index);
+                if (!Number.isInteger(index) || index < 0) return;
+
+                if (section === 'manual') {
+                    if (!state.userQueue || index >= state.userQueue.length) return;
+                    const target = state.userQueue[index];
+                    if (!target) return;
+                    if (isOfflineBlockedTrack(target)) {
+                        notifyOfflineBlockedTrack(target);
+                        return;
+                    }
+                    state.userQueue.splice(0, index + 1);
+                    player.playDirect(target);
+                    return;
+                }
+
+                if (section === 'auto') {
+                    if (!state.queue || state.queue.length === 0) return;
+                    if (state.shuffle) {
+                        if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
+                            generateShuffledQueue();
+                        }
+                        const targetPointer = state.shufflePointer + 1 + index;
+                        if (targetPointer >= state.shuffledOrder.length) return;
+                        const queueIdx = state.shuffledOrder[targetPointer];
+                        const target = state.queue[queueIdx];
+                        if (!target) return;
+                        if (isOfflineBlockedTrack(target)) {
+                            notifyOfflineBlockedTrack(target);
+                            return;
+                        }
+                        state.userQueue = [];
+                        state.shufflePointer = targetPointer;
+                        state.idx = queueIdx;
+                        player.playDirect(target);
+                    } else {
+                        const targetIdx = state.idx + 1 + index;
+                        if (targetIdx >= state.queue.length) return;
+                        const target = state.queue[targetIdx];
+                        if (!target) return;
+                        if (isOfflineBlockedTrack(target)) {
+                            notifyOfflineBlockedTrack(target);
+                            return;
+                        }
+                        state.userQueue = [];
+                        state.idx = targetIdx;
+                        player.playDirect(target);
+                    }
+                }
+            },
             removeFromQueue: (section, index) => {
                 index = Number(index);
                 if (section === 'manual') {
@@ -369,6 +433,9 @@
                             state.shuffledOrder.splice(targetPointer, 1);
                             if (origIdx >= 0 && origIdx < state.queue.length) {
                                 state.queue.splice(origIdx, 1);
+                                if (state.idx > origIdx) {
+                                    state.idx--;
+                                }
                                 for (let i = 0; i < state.shuffledOrder.length; i++) {
                                     if (state.shuffledOrder[i] > origIdx) {
                                         state.shuffledOrder[i]--;
@@ -384,6 +451,7 @@
                     }
                 }
                 ui.renderQueue();
+                primeNextTrack();
                 persist.save();
                 if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
             },
@@ -1040,7 +1108,8 @@
                 state.queue = state.currentTrack ? [state.currentTrack] : [];
                 state.idx = state.currentTrack ? 0 : -1;
                 state.upNextTriggered = false;
-                document.getElementById('queue-wrapper').classList.remove('preview-expanded', 'track-swap-out');
+                if (typeof ui !== 'undefined' && ui.resetQueuePagination) ui.resetQueuePagination();
+                document.getElementById('queue-wrapper')?.classList.remove('preview-expanded', 'track-swap-out');
                 ui.renderQueue();
                 primeNextTrack();
                 persist.save();
