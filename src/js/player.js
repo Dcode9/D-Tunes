@@ -595,6 +595,7 @@
                 if (typeof viz !== 'undefined') viz.start();
                 if(state.playing || !audio.paused) { requestPause(); } else { requestPlay(); }
             },
+            pause: () => requestPause(),
             seek: (time) => {
                 if (!state.loaded || !Number.isFinite(time)) return;
                 const targetTime = Math.max(0, Math.min(time, audio.duration || time));
