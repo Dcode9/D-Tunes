@@ -1,9 +1,8 @@
         // ============================================
-        // JIOSAAVN API CORE
+        // JIOSAAVN CATALOG PROXY CLIENT (SAME-ORIGIN)
         // ============================================
-        const JIOSAAVN_API_ENDPOINTS = ['https://jiosaavn-api-taupe-phi.vercel.app/api'];
-        let currentApiIndex = 0; let JIOSAAVN_API = JIOSAAVN_API_ENDPOINTS[currentApiIndex];
-        function switchToNextApi() { currentApiIndex = (currentApiIndex + 1) % JIOSAAVN_API_ENDPOINTS.length; JIOSAAVN_API = JIOSAAVN_API_ENDPOINTS[currentApiIndex]; return currentApiIndex !== 0; }
+        const CATALOG_API_BASE = '/api/catalog';
+        const JIOSAAVN_API = CATALOG_API_BASE;
 
         const API_CACHE_MAX_ENTRIES = 250;
         const API_TTL_DEFAULT_MS = 10 * 60 * 1000;
@@ -241,37 +240,32 @@
                 if (isNetworkOffline()) {
                     throw new Error('Offline');
                 }
-                let apiSwitchAttempts = JIOSAAVN_API_ENDPOINTS.length;
-                while (apiSwitchAttempts > 0) {
-                    for (let i = 0; i < retries; i++) {
-                        if (isNetworkOffline()) {
-                            throw new Error('Offline');
-                        }
-                        let timeoutId = null;
-                        try {
-                            const currentUrl = url.replace(/https:\/\/[^\/]+\/api/, JIOSAAVN_API);
-                            let fetchSignal;
-                            if (typeof AbortController !== 'undefined') {
-                                const controller = new AbortController();
-                                timeoutId = setTimeout(() => controller.abort(), 4000);
-                                fetchSignal = controller.signal;
-                            }
-                            const response = await fetch(currentUrl, fetchSignal ? { signal: fetchSignal } : undefined);
-                            if (timeoutId) clearTimeout(timeoutId);
-                            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                            const data = await response.json();
-                            if (data.success === false) throw new Error(data.message);
-                            return data;
-                        } catch (error) {
-                            if (timeoutId) clearTimeout(timeoutId);
-                            if (isNetworkOffline()) {
-                                throw error;
-                            }
-                            if (i === retries - 1) { if (switchToNextApi()) { apiSwitchAttempts--; break; } }
-                            if (i === retries - 1) throw error; await new Promise(r => setTimeout(r, 600));
-                        }
+                for (let i = 0; i < retries; i++) {
+                    if (isNetworkOffline()) {
+                        throw new Error('Offline');
                     }
-                    if (apiSwitchAttempts > 0 && apiSwitchAttempts < JIOSAAVN_API_ENDPOINTS.length) continue; break;
+                    let timeoutId = null;
+                    try {
+                        let fetchSignal;
+                        if (typeof AbortController !== 'undefined') {
+                            const controller = new AbortController();
+                            timeoutId = setTimeout(() => controller.abort(), 6000);
+                            fetchSignal = controller.signal;
+                        }
+                        const response = await fetch(url, fetchSignal ? { signal: fetchSignal } : undefined);
+                        if (timeoutId) clearTimeout(timeoutId);
+                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                        const data = await response.json();
+                        if (data.success === false) throw new Error(data.message || data.error || 'Catalog request failed');
+                        return data;
+                    } catch (error) {
+                        if (timeoutId) clearTimeout(timeoutId);
+                        if (isNetworkOffline()) {
+                            throw error;
+                        }
+                        if (i === retries - 1) throw error;
+                        await new Promise(r => setTimeout(r, 500));
+                    }
                 }
             },
             searchSongs: async (query, limit = 20) => {
@@ -390,15 +384,28 @@
                 if (isNetworkOffline()) return null;
                 if (!id) return null;
                 const requestedQuality = normalizeQualityTier((options && options.quality) || getQualityKey());
+                const refresh = Boolean(options && options.refresh);
                 const cacheKey = `song:${id}:${requestedQuality}`;
 
-                return runCachedCoalesced(cacheKey, async () => {
+                const fetchSong = async () => {
                     try {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/songs/${id}`);
-                        if (data.data && data.data.length > 0) return jiosaavnAPI.normalizeSong(data.data[0], requestedQuality);
+                        const refreshQuery = refresh ? '?refresh=1' : '';
+                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/songs/${encodeURIComponent(id)}${refreshQuery}`);
+                        const raw = Array.isArray(data.data) ? data.data[0] : data.data;
+                        if (raw) return jiosaavnAPI.normalizeSong(raw, requestedQuality);
                         return null;
                     } catch (e) { return null; }
-                }, {
+                };
+
+                if (refresh) {
+                    const freshSong = await fetchSong();
+                    if (freshSong && freshSong.id) {
+                        apiCache.set(cacheKey, freshSong, API_TTL_LONG_MS);
+                    }
+                    return freshSong;
+                }
+
+                return runCachedCoalesced(cacheKey, fetchSong, {
                     ttlMs: API_TTL_LONG_MS,
                     shouldCache: (res) => Boolean(res && res.id)
                 });
@@ -410,7 +417,7 @@
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${id}`);
+                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${encodeURIComponent(id)}`);
                         if (data.data) {
                             return {
                                 id: data.data.id, name: utils.decodeHtml(data.data.name || data.data.title),
@@ -425,6 +432,7 @@
                     shouldCache: (res) => Boolean(res && res.id)
                 });
             },
+            getStreamProxyUrl: (targetUrl) => `${CATALOG_API_BASE}/stream-proxy?url=${encodeURIComponent(targetUrl)}`,
             normalizeSong: (song, qualityOverride = null) => {
                 if (!song) return null;
                 const targetQuality = normalizeQualityTier(qualityOverride || getQualityKey());
@@ -435,7 +443,6 @@
                     quality: c.bitrate ? `${c.bitrate}kbps` : (c.quality || ''),
                     url: c.url
                 }));
-
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
                 return {
@@ -554,7 +561,7 @@
 
                 throw new Error('This track has no downloadable audio source.');
             },
-            isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://')))
+            isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/api/catalog/stream-proxy')))
         };
 
 

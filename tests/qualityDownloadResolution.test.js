@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const Module = require('node:module');
 
 const ROOT = path.join(__dirname, '..');
 const apiPath = path.join(ROOT, 'src', 'js', 'api.js');
@@ -493,14 +494,10 @@ test('Desktop dtunesDownloadTrack resolves quality-aware URL, passes quality to 
 });
 
 test('Electron main.js handleDownloadTrack persists quality in offline_index.json and preserves legacy entries', async () => {
-    const mainSource = read(mainPath);
-    const fnStart = mainSource.indexOf('async function handleDownloadTrack');
-    const fnEnd = mainSource.indexOf('function registerOfflineProtocol');
-    assert.ok(fnStart !== -1 && fnEnd > fnStart, 'handleDownloadTrack must exist in main.js');
-    const fnCode = mainSource.slice(fnStart, fnEnd);
-
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dtunes-offline-test-'));
+    const offlineDir = path.join(tmpDir, 'offline_media');
     const indexFile = path.join(tmpDir, 'offline_index.json');
+    const keyFile = path.join(tmpDir, 'offline.key');
     // Seed a legacy entry without a quality field
     fs.writeFileSync(indexFile, JSON.stringify({
         'legacy-1': {
@@ -513,35 +510,66 @@ test('Electron main.js handleDownloadTrack persists quality in offline_index.jso
         }
     }));
 
+    const mockElectron = {
+        app: {
+            userAgentFallback: '',
+            setName: () => {},
+            setAppUserModelId: () => {},
+            setAsDefaultProtocolClient: () => {},
+            isDefaultProtocolClient: () => true,
+            requestSingleInstanceLock: () => true,
+            getPath: () => tmpDir,
+            commandLine: { appendSwitch: () => {} },
+            whenReady: () => ({ then: () => {} }),
+            on: () => {},
+            quit: () => {}
+        },
+        BrowserWindow: class {},
+        ipcMain: { on: () => {}, handle: () => {} },
+        shell: { openExternal: async () => {} },
+        globalShortcut: { unregisterAll: () => {} },
+        Menu: { setApplicationMenu: () => {} },
+        session: { fromPartition: () => ({}) },
+        protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
+        safeStorage: {
+            isEncryptionAvailable: () => false,
+            encryptString: (s) => Buffer.from(s, 'utf8'),
+            decryptString: (b) => b.toString('utf8')
+        },
+        nativeImage: { createFromPath: () => ({}) },
+        net: { isOnline: () => true, fetch: async () => { throw new Error('not stubbed'); } }
+    };
+
+    delete require.cache[mainPath];
+    const origLoad = Module._load;
+    let createOfflineManager;
+    Module._load = function patchedLoad(request, parent, isMain) {
+        if (request === 'electron') return mockElectron;
+        return origLoad.call(this, request, parent, isMain);
+    };
+    try {
+        ({ createOfflineManager } = require(mainPath));
+    } finally {
+        Module._load = origLoad;
+    }
+
     try {
         const audioBytes = Buffer.from('mock-aac-audio-bytes-96kbps');
-        const sandbox = {
-            Buffer,
-            Date,
-            Number,
-            String,
-            console,
-            fs,
-            path,
-            OFFLINE_DIR: tmpDir,
-            MODERN_CHROME_UA: 'TestUA',
+        const mgr = createOfflineManager({
+            offlineDir,
+            offlineIndexPath: indexFile,
+            offlineKeyFile: keyFile,
+            safeStorage: mockElectron.safeStorage,
             net: {
                 fetch: async () => ({
                     ok: true,
                     status: 200,
                     arrayBuffer: async () => audioBytes.buffer.slice(audioBytes.byteOffset, audioBytes.byteOffset + audioBytes.byteLength)
                 })
-            },
-            offlineFileName: (id) => `${id}.dtune`,
-            encryptBuffer: (buf) => buf,
-            extractArtworkUrl: () => '',
-            readOfflineIndex: () => JSON.parse(fs.readFileSync(indexFile, 'utf8')),
-            writeOfflineIndex: (idx) => fs.writeFileSync(indexFile, JSON.stringify(idx, null, 2))
-        };
-        const ctx = vm.createContext(sandbox);
-        vm.runInContext(`${fnCode}\n;this.handleDownloadTrack = handleDownloadTrack;`, ctx);
+            }
+        });
 
-        const res = await ctx.handleDownloadTrack({
+        const res = await mgr.handleDownloadTrack({
             id: 'new-96',
             name: 'Low Bitrate Track',
             artist: 'Artist',
