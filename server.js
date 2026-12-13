@@ -6,7 +6,13 @@ const { promisify } = require('node:util');
 const { getRecommendations, PLAYLIST_TYPES } = require('./lib/recommendationEngine');
 const { deduplicateSongs } = require('./lib/deduplication');
 const store = require('./lib/jsonStore');
-const { verifySupabaseJwt, isAuthRequired, normalizeUserId } = require('./lib/apiSecurity');
+const {
+  verifySupabaseJwt,
+  isAuthRequired,
+  normalizeUserId,
+  buildCorsHeaders,
+  buildSecurityHeaders,
+} = require('./lib/apiSecurity');
 const lyricsService = require('./lib/lyricsService');
 const saavnClient = require('./lib/saavnClient');
 const { handleStreamProxy } = require('./lib/streamProxy');
@@ -200,11 +206,14 @@ function apiCacheControl(req, pathname, status, urlOrSearchParams) {
 function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesUrl || res._dtunesSearchParams) {
   const rawBuffer = Buffer.from(JSON.stringify(body), 'utf8');
   const encoding = rawBuffer.length > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
+  const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
+    existingVary: 'Accept-Encoding',
+  });
   const headers = {
     'content-type': 'application/json; charset=utf-8',
-    'access-control-allow-origin': '*',
     'cache-control': apiCacheControl(req, pathname, status, searchParams),
-    vary: 'Accept-Encoding',
+    'x-content-type-options': 'nosniff',
+    ...corsHeaders,
   };
 
   let payload = rawBuffer;
@@ -313,11 +322,11 @@ async function handleApi(req, res, url) {
   res._dtunesSearchParams = url.searchParams;
 
   if (req.method === 'OPTIONS') {
-    const requestedHeaders = req.headers['access-control-request-headers'];
+    const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
+      preflight: true,
+    });
     res.writeHead(204, {
-      'access-control-allow-origin': '*',
-      'access-control-allow-methods': 'GET,POST,OPTIONS',
-      'access-control-allow-headers': requestedHeaders || 'content-type, authorization, x-requested-with',
+      ...corsHeaders,
       'cache-control': PRIVATE_API_CACHE_CONTROL,
     });
     return res.end();
@@ -766,6 +775,7 @@ async function serveStatic(req, res, url) {
 
   if (etagMatches(req.headers && req.headers['if-none-match'], etag)) {
     const headers304 = {
+      ...buildSecurityHeaders(),
       etag,
       'cache-control': cacheControl,
     };
@@ -800,6 +810,7 @@ async function serveStatic(req, res, url) {
   }
 
   const headers = {
+    ...buildSecurityHeaders(),
     'content-type': contentType,
     'cache-control': cacheControl,
     etag,
@@ -812,8 +823,8 @@ async function serveStatic(req, res, url) {
   res.end(payload);
 }
 
-if (require.main === module) {
-  http.createServer(async (req, res) => {
+function createAppServer() {
+  return http.createServer(async (req, res) => {
     res._dtunesReq = req;
     try {
       const host = (req.headers && req.headers.host) || 'localhost';
@@ -828,12 +839,16 @@ if (require.main === module) {
       const status = error && error.status === 413 ? 413 : 500;
       return sendJson(res, status, { error: error.message });
     }
-  }).listen(PORT, '0.0.0.0', () => {
+  });
+}
+
+if (require.main === module) {
+  createAppServer().listen(PORT, '0.0.0.0', () => {
     console.log(`D'Tunes listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-module.exports = async (req, res) => {
+const apiHandler = async (req, res) => {
   res._dtunesReq = req;
   try {
     const headers = req.headers || {};
@@ -851,4 +866,6 @@ module.exports = async (req, res) => {
     return sendJson(res, status, { error: error.message });
   }
 };
-module.exports.apiCacheControl = apiCacheControl;
+apiHandler.apiCacheControl = apiCacheControl;
+apiHandler.createAppServer = createAppServer;
+module.exports = apiHandler;
