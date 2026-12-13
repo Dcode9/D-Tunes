@@ -806,7 +806,7 @@
         </p>
         <div style="display:flex;flex-direction:column;gap:0.75rem;">
           <a id="dtunes-open-app-btn" href="${primaryUrl}" style="display:block;background:#22d3ee;color:#09090b;font-weight:700;font-size:0.95rem;padding:0.8rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 4px 20px rgba(34,211,238,0.35);cursor:pointer;">Open D'Tunes App</a>
-          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:#71717a;border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
+          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:var(--faint, #8b919d);border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
         </div>
       </div>
     `;

@@ -1267,7 +1267,7 @@
                 if (!listEl) return;
 
                 if (ui.editingPlaylistSongs.length === 0) {
-                    listEl.innerHTML = '<p class="text-xs text-gray-500 py-3 text-center">No songs in playlist.</p>';
+                    listEl.innerHTML = '<p class="text-xs text-faint py-3 text-center">No songs in playlist.</p>';
                     return;
                 }
 
@@ -1924,7 +1924,7 @@
                         ${icon}
                     </div>
                     <p class="text-sm font-bold text-gray-200 mt-1">${title}</p>
-                    <p class="text-xs text-gray-500 max-w-[240px] leading-relaxed">${message}</p>
+                    <p class="text-xs text-faint max-w-[240px] leading-relaxed">${message}</p>
                     ${actionHtml}
                 </div>`;
             },
@@ -2400,7 +2400,7 @@
                 <div class="queue-reorder-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full" draggable="true" data-queue-section="${safeSection}" data-queue-index="${safeIndex}" data-store-id="${storeId}">
                     <div class="swipe-song-card np-pill cursor-pointer relative z-10 flex items-center w-full" onclick="player.playFromQueue('${safeSection}', ${safeIndex})" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         <!-- Drag Handle -->
-                        <button class="queue-drag-handle np-drag text-zinc-500 hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing ml-0.5 mr-1" title="Drag to rearrange" aria-label="Rearrange track" onclick="event.stopPropagation()" type="button">
+                        <button class="queue-drag-handle np-drag text-faint hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing ml-0.5 mr-1" title="Drag to rearrange" aria-label="Rearrange track" onclick="event.stopPropagation()" type="button">
                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/>
                             </svg>
@@ -2487,7 +2487,7 @@
                             </div>
                             <div class="flex-1 min-w-0 flex flex-col justify-center cursor-not-allowed">
                                 <div class="marquee-container w-full"><h4 class="text-gray-400 font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
-                                <div class="marquee-container w-full mt-0.5"><p class="text-gray-500 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
+                                <div class="marquee-container w-full mt-0.5"><p class="text-faint text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                             </div>
                             <div class="flex items-center gap-2 mr-2">
                                 ${ui.notDownloadedBadge()}
@@ -2542,7 +2542,7 @@
                         </div>
                         <div class="absolute bottom-0 left-0 right-0 p-5">
                             <div class="marquee-container"><h3 class="text-xl font-bold text-gray-400 marquee-text">${utils.escapeHtml(song.name)}</h3></div>
-                            <div class="marquee-container mt-1"><p class="text-sm text-gray-500 marquee-text">${utils.escapeHtml(song.artist)}</p></div>
+                            <div class="marquee-container mt-1"><p class="text-sm text-faint marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                         </div>
                     </div>`;
                 }
@@ -2653,7 +2653,7 @@
                     artEl.innerHTML = coverHtml;
                 } else {
                     artEl.className = 'w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden';
-                    artEl.innerHTML = '<div class="w-full h-full bg-gradient-to-br from-zinc-800/80 to-zinc-950 flex items-center justify-center"><svg class="w-20 h-20 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>';
+                    artEl.innerHTML = '<div class="w-full h-full bg-gradient-to-br from-zinc-800/80 to-zinc-950 flex items-center justify-center"><svg class="w-20 h-20 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>';
                 }
                 const customActions = document.getElementById('playlist-custom-actions');
                 if (customActions) customActions.classList.add('hidden');
@@ -3893,7 +3893,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (fsSaveBtn) fsSaveBtn.disabled = ui.getActiveQueueTracks().length === 0;
 
                 if (totalCount === 0) {
-                    queueCont.innerHTML = '<div class="text-zinc-500 text-xs py-8 text-center">Queue is empty</div>';
+                    queueCont.innerHTML = '<div class="text-faint text-xs py-8 text-center">Queue is empty</div>';
                     return;
                 }
 
@@ -3906,7 +3906,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     return `
                     <div class="queue-reorder-row swipe-song np-row flex items-center justify-between p-2 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all cursor-pointer group select-none flex-shrink-0 w-full" draggable="true" data-queue-store-id="${safeStoreId}" data-queue-section="${safeSection}" data-queue-index="${safeIndex}">
                         <div class="flex items-center gap-2 min-w-0 flex-1">
-                            <button type="button" class="queue-drag-handle text-zinc-500 hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing" title="Drag to rearrange" aria-label="Rearrange track">
+                            <button type="button" class="queue-drag-handle text-faint hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing" title="Drag to rearrange" aria-label="Rearrange track">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
                                     <path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/>
                                 </svg>
@@ -3918,7 +3918,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                             </div>
                         </div>
                         <div class="flex items-center gap-1.5 flex-shrink-0 ml-2">
-                            <button type="button" data-like-song-id="${safeSongId}" class="text-zinc-500 hover:text-white p-1 rounded-full transition active:scale-90 ${isLiked ? 'text-white' : ''}" title="Like" aria-label="Like track">
+                            <button type="button" data-like-song-id="${safeSongId}" class="text-faint hover:text-white p-1 rounded-full transition active:scale-90 ${isLiked ? 'text-white' : ''}" title="Like" aria-label="Like track">
                                 <svg class="heart-glyph" width="14" height="14" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             </button>
                             <button type="button" data-remove-queue-section="${safeSection}" data-remove-queue-index="${safeIndex}" class="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90" title="Remove from queue" aria-label="Remove from queue">
@@ -4172,7 +4172,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                             </div>
                         </div>
                         <div class="px-5 py-4">
-                            <p class="text-[11px] uppercase tracking-wider text-neutral-500 font-semibold mb-2">What should we change?</p>
+                            <p class="text-[11px] uppercase tracking-wider text-faint font-semibold mb-2">What should we change?</p>
                             <div class="space-y-2">
                                 ${this.REASONS.map((reason, index) => `
                                     <button type="button" data-mix-reason="${index}" class="mix-reason-option w-full text-left px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-sm text-neutral-200 transition flex items-center gap-3">
@@ -4181,8 +4181,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                                     </button>
                                 `).join('')}
                             </div>
-                            <label for="mix-feedback-review" class="block text-[11px] uppercase tracking-wider text-neutral-500 font-semibold mt-4 mb-2">Anything else? (optional)</label>
-                            <textarea id="mix-feedback-review" rows="3" maxlength="500" placeholder="Share a quick note with us..." class="w-full rounded-xl bg-black/30 border border-white/10 text-sm text-white placeholder-neutral-500 px-3 py-2.5 resize-none focus:outline-none focus:border-[var(--accent-color)]"></textarea>
+                            <label for="mix-feedback-review" class="block text-[11px] uppercase tracking-wider text-faint font-semibold mt-4 mb-2">Anything else? (optional)</label>
+                            <textarea id="mix-feedback-review" rows="3" maxlength="500" placeholder="Share a quick note with us..." class="w-full rounded-xl bg-black/30 border border-white/10 text-sm text-white placeholder-faint px-3 py-2.5 resize-none focus:border-[var(--accent-color)]"></textarea>
                             <p data-mix-feedback-error class="hidden text-xs text-rose-300 mt-2"></p>
                         </div>
                         <div class="px-5 pb-5 flex items-center justify-end gap-2">
@@ -4432,7 +4432,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                                 <div class="w-6 h-6 rounded-full bg-white/10 border border-white/10 flex items-center justify-center text-[10px] font-bold text-gray-200 uppercase">${escape(name.charAt(0))}</div>
                                 <span class="font-medium text-gray-300 truncate max-w-[120px]">${escape(name)}</span>
                             </div>
-                            <span class="text-[11px] text-gray-500">${dateStr}</span>
+                            <span class="text-[11px] text-faint">${dateStr}</span>
                         </div>
                     </div>
                 `;

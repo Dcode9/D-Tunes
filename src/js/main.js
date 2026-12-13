@@ -1251,7 +1251,7 @@
                 plSearchDebounce = setTimeout(async () => {
                     resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-400">Searching...</div>';
                     const songs = await jiosaavnAPI.searchSongs(query, 5);
-                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
+                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-faint">No results.</div>'; return; }
                     resultsBox.innerHTML = songs.map(song => {
                         const id = songStore.add(song);
                         return `<div class="flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" onclick="window.stageSongForPlaylist('${id}')">
