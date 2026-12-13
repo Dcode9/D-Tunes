@@ -2,6 +2,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const net = require('node:net');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const serverHandler = require('../server');
 
 const {
   normalizeUserId,
@@ -294,4 +298,152 @@ test('verifySupabaseJwt returns null without SUPABASE_URL and never logs the tok
     if (previousUrl === undefined) delete process.env.SUPABASE_URL;
     else process.env.SUPABASE_URL = previousUrl;
   }
+});
+
+function getEphemeralPort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+function sendRawHttpRequest(port, rawRequest) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    const sock = net.connect(port, '127.0.0.1', () => {
+      sock.write(rawRequest);
+    });
+    sock.setTimeout(5000, () => {
+      sock.destroy(new Error('Raw HTTP request timed out'));
+    });
+    sock.on('data', (chunk) => chunks.push(chunk));
+    sock.on('error', reject);
+    sock.on('end', () => {
+      const responseText = Buffer.concat(chunks).toString('utf8');
+      const separatorIndex = responseText.indexOf('\r\n\r\n');
+      const headerBlock = separatorIndex === -1 ? responseText : responseText.slice(0, separatorIndex);
+      const body = separatorIndex === -1 ? '' : responseText.slice(separatorIndex + 4);
+      const statusLine = headerBlock.split('\r\n')[0] || '';
+      const statusMatch = statusLine.match(/^HTTP\/\d\.\d\s+(\d{3})/);
+      const statusCode = statusMatch ? Number(statusMatch[1]) : 0;
+      resolve({ statusCode, statusLine, headers: headerBlock, body });
+    });
+  });
+}
+
+function startStandaloneServer(port) {
+  return new Promise((resolve, reject) => {
+    const serverPath = path.join(__dirname, '..', 'server.js');
+    const child = spawn(process.execPath, [serverPath], {
+      env: { ...process.env, PORT: String(port) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGKILL');
+      reject(new Error(`Timed out waiting for standalone server to start. stderr: ${stderr}`));
+    }, 5000);
+
+    child.stdout.on('data', (chunk) => {
+      if (!settled && chunk.toString('utf8').includes('listening on')) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(child);
+      }
+    });
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.on('exit', (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error(`Standalone server exited early (code=${code}, signal=${signal}). stderr: ${stderr}`));
+    });
+  });
+}
+
+test('standalone server returns HTTP 400 on malformed Host or request URL without crashing', async () => {
+  const port = await getEphemeralPort();
+  const child = await startStandaloneServer(port);
+
+  try {
+    const badHostRes = await sendRawHttpRequest(
+      port,
+      'GET / HTTP/1.1\r\nHost: invalid:port:extra\r\nConnection: close\r\n\r\n'
+    );
+    assert.equal(badHostRes.statusCode, 400);
+    assert.deepEqual(JSON.parse(badHostRes.body), { error: 'Invalid request URL' });
+    assert.equal(child.exitCode, null);
+
+    const badTargetRes = await sendRawHttpRequest(
+      port,
+      'GET http://[::1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'
+    );
+    assert.equal(badTargetRes.statusCode, 400);
+    assert.deepEqual(JSON.parse(badTargetRes.body), { error: 'Invalid request URL' });
+    assert.equal(child.exitCode, null);
+
+    const noHostRes = await sendRawHttpRequest(
+      port,
+      'GET / HTTP/1.0\r\n\r\n'
+    );
+    assert.equal(noHostRes.statusCode, 200);
+
+    const okRes = await sendRawHttpRequest(
+      port,
+      `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`
+    );
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(child.exitCode, null);
+  } finally {
+    if (child.exitCode === null) {
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      child.kill('SIGTERM');
+      await exited;
+    }
+  }
+});
+
+test('exported handler returns HTTP 400 on malformed Host header', async () => {
+  let statusCode = null;
+  let headers = null;
+  let body = null;
+  const req = {
+    method: 'GET',
+    url: '/api/music/recommendations',
+    headers: { host: 'invalid:port:extra' },
+  };
+  const res = {
+    writeHead(status, hdrs) {
+      statusCode = status;
+      headers = hdrs;
+    },
+    end(payload) {
+      body = Buffer.isBuffer(payload) ? payload.toString('utf8') : String(payload || '');
+    },
+  };
+
+  await serverHandler(req, res);
+  assert.equal(statusCode, 400);
+  assert.equal(headers['content-type'], 'application/json; charset=utf-8');
+  assert.deepEqual(JSON.parse(body), { error: 'Invalid request URL' });
 });

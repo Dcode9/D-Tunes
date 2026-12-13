@@ -106,7 +106,7 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     assert.ok(html.includes('aria-label="Back to Library"'), 'Playlist view must expose a mobile-visible Back button');
     assert.ok(html.includes('aria-label="Go back"'), 'Album view must expose a mobile-visible Back button');
     assert.ok(html.includes('style="--seg-count:3;"'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
-    assert.ok(sw.includes('dtunes-shell-v1.5.7-code-split') || sw.includes('dtunes-shell-v1.5.2-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
+    assert.ok(sw.includes('dtunes-shell-v1.5.7-code-split') || sw.includes('dtunes-shell-v1.5.3-beta5') || sw.includes('dtunes-shell-v1.5.2-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
 });
 
 test('Mobile Motion & Search Cleanup: sliding dock pill, FLIP player morph & clean search header', () => {
@@ -190,3 +190,62 @@ test('Mobile Quick Search Dropdown: clips overflow above keyboard-docked MZB min
         'ui.js must expose --mobile-visual-height from VisualViewport for exact keyboard-aware dropdown height'
     );
 });
+
+test('Static HTML entry pages allow pinch-to-zoom and preserve index.html keyboard resize behavior', () => {
+    const entryPages = [
+        'index.html',
+        'auth.html',
+        'auth/index.html',
+        'wrapped/index.html',
+        'privacy_policy/index.html',
+        'downloads/index.html',
+        'feedback/index.html',
+        'about/index.html',
+        'about/options/harp/index.html',
+        'about/options/keys/index.html',
+        'about/options/beatpads/index.html',
+    ];
+
+    for (const relPath of entryPages) {
+        const html = read(relPath);
+        const viewportMatch = html.match(/<meta\b[^>]*\bname=["']viewport["'][^>]*>/i);
+        assert.ok(viewportMatch, `${relPath} must define a <meta name="viewport"> tag`);
+
+        const contentMatch = viewportMatch[0].match(/\bcontent=["']([^"']*)["']/i);
+        assert.ok(contentMatch, `${relPath} viewport meta tag must include a content attribute`);
+
+        const content = contentMatch[1];
+        const directives = content
+            .split(/[,;]/)
+            .map((part) => part.trim())
+            .filter(Boolean);
+
+        for (const directive of directives) {
+            const [rawKey, rawVal = ''] = directive.split('=');
+            const key = rawKey.trim().toLowerCase();
+            const val = rawVal.trim().toLowerCase();
+
+            if (key === 'user-scalable') {
+                assert.notEqual(val, 'no', `${relPath} must not set user-scalable=no`);
+                assert.notEqual(val, '0', `${relPath} must not set user-scalable=0`);
+                assert.notEqual(val, 'false', `${relPath} must not set user-scalable=false`);
+            }
+
+            if (key === 'maximum-scale') {
+                const maxScale = Number.parseFloat(val);
+                assert.ok(
+                    !Number.isNaN(maxScale) && maxScale >= 2,
+                    `${relPath} must not restrict maximum-scale below 2 (got "${val}")`
+                );
+            }
+        }
+
+        if (relPath === 'index.html') {
+            assert.ok(
+                directives.some((d) => d.toLowerCase() === 'interactive-widget=resizes-content'),
+                'index.html must keep interactive-widget=resizes-content for mobile virtual keyboard layout'
+            );
+        }
+    }
+});
+
