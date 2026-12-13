@@ -10,6 +10,10 @@
       "destination": "/auth.html"
     },
     {
+      "source": "/auth/",
+      "destination": "/auth.html"
+    },
+    {
       "source": "/download",
       "destination": "/downloads/index.html"
     },

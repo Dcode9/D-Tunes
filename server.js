@@ -462,6 +462,8 @@ function etagMatches(ifNoneMatch, etag) {
 
 async function serveStatic(req, res, url) {
   const ALIASES = {
+    '/auth': '/auth.html',
+    '/auth/': '/auth.html',
     '/download': '/downloads/index.html',
     '/downloads': '/downloads/index.html',
     '/wrapped': '/wrapped/index.html',

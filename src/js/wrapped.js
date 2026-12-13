@@ -919,7 +919,7 @@
 
     $('gate-signin')?.addEventListener('click', () => {
       if (window.dverse?.signInWithGoogle) window.dverse.signInWithGoogle();
-      else window.location.href = '/auth';
+      else window.location.href = '/auth.html?start=1';
     });
 
     $('gate-local')?.addEventListener('click', () => {

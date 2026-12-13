@@ -681,4 +681,296 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         assert.ok(replaceStateCalled, 'URL hash cleaned');
         assert.ok(loadCalled, 'cloudLibrary.load was called');
     });
+
+    await t.test('Tier 11: Android browser sign-in without desktop_auth=1 stays on web and hydrates session', async () => {
+        const handoffBundle = fs.readFileSync(path.join(__dirname, '../dist/auth-handoff.min.js'), 'utf8');
+        const dverseCode = fs.readFileSync(path.join(__dirname, '../src/js/dverseClient.js'), 'utf8');
+
+        // 11a. Android browser returning to /?dverse_session=...
+        {
+            const env = createTestEnvironment();
+            setupSandbox(env);
+            env.window.navigator = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36' };
+            const testSession = {
+                access_token: 'android_web_access',
+                refresh_token: 'android_web_refresh',
+                user: { id: 'android_web_user', email: 'android@d-verse.in' }
+            };
+            const encoded = Buffer.from(JSON.stringify(testSession), 'utf8').toString('base64url');
+            let replacedUrl = null;
+            let setSessionCalled = false;
+
+            env.window.location = {
+                origin: 'https://tunes.d-verse.in',
+                pathname: '/',
+                search: `?dverse_session=${encoded}`,
+                hash: '',
+                protocol: 'https:',
+                hostname: 'tunes.d-verse.in',
+                href: `https://tunes.d-verse.in/?dverse_session=${encoded}`,
+                replace: (u) => { replacedUrl = u; }
+            };
+            env.window.history = {
+                replaceState: (state, title, url) => {
+                    env.window.location.search = url.includes('?') ? '?' + url.split('?')[1].split('#')[0] : '';
+                }
+            };
+            env.window.cloudLibrary = { session: null, updateUI: () => {}, load: async () => {} };
+            env.window.supabase = {
+                createClient: () => ({
+                    auth: {
+                        getSession: async () => ({ data: { session: null }, error: null }),
+                        setSession: async ({ access_token, refresh_token }) => {
+                            setSessionCalled = true;
+                            assert.strictEqual(access_token, 'android_web_access');
+                            assert.strictEqual(refresh_token, 'android_web_refresh');
+                            return { data: { session: testSession }, error: null };
+                        },
+                        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+                        signOut: async () => ({ error: null })
+                    },
+                    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) })
+                })
+            };
+
+            vm.runInNewContext(handoffBundle, env.window);
+            const triggered = env.window.DTunesAuthHandoff.runImmediateHandoff({ hideWebApp: true });
+            assert.strictEqual(triggered, false, 'Android browser without desktop_auth=1 must not trigger app handoff');
+            assert.strictEqual(env.window.__STOP_DVERSE_WEB_APP__, undefined, 'Must not set __STOP_DVERSE_WEB_APP__');
+            assert.strictEqual(replacedUrl, null, 'Must not redirect to intent://auth');
+
+            vm.runInNewContext(dverseCode, env.window);
+            const session = await env.window.dverse.getSession();
+            assert.strictEqual(setSessionCalled, true, 'Web session hydrated via setSession');
+            assert.strictEqual(session.user.id, 'android_web_user');
+        }
+
+        // 11b. Android browser returning to /?code=...
+        {
+            const env = createTestEnvironment();
+            setupSandbox(env);
+            env.window.navigator = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36' };
+            let replacedUrl = null;
+            let exchangedCode = null;
+            const pkceSession = {
+                access_token: 'android_pkce_access',
+                refresh_token: 'android_pkce_refresh',
+                user: { id: 'android_pkce_user', email: 'android-pkce@d-verse.in' }
+            };
+
+            env.window.location = {
+                origin: 'https://tunes.d-verse.in',
+                pathname: '/',
+                search: '?code=android_web_code_456',
+                hash: '',
+                protocol: 'https:',
+                hostname: 'tunes.d-verse.in',
+                href: 'https://tunes.d-verse.in/?code=android_web_code_456',
+                replace: (u) => { replacedUrl = u; }
+            };
+            env.window.history = {
+                replaceState: (state, title, url) => {
+                    env.window.location.search = url.includes('?') ? '?' + url.split('?')[1].split('#')[0] : '';
+                }
+            };
+            env.window.cloudLibrary = { session: null, updateUI: () => {}, load: async () => {} };
+            env.window.supabase = {
+                createClient: () => ({
+                    auth: {
+                        getSession: async () => ({ data: { session: null }, error: null }),
+                        exchangeCodeForSession: async (code) => {
+                            exchangedCode = code;
+                            return { data: { session: pkceSession }, error: null };
+                        },
+                        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+                        signOut: async () => ({ error: null })
+                    },
+                    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) })
+                })
+            };
+
+            vm.runInNewContext(handoffBundle, env.window);
+            const triggered = env.window.DTunesAuthHandoff.runImmediateHandoff({ hideWebApp: true });
+            assert.strictEqual(triggered, false);
+            assert.strictEqual(env.window.__STOP_DVERSE_WEB_APP__, undefined);
+            assert.strictEqual(replacedUrl, null);
+
+            vm.runInNewContext(dverseCode, env.window);
+            const session = await env.window.dverse.getSession();
+            assert.strictEqual(exchangedCode, 'android_web_code_456', 'Android web PKCE code exchanged');
+            assert.strictEqual(session.user.id, 'android_pkce_user');
+        }
+    });
+
+    await t.test('Tier 12: desktop_auth=1 triggers native handoff, loopback POST, and overlay without double-running', () => {
+        const handoffBundle = fs.readFileSync(path.join(__dirname, '../dist/auth-handoff.min.js'), 'utf8');
+
+        // 12a. Desktop with ?desktop_auth=1&code=...
+        {
+            const env = createTestEnvironment();
+            setupSandbox(env);
+            env.window.navigator = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0' };
+            const fetchCalls = [];
+            env.window.fetch = async (url, opts) => {
+                fetchCalls.push({ url, opts });
+                return { ok: true };
+            };
+            let replacedUrl = null;
+            env.window.location = {
+                origin: 'https://tunes.d-verse.in',
+                pathname: '/',
+                search: '?desktop_auth=1&code=desktop_code_abc',
+                hash: '',
+                href: 'https://tunes.d-verse.in/?desktop_auth=1&code=desktop_code_abc',
+                replace: (u) => { replacedUrl = u; }
+            };
+
+            vm.runInNewContext(handoffBundle, env.window);
+            const first = env.window.DTunesAuthHandoff.runImmediateHandoff({ hideWebApp: true, scheduleRetries: false });
+            const second = env.window.DTunesAuthHandoff.runImmediateHandoff({ hideWebApp: false, scheduleRetries: false });
+
+            assert.strictEqual(first, true);
+            assert.strictEqual(second, true);
+            assert.strictEqual(env.window.__STOP_DVERSE_WEB_APP__, true);
+            assert.ok(replacedUrl.startsWith('dtunes://auth?'), 'Desktop triggers dtunes://auth');
+            assert.ok(replacedUrl.includes('code=desktop_code_abc'));
+            assert.strictEqual(fetchCalls.length, 1, 'Loopback POST fires once without duplication');
+            assert.strictEqual(fetchCalls[0].url, 'http://127.0.0.1:49200/token');
+            assert.deepStrictEqual(JSON.parse(fetchCalls[0].opts.body), { code: 'desktop_code_abc' });
+            assert.ok(env.document.getElementById('dtunes-app-handoff-screen'), 'Handoff overlay mounted');
+        }
+
+        // 12b. Android with ?desktop_auth=1&access_token=...&refresh_token=...
+        {
+            const env = createTestEnvironment();
+            setupSandbox(env);
+            env.window.navigator = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/126.0.0.0 Mobile' };
+            const fetchCalls = [];
+            env.window.fetch = async (url, opts) => {
+                fetchCalls.push({ url, opts });
+                return { ok: true };
+            };
+            let replacedUrl = null;
+            env.window.location = {
+                origin: 'https://tunes.d-verse.in',
+                pathname: '/',
+                search: '?desktop_auth=1&access_token=at_123&refresh_token=rt_456',
+                hash: '',
+                href: 'https://tunes.d-verse.in/?desktop_auth=1&access_token=at_123&refresh_token=rt_456',
+                replace: (u) => { replacedUrl = u; }
+            };
+
+            vm.runInNewContext(handoffBundle, env.window);
+            const triggered = env.window.DTunesAuthHandoff.runImmediateHandoff({ hideWebApp: true, scheduleRetries: false });
+
+            assert.strictEqual(triggered, true);
+            assert.strictEqual(env.window.__STOP_DVERSE_WEB_APP__, true);
+            assert.ok(replacedUrl.startsWith('intent://auth?'), 'Android desktop_auth=1 triggers intent://auth');
+            assert.ok(replacedUrl.includes('package=com.dcode9.dtunes'));
+            assert.ok(replacedUrl.includes('access_token=at_123'));
+            assert.ok(replacedUrl.includes('refresh_token=rt_456'));
+            assert.strictEqual(fetchCalls.length, 1);
+            assert.strictEqual(fetchCalls[0].url, 'http://127.0.0.1:49200/token');
+        }
+    });
+
+    await t.test('Tier 13: initApp() in src/js/main.js exits immediately when __STOP_DVERSE_WEB_APP__ is true', async () => {
+        const env = createTestEnvironment();
+        setupSandbox(env);
+        env.window.__STOP_DVERSE_WEB_APP__ = true;
+
+        let swRegistered = false;
+        let cloudInitCalled = false;
+        let offlineInitCalled = false;
+        let homeInitCalled = false;
+
+        env.window.navigator = {
+            userAgent: 'Mozilla/5.0',
+            serviceWorker: {
+                register: async () => { swRegistered = true; }
+            }
+        };
+        env.window.location = {
+            origin: 'https://tunes.d-verse.in',
+            pathname: '/',
+            search: '?desktop_auth=1&code=stop_app_code',
+            hash: ''
+        };
+        env.window.cloudLibrary = { init: async () => { cloudInitCalled = true; } };
+        env.window.offlineStore = { init: async () => { offlineInitCalled = true; } };
+        env.window.homeView = { init: async () => { homeInitCalled = true; } };
+        env.window.spotifyManager = { checkToken: () => {} };
+        env.window.ctxMenu = { init: () => {} };
+        env.window.searchManager = { init: () => {}, performFullSearch: () => {} };
+        env.window.persist = { load: () => {} };
+        env.window.ui = {
+            renderQueue: () => {},
+            renderHistory: () => {},
+            updateRepeatBtn: () => {},
+            updateShuffleBtn: () => {}
+        };
+        env.window.player = {};
+        env.window.lyricsManager = {};
+        env.window.state = { playing: false };
+        env.window.deviceMode = { apply: () => {} };
+        env.window.addEventListener = () => {};
+
+        const mainCode = fs.readFileSync(path.join(__dirname, '../src/js/main.js'), 'utf8');
+        vm.runInNewContext(mainCode, env.window);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        assert.strictEqual(swRegistered, false, 'Service worker must not register during auth handoff');
+        assert.strictEqual(cloudInitCalled, false, 'cloudLibrary.init() must not run during auth handoff');
+        assert.strictEqual(offlineInitCalled, false, 'offlineStore.init() must not run during auth handoff');
+        assert.strictEqual(homeInitCalled, false, 'homeView.init() must not run during auth handoff');
+    });
+
+    await t.test('Tier 14: Wrapped #gate-signin fallback navigates to /auth.html?start=1 when window.dverse is unavailable', async () => {
+        const env = createTestEnvironment();
+        setupSandbox(env);
+
+        const gateSigninBtn = env.document.getElementById('gate-signin');
+
+        env.window.location = {
+            origin: 'https://tunes.d-verse.in',
+            pathname: '/wrapped',
+            search: '',
+            hash: '',
+            href: 'https://tunes.d-verse.in/wrapped'
+        };
+        env.window.DTunesWrappedEngine = require('../src/js/wrappedEngine.js');
+        env.window.dverse = undefined;
+
+        const wrappedCode = fs.readFileSync(path.join(__dirname, '../src/js/wrapped.js'), 'utf8');
+        vm.runInNewContext(wrappedCode, env.window);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        gateSigninBtn.click();
+        assert.strictEqual(env.window.location.href, '/auth.html?start=1', 'Wrapped fallback must navigate to /auth.html?start=1');
+    });
+
+    await t.test('Tier 15: Legacy auth/index.html removed, /auth routes aligned, and single shared handoff module wired', () => {
+        const root = path.resolve(__dirname, '..');
+
+        assert.strictEqual(fs.existsSync(path.join(root, 'auth/index.html')), false, 'Legacy auth/index.html must be deleted');
+        assert.strictEqual(fs.existsSync(path.join(root, 'src/js/authHandoff.js')), true, 'Shared src/js/authHandoff.js must exist');
+        assert.strictEqual(fs.existsSync(path.join(root, 'dist/auth-handoff.min.js')), true, 'Built dist/auth-handoff.min.js must exist');
+
+        const vercel = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+        assert.ok(vercel.rewrites.some((r) => r.source === '/auth' && r.destination === '/auth.html'), 'vercel.json rewrites /auth to /auth.html');
+        assert.ok(vercel.rewrites.some((r) => r.source === '/auth/' && r.destination === '/auth.html'), 'vercel.json rewrites /auth/ to /auth.html');
+
+        const serverSrc = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+        assert.ok(serverSrc.includes("'/auth': '/auth.html'"), 'server.js aliases /auth to /auth.html');
+        assert.ok(serverSrc.includes("'/auth/': '/auth.html'"), 'server.js aliases /auth/ to /auth.html');
+
+        const indexHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+        assert.ok(indexHtml.includes('src="dist/auth-handoff.min.js'), 'index.html loads dist/auth-handoff.min.js');
+        assert.ok(!indexHtml.includes('intent://auth'), 'index.html no longer duplicates intent://auth handoff inline');
+
+        const authHtml = fs.readFileSync(path.join(root, 'auth.html'), 'utf8');
+        assert.ok(authHtml.includes('src="dist/auth-handoff.min.js'), 'auth.html loads dist/auth-handoff.min.js');
+        assert.ok(authHtml.includes('handoff.buildDeepLinks'), 'auth.html reuses shared deep-link builder');
+        assert.ok(authHtml.includes('id="continue-web-btn"'), 'auth.html keeps Continue on Web button');
+    });
 });

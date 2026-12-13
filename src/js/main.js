@@ -43,6 +43,9 @@
         }
 
         async function initApp() {
+            if (typeof window !== 'undefined' && window.__STOP_DVERSE_WEB_APP__) {
+                return;
+            }
             installGlobalImageFallback();
 
             const vCanvas = document.getElementById('visualizer-canvas'); visualizerCtx = vCanvas.getContext('2d');
@@ -1365,7 +1368,9 @@
             });
         }
 
-        const daiReady = initApp();
+        const daiReady = (typeof window !== 'undefined' && window.__STOP_DVERSE_WEB_APP__)
+            ? Promise.resolve()
+            : initApp();
 
         // D'Ai bridge: search (and optionally play the top hit) from the D'Ai Apps sidebar,
         // via ?q=song&play=1 or a postMessage from D'Ai.

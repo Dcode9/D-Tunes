@@ -295,90 +295,15 @@
   }
 
   // Immediate App / Desktop OAuth Return Handler:
-  // When returning from Google OAuth in the external system browser with desktop_auth=1 or on Android,
-  // do NOT attempt PKCE code exchange in this browser and do NOT log into the web music player.
-  // Immediately hand off code or tokens to the Android or Windows app via custom protocol
-  // (dtunes://auth), Android intent, and loopback server (http://127.0.0.1:49200/token).
+  // Delegates to the shared authHandoff module (src/js/authHandoff.js) so only
+  // explicit desktop_auth=1 flows hand off to the native app and Android browser
+  // users stay in the web player.
   function checkImmediateDesktopAuthHandoff() {
-    if (typeof window === 'undefined' || window.electronAPI || !window.location) return;
-    const searchParams = new URLSearchParams(window.location.search);
-    const hashText = window.location.hash ? window.location.hash.slice(1) : '';
-    const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-
-    const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
-    const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
-
-    const dverseSession = searchParams.get('dverse_session') || hashParams.get('dverse_session');
-    let code = searchParams.get('code') || hashParams.get('code');
-    let accessToken = hashParams.get('access_token') || searchParams.get('access_token');
-    let refreshToken = hashParams.get('refresh_token') || searchParams.get('refresh_token');
-
-    if (dverseSession && (!accessToken || !refreshToken)) {
-      try {
-        const decoded = base64UrlDecode(dverseSession);
-        if (decoded && decoded.access_token) {
-          accessToken = decoded.access_token;
-          refreshToken = decoded.refresh_token || refreshToken;
-        }
-      } catch (_) {}
+    if (typeof window === 'undefined' || window.electronAPI || !window.location) return false;
+    if (window.DTunesAuthHandoff && typeof window.DTunesAuthHandoff.runImmediateHandoff === 'function') {
+      return window.DTunesAuthHandoff.runImmediateHandoff({ hideWebApp: false, dismissible: true });
     }
-
-    const hasAuthPayload = Boolean(code || (accessToken && refreshToken) || dverseSession);
-    if (!hasAuthPayload) return;
-    // Only hand off when an app explicitly asked for it. Android *browser* users signing in
-    // to the web player must stay on the web, not be bounced into an intent:// URL.
-    if (!isDesktopAuth) return;
-
-    window.__STOP_DVERSE_WEB_APP__ = true;
-    try { sessionStorage.removeItem('dverse_desktop_auth'); } catch (_) {}
-
-    const allParams = new URLSearchParams();
-    if (code) allParams.set('code', code);
-    if (accessToken) allParams.set('access_token', accessToken);
-    if (refreshToken) allParams.set('refresh_token', refreshToken);
-    if (dverseSession) allParams.set('dverse_session', dverseSession);
-    const expiresIn = hashParams.get('expires_in') || searchParams.get('expires_in');
-    if (expiresIn) allParams.set('expires_in', expiresIn);
-    const tokenType = hashParams.get('token_type') || searchParams.get('token_type');
-    if (tokenType) allParams.set('token_type', tokenType);
-
-    const qs = allParams.toString();
-    const deepLinkUrl = 'dtunes://auth?' + qs;
-    const intentUrl = 'intent://auth?' + qs + '#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
-    const primaryUrl = isAndroid ? intentUrl : deepLinkUrl;
-
-    // 1. Immediately trigger deep link navigation to hand off to Android/desktop app without delay
-    try {
-      window.location.replace(primaryUrl);
-    } catch (_) {
-      try { window.location.href = deepLinkUrl; } catch (__) {}
-    }
-
-    // 2. Post to loopback server on port 49200 (for desktop Electron app)
-    if (code || (accessToken && refreshToken)) {
-      try {
-        const payload = code
-          ? { code }
-          : {
-              access_token: accessToken,
-              refresh_token: refreshToken,
-              expires_in: expiresIn,
-              token_type: tokenType
-            };
-        fetch('http://127.0.0.1:49200/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        }).catch(() => {});
-      } catch (_) {}
-    }
-
-    // 3. Render desktop/Android handoff UI in browser as fallback
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', () => renderDesktopHandoffUI(primaryUrl));
-    } else {
-      renderDesktopHandoffUI(primaryUrl);
-    }
+    return false;
   }
   checkImmediateDesktopAuthHandoff();
 
@@ -721,125 +646,17 @@
   
   function notifyDesktopAppIfRunning(session) {
     if (!session || typeof window === 'undefined' || window.electronAPI) return;
-    try {
-      const payload = {
-        access_token: session.access_token,
-        refresh_token: session.refresh_token,
-        expires_in: session.expires_in,
-        token_type: session.token_type
-      };
-      fetch('http://127.0.0.1:49200/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      }).catch(() => {});
-    } catch (_) {}
+    if (window.DTunesAuthHandoff && typeof window.DTunesAuthHandoff.postTokensToLoopback === 'function') {
+      window.DTunesAuthHandoff.postTokensToLoopback(session);
+    }
   }
 
   function handleDesktopHandoffIfRequested(session) {
-    if (!session || typeof window === 'undefined' || window.electronAPI) return;
-
-    const searchParams = new URLSearchParams(window.location.search);
-    const hashText = window.location.hash ? window.location.hash.slice(1) : '';
-    const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-    const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
-    const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
-    if (!isDesktopAuth) return;
-
-    try { sessionStorage.removeItem('dverse_desktop_auth'); } catch (_) {}
-
-    try {
-      searchParams.delete('desktop_auth');
-      const cleanSearch = searchParams.toString();
-      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
-      window.history.replaceState({}, document.title, cleanUrl);
-    } catch (_) {}
-
-    // 1. Notify desktop app via loopback server on port 49200
-    notifyDesktopAppIfRunning(session);
-
-    // 2. Build deep link URLs
-    const deepLinkUrl = `dtunes://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}`;
-    const intentUrl = `intent://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
-    const primaryUrl = isAndroid ? intentUrl : deepLinkUrl;
-
-    // 3. Render desktop handoff UI in browser
-    renderDesktopHandoffUI(primaryUrl);
-
-    // 4. Trigger deep link navigation
-    try {
-      window.location.replace(primaryUrl);
-    } catch (_) {
-      try { window.location.href = deepLinkUrl; } catch (__) {}
+    if (!session || typeof window === 'undefined' || window.electronAPI) return false;
+    if (window.DTunesAuthHandoff && typeof window.DTunesAuthHandoff.handoffSessionToApp === 'function') {
+      return window.DTunesAuthHandoff.handoffSessionToApp(session, { dismissible: true });
     }
-  }
-
-  function renderDesktopHandoffUI(primaryUrl) {
-    if (typeof document === 'undefined') return;
-    const existing = document.getElementById('dtunes-desktop-handoff-overlay');
-    if (existing) {
-      if (typeof existing.remove === 'function') {
-        existing.remove();
-      } else if (existing.parentElement && typeof existing.parentElement.removeChild === 'function') {
-        existing.parentElement.removeChild(existing);
-      }
-    }
-
-    const overlay = document.createElement('div');
-    overlay.id = 'dtunes-desktop-handoff-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999999;background:rgba(9,9,11,0.94);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);display:flex;align-items:center;justify-content:center;padding:1.5rem;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#f4f4f5;cursor:pointer;';
-
-    overlay.innerHTML = `
-      <div style="background:rgba(24,24,30,0.96);border:1px solid rgba(255,255,255,0.14);border-radius:1.5rem;padding:2.5rem 2.25rem;max-width:440px;width:100%;text-align:center;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);cursor:default;">
-        <div style="width:60px;height:60px;border-radius:50%;background:rgba(34,211,238,0.15);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;font-size:30px;margin-bottom:1.25rem;border:1px solid rgba(34,211,238,0.3);">✓</div>
-        <h2 style="font-size:1.4rem;font-weight:700;margin:0 0 0.5rem;color:#ffffff;">Signed In Successfully</h2>
-        <p style="color:#a1a1aa;font-size:0.95rem;margin:0 0 1.75rem;line-height:1.5;">
-          Redirecting back to your <strong>D'Tunes app</strong>. Your library, playlists, and history are now syncing...
-        </p>
-        <div style="display:flex;flex-direction:column;gap:0.75rem;">
-          <a id="dtunes-open-app-btn" href="${primaryUrl}" style="display:block;background:#22d3ee;color:#09090b;font-weight:700;font-size:0.95rem;padding:0.8rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 4px 20px rgba(34,211,238,0.35);cursor:pointer;">Open D'Tunes App</a>
-          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:#71717a;border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
-        </div>
-      </div>
-    `;
-
-    document.body.appendChild(overlay);
-
-    const openBtn = overlay.querySelector('#dtunes-open-app-btn');
-    if (openBtn) {
-      try { openBtn.click(); } catch (_) {}
-    }
-
-    const dismissBtn = overlay.querySelector('#dtunes-dismiss-handoff-btn');
-    if (dismissBtn) {
-      dismissBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (typeof overlay.remove === 'function') {
-          overlay.remove();
-        } else if (overlay.parentElement && typeof overlay.parentElement.removeChild === 'function') {
-          overlay.parentElement.removeChild(overlay);
-        }
-      });
-    }
-
-    function retriggerLaunch(e) {
-      if (dismissBtn && (e.target === dismissBtn || dismissBtn.contains(e.target))) return;
-      try { window.location.replace(primaryUrl); } catch (_) {
-        try { window.location.href = primaryUrl; } catch (__) {}
-      }
-    }
-    overlay.addEventListener('click', retriggerLaunch);
-    overlay.addEventListener('touchend', retriggerLaunch);
-
-    overlay.addEventListener('click', (e) => {
-      if (e.target !== dismissBtn && !dismissBtn?.contains(e.target)) {
-        try { window.location.href = primaryUrl; } catch (_) {}
-      }
-    });
-
-    setTimeout(() => {
-      try { window.close(); } catch (_) {}
-    }, 4000);
+    return false;
   }
 
   function syncSessionToPortal(session) {
@@ -1020,17 +837,15 @@
         user_id: session.user?.id || session.user_id || null,
         email: session.user?.email || session.email || null
       };
-      const bytes = new TextEncoder().encode(JSON.stringify(payload));
-      let binary = '';
-      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-      const encoded = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-      const qs = new URLSearchParams({
-        dverse_session: encoded,
-        access_token: payload.access_token,
-        refresh_token: payload.refresh_token
-      }).toString();
-      window.location.href = `intent://auth?${qs}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
-      return true;
+      if (window.DTunesAuthHandoff && typeof window.DTunesAuthHandoff.buildDeepLinks === 'function') {
+        const links = window.DTunesAuthHandoff.buildDeepLinks(payload, {
+          includeEncodedSession: true,
+          isAndroid: true
+        });
+        window.location.href = links.intentUrl;
+        return true;
+      }
+      return false;
     } catch (_) {
       return false;
     }
