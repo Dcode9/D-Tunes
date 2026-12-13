@@ -460,7 +460,9 @@
                 }
                 if (statusEl) {
                     statusEl.classList.remove('hidden');
-                    if (statusText) statusText.textContent = isTimeCapsule ? 'Resurrecting nostalgic favorites...' : 'Curating tracks matching your vibe...';
+                    const initialStage = isTimeCapsule ? 'Resurrecting nostalgic favorites...' : 'Curating tracks matching your vibe...';
+                    if (statusText) statusText.textContent = initialStage;
+                    if (window.announcer) window.announcer.announce(initialStage, { politeness: 'polite', key: 'vibe-mix-status' });
                 }
 
                 try {
@@ -476,7 +478,9 @@
                         throw new Error('Could not generate tracks for this vibe.');
                     }
 
-                    if (statusText) statusText.textContent = 'Verifying audio streams & artwork...';
+                    const verifyStage = 'Verifying audio streams & artwork...';
+                    if (statusText) statusText.textContent = verifyStage;
+                    if (window.announcer) window.announcer.announce(verifyStage, { politeness: 'polite', key: 'vibe-mix-status' });
 
                     const hydrated = [];
                     const searchFn = (window.aiHome && window.aiHome.searchTrackData) || (async (title, artist) => {
@@ -968,6 +972,10 @@
                 return { bg: themes[index], icon: `<span class="text-gray-300 drop-shadow-md uppercase">${name.substring(0, 2)}</span>`, customHtml: null };
             },
             showToast: (message, type = 'info', duration = 3000) => {
+                if (window.announcer && message) {
+                    const politeness = (type === 'error' || type === 'warning') ? 'assertive' : 'polite';
+                    window.announcer.announce(message, { politeness });
+                }
                 const container = document.getElementById('toast-container');
                 if (!container) return;
                 const toast = document.createElement('div');

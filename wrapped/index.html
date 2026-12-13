@@ -76,7 +76,8 @@
     </button>
   </main>
 
-  <div id="wrapped-toast" class="wrapped-toast" role="status" aria-live="polite"></div>
+  <!-- Polite status live region aligned with shared ARIA22 announcer pattern -->
+  <div id="wrapped-toast" class="wrapped-toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="../src/js/dverseClient.js?v=1.7.0"></script>

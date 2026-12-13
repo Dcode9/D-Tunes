@@ -11,7 +11,7 @@
             isFading: false,
 
             start: (minutesOrMode) => {
-                sleepTimer.cancel();
+                sleepTimer.cancel({ silent: true });
                 if (!minutesOrMode) return;
 
                 if (minutesOrMode === 'end-of-track') {
@@ -37,7 +37,8 @@
                 ui.toggleSleepTimerModal(false);
             },
 
-            cancel: () => {
+            cancel: (options = {}) => {
+                const wasActive = sleepTimer.mode !== 'off';
                 if (sleepTimer.intervalId) clearInterval(sleepTimer.intervalId);
                 if (sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
                     audio.volume = sleepTimer.originalVolume;
@@ -48,6 +49,9 @@
                 sleepTimer.mode = 'off';
                 sleepTimer.isFading = false;
                 sleepTimer.updateUI();
+                if (wasActive && !options.silent && typeof window !== 'undefined' && window.announcer) {
+                    window.announcer.announce('Sleep timer cancelled', { politeness: 'polite' });
+                }
             },
 
             extend: (extraMinutes) => {
@@ -87,7 +91,7 @@
             },
 
             finish: () => {
-                sleepTimer.cancel();
+                sleepTimer.cancel({ silent: true });
                 if (typeof player !== 'undefined' && player.pause) player.pause();
                 if (typeof audio !== 'undefined' && audio) audio.volume = sleepTimer.originalVolume;
                 if (ui.showToast) ui.showToast('Sleep timer finished: Playback paused', 'info');
@@ -95,7 +99,7 @@
 
             onTrackEnded: () => {
                 if (sleepTimer.mode === 'end-of-track') {
-                    sleepTimer.cancel();
+                    sleepTimer.cancel({ silent: true });
                     if (typeof player !== 'undefined' && player.pause) player.pause();
                     if (ui.showToast) ui.showToast('Sleep timer finished: End of track reached', 'info');
                     return true;

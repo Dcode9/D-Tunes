@@ -157,12 +157,28 @@
                     results.classList.add('is-updating');
                     const requestedQuery = query;
                     state.searchDebounce = setTimeout(async () => {
+                        if (window.announcer) {
+                            window.announcer.announce(`Searching for ${requestedQuery}`, {
+                                politeness: 'polite',
+                                key: 'quick-search-loading',
+                                throttleMs: 800
+                            });
+                        }
                         const songs = await jiosaavnAPI.searchSongs(requestedQuery, 5);
                         if (input.value.trim() !== requestedQuery) return;
                         results.classList.remove('is-updating');
                         if(songs.length === 0) {
                             results.innerHTML = '<div class="p-4 text-center text-zinc-400 text-sm font-medium">No songs found</div>';
+                            if (window.announcer) {
+                                window.announcer.announce('No songs found', { politeness: 'polite', key: 'quick-search-result' });
+                            }
                             return;
+                        }
+                        if (window.announcer) {
+                            window.announcer.announce(
+                                `${songs.length} ${songs.length === 1 ? 'song' : 'songs'} found for ${requestedQuery}`,
+                                { politeness: 'polite', key: 'quick-search-result' }
+                            );
                         }
                         const safeQ = utils.escapeHtml(requestedQuery);
                         const jsQ = utils.escapeJs(requestedQuery);
@@ -410,11 +426,20 @@
                 document.getElementById('search-history-section')?.classList.add('hidden');
                 document.getElementById('search-content').classList.add('hidden');
                 document.getElementById('search-loading').classList.remove('hidden');
+                if (window.announcer) {
+                    window.announcer.announce(`Searching for ${query}`, { politeness: 'polite', key: 'full-search' });
+                }
 
                 const data = await jiosaavnAPI.searchAll(query);
                 document.getElementById('search-loading').classList.add('hidden');
                 document.getElementById('search-content').classList.remove('hidden');
-                if(!data.top) { document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>'; return; }
+                if(!data.top) {
+                    document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>';
+                    if (window.announcer) {
+                        window.announcer.announce('No results found.', { politeness: 'polite', key: 'full-search' });
+                    }
+                    return;
+                }
 
                 const topStoreId = songStore.add(data.top);
                 const topBlocked = ui.isOfflineUnavailable(data.top);
@@ -454,6 +479,14 @@
                 document.getElementById('search-songs-list').innerHTML = data.songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
                 document.getElementById('search-albums-grid').innerHTML = data.albums.map(item => ui.createCard(item)).join('');
                 document.getElementById('search-artists-grid').innerHTML = data.artists.map(item => ui.createCard(item)).join('');
+                if (window.announcer) {
+                    const songCount = Array.isArray(data.songs) ? data.songs.length : 0;
+                    const topName = data.top && data.top.name ? data.top.name : '';
+                    const summary = topName
+                        ? `Showing results for ${query}. Top result: ${topName}. ${songCount} ${songCount === 1 ? 'song' : 'songs'} found.`
+                        : `Showing ${songCount} ${songCount === 1 ? 'song' : 'songs'} for ${query}.`;
+                    window.announcer.announce(summary, { politeness: 'polite', key: 'full-search' });
+                }
                 updateMarquees();
             }
         };
