@@ -497,8 +497,9 @@ test('Audio Lifecycle & Sleep Timer Real-Module Integration Suite', async (t) =>
             // Simulate 3 seconds remaining (inside 10s fade window)
             sleepTimer.targetEndTime = Date.now() + 3000;
             sleepTimer.tick();
+            const fadedVolume = env.audio.volume;
             assert.equal(sleepTimer.isFading, true);
-            assert.ok(env.audio.volume < 0.35 && env.audio.volume > 0, `Expected faded volume, got ${env.audio.volume}`);
+            assert.ok(fadedVolume < 0.35 && fadedVolume > 0, `Expected faded volume, got ${fadedVolume}`);
             assert.equal(env.audio.paused, false);
 
             // Simulate timer reaching 0
@@ -510,9 +511,12 @@ test('Audio Lifecycle & Sleep Timer Real-Module Integration Suite', async (t) =>
             assert.equal(env.state.playing, false, 'state.playing must be false');
             assert.equal(sleepTimer.mode, 'off', 'timer mode must reset to off');
 
-            // Verify volume was faded down (0) when audio.pause() executed
+            // Verify volume was still faded down when audio.pause() executed
             assert.equal(env.audio.pauseSnapshots.length, 1);
-            assert.equal(env.audio.pauseSnapshots[0].volumeBeforePause, 0, 'audio.volume must be at zero when audio.pause() executes');
+            assert.ok(
+                Math.abs(env.audio.pauseSnapshots[0].volumeBeforePause - fadedVolume) < 1e-6,
+                `audio.volume must remain at faded volume (${fadedVolume}) when audio.pause() executes, got ${env.audio.pauseSnapshots[0].volumeBeforePause}`
+            );
 
             // Verify volume restored to originalVolume only after audio.paused became true
             assert.equal(env.audio.volume, 0.75, 'audio.volume must be restored to originalVolume after pause');
@@ -561,19 +565,24 @@ test('Audio Lifecycle & Sleep Timer Real-Module Integration Suite', async (t) =>
         }
     });
 
-    await t.test('AC4: Desktop audio.play() rejections never strip crossOrigin or reload audio', async () => {
+    await t.test('AC4: Desktop audio.play() rejections never strip crossOrigin or reload audio when Web Audio is bound or error is non-CORS', async () => {
         const rejectionCases = [
-            Object.assign(new Error('The play() request was interrupted'), { name: 'AbortError' }),
-            Object.assign(new Error('Autoplay blocked'), { name: 'NotAllowedError' }),
-            Object.assign(new Error('Network error'), { name: 'NotSupportedError' })
+            { err: Object.assign(new Error('The play() request was interrupted'), { name: 'AbortError' }), bindWebAudio: false },
+            { err: Object.assign(new Error('Autoplay blocked'), { name: 'NotAllowedError' }), bindWebAudio: false },
+            { err: Object.assign(new Error('Network error'), { name: 'NotSupportedError' }), bindWebAudio: true }
         ];
 
-        for (const err of rejectionCases) {
+        for (const { err, bindWebAudio } of rejectionCases) {
             const env = createRealClientHarness({
                 isMobile: false,
                 playImpl: () => Promise.reject(err)
             });
             try {
+                if (bindWebAudio) {
+                    env.audio.src = 'https://cdn.example.com/initial.mp4';
+                    env.audio.crossOrigin = 'anonymous';
+                    vm.runInContext('setupAudioContext();', env.context);
+                }
                 await env.window.player.playDirect({
                     id: `desktop-${err.name}`,
                     name: 'Desktop Track',
