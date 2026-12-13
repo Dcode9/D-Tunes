@@ -8,6 +8,8 @@ const { deduplicateSongs } = require('./lib/deduplication');
 const store = require('./lib/jsonStore');
 const { verifySupabaseJwt, isAuthRequired, normalizeUserId } = require('./lib/apiSecurity');
 const lyricsService = require('./lib/lyricsService');
+const saavnClient = require('./lib/saavnClient');
+const { handleStreamProxy } = require('./lib/streamProxy');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   recommendationDeps,
@@ -37,7 +39,30 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/music/similar',
   '/api/music/artist-radio',
   '/api/music/spotify-playlist',
+  '/api/catalog/search/songs',
+  '/api/catalog/search/albums',
+  '/api/catalog/search/artists',
+  '/api/catalog/albums',
+  '/api/catalog/artists',
+  '/api/catalog/playlists',
+  '/api/catalog/trending',
 ]);
+
+function isRefreshRequested(searchParams) {
+  if (!searchParams || typeof searchParams.get !== 'function') return false;
+  const val = searchParams.get('refresh');
+  return val === '1' || val === 'true';
+}
+
+function isPublicCacheableCatalogPath(pathname, searchParams) {
+  if (typeof pathname !== 'string' || !pathname.startsWith('/api/catalog/')) return false;
+  if (pathname === '/api/catalog/stream-proxy') return false;
+  if (isRefreshRequested(searchParams)) return false;
+  if (PUBLIC_CACHEABLE_API_PATHS.has(pathname)) return true;
+  if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
+  if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
+  return false;
+}
 
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
@@ -94,26 +119,27 @@ function pickEncoding(req) {
   return null;
 }
 
-function apiCacheControl(req, pathname, status) {
+function apiCacheControl(req, pathname, status, searchParams) {
   if (
     req &&
     req.method === 'GET' &&
     status >= 200 &&
     status < 300 &&
-    PUBLIC_CACHEABLE_API_PATHS.has(pathname)
+    (PUBLIC_CACHEABLE_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams))
   ) {
+    if (isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
     return PUBLIC_API_CACHE_CONTROL;
   }
   return PRIVATE_API_CACHE_CONTROL;
 }
 
-function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname) {
+function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesSearchParams) {
   const rawBuffer = Buffer.from(JSON.stringify(body), 'utf8');
   const encoding = rawBuffer.length > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
   const headers = {
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
-    'cache-control': apiCacheControl(req, pathname, status),
+    'cache-control': apiCacheControl(req, pathname, status, searchParams),
     vary: 'Accept-Encoding',
   };
 
@@ -219,6 +245,7 @@ function toIdArray(value) {
 async function handleApi(req, res, url) {
   res._dtunesReq = req;
   res._dtunesPathname = url.pathname;
+  res._dtunesSearchParams = url.searchParams;
 
   if (req.method === 'OPTIONS') {
     const requestedHeaders = req.headers['access-control-request-headers'];
@@ -441,6 +468,95 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, { ok: true, title, tracks });
     } catch (err) {
       return sendJson(res, 500, { error: err.message || 'Failed to fetch Spotify playlist' });
+    }
+  }
+
+  if (url.pathname === '/api/catalog/stream-proxy') {
+    return await handleStreamProxy(req, res, url, { sendJson });
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/api/catalog/')) {
+    try {
+      if (url.pathname === '/api/catalog/search/songs') {
+        const query = url.searchParams.get('query') || url.searchParams.get('q') || '';
+        if (!query.trim()) return sendJson(res, 400, { error: 'query parameter is required' });
+        const limit = Number(url.searchParams.get('limit') || 20);
+        const data = await saavnClient.proxySearchSongs(query, limit);
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/search/albums') {
+        const query = url.searchParams.get('query') || url.searchParams.get('q') || '';
+        if (!query.trim()) return sendJson(res, 400, { error: 'query parameter is required' });
+        const limit = Number(url.searchParams.get('limit') || 8);
+        const data = await saavnClient.proxySearchAlbums(query, limit);
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/search/artists') {
+        const query = url.searchParams.get('query') || url.searchParams.get('q') || '';
+        if (!query.trim()) return sendJson(res, 400, { error: 'query parameter is required' });
+        const limit = Number(url.searchParams.get('limit') || 8);
+        const data = await saavnClient.proxySearchArtists(query, limit);
+        return sendJson(res, 200, data);
+      }
+
+      const suggestionsMatch = url.pathname.match(/^\/api\/catalog\/songs\/([^/]+)\/suggestions$/);
+      if (suggestionsMatch) {
+        let songId;
+        try { songId = decodeURIComponent(suggestionsMatch[1]); } catch { return sendJson(res, 400, { error: 'Invalid song id' }); }
+        const limit = Number(url.searchParams.get('limit') || 20);
+        const data = await saavnClient.proxySongSuggestions(songId, limit);
+        return sendJson(res, 200, data);
+      }
+
+      const songMatch = url.pathname.match(/^\/api\/catalog\/songs\/([^/]+)$/);
+      if (songMatch) {
+        let songId;
+        try { songId = decodeURIComponent(songMatch[1]); } catch { return sendJson(res, 400, { error: 'Invalid song id' }); }
+        const refresh = isRefreshRequested(url.searchParams);
+        const data = await saavnClient.proxySongDetails(songId, { refresh });
+        return sendJson(res, 200, data);
+      }
+
+      const albumMatch = url.pathname.match(/^\/api\/catalog\/albums(?:\/([^/]+))?$/);
+      if (albumMatch) {
+        const rawId = albumMatch[1] || url.searchParams.get('id') || '';
+        let albumId;
+        try { albumId = albumMatch[1] ? decodeURIComponent(rawId) : rawId; } catch { return sendJson(res, 400, { error: 'Invalid album id' }); }
+        if (!albumId.trim()) return sendJson(res, 400, { error: 'id parameter is required' });
+        const data = await saavnClient.proxyAlbumDetails(albumId);
+        return sendJson(res, 200, data);
+      }
+
+      const artistMatch = url.pathname.match(/^\/api\/catalog\/artists(?:\/([^/]+))?$/);
+      if (artistMatch) {
+        const rawId = artistMatch[1] || url.searchParams.get('id') || '';
+        let artistId;
+        try { artistId = artistMatch[1] ? decodeURIComponent(rawId) : rawId; } catch { return sendJson(res, 400, { error: 'Invalid artist id' }); }
+        if (!artistId.trim()) return sendJson(res, 400, { error: 'id parameter is required' });
+        const songCount = url.searchParams.get('songCount');
+        const data = await saavnClient.proxyArtistDetails(artistId, { songCount });
+        return sendJson(res, 200, data);
+      }
+
+      const playlistMatch = url.pathname.match(/^\/api\/catalog\/playlists(?:\/([^/]+))?$/);
+      if (playlistMatch) {
+        const rawId = playlistMatch[1] || url.searchParams.get('id') || '';
+        let playlistId;
+        try { playlistId = playlistMatch[1] ? decodeURIComponent(rawId) : rawId; } catch { return sendJson(res, 400, { error: 'Invalid playlist id' }); }
+        if (!playlistId.trim()) return sendJson(res, 400, { error: 'id parameter is required' });
+        const data = await saavnClient.proxyPlaylistDetails(playlistId);
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/trending') {
+        const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit') || 25)));
+        const songs = await saavnClient.getTrending(limit);
+        return sendJson(res, 200, { success: true, data: { songs } });
+      }
+    } catch (err) {
+      return sendJson(res, 502, { success: false, error: err.message || 'Catalog upstream unavailable' });
     }
   }
 

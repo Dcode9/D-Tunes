@@ -234,26 +234,34 @@
                     return;
                 }
 
-                // Attempt 3: Refresh song details from API
-                const refreshed = await jiosaavnAPI.getSong(state.currentTrack.id);
-                if (refreshed?.url) {
-                    state.currentTrack.url = refreshed.url;
-                    audio.crossOrigin = 'anonymous';
-                    audio.src = refreshed.url;
-                    audio.load();
-                    if (resumeTime > 0) {
-                        try { audio.currentTime = resumeTime; } catch (_) {}
+                // Attempt 3: Refresh song details via server catalog proxy (?refresh=1 forces alternate mirror)
+                if (state._audioRetryCount === 3) {
+                    const refreshed = await jiosaavnAPI.getSong(state.currentTrack.id, { refresh: true });
+                    if (refreshed?.url) {
+                        state.currentTrack.url = refreshed.url;
+                        state._usingStreamProxy = false;
+                        try {
+                            audio.crossOrigin = 'anonymous';
+                            audio.src = refreshed.url;
+                            audio.load();
+                            if (resumeTime > 0) {
+                                try { audio.currentTime = resumeTime; } catch (_) {}
+                            }
+                            if (state.playing || !state.userPaused) await audio.play();
+                            return;
+                        } catch (directPlayErr) {
+                            // Fall through to allowlisted stream relay fallback
+                        }
                     }
-                    if (state.playing || !state.userPaused) await audio.play();
-                    return;
                 }
 
-                if (switchToNextApi()) {
-                    const retried = await jiosaavnAPI.getSong(state.currentTrack.id);
-                    if (retried?.url) {
-                        state.currentTrack.url = retried.url;
+                // Attempt 4 (or direct CDN failure after refresh): fall back to validated server stream relay
+                if (state._audioRetryCount <= 4 && !state._usingStreamProxy && state.currentTrack.url && typeof jiosaavnAPI.getStreamProxyUrl === 'function') {
+                    const directUrl = state.currentTrack.url;
+                    if (directUrl.startsWith('https://')) {
+                        state._usingStreamProxy = true;
                         audio.crossOrigin = 'anonymous';
-                        audio.src = retried.url;
+                        audio.src = jiosaavnAPI.getStreamProxyUrl(directUrl);
                         audio.load();
                         if (resumeTime > 0) {
                             try { audio.currentTime = resumeTime; } catch (_) {}
@@ -265,7 +273,7 @@
 
                 player.next();
             } catch (e) {
-                if (state._audioRetryCount > 2) {
+                if (state._audioRetryCount > 4 || state._usingStreamProxy) {
                     player.next();
                 }
             } finally {
@@ -316,7 +324,7 @@
 
         window.playContext = async (type, id) => {
             try {
-                const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/${type}s?id=${id}`);
+                const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/${type}s?id=${encodeURIComponent(id)}`);
                 let songs = [];
                 if(type === 'album') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                 else if (type === 'artist') songs = (data.data?.topSongs || data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
@@ -409,6 +417,8 @@
                 state.upNextTriggered = false;
                 state.loading = true;
                 state.loaded = false;
+                state._audioRetryCount = 0;
+                state._usingStreamProxy = false;
                 state.currentTrack = { ...track };
                 resetSeekbarAndTimes(track);
 
@@ -945,7 +955,7 @@
             },
             addAlbumNext: async (albumId) => {
                 try {
-                    const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${albumId}`);
+                    const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/albums?id=${encodeURIComponent(albumId)}`);
                     const songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                     if (songs.length === 0) { if (ui.showToast) ui.showToast('No album songs found', 'error'); return; }
                     state.userQueue.unshift(...songs);
@@ -959,7 +969,7 @@
             },
             addAlbumToQueue: async (albumId) => {
                 try {
-                    const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${albumId}`);
+                    const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/albums?id=${encodeURIComponent(albumId)}`);
                     const songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                     if (songs.length === 0) { if (ui.showToast) ui.showToast('No album songs found', 'error'); return; }
                     state.userQueue.push(...songs);

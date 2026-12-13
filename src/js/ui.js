@@ -1315,7 +1315,7 @@
                 if (listEl) listEl.innerHTML = '<div class="text-gray-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading tracks...</div>';
 
                 try {
-                    const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${albumId}`);
+                    const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/albums?id=${encodeURIComponent(albumId)}`);
                     const albumData = data.data || {};
                     const title = albumData.name || albumData.title || 'Album';
                     const artist = albumData.artist || albumData.primaryArtists || 'Artist';
@@ -1391,13 +1391,13 @@
                 try {
                     let artistData = null;
                     if (artistId) {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${artistId}`);
+                        const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/artists?id=${encodeURIComponent(artistId)}`);
                         artistData = data.data || {};
                     } else {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/artists?query=${encodeURIComponent(fallbackName)}`);
+                        const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/search/artists?query=${encodeURIComponent(fallbackName)}`);
                         const first = data.data?.results?.[0];
                         if (first?.id) {
-                            const full = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${first.id}`);
+                            const full = await jiosaavnAPI.fetchWithRetry(`/api/catalog/artists?id=${encodeURIComponent(first.id)}`);
                             artistData = full.data || {};
                         }
                     }
