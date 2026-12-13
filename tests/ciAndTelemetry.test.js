@@ -522,6 +522,14 @@ test('CI, release gates, version parity, and non-destructive build_exe.js contra
 
   const healthYml = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'post-deploy-health.yml'), 'utf8');
   assert.ok(healthYml.includes('/api/health'));
+  assert.ok(
+    healthYml.includes("startsWith(github.event.deployment.environment, 'Production')"),
+    'post-deploy-health.yml must scope deployment_status checks to Production to avoid Vercel SSO 401s on Preview deployments'
+  );
+  assert.ok(
+    !healthYml.includes('deployment_status.target_url'),
+    'post-deploy-health.yml must not fall back to Vercel dashboard target_url'
+  );
 
   // main.js wires crashReporter and render-process-gone
   const mainJsSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');

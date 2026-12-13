@@ -15,21 +15,26 @@ jobs:
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success')
+      (github.event_name == 'deployment_status' &&
+       github.event.deployment_status.state == 'success' &&
+       startsWith(github.event.deployment.environment, 'Production'))
 
     steps:
       - name: Resolve deployment URL and verify endpoints
         env:
           INPUT_URL: ${{ inputs.target_url }}
-          DEPLOY_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+          DEPLOY_URL: ${{ github.event.deployment_status.environment_url }}
+          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           node -e '
             const rawUrl = (process.env.INPUT_URL || process.env.DEPLOY_URL || "https://tunes.d-verse.in").trim().replace(/\/+$/, "");
             const baseUrl = rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`;
+            const bypassSecret = (process.env.VERCEL_BYPASS_SECRET || "").trim();
+            const baseHeaders = bypassSecret ? { "x-vercel-protection-bypass": bypassSecret } : {};
 
             async function verify() {
               const healthUrl = `${baseUrl}/api/health`;
-              const healthRes = await fetch(healthUrl, { headers: { Accept: "application/json" } });
+              const healthRes = await fetch(healthUrl, { headers: { ...baseHeaders, Accept: "application/json" } });
               if (healthRes.status !== 200) {
                 throw new Error(`GET ${healthUrl} returned HTTP ${healthRes.status}`);
               }
@@ -41,7 +46,7 @@ jobs:
 
               for (const assetPath of ["/", "/dist/app.min.js", "/dist/app.min.css"]) {
                 const assetUrl = `${baseUrl}${assetPath}`;
-                const assetRes = await fetch(assetUrl);
+                const assetRes = await fetch(assetUrl, { headers: baseHeaders });
                 if (assetRes.status !== 200) {
                   throw new Error(`GET ${assetUrl} returned HTTP ${assetRes.status}`);
                 }
