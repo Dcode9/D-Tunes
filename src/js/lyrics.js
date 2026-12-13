@@ -305,3 +305,4 @@
                 }
             }
         };
+        if (typeof window !== 'undefined') window.lyricsManager = lyricsManager;

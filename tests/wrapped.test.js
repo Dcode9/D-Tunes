@@ -105,8 +105,7 @@ test('Wrapped routes, Home banner, service worker, and D-Tunes-only branding are
   assert.ok(serverSrc.includes("'/wrapped': '/wrapped/index.html'"));
 
   const swSrc = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(swSrc.includes("'/wrapped/index.html'"));
-  assert.ok(swSrc.includes("'/src/js/wrappedEngine.js'"));
+  assert.ok(swSrc.includes('staleWhileRevalidate(request)'), 'sw.js must cache same-origin /wrapped/* assets on demand via staleWhileRevalidate');
 
   const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
   assert.ok(indexHtml.includes('id="wrapped-2026-banner"'));

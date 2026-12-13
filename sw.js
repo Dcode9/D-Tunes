@@ -5,15 +5,15 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.2-beta5';
+const VERSION = 'dtunes-shell-v1.5.7-code-split';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
 const NETWORK_TIMEOUT_MS = 1500;
 
-// Lean same-origin shell assets (compiled CSS/JS bundles + critical assets).
+// Lean same-origin core shell assets (lazy chunks, glass-ios.min.css, and /wrapped/*
+// are cached on demand via staleWhileRevalidate on first visit).
 const SHELL = [
-  '/',
   '/index.html',
   '/manifest.json',
   '/DTunes.svg',
@@ -22,18 +22,11 @@ const SHELL = [
   '/assets/apple-touch-icon.png',
   '/assets/mezzotint-grain.png',
   '/dist/app.min.css',
-  '/dist/glass-ios.min.css',
-  '/dist/app.min.js',
-  '/wrapped/index.html',
-  '/dist/wrapped.min.css',
-  '/src/js/wrappedEngine.js',
-  '/src/js/wrapped.js'
+  '/dist/app-core.min.js'
 ];
 
-// CDN libraries the app boots with (Tailwind CDN & ColorThief eliminated).
-const CDN_ASSETS = [
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'
-];
+// CDN libraries are loaded and cached on demand via staleWhileRevalidate.
+const CDN_ASSETS = [];
 
 // Third-party origins whose static assets are safe to cache.
 const CDN_HOSTS = /(^|\.)(jsdelivr\.net|cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com|unpkg\.com)$/i;
@@ -48,7 +41,7 @@ async function precache() {
   const entries = SHELL.concat(CDN_ASSETS);
   await Promise.all(entries.map(async (entry) => {
     try {
-      const response = await fetch(new Request(entry, { cache: 'reload' }));
+      const response = await fetch(new Request(entry));
       if (response && (response.ok || response.type === 'opaque')) {
         await cache.put(entry, response);
       }

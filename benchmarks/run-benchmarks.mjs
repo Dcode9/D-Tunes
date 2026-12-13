@@ -495,8 +495,7 @@ function measureRenderFootprint(dir) {
     const optHttp = await benchmarkHttpServer(ROOT, 4282, [
       '/',
       '/dist/app.min.css',
-      '/dist/glass-ios.min.css',
-      '/dist/app.min.js',
+      '/dist/app-core.min.js',
       '/DTunes.svg',
       '/assets/mezzotint-grain.png',
     ]);

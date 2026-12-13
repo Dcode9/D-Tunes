@@ -1,11 +1,18 @@
         // ============================================
         // VISUALIZER & AUDIO ENGINE
         // ============================================
-        let audioContext, analyser, source, preAmpGain, masterLimiter, eqFilters = {}, isAudioContextInitialized = false;
+        let audioContext = (typeof window !== 'undefined' && window.audioContext) || undefined;
+        let analyser, source, preAmpGain, masterLimiter, eqFilters = {};
+        let isAudioContextInitialized = Boolean(typeof window !== 'undefined' && window.isAudioContextInitialized);
         let analyserData = null;
-        let smoothedLow = 0, smoothedMid = 0, currentProgress = 0, time = 0, hoverIntensity = 0; let visualizerCtx;
-        let vizCanvas = null, vizSeekTrack = null, lastClipProgress = -1;
-        let resizeCanvas = () => {};
+        let smoothedLow = 0, smoothedMid = 0;
+        let currentProgress = (typeof window !== 'undefined' && typeof window.currentProgress === 'number') ? window.currentProgress : 0;
+        let time = 0, hoverIntensity = 0;
+        let visualizerCtx = (typeof window !== 'undefined' && window.visualizerCtx) || undefined;
+        let vizCanvas = (typeof window !== 'undefined' && window.vizCanvas) || null;
+        let vizSeekTrack = (typeof window !== 'undefined' && window.vizSeekTrack) || null;
+        let lastClipProgress = (typeof window !== 'undefined' && typeof window.lastClipProgress === 'number') ? window.lastClipProgress : -1;
+        let resizeCanvas = (typeof window !== 'undefined' && typeof window.resizeCanvas === 'function') ? window.resizeCanvas : () => {};
 
         const applyEqualizer = () => {
             if (!isAudioContextInitialized || !audioContext) return;
@@ -267,3 +274,9 @@
                 vizRafId = requestAnimationFrame(viz.render);
             }
         };
+        if (typeof window !== 'undefined') {
+            window.viz = viz;
+            window.visualizer = viz;
+            window.setupAudioContext = setupAudioContext;
+            window.applyEqualizer = applyEqualizer;
+        }

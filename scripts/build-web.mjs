@@ -60,56 +60,77 @@ for (const [srcRel, dstName] of [
   fs.writeFileSync(path.join(DIST, dstName), min.code, 'utf8');
 }
 
-// 4. Concatenate & minify all local JS files in exact index.html execution order
-const jsOrder = [
-  'src/js/preload.js',
-  'src/js/dverseClient.js',
-  'src/js/ai.js',
-  'src/js/recommendationClient.js',
-  'src/js/utils.js',
-  'src/js/api.js',
-  'src/js/spotify.js',
-  'src/js/timer.js',
-  'src/js/state.js',
-  'src/js/context-menu.js',
-  'src/js/offline.js',
-  'src/js/player.js',
-  'src/js/visualizer.js',
-  'src/js/theme.js',
-  'src/js/lyrics.js',
-  'src/js/ui.js',
-  'src/js/search.js',
-  'src/js/ai-hub.js',
-  'src/js/main.js',
-  'src/js/desktop.js',
-  'haptics.js',
-];
+// 4. Concatenate & minify core boot JS + 4 classic-script lazy chunks in exact execution order
+const jsBundles = {
+  'app-core.min.js': [
+    'src/js/preload.js',
+    'src/js/utils.js',
+    'src/js/api.js',
+    'src/js/state.js',
+    'src/js/player.js',
+    'src/js/theme.js',
+    'src/js/ui.js',
+    'src/js/search.js',
+    'src/js/main.js',
+  ],
+  'chunk-auth.min.js': [
+    'src/js/dverseClient.js',
+  ],
+  'chunk-ai.min.js': [
+    'src/js/ai.js',
+    'src/js/recommendationClient.js',
+    'src/js/ai-hub.js',
+  ],
+  'chunk-media.min.js': [
+    'src/js/offline.js',
+    'src/js/spotify.js',
+    'src/js/timer.js',
+    'src/js/context-menu.js',
+    'src/js/visualizer.js',
+    'src/js/lyrics.js',
+  ],
+  'chunk-platform.min.js': [
+    'src/js/desktop.js',
+    'haptics.js',
+  ],
+};
 
-const combinedJs = jsOrder
-  .map((rel) => {
-    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    return `/* === ${rel} === */\n${content}\n;`;
-  })
-  .join('\n');
+for (const [outName, files] of Object.entries(jsBundles)) {
+  const combinedJs = files
+    .map((rel) => {
+      const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      return `/* === ${rel} === */\n${content}\n;`;
+    })
+    .join('\n');
 
-const appJsRes = esbuild.transformSync(combinedJs, {
-  loader: 'js',
-  minify: true,
-  target: 'es2020',
-  legalComments: 'none',
-});
-fs.writeFileSync(path.join(DIST, 'app.min.js'), appJsRes.code, 'utf8');
+  const res = esbuild.transformSync(combinedJs, {
+    loader: 'js',
+    minify: true,
+    target: 'es2020',
+    legalComments: 'none',
+  });
+  fs.writeFileSync(path.join(DIST, outName), res.code, 'utf8');
+}
 
-// Report exact build sizes (raw, gzip, brotli)
+// Remove legacy monolithic bundle if present
+const legacyAppMin = path.join(DIST, 'app.min.js');
+if (fs.existsSync(legacyAppMin)) fs.unlinkSync(legacyAppMin);
+
+// Report exact build sizes (raw, gzip, brotli-11, brotli-5)
 function report(name) {
   const buf = fs.readFileSync(path.join(DIST, name));
   const gz = zlib.gzipSync(buf, { level: 9 }).length;
-  const br = zlib.brotliCompressSync(buf).length;
+  const br5 = zlib.brotliCompressSync(buf, {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+  }).length;
+  const br11 = zlib.brotliCompressSync(buf).length;
   console.log(
-    `[build] ${name.padEnd(20)} raw=${(buf.length / 1024).toFixed(1)} KB  gzip=${(gz / 1024).toFixed(1)} KB  br=${(br / 1024).toFixed(1)} KB`
+    `[build] ${name.padEnd(22)} raw=${(buf.length / 1024).toFixed(1)} KB  gzip=${(gz / 1024).toFixed(1)} KB  br5=${(br5 / 1024).toFixed(1)} KB  br11=${(br11 / 1024).toFixed(1)} KB`
   );
 }
 report('app.min.css');
 report('glass-ios.min.css');
 report('wrapped.min.css');
-report('app.min.js');
+for (const outName of Object.keys(jsBundles)) {
+  report(outName);
+}
