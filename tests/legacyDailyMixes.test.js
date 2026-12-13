@@ -274,3 +274,32 @@ test('buildMixes your-mix returns personalized tracks for a playlist-only listen
   assert.ok(result.mixes[0].songs.length > 0);
   assert.ok(result.mixes[0].songs.some((s) => String(s.artist || s.primary_artists).includes('Prateek Kuhad')));
 });
+
+test('buildPrompt includes preferred language guidance only when language is provided', () => {
+  const withoutLang = buildPrompt(tasteFixture());
+  assert.ok(!withoutLang.prompt.includes('PREFERRED LANGUAGE'));
+
+  const withLang = buildPrompt(tasteFixture(), { language: 'tamil' });
+  assert.ok(withLang.prompt.includes('8. PREFERRED LANGUAGE:\ntamil'));
+  assert.ok(withLang.prompt.includes('Prioritize songs in tamil'));
+});
+
+test('generateLegacyDailyMixes forwards input.language into the AI curation prompt', async () => {
+  let capturedPrompt = '';
+  let counter = 0;
+  const saavn = { searchSongs: async () => [makeSong(++counter)] };
+  const result = await generateLegacyDailyMixes(
+    { userId: 'user-1', language: 'punjabi', taste: tasteFixture() },
+    {
+      saavn,
+      callAI: async (prompt) => {
+        capturedPrompt = prompt;
+        return makeAiPlaylists();
+      },
+    }
+  );
+
+  assert.equal(result.mixes.length, 6);
+  assert.ok(capturedPrompt.includes('8. PREFERRED LANGUAGE:\npunjabi'));
+  assert.ok(capturedPrompt.includes('Prioritize songs in punjabi'));
+});
