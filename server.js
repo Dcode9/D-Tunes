@@ -11,6 +11,10 @@ const lyricsService = require('./lib/lyricsService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   recommendationDeps,
+  getCachedResponse,
+  setCachedResponse,
+  responseCacheKey,
+  invalidateUserResponseCache,
   buildAutoplay,
   buildRecommendations,
   buildMixes,
@@ -253,6 +257,7 @@ async function handleApi(req, res, url) {
     if (!resolvedUserId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = resolvedUserId;
     const event = store.recordEvent(body);
+    invalidateUserResponseCache(resolvedUserId);
     return sendJson(res, 201, { event });
   }
 
@@ -260,6 +265,7 @@ async function handleApi(req, res, url) {
     const body = await parseBody(req);
     const userId = await resolveUserId(req, body.userId || url.searchParams.get('userId'));
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+    invalidateUserResponseCache(userId);
     return sendJson(res, 200, { profile: store.rebuildUserTasteProfile(userId) });
   }
 
@@ -298,12 +304,21 @@ async function handleApi(req, res, url) {
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     const type = url.searchParams.get('type') || PLAYLIST_TYPES.FOR_YOU;
     const limit = Number(url.searchParams.get('limit') || 25);
+    const language = url.searchParams.get('language');
+    const forceRefresh = url.searchParams.get('forceRefresh') === '1' || url.searchParams.get('forceRefresh') === 'true';
+    const cacheKey = responseCacheKey('get-recommendations', { userId, type, limit, language });
+    if (!forceRefresh) {
+      const cached = getCachedResponse(cacheKey);
+      if (cached) return sendJson(res, 200, cached);
+    }
     const deps = await recommendationDeps(
-      { language: url.searchParams.get('language') },
-      { userId, accessToken: bearerToken(req) }
+      { language },
+      { userId, accessToken: bearerToken(req), forceRefresh }
     );
-    const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    const songs = await getRecommendations(userId, { limit, playlistType: type, language }, deps);
+    const payload = { songs: deduplicateSongs(songs) };
+    setCachedResponse(cacheKey, userId, payload);
+    return sendJson(res, 200, payload);
   }
 
   if ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/api/music/autoplay') {
