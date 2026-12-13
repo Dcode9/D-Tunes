@@ -549,7 +549,7 @@ test('Shipped Artifacts: api/index.js serverless handler enforces CORS, OPTIONS,
   });
   assert.strictEqual(optRes.statusCode, 204);
   assert.strictEqual(optRes.headers['access-control-allow-origin'], '*');
-  assert.strictEqual(optRes.headers['access-control-allow-methods'], 'GET,POST,OPTIONS');
+  assert.strictEqual(optRes.headers['access-control-allow-methods'], 'GET,POST,HEAD,OPTIONS');
   assert.ok(String(optRes.headers['access-control-allow-headers']).includes('Content-Type'));
   assert.strictEqual(optRes.headers['access-control-max-age'], '86400');
   assert.strictEqual(optRes.headers['cache-control'], 'no-store, private');
@@ -568,7 +568,7 @@ test('Shipped Artifacts: api/index.js serverless handler enforces CORS, OPTIONS,
     });
     assert.strictEqual(publicOkRes.statusCode, 200);
     assert.strictEqual(publicOkRes.headers['access-control-allow-origin'], '*');
-    assert.strictEqual(publicOkRes.headers['access-control-allow-methods'], 'GET,POST,OPTIONS');
+    assert.strictEqual(publicOkRes.headers['access-control-allow-methods'], 'GET,POST,HEAD,OPTIONS');
     assert.strictEqual(
       publicOkRes.headers['cache-control'],
       'public, s-maxage=86400, stale-while-revalidate=604800'
