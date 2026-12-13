@@ -530,6 +530,9 @@
         slider.value = v;
       }
     }
+    if (typeof window.updateVolumeUI === 'function' && (!fromSystem || !slider || !slider._dtunesUserDragging)) {
+      window.updateVolumeUI(v);
+    }
     const el = audioEl();
     if (isDesktop && systemVolumeEnabled && api && api.setSystemVolume) {
       if (!fromSystem) {

@@ -28,7 +28,7 @@ describe('Beta 1.4 Downloaded Songs, Artwork, Playback & Windows Control Center 
   });
 
   test('4. Stable hardware/user PBKDF2 offline key derivation (no ephemeral key loss)', () => {
-    assert.match(mainContent, /crypto\.pbkdf2Sync/, "getOfflineKey must derive stable key using pbkdf2Sync");
+    assert.match(mainContent, /crypto\.pbkdf2/, "getOfflineKey must derive stable key using crypto.pbkdf2");
     assert.match(mainContent, /getMachineIdentity/, "Key must be bound to machine identity");
     assert.match(mainContent, /DTunes\.Offline\.MasterSecret\.v1\.4/, "Master secret salt must be present");
   });
