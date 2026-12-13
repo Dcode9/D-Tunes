@@ -476,24 +476,83 @@
                         throw new Error('Could not generate tracks for this vibe.');
                     }
 
-                    if (statusText) statusText.textContent = 'Verifying audio streams & artwork...';
+                    const isVerifiedPlayable = (track) => Boolean(
+                        track &&
+                        typeof track.url === 'string' && track.url.trim() &&
+                        typeof track.img === 'string' && track.img.trim() &&
+                        !track.img.includes('DTunes.svg') &&
+                        track.img !== FALLBACK_ART
+                    );
+                    const normalizeVibeTitle = (value) => String(value || '')
+                        .toLowerCase()
+                        .replace(/[\(\[][^\)\]]*[\)\]]/g, ' ')
+                        .replace(/\s*-\s*.*$/, ' ')
+                        .replace(/[^a-z0-9\s]/g, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+
+                    const dislikedIds = new Set();
+                    const dislikedTitles = new Set();
+                    for (const d of (state.dislikedSongs || [])) {
+                        if (!d) continue;
+                        if (typeof d === 'object') {
+                            const id = d.saavn_id || d.saavnId || d.id;
+                            if (id) dislikedIds.add(String(id).replace(/^jiosaavn:\/\//, ''));
+                            const t = normalizeVibeTitle(d.name || d.title);
+                            if (t) dislikedTitles.add(t);
+                        } else {
+                            const id = String(d).replace(/^jiosaavn:\/\//, '');
+                            if (id) dislikedIds.add(id);
+                            const stored = window.songStore?.get(d);
+                            const t = normalizeVibeTitle(stored?.name || stored?.title || '');
+                            if (t) dislikedTitles.add(t);
+                        }
+                    }
 
                     const hydrated = [];
-                    const searchFn = (window.aiHome && window.aiHome.searchTrackData) || (async (title, artist) => {
-                        if (window.jiosaavnAPI?.searchSongs) {
-                            const res = await window.jiosaavnAPI.searchSongs(`${title} ${artist}`, 1);
-                            if (res && res[0] && res[0].url) return res[0];
-                        }
-                        return null;
-                    });
+                    const seenIds = new Set();
+                    const seenKeys = new Set();
+                    const pushUniquePlayable = (rawTrack) => {
+                        if (!isVerifiedPlayable(rawTrack)) return;
+                        const appSong = window.recommendationClient ? window.recommendationClient.toAppSong(rawTrack) : rawTrack;
+                        if (!isVerifiedPlayable(appSong)) return;
+                        const cleanId = appSong.id ? String(appSong.id).replace(/^jiosaavn:\/\//, '') : '';
+                        const normTitle = normalizeVibeTitle(appSong.name || appSong.title);
+                        const normArtist = normalizeVibeTitle(appSong.artist || appSong.primary_artists);
+                        if (cleanId && dislikedIds.has(cleanId)) return;
+                        if (normTitle && dislikedTitles.has(normTitle)) return;
+                        const fuzzyKey = normTitle ? `${normTitle}::${normArtist}` : '';
+                        if (cleanId && seenIds.has(cleanId)) return;
+                        if (fuzzyKey && seenKeys.has(fuzzyKey)) return;
+                        if (cleanId) seenIds.add(cleanId);
+                        if (fuzzyKey) seenKeys.add(fuzzyKey);
+                        hydrated.push(appSong);
+                    };
 
-                    for (const s of generated.songs) {
-                        const matched = await searchFn(s.title, s.artist);
-                        if (matched && matched.url && matched.img && !matched.img.includes('DTunes.svg') && matched.img !== FALLBACK_ART) {
-                            const appSong = window.recommendationClient ? window.recommendationClient.toAppSong(matched) : matched;
-                            if (!hydrated.some(h => h.id === appSong.id)) {
-                                hydrated.push(appSong);
+                    const preHydrated = generated.songs.filter(isVerifiedPlayable);
+                    if (generated.hydrated === true || preHydrated.length > 0) {
+                        for (const s of preHydrated) {
+                            pushUniquePlayable(s);
+                        }
+                    }
+
+                    if (hydrated.length === 0) {
+                        if (statusText) statusText.textContent = 'Verifying audio streams & artwork...';
+                        const searchFn = (window.aiHome && window.aiHome.searchTrackData) || (async (title, artist) => {
+                            if (window.jiosaavnAPI?.searchSongs) {
+                                const res = await window.jiosaavnAPI.searchSongs(`${title} ${artist}`, 1);
+                                if (res && res[0] && res[0].url) return res[0];
                             }
+                            return null;
+                        });
+
+                        for (const s of generated.songs) {
+                            if (isVerifiedPlayable(s)) {
+                                pushUniquePlayable(s);
+                                continue;
+                            }
+                            const matched = await searchFn(s.title || s.name, s.artist || s.primary_artists || '');
+                            if (matched) pushUniquePlayable(matched);
                         }
                     }
 

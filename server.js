@@ -14,6 +14,7 @@ const {
   buildAutoplay,
   buildRecommendations,
   buildMixes,
+  buildVibeMix,
   recordFeedback,
 } = require('./lib/recommendationRoutes');
 
@@ -277,6 +278,14 @@ async function handleApi(req, res, url) {
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = userId;
     return sendJson(res, 200, await buildMixes(body, { accessToken: bearerToken(req) }));
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/music/vibe-mix') {
+    const body = await parseBodyAllowInvalid(req);
+    const userId = await resolveUserId(req, body.userId);
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+    body.userId = userId;
+    return sendJson(res, 200, await buildVibeMix(body, { accessToken: bearerToken(req) }));
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/wrapped-persona') {
