@@ -439,7 +439,7 @@ test('Queue Parity: Save button stages active queue tracks and creates playlist'
 });
 
 test('Queue Parity: Fullscreen queue mirrors shuffle order, sections, controls, and pointer reorder', () => {
-    const { state, ui, getEl } = loadRealQueueRuntime();
+    const { state, player, ui, getEl, calls } = loadRealQueueRuntime();
     state.queue = [makeTrack(0), makeTrack(1), makeTrack(2), makeTrack(3)];
     state.idx = 0;
     state.currentTrack = state.queue[0];
@@ -456,8 +456,9 @@ test('Queue Parity: Fullscreen queue mirrors shuffle order, sections, controls, 
     assert.ok(fsHtml.includes('Queued by you'), 'fullscreen queue renders Queued by you label');
     assert.ok(fsHtml.includes('Next in line'), 'fullscreen queue renders Next in line label');
     assert.ok(fsHtml.includes('queue-drag-handle'), 'fullscreen queue renders drag handles');
-    assert.ok(fsHtml.includes('player.removeFromQueue('), 'fullscreen queue renders remove buttons');
-    assert.ok(fsHtml.includes('player.playFromQueue('), 'fullscreen queue binds click to playFromQueue');
+    assert.ok(fsHtml.includes('data-remove-queue-section="auto"'), 'fullscreen queue renders delegated remove buttons');
+    assert.ok(fsHtml.includes('data-queue-section="auto"'), 'fullscreen queue renders delegated queue section attributes');
+    assert.ok(!fsHtml.includes('onclick='), 'fullscreen queue avoids inline onclick handlers');
     assert.ok(!fsHtml.includes('playSongById('), 'fullscreen queue does not use playSongById');
 
     // Verify exact shuffle order in fullscreen HTML: Track 3 before Track 1 before Track 2
@@ -467,4 +468,26 @@ test('Queue Parity: Fullscreen queue mirrors shuffle order, sections, controls, 
     assert.ok(idx3 > -1 && idx1 > idx3 && idx2 > idx1, 'fullscreen queue matches exact shuffle order');
     assert.equal(typeof fsList._pointerDownHandler, 'function', 'pointer reorder bound to #fullscreen-queue-list');
     assert.equal(getEl('fs-btn-save-queue').disabled, false);
+
+    // Verify delegated click handler invokes playFromQueue for row clicks and removeFromQueue for remove clicks
+    const clickHandler = fsList._listeners.get('click');
+    assert.equal(typeof clickHandler, 'function', 'delegated click listener bound to #fullscreen-queue-list');
+    fsList.contains = () => true;
+
+    const fakeRemoveBtn = {
+        dataset: { removeQueueSection: 'manual', removeQueueIndex: '0' },
+        closest: (sel) => sel === 'button[data-remove-queue-section]' ? fakeRemoveBtn : null
+    };
+    let removeStopped = false;
+    clickHandler({ target: fakeRemoveBtn, stopPropagation() { removeStopped = true; } });
+    assert.equal(removeStopped, true);
+    assert.equal(state.userQueue.length, 0, 'delegated remove click removes manual queued track');
+
+    const fakeRow = {
+        dataset: { queueStoreId: 's_1', queueSection: 'auto', queueIndex: '1' },
+        closest: (sel) => sel === '[data-queue-store-id]' ? fakeRow : null
+    };
+    clickHandler({ target: fakeRow, stopPropagation() {} });
+    assert.equal(calls.playDirect.at(-1).id, 'trk_1', 'delegated row click invokes player.playFromQueue and advances to Track 1');
+    assert.equal(state.shufflePointer, 2);
 });
