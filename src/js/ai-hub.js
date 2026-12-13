@@ -1222,6 +1222,20 @@ async function renderOfflineHome(container) {
             return;
         }
 
+        const renderTrendingError = () => {
+            if (typeof ui !== 'undefined' && ui.renderInlineError) {
+                ui.renderInlineError(grid, {
+                    title: "Couldn't load Trending right now.",
+                    message: 'Check your connection and try again.',
+                    onRetry: () => loadTrendingHits()
+                });
+            } else {
+                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+            }
+            if (section) section.classList.remove('hidden');
+            if (window.setupShelfNavButtons) setupShelfNavButtons();
+        };
+
         const cached = readTrendingCache();
         if (cached?.songs?.length) {
             paint(cached.songs);
@@ -1243,19 +1257,24 @@ async function renderOfflineHome(container) {
                 writeTrendingCache(songs);
                 paint(songs);
             } else if (!cached?.songs?.length) {
-                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+                renderTrendingError();
             }
         } catch (e) {
             console.warn("[Trending] Error loading trending hits:", e);
             if (isOfflineMode()) return;
+            let recovered = false;
             if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                 try {
                     const fallback = await jiosaavnAPI.searchSongs('Top Hits', 16);
                     if (fallback && fallback.length) {
                         writeTrendingCache(fallback);
                         paint(fallback);
+                        recovered = true;
                     }
                 } catch (err) {}
+            }
+            if (!recovered && !cached?.songs?.length) {
+                renderTrendingError();
             }
         }
     }
