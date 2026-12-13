@@ -163,6 +163,173 @@ test('Made For You: renderAIHome renders hydrated shelves end-to-end', async () 
     assert.ok(songStore.songs.size >= 2, 'Every hydrated song must be registered in songStore');
 });
 
+test('Settings view includes #preferred-language-select with catalog options wired to ui.updateSettings', () => {
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    const settingsStart = html.indexOf('id="view-settings"');
+    const settingsEnd = html.indexOf('id="view-reviews"');
+    assert.ok(settingsStart !== -1 && settingsEnd > settingsStart, '#view-settings must exist in index.html');
+    const settingsHtml = html.slice(settingsStart, settingsEnd);
+
+    const qualityPos = settingsHtml.indexOf('id="setting-audio-quality"');
+    const languagePos = settingsHtml.indexOf('id="preferred-language-select"');
+    const eqPos = settingsHtml.indexOf('Equalizer Console');
+    assert.ok(qualityPos !== -1, '#setting-audio-quality must exist in #view-settings');
+    assert.ok(languagePos > qualityPos && languagePos < eqPos, '#preferred-language-select must sit below Audio Quality and above Equalizer Console');
+    assert.ok(
+        settingsHtml.includes(`onchange="ui.updateSettings('language', this.value)"`),
+        '#preferred-language-select must wire onchange to ui.updateSettings'
+    );
+    assert.ok(settingsHtml.includes('<option value=""'), 'Must include empty-value default option');
+    assert.ok(settingsHtml.includes('Any Language (Auto)'), 'Must include Any Language (Auto) label');
+
+    const expectedLanguages = [
+        'hindi', 'english', 'punjabi', 'tamil', 'telugu',
+        'bengali', 'malayalam', 'kannada', 'marathi', 'gujarati'
+    ];
+    for (const lang of expectedLanguages) {
+        assert.ok(
+            settingsHtml.includes(`value="${lang}"`),
+            `#preferred-language-select must include lowercase option value="${lang}"`
+        );
+    }
+});
+
+test('ui.updateSettings persists preferredLanguage, clears it when empty, and invalidates stale mix caches', () => {
+    const env = createTestEnvironment();
+    const uiSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'ui.js'), 'utf8');
+    const state = {
+        quality: 'high',
+        discoverMixes: { 'chill-vibes': [{ id: 's1' }] },
+        forYouSongs: [{ id: 's2' }],
+        likedIds: [],
+        libraryIds: [],
+        playlists: []
+    };
+    let invalidatedInMemory = 0;
+    env.window.aiHome = {
+        invalidateDailyMixCache: () => { invalidatedInMemory += 1; }
+    };
+
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Set,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        FALLBACK_ART: 'assets/DTunes.svg',
+        state,
+        songStore: createRealShapedSongStore(),
+        utils: { escapeHtml: (s) => String(s ?? ''), escapeJs: (s) => String(s ?? '') },
+        deviceMode: { isMobileUI: () => false },
+        player: { likeSong: () => {}, addNext: () => {}, addToQueue: () => {} }
+    });
+
+    vm.runInContext(uiSource, context, { filename: 'ui.js' });
+
+    env.localStorage.setItem('dtunes_daily_mixes_cache_v1', JSON.stringify({ playlists: [{}] }));
+    env.localStorage.setItem('dtunes_made_for_you_cache', JSON.stringify({ playlists: [{}] }));
+
+    context.window.ui.updateSettings('language', 'hindi');
+
+    assert.equal(env.localStorage.getItem('preferredLanguage'), 'hindi');
+    assert.deepEqual(Object.keys(state.discoverMixes), []);
+    assert.equal(state.forYouSongs.length, 0);
+    assert.equal(env.localStorage.getItem('dtunes_daily_mixes_cache_v1'), null);
+    assert.equal(env.localStorage.getItem('dtunes_made_for_you_cache'), null);
+    assert.equal(invalidatedInMemory, 1);
+
+    env.localStorage.setItem('dtunes_daily_mixes_cache_v1', JSON.stringify({ playlists: [{}] }));
+    env.localStorage.setItem('dtunes_made_for_you_cache', JSON.stringify({ playlists: [{}] }));
+    state.discoverMixes = { 'for-you': [{ id: 's3' }] };
+    state.forYouSongs = [{ id: 's4' }];
+
+    context.window.ui.updateSettings('language', '');
+
+    assert.equal(env.localStorage.getItem('preferredLanguage'), null);
+    assert.deepEqual(Object.keys(state.discoverMixes), []);
+    assert.equal(state.forYouSongs.length, 0);
+    assert.equal(env.localStorage.getItem('dtunes_daily_mixes_cache_v1'), null);
+    assert.equal(env.localStorage.getItem('dtunes_made_for_you_cache'), null);
+});
+
+test('Made For You: Daily Mix and Your Mix server requests include selected language and omit it when Auto', async () => {
+    const env = createTestEnvironment();
+    const state = { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], queue: [] };
+    const fetchCalls = [];
+    let searchCount = 0;
+
+    env.localStorage.setItem('preferredLanguage', 'telugu');
+
+    const { context } = loadAiHub(env, {
+        jiosaavnAPI: {
+            searchSongs: async (query) => [makeSong(query, ++searchCount)]
+        },
+        state,
+        ui: {
+            createCard: (song) => `<div class="scroll-card">${song.name}</div>`
+        },
+        ai: {
+            fetchServerMixes: async (options) => {
+                fetchCalls.push(options);
+                if (options.type === 'your-mix') {
+                    return [{
+                        key: 'your-mix',
+                        title: 'Your Mix',
+                        description: 'Telugu favorites',
+                        songs: [makeSong('Telugu One', 1), makeSong('Telugu Two', 2)]
+                    }];
+                }
+                return [{
+                    key: 'daily-mix-1',
+                    categoryTitle: 'Telugu Vibes',
+                    title: 'Telugu Vibes',
+                    description: 'Curated in Telugu',
+                    songs: [makeSong('Daily One', 3), makeSong('Daily Two', 4)]
+                }];
+            }
+        }
+    });
+
+    await context.window.aiHome.renderAIHome(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const dailyCall = fetchCalls.find((c) => !c.type);
+    const yourMixCall = fetchCalls.find((c) => c.type === 'your-mix');
+    assert.ok(dailyCall, 'Daily Mix request must be sent via fetchServerMixes');
+    assert.ok(yourMixCall, 'Your Mix request must be sent via fetchServerMixes');
+    assert.equal(dailyCall.language, 'telugu');
+    assert.equal(yourMixCall.language, 'telugu');
+
+    // Selecting Any Language (Auto) clears preferredLanguage and omits language from mix requests
+    fetchCalls.length = 0;
+    env.localStorage.removeItem('preferredLanguage');
+    const selectEl = env.document.getElementById('preferred-language-select');
+    if (selectEl) selectEl.value = '';
+
+    await context.window.aiHome.renderAIHome(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const autoDailyCall = fetchCalls.find((c) => !c.type);
+    const autoYourMixCall = fetchCalls.find((c) => c.type === 'your-mix');
+    assert.ok(autoDailyCall, 'Daily Mix request must be sent in Auto mode');
+    assert.ok(autoYourMixCall, 'Your Mix request must be sent in Auto mode');
+    assert.equal('language' in autoDailyCall, false, 'Auto mode must not send language on Daily Mix request');
+    assert.equal('language' in autoYourMixCall, false, 'Auto mode must not send language on Your Mix request');
+});
+
 function loadAiHubCustom(env, {
     jiosaavnAPI,
     state,
@@ -202,6 +369,7 @@ function loadAiHubCustom(env, {
         clearTimeout,
         JSON,
         Map,
+        Set,
         Date,
         Promise,
         Array,
