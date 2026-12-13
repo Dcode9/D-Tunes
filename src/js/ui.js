@@ -702,10 +702,32 @@
                     mobileAvatar.src = avatar;
                 }
             },
+            syncReduceMotionToggle: () => {
+                const toggle = document.getElementById('setting-reduce-motion');
+                const enabled = Boolean(state.reduceMotion);
+                if (toggle) {
+                    toggle.setAttribute('aria-checked', enabled ? 'true' : 'false');
+                }
+                if (enabled) {
+                    document.documentElement.setAttribute('data-reduced-motion', 'true');
+                } else {
+                    document.documentElement.removeAttribute('data-reduced-motion');
+                }
+            },
             updateSettings: (key, val) => {
                 if(key === 'quality') {
                     state.quality = val;
                     localStorage.setItem('audioQuality', val);
+                } else if (key === 'reduceMotion') {
+                    const enabled = Boolean(val);
+                    state.reduceMotion = enabled;
+                    if (typeof safeStorage !== 'undefined' && safeStorage.set) {
+                        safeStorage.set('reduceMotion', enabled ? 'true' : 'false');
+                    } else {
+                        try { localStorage.setItem('reduceMotion', enabled ? 'true' : 'false'); } catch (_) {}
+                    }
+                    ui.syncReduceMotionToggle();
+                    if (typeof updateMarquees === 'function') updateMarquees(document);
                 }
             },
             renderEqualizerSettings: () => {
@@ -826,7 +848,7 @@
                 Object.keys(localStorage).forEach((key) => {
                     if ([
                         'likedIds', 'libraryIds', 'likedArtists', 'playHistory', 'artistPlayCounts', 'playlists', 'username',
-                        'audioQuality', 'equalizerSettings', 'playbackState', 'preferredLanguage'
+                        'audioQuality', 'reduceMotion', 'equalizerSettings', 'playbackState', 'preferredLanguage'
                     ].includes(key) || key.startsWith('recommendation')) {
                         localStorage.removeItem(key);
                     }
@@ -846,6 +868,8 @@
                 state.playlists = {};
                 state.username = 'Guest User';
                 state.quality = 'high';
+                state.reduceMotion = false;
+                ui.syncReduceMotionToggle();
                 state.equalizer = { ...FLAT_EQUALIZER };
                 state.forYouSongs = [];
                 state.queueExpanded = false;

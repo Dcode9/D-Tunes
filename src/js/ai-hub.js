@@ -1313,6 +1313,7 @@ async function renderOfflineHome(container) {
             if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
             const audioQualitySelect = document.getElementById('setting-audio-quality');
             if (audioQualitySelect) audioQualitySelect.value = state.quality || 'high';
+            if (ui.syncReduceMotionToggle) ui.syncReduceMotionToggle();
 
             if (ui.renderEqualizerSettings) ui.renderEqualizerSettings();
             if (ui.renderPlaylists) ui.renderPlaylists();
