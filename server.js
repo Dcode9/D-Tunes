@@ -31,14 +31,18 @@ const ALLOWED_EVENT_TYPES = new Set([
   'search_play', 'playlist_add', 'repeat', 'queue_add',
 ]);
 
-const PUBLIC_CACHEABLE_API_PATHS = new Set([
+const LONG_LIVED_PUBLIC_API_PATHS = new Set([
   '/api/music/lyrics',
-  '/api/music/similar',
-  '/api/music/artist-radio',
   '/api/music/spotify-playlist',
 ]);
 
+const SHORT_LIVED_STREAM_API_PATHS = new Set([
+  '/api/music/similar',
+  '/api/music/artist-radio',
+]);
+
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
+const SHORT_STREAM_API_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
 const COMPRESSIBLE_EXTENSIONS = new Set([
@@ -93,15 +97,17 @@ function pickEncoding(req) {
   return null;
 }
 
-function apiCacheControl(req, pathname, status) {
-  if (
-    req &&
-    req.method === 'GET' &&
-    status >= 200 &&
-    status < 300 &&
-    PUBLIC_CACHEABLE_API_PATHS.has(pathname)
-  ) {
-    return PUBLIC_API_CACHE_CONTROL;
+function apiCacheControl(req, pathname, status, body) {
+  if (req && req.method === 'GET' && status >= 200 && status < 300) {
+    if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname)) {
+      return PUBLIC_API_CACHE_CONTROL;
+    }
+    if (SHORT_LIVED_STREAM_API_PATHS.has(pathname)) {
+      if (body && Array.isArray(body.songs) && body.songs.length > 0) {
+        return SHORT_STREAM_API_CACHE_CONTROL;
+      }
+      return PRIVATE_API_CACHE_CONTROL;
+    }
   }
   return PRIVATE_API_CACHE_CONTROL;
 }
@@ -112,7 +118,7 @@ function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtune
   const headers = {
     'content-type': 'application/json; charset=utf-8',
     'access-control-allow-origin': '*',
-    'cache-control': apiCacheControl(req, pathname, status),
+    'cache-control': apiCacheControl(req, pathname, status, body),
     vary: 'Accept-Encoding',
   };
 

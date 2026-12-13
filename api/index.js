@@ -7,24 +7,28 @@ const API_CORS_HEADERS = {
   'access-control-max-age': '86400',
 };
 
-const PUBLIC_CACHEABLE_API_PATHS = new Set([
+const LONG_LIVED_PUBLIC_API_PATHS = new Set([
   '/api/music/lyrics',
-  '/api/music/similar',
-  '/api/music/artist-radio',
   '/api/music/spotify-playlist',
 ]);
 
+const SHORT_LIVED_STREAM_API_PATHS = new Set([
+  '/api/music/similar',
+  '/api/music/artist-radio',
+]);
+
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
+const SHORT_STREAM_API_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
 function resolveApiCacheControl(method, pathname, statusCode = 200) {
-  if (
-    method === 'GET' &&
-    statusCode >= 200 &&
-    statusCode < 300 &&
-    PUBLIC_CACHEABLE_API_PATHS.has(pathname)
-  ) {
-    return PUBLIC_API_CACHE_CONTROL;
+  if (method === 'GET' && statusCode >= 200 && statusCode < 300) {
+    if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname)) {
+      return PUBLIC_API_CACHE_CONTROL;
+    }
+    if (SHORT_LIVED_STREAM_API_PATHS.has(pathname)) {
+      return SHORT_STREAM_API_CACHE_CONTROL;
+    }
   }
   return PRIVATE_API_CACHE_CONTROL;
 }
