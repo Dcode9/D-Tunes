@@ -907,6 +907,7 @@
                 const key = e.key.toLowerCase();
                 switch(key) {
                     case ' ':
+                        if (e.target && typeof e.target.closest === 'function' && e.target.closest('button, a, select, [role="switch"], [role="button"]')) return;
                         e.preventDefault();
                         player.togglePlay();
                         break;

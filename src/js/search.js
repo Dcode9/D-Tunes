@@ -739,6 +739,7 @@
                 const preferredLanguageSelect = document.getElementById('preferred-language-select');
                 if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
                 document.getElementById('setting-audio-quality').value = state.quality;
+                if (ui.syncReduceMotionToggle) ui.syncReduceMotionToggle();
                 ui.renderEqualizerSettings();
                 
                 ui.renderPlaylists(); ui.renderLibraryLists();

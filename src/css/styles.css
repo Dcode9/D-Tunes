@@ -5252,6 +5252,14 @@ html[data-ui-mode="mobile"] #view-search:not(.hidden) #search-history-section {
         animation: none !important;
     }
 }
+html[data-reduced-motion="true"][data-ui-mode="mobile"] #mobile-nav-indicator,
+html[data-reduced-motion="true"][data-ui-mode="mobile"] #main-container {
+    transition: none !important;
+}
+html[data-reduced-motion="true"][data-ui-mode="mobile"] #view-search:not(.hidden) #search-filter-bar,
+html[data-reduced-motion="true"][data-ui-mode="mobile"] #view-search:not(.hidden) #search-history-section {
+    animation: none !important;
+}
 
 
 /* ==========================================================================
@@ -5640,9 +5648,120 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     }
 }
 
+/* Reduce Motion Settings Switch */
+.reduce-motion-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 44px;
+    height: 24px;
+    padding: 2px;
+    border-radius: 9999px;
+    background-color: #3f3f46;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    cursor: pointer;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.reduce-motion-switch[aria-checked="true"] {
+    background-color: #ffffff;
+    border-color: #ffffff;
+}
+.reduce-motion-switch:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+}
+.reduce-motion-switch-thumb {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    background-color: #e4e4e7;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    transform: translateX(0);
+    transition: transform 0.2s ease, background-color 0.2s ease;
+}
+.reduce-motion-switch[aria-checked="true"] .reduce-motion-switch-thumb {
+    background-color: #0a0a0c;
+    transform: translateX(20px);
+}
+
+/* Unified Reduced Motion Rules (WCAG 2.2 SC 2.2.2 & SC 2.3.3) */
 @media (prefers-reduced-motion: reduce) {
-    .signin-art-track {
+    .marquee-text,
+    .marquee-text.is-overflowing,
+    .marquee-text.is-overflowing.is-in-view,
+    .playing-eq-bar,
+    .signin-art-track,
+    .animate-pulse,
+    .animate-spin,
+    .animate-ping,
+    .animate-bounce {
         animation: none !important;
-        transform: none !important;
     }
+    .marquee-text,
+    .marquee-text.is-overflowing,
+    .marquee-text.is-overflowing.is-in-view,
+    .signin-art-track {
+        transform: none !important;
+        will-change: auto !important;
+    }
+    .marquee-container,
+    .marquee-container.is-overflowing {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        mask-image: none !important;
+        -webkit-mask-image: none !important;
+    }
+    .marquee-container .marquee-text {
+        display: block;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .reduce-motion-switch,
+    .reduce-motion-switch-thumb {
+        transition: none !important;
+    }
+}
+
+html[data-reduced-motion="true"] .marquee-text,
+html[data-reduced-motion="true"] .marquee-text.is-overflowing,
+html[data-reduced-motion="true"] .marquee-text.is-overflowing.is-in-view,
+html[data-reduced-motion="true"] .playing-eq-bar,
+html[data-reduced-motion="true"] .signin-art-track,
+html[data-reduced-motion="true"] .animate-pulse,
+html[data-reduced-motion="true"] .animate-spin,
+html[data-reduced-motion="true"] .animate-ping,
+html[data-reduced-motion="true"] .animate-bounce {
+    animation: none !important;
+}
+html[data-reduced-motion="true"] .marquee-text,
+html[data-reduced-motion="true"] .marquee-text.is-overflowing,
+html[data-reduced-motion="true"] .marquee-text.is-overflowing.is-in-view,
+html[data-reduced-motion="true"] .signin-art-track {
+    transform: none !important;
+    will-change: auto !important;
+}
+html[data-reduced-motion="true"] .marquee-container,
+html[data-reduced-motion="true"] .marquee-container.is-overflowing {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+}
+html[data-reduced-motion="true"] .marquee-container .marquee-text {
+    display: block;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+html[data-reduced-motion="true"] .reduce-motion-switch,
+html[data-reduced-motion="true"] .reduce-motion-switch-thumb {
+    transition: none !important;
 }

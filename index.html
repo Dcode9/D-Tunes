@@ -166,6 +166,9 @@
           var preview = /[?&#]ios-glass/.test((location.search || '') + (location.hash || ''));
           if (isIOS || preview) document.documentElement.setAttribute('data-os', 'ios');
           else if (isAndroid) document.documentElement.setAttribute('data-os', 'android');
+          if (localStorage.getItem('reduceMotion') === 'true') {
+            document.documentElement.setAttribute('data-reduced-motion', 'true');
+          }
         } catch (_) {}
       })();
     </script>
@@ -1564,6 +1567,19 @@
                         <div class="pointer-events-none absolute inset-y-0 right-4 flex items-center text-zinc-400">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
                         </div>
+                    </div>
+                </div>
+
+                <!-- Reduce Motion -->
+                <div class="border-t border-white/10 pt-6">
+                    <div class="flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                            <h3 id="setting-reduce-motion-label" class="text-sm font-semibold text-white">Reduce motion</h3>
+                            <p id="setting-reduce-motion-desc" class="text-xs text-zinc-400 mt-0.5">Pause scrolling titles, equalizer pulses, and Wrapped background animations.</p>
+                        </div>
+                        <button type="button" id="setting-reduce-motion" role="switch" aria-checked="false" aria-labelledby="setting-reduce-motion-label" aria-describedby="setting-reduce-motion-desc" onclick="ui.updateSettings('reduceMotion', !state.reduceMotion)" class="reduce-motion-switch flex-shrink-0">
+                            <span class="reduce-motion-switch-thumb" aria-hidden="true"></span>
+                        </button>
                     </div>
                 </div>
 
