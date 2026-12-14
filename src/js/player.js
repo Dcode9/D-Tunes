@@ -647,11 +647,14 @@
                                     const nextTitle = freshDetails.name || freshDetails.title || prevTitle;
                                     const prevArtist = prev.artist || '';
                                     const nextArtist = freshDetails.artist || prevArtist;
-                                    const sameMetadata = freshDetails.img === prev.img && nextTitle === prevTitle && nextArtist === prevArtist;
+                                    const lyricsKeyChanged = nextTitle !== prevTitle || nextArtist !== prevArtist;
+                                    const sameMetadata = freshDetails.img === prev.img && !lyricsKeyChanged;
                                     state.currentTrack = { ...prev, ...freshDetails };
                                     if (!sameMetadata) {
                                         ui.updateMetadata(state.currentTrack);
-                                        if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                                    }
+                                    if (lyricsKeyChanged && typeof lyricsManager !== 'undefined') {
+                                        lyricsManager.fetchLyricsForTrack(state.currentTrack);
                                     }
                                 }
                             }).catch(() => {});
