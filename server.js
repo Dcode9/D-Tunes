@@ -161,7 +161,7 @@ function apiCacheControl(req, pathname, status, searchParams) {
   return PRIVATE_API_CACHE_CONTROL;
 }
 
-function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesSearchParams) {
+async function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesSearchParams) {
   const rawBuffer = Buffer.from(JSON.stringify(body), 'utf8');
   const encoding = rawBuffer.length > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
   const headers = {
@@ -172,19 +172,32 @@ function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtune
   };
 
   let payload = rawBuffer;
-  if (encoding === 'br') {
-    payload = zlib.brotliCompressSync(rawBuffer, {
-      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
-    });
-    headers['content-encoding'] = 'br';
-  } else if (encoding === 'gzip') {
-    payload = zlib.gzipSync(rawBuffer, { level: 6 });
-    headers['content-encoding'] = 'gzip';
+  if (encoding === 'br' || encoding === 'gzip') {
+    try {
+      if (encoding === 'br') {
+        payload = await brotliCompress(rawBuffer, {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 },
+        });
+      } else {
+        payload = await gzipCompress(rawBuffer, { level: 6 });
+      }
+      headers['content-encoding'] = encoding;
+    } catch {
+      payload = rawBuffer;
+      delete headers['content-encoding'];
+    }
   }
 
+  if (res.writableEnded || res.destroyed) return;
   headers['content-length'] = payload.length;
-  res.writeHead(status, headers);
-  res.end(payload);
+  try {
+    res.writeHead(status, headers);
+    res.end(payload);
+  } catch {
+    if (!res.writableEnded && !res.destroyed) {
+      try { res.end(); } catch {}
+    }
+  }
 }
 
 function bearerToken(req) {
@@ -805,3 +818,5 @@ module.exports = async (req, res) => {
     return sendJson(res, status, { error: error.message });
   }
 };
+
+module.exports.sendJson = sendJson;
