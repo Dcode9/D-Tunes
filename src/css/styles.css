@@ -16,6 +16,12 @@
             --album-art-gradient: conic-gradient(from 0deg, #434343, #000000, #434343);
             --mobile-keyboard-offset: 0px;
             --mobile-keyboard-lift: 0px;
+            --control-border: rgba(255, 255, 255, 0.42);
+            --control-border-hover: rgba(255, 255, 255, 0.62);
+            --control-border-focus: #7cc0ff;
+            --slider-track: rgba(255, 255, 255, 0.40);
+            --slider-track-hover: rgba(255, 255, 255, 0.56);
+            --slider-zero-line: rgba(255, 255, 255, 0.45);
         }
 
         html {
@@ -42,6 +48,25 @@
 
         :focus-visible {
             outline: 2px solid rgba(34, 211, 238, 0.55);
+            outline-offset: 2px;
+        }
+
+        /* --- Shared Interactive Form Controls (WCAG 2.2 SC 1.4.11) --- */
+        .dt-control {
+            border: 1px solid var(--control-border);
+        }
+        .dt-control:hover:not(:disabled) {
+            border-color: var(--control-border-hover);
+        }
+        .dt-control:focus {
+            border-color: var(--control-border-focus);
+            box-shadow: 0 0 0 3px rgba(124, 192, 255, 0.25);
+        }
+        .dt-control:focus:not(:focus-visible) {
+            outline: none;
+        }
+        .dt-control:focus-visible {
+            outline: 2px solid var(--control-border-focus);
             outline-offset: 2px;
         }
 
@@ -147,7 +172,7 @@
             left: 2px;
             right: 2px;
             height: 1px;
-            background: rgba(255, 255, 255, 0.22);
+            background: var(--slider-zero-line);
             pointer-events: none;
             z-index: 1;
         }
@@ -158,13 +183,13 @@
             bottom: 0;
             transform: translateX(-50%);
             width: 3px;
-            background-color: rgba(255, 255, 255, 0.18);
+            background-color: var(--slider-track);
             border-radius: 9999px;
             pointer-events: none;
             transition: background-color 0.2s ease;
         }
         .eq-slider-container:hover .eq-track-bg {
-            background-color: rgba(255, 255, 255, 0.28);
+            background-color: var(--slider-track-hover);
         }
         .eq-fill {
             position: absolute;
@@ -964,7 +989,7 @@
 
         .search-input {
             background: rgba(0, 0, 0, 0.44);
-            border: 1px solid rgba(255, 255, 255, 0.1);
+            border: 1px solid var(--control-border);
             border-radius: 9999px;
             height: 38px;
             padding: 0 1rem 0 2.4rem;
@@ -979,14 +1004,20 @@
             color: rgba(255, 255, 255, 0.38);
         }
         .search-input:hover {
-            border-color: rgba(255, 255, 255, 0.18);
+            border-color: var(--control-border-hover);
             background: rgba(0, 0, 0, 0.54);
         }
         .search-input:focus {
-            outline: none;
-            border-color: rgba(255, 255, 255, 0.32);
+            border-color: var(--control-border-focus);
             background: rgba(0, 0, 0, 0.78);
-            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08), inset 0 1px 2px rgba(0, 0, 0, 0.5);
+            box-shadow: 0 0 0 3px rgba(124, 192, 255, 0.25), inset 0 1px 2px rgba(0, 0, 0, 0.5);
+        }
+        .search-input:focus:not(:focus-visible) {
+            outline: none;
+        }
+        .search-input:focus-visible {
+            outline: 2px solid var(--control-border-focus);
+            outline-offset: 2px;
         }
         .search-icon {
             position: absolute;
@@ -1070,7 +1101,7 @@
         /* --- Player Components --- */
         #seek-bar-container { position: relative; width: 100%; height: 60px; display: flex; align-items: center; justify-content: center; transition: opacity 0.3s; touch-action: none; }
         #seek-bar-container.disabled { opacity: 0.3; pointer-events: none; }
-        #seek-bar-track { position: absolute; height: 3px; width: 100%; background-color: rgba(255, 255, 255, 0.18); border-radius: 9999px; top: 50%; transform: translateY(-50%); clip-path: inset(0 0 0 0%); transition: background-color 0.2s ease; pointer-events: none; }
+        #seek-bar-track { position: absolute; height: 3px; width: 100%; background-color: var(--slider-track); border-radius: 9999px; top: 50%; transform: translateY(-50%); clip-path: inset(0 0 0 0%); transition: background-color 0.2s ease; pointer-events: none; }
         #visualizer-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; clip-path: inset(0 100% 0 0); }
         input[type="range"]#seek-bar { -webkit-appearance: none; appearance: none; position: absolute; left: 0; width: 100%; background: transparent; outline: none; margin: 0; padding: 0; z-index: 2; cursor: pointer; height: 20px; top: 50%; transform: translateY(-50%); }
         input[type="range"]#seek-bar::-webkit-slider-runnable-track { width: 100%; height: 3px; background: transparent; }
@@ -1539,7 +1570,7 @@
             width: 100%;
             opacity: 1;
             pointer-events: auto;
-            border-color: rgba(255, 255, 255, 0.18);
+            border-color: var(--control-border);
             background: rgba(255, 255, 255, 0.06);
             padding-left: 2.3rem;
             padding-right: 3.2rem;
@@ -2851,7 +2882,7 @@ button, input[type="range"], a, .scroll-card, .song-pill {
             left: 0;
             width: 100%;
             height: 3px;
-            background-color: rgba(255, 255, 255, 0.18);
+            background-color: var(--slider-track);
             border-radius: 9999px;
             top: 50%;
             transform: translateY(-50%);
@@ -2860,7 +2891,7 @@ button, input[type="range"], a, .scroll-card, .song-pill {
         }
 
         .custom-slider-container:hover .slider-track-bg {
-            background-color: rgba(255, 255, 255, 0.28);
+            background-color: var(--slider-track-hover);
         }
 
         .slider-fill {

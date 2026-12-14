@@ -21,6 +21,12 @@
   --panel-2: rgba(255, 255, 255, 0.02);
   --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.16);
+  --control-border: rgba(255, 255, 255, 0.42);
+  --control-border-hover: rgba(255, 255, 255, 0.62);
+  --control-border-focus: #7cc0ff;
+  --slider-track: rgba(255, 255, 255, 0.40);
+  --slider-track-hover: rgba(255, 255, 255, 0.56);
+  --slider-zero-line: rgba(255, 255, 255, 0.45);
   --radius: 20px;
   --glow: rgba(120, 180, 255, 0.18);
   --grad-text: linear-gradient(100deg, #5d6068 0%, #8a8d94 30%, #fff 78%);
