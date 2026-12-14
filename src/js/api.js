@@ -285,7 +285,66 @@
                     source: 'jiosaavn'
                 };
             },
-            isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/api/catalog/stream-proxy')))
+            isStreamingUrl: (url) => {
+                if (typeof url !== 'string') return false;
+                const trimmed = url.trim();
+                if (!trimmed) return false;
+
+                const ALLOWED_STREAM_HOSTS = ['saavncdn.com', 'cdnsrv.jio.com', 'jiocdn.com'];
+                const isAllowedHost = (host) => {
+                    if (!host || host.endsWith('.')) return false;
+                    const lower = host.toLowerCase();
+                    return ALLOWED_STREAM_HOSTS.some(
+                        (suffix) => lower === suffix || lower.endsWith(`.${suffix}`)
+                    );
+                };
+                const isAllowedHttpsAudioUrl = (candidate) => {
+                    if (typeof candidate !== 'string' || !candidate) return false;
+                    if (typeof URL === 'function') {
+                        try {
+                            const parsed = new URL(candidate);
+                            if (parsed.protocol !== 'https:') return false;
+                            if (parsed.username || parsed.password) return false;
+                            if (parsed.port && parsed.port !== '443') return false;
+                            return isAllowedHost(parsed.hostname);
+                        } catch (_) {
+                            return false;
+                        }
+                    }
+                    const match = /^https:\/\/([^/?#@:]+)(?::(\d+))?(?:[/?#]|$)/i.exec(candidate);
+                    if (!match) return false;
+                    if (match[2] && match[2] !== '443') return false;
+                    return isAllowedHost(match[1]);
+                };
+
+                const extractProxyTarget = (proxyUrl) => {
+                    const qIndex = proxyUrl.indexOf('?');
+                    if (qIndex === -1) return null;
+                    const query = proxyUrl.slice(qIndex + 1).split('#')[0];
+                    for (const part of query.split('&')) {
+                        const eqIndex = part.indexOf('=');
+                        if (eqIndex === -1) continue;
+                        if (part.slice(0, eqIndex) === 'url') {
+                            try {
+                                return decodeURIComponent(part.slice(eqIndex + 1).replace(/\+/g, ' '));
+                            } catch (_) {
+                                return null;
+                            }
+                        }
+                    }
+                    return null;
+                };
+
+                if (trimmed.startsWith('/api/catalog/stream-proxy?')) {
+                    return isAllowedHttpsAudioUrl(extractProxyTarget(trimmed));
+                }
+
+                if (typeof window !== 'undefined' && window.location && window.location.origin && trimmed.startsWith(`${window.location.origin}/api/catalog/stream-proxy?`)) {
+                    return isAllowedHttpsAudioUrl(extractProxyTarget(trimmed));
+                }
+
+                return isAllowedHttpsAudioUrl(trimmed);
+            }
         };
 
 

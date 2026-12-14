@@ -634,7 +634,7 @@
                             return;
                         }
                     }
-                    const hasStreamUrl = Boolean(track.url && (jiosaavnAPI.isStreamingUrl(track.url) || track.url.startsWith('http')));
+                    const hasStreamUrl = Boolean(track.url && jiosaavnAPI.isStreamingUrl(track.url));
                     if (hasStreamUrl) {
                         // Instant playback with known streaming URL
                         await setupAndStartPlayback(track.url);
@@ -657,24 +657,26 @@
                             }).catch(() => {});
                         }
                     } else {
-                        // URL not in memory; fetch before playing
+                        // URL not in memory or failed allowlist validation; fetch canonical details before playing
                         let freshDetails = await jiosaavnAPI.getSong(track.id);
                         if (currentRequestId !== playRequestId) return;
 
-                        let playUrl = freshDetails?.url || track.url;
+                        let playUrl = (freshDetails?.url && jiosaavnAPI.isStreamingUrl(freshDetails.url))
+                            ? freshDetails.url
+                            : (track.url && jiosaavnAPI.isStreamingUrl(track.url) ? track.url : null);
                         if (!playUrl) {
                             const searchQuery = `${track.name || track.title || ''} ${track.artist || ''}`.trim();
                             if (searchQuery) {
                                 try {
                                     const searchResults = await jiosaavnAPI.searchSongs(searchQuery, 1);
-                                    if (searchResults && searchResults.length > 0 && searchResults[0].url) {
+                                    if (searchResults && searchResults.length > 0 && searchResults[0].url && jiosaavnAPI.isStreamingUrl(searchResults[0].url)) {
                                         freshDetails = searchResults[0];
                                         playUrl = searchResults[0].url;
                                     }
                                 } catch (_) {}
                             }
                         }
-                        if (!playUrl) throw new Error('No audio URL found');
+                        if (!playUrl || !jiosaavnAPI.isStreamingUrl(playUrl)) throw new Error('No audio URL found');
                         
                         track = { ...track, ...freshDetails, url: playUrl };
                         state.currentTrack = track;

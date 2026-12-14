@@ -750,6 +750,26 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
             ops.push({ table, method, payload, options, startedAt, finishedAt: Date.now() });
         };
 
+        const originalFetch = sandbox.fetch;
+        sandbox.fetch = async (url, options = {}) => {
+            if (String(url).includes('/api/catalog/tracks/register') && options.method === 'POST') {
+                const headers = options.headers || {};
+                const authHeader = headers.Authorization || headers.authorization || '';
+                assert.strictEqual(authHeader, `Bearer ${session.access_token}`, 'Track registration must send Bearer access token');
+                const body = JSON.parse(options.body || '{}');
+                const trackIds = Array.isArray(body.trackIds) ? body.trackIds : [];
+                await recordOp('dtunes_tracks', 'register', trackIds, null);
+                trackIds.forEach((id) => db.tracks.set(id, { id }));
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({ ok: true, registeredIds: trackIds, notFound: [] })
+                };
+            }
+            if (typeof originalFetch === 'function') return originalFetch(url, options);
+            return { ok: true, status: 200, json: async () => ({}) };
+        };
+
         const makeQuery = (table) => {
             const stateQuery = {
                 op: 'select',
@@ -766,7 +786,7 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
                     await recordOp(table, 'upsert', stateQuery.payload, stateQuery.options);
                     const rows = Array.isArray(stateQuery.payload) ? stateQuery.payload : [stateQuery.payload];
                     if (table === 'dtunes_tracks') {
-                        rows.forEach((r) => db.tracks.set(r.id, r));
+                        throw new Error('Direct client upsert to dtunes_tracks must not be called');
                     } else if (table === 'dtunes_likes') {
                         rows.forEach((r) => {
                             assert.ok(db.tracks.has(r.track_id), `FK violation: track ${r.track_id} missing before dtunes_likes upsert`);
