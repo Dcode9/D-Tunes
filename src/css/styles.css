@@ -2678,11 +2678,18 @@ html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] .m
 
 html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #mobile-lyrics-container {
     display: flex !important;
-    flex: 1 1 auto !important;
-    height: 100% !important;
+    flex-direction: column !important;
+    flex: 1 1 0% !important;
+    height: auto !important;
+    min-height: 0 !important;
     max-height: none !important;
+    width: 100% !important;
+    padding: 0 !important;
     overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch !important;
+    scroll-behavior: auto !important;
 }
 
 /* Touch manipulation & safe area padding */
@@ -5413,7 +5420,27 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
    ============================================================ */
 
 /* 1. Smooth Multi-Stop Fade Mask for Mobile & Fullscreen Lyrics */
-#mobile-lyrics-container,
+#mobile-lyrics-container {
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        rgba(0, 0, 0, 0.55) 4%,
+        #000 10%,
+        #000 90%,
+        rgba(0, 0, 0, 0.55) 96%,
+        transparent 100%
+    ) !important;
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        rgba(0, 0, 0, 0.55) 4%,
+        #000 10%,
+        #000 90%,
+        rgba(0, 0, 0, 0.55) 96%,
+        transparent 100%
+    ) !important;
+}
+
 #fullscreen-lyrics-scroll {
     mask-image: linear-gradient(
         to bottom,
@@ -5439,42 +5466,73 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
     ) !important;
 }
 
-/* Generous breathing room inside mobile lyrics scroll so first/last lines never hide behind fade */
+/* Viewport-height-aware breathing room inside mobile lyrics scroll so first/last lines never hide behind fade (portrait & landscape safe) */
 #mobile-lyrics-scroll {
     mask-image: none !important;
     -webkit-mask-image: none !important;
-    padding: 28% 1.25rem 36% 1.25rem !important;
+    flex-shrink: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    padding: clamp(24px, 14dvh, 96px) 0.5rem clamp(48px, 24dvh, 148px) !important;
     margin-top: 0 !important;
     margin-bottom: 0 !important;
     text-align: left !important;
-    gap: 0.75rem !important;
+    gap: 0.65rem !important;
+    scroll-behavior: auto !important;
+}
+
+#mobile-lyrics-scroll[data-state="plain"] {
+    padding: 1rem 0.5rem 2.5rem !important;
+}
+
+#mobile-lyrics-scroll[data-state="loading"],
+#mobile-lyrics-scroll[data-state="empty"],
+#mobile-lyrics-scroll[data-state="instrumental"] {
+    min-height: 100% !important;
+    justify-content: center !important;
+    align-items: center !important;
+    text-align: center !important;
+    padding: 1.5rem 1rem !important;
+}
+
+#mobile-lyrics-scroll .lyrics-status-state {
+    text-align: center !important;
+    max-width: 280px;
 }
 
 /* Apple Music / Mezzotint Quality Mobile Lyric Lines */
 html[data-ui-mode="mobile"] #mobile-lyrics-scroll .lyric-line,
 html[data-ui-mode="mobile"] .lyric-line {
+    content-visibility: visible !important;
+    contain-intrinsic-size: none !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    max-width: 100% !important;
     text-align: left !important;
-    font-size: 1.35rem;
-    line-height: 1.38;
+    font-size: clamp(1.18rem, 4.8vw, 1.42rem);
+    line-height: 1.42;
     font-weight: 700;
     letter-spacing: -0.02em;
-    color: rgba(255, 255, 255, 0.46);
+    color: rgba(255, 255, 255, 0.56);
     opacity: 1;
     filter: none;
-    padding: 0.5rem 0.65rem;
-    border-radius: 0.9rem;
-    transform: scale(0.98);
+    padding: 0.45rem 0.6rem;
+    border-radius: 0.85rem;
+    margin: 0;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    transform: scale(0.97);
     transform-origin: left center;
-    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-                opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-                color 0.28s ease,
-                text-shadow 0.28s ease;
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+                color 0.26s ease,
+                text-shadow 0.26s ease;
     -webkit-tap-highlight-color: transparent;
 }
 
 html[data-ui-mode="mobile"] #mobile-lyrics-scroll .lyric-line:active,
 html[data-ui-mode="mobile"] .lyric-line:active {
-    transform: scale(0.98);
+    transform: scale(0.96);
     background: rgba(255, 255, 255, 0.06);
 }
 
@@ -5484,8 +5542,8 @@ html[data-ui-mode="mobile"] .lyric-line.active {
     opacity: 1 !important;
     filter: none !important;
     font-weight: 800;
-    transform: scale(1.02);
-    text-shadow: 0 2px 20px rgba(255, 255, 255, 0.32), 0 0 32px rgba(255, 255, 255, 0.16);
+    transform: scale(1);
+    text-shadow: 0 2px 18px rgba(255, 255, 255, 0.32), 0 0 28px rgba(255, 255, 255, 0.16);
     background: transparent !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -5494,9 +5552,80 @@ html[data-ui-mode="mobile"] .lyric-line.active {
 
 html[data-ui-mode="mobile"] #mobile-lyrics-scroll .lyric-line.past,
 html[data-ui-mode="mobile"] .lyric-line.past {
-    color: rgba(255, 255, 255, 0.24);
+    color: rgba(255, 255, 255, 0.36);
     opacity: 1;
     filter: none;
+}
+
+.lyric-line--interlude {
+    padding-top: 0.2rem !important;
+    padding-bottom: 0.2rem !important;
+    font-size: 0.95rem !important;
+    letter-spacing: 0.28em !important;
+    opacity: 0.45 !important;
+}
+
+.lyric-line--interlude.active {
+    opacity: 0.9 !important;
+}
+
+html[data-ui-mode="mobile"] #mobile-lyrics-scroll .plain-lyrics-text {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    font-size: clamp(1rem, 4.1vw, 1.12rem);
+    line-height: 1.75;
+    color: rgba(255, 255, 255, 0.88);
+    text-align: left;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* Compact mobile landscape / short-height layout for expanded player lyrics */
+@media (max-height: 500px) {
+    html[data-ui-mode="mobile"] body.mobile-player-open #player-footer {
+        padding: calc(6px + env(safe-area-inset-top)) 16px calc(8px + env(safe-area-inset-bottom)) !important;
+    }
+    html[data-ui-mode="mobile"] body.mobile-player-open .mobile-player-header {
+        padding: 8px 0 6px !important;
+    }
+    html[data-ui-mode="mobile"] body.mobile-player-open .mobile-player-header > button {
+        width: 34px !important;
+        height: 34px !important;
+    }
+    html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #mobile-lyrics-container {
+        mask-image: linear-gradient(to bottom, transparent 0%, #000 8%, #000 92%, transparent 100%) !important;
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 8%, #000 92%, transparent 100%) !important;
+    }
+    html[data-ui-mode="mobile"] #mobile-lyrics-scroll {
+        padding: 16px 0.75rem 28px !important;
+        gap: 0.35rem !important;
+    }
+    html[data-ui-mode="mobile"] #mobile-lyrics-scroll .lyric-line,
+    html[data-ui-mode="mobile"] .lyric-line {
+        font-size: 1.12rem;
+        line-height: 1.35;
+        padding: 0.3rem 0.5rem;
+    }
+    html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #player-card {
+        row-gap: 4px !important;
+        padding: 6px 0 0 !important;
+    }
+    html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #seek-bar-container {
+        height: 24px !important;
+    }
+    html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #btn-play {
+        width: 42px !important;
+        height: 42px !important;
+    }
+    html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #btn-prev,
+    html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #btn-next,
+    html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #btn-shuffle,
+    html[data-ui-mode="mobile"] body.mobile-player-open[data-mobile-tab="lyrics"] #btn-repeat {
+        width: 36px !important;
+        height: 36px !important;
+    }
 }
 
 /* 2. Mobile Queue & History Container Cleanup */

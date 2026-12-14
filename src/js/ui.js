@@ -2509,20 +2509,24 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     tabSwitch.style.setProperty('--seg-index', String(tabIndex));
                 }
                 document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
-                    const isCurrent = btn.id === `m-tab-${tab}`;
+                    const isCurrent = btn.id === `m-tab-${resolvedTab}`;
                     btn.classList.toggle('is-active', isCurrent);
                     btn.setAttribute('aria-selected', String(isCurrent));
                 });
-                if (tab === 'queue') {
+                if (resolvedTab === 'queue') {
                     ui.switchQueueTab('upnext');
                     ui.renderQueue();
-                } else if (tab === 'history') {
+                } else if (resolvedTab === 'history') {
                     ui.switchQueueTab('history');
                     ui.renderHistory();
-                } else if (tab === 'lyrics') {
-                    lyricsManager.updateUI();
-                    if (state.currentTrack && !lyricsManager.currentLyrics && !lyricsManager.isLoading) {
-                        lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                } else if (resolvedTab === 'lyrics') {
+                    if (lyricsManager.isLoading) {
+                        lyricsManager.renderLoading();
+                    } else {
+                        lyricsManager.updateUI();
+                        if (state.currentTrack && !lyricsManager.currentLyrics && !lyricsManager.isLoading) {
+                            lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                        }
                     }
                 }
                 updateMarquees();
