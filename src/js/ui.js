@@ -1470,7 +1470,7 @@
                                     </div>
                                     <div class="w-full min-w-0 flex-1">
                                         <div class="marquee-container w-full"><h4 class="font-bold text-white text-xs marquee-text">${utils.escapeHtml(alb.name || alb.title || 'Album')}</h4></div>
-                                        <p class="text-[11px] text-gray-400 mt-1">${alb.year ? alb.year : 'Album'}</p>
+                                        <p class="text-[11px] text-gray-400 mt-1">${alb.year ? utils.escapeHtml(alb.year) : 'Album'}</p>
                                     </div>
                                 </div>`;
                             }).join('');
@@ -2869,7 +2869,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const genreLang = utils.escapeHtml((details.genre || 'Music') + (details.language && details.language !== 'Unknown' && details.language !== 'Original' ? (' · ' + details.language) : ''));
                 const labelName = utils.escapeHtml(details.label || 'Digital Release');
                 const durationFormatted = utils.formatTime(details.duration || 0);
-                const playCountStr = details.playCount ? (details.playCount + ' streams') : null;
+                const playCountStr = details.playCount ? (utils.escapeHtml(details.playCount) + ' streams') : null;
 
                 content.innerHTML = `
                     <div class="grid grid-cols-2 gap-2 text-left font-sans">
