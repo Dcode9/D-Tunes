@@ -851,3 +851,216 @@ test('vercel.json and api/index.js configure maxDuration and range/HEAD CORS hea
   assert.match(preflightRes.headers['access-control-expose-headers'], /\bContent-Range\b/);
   assert.match(preflightRes.headers['access-control-expose-headers'], /\bAccept-Ranges\b/);
 });
+test('saavnClient: concurrent ?refresh=1 requests coalesce to 1 upstream fetch and respect per-key refresh cooldown', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  let nowMs = 1_700_000_000_000;
+  const now = () => nowMs;
+  let upstreamHits = 0;
+  let mirror1Hits = 0;
+  let mirror2Hits = 0;
+
+  const mockFetch = async (url) => {
+    upstreamHits += 1;
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    if (url.startsWith('https://mirror1.test/api')) {
+      mirror1Hits += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: [{ id: 'song-coalesce', name: `M1-${mirror1Hits}` }],
+        }),
+      };
+    }
+    mirror2Hits += 1;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: [{ id: 'song-coalesce', name: `M2-${mirror2Hits}` }],
+      }),
+    };
+  };
+
+  const opts = {
+    endpoints: ['https://mirror1.test/api', 'https://mirror2.test/api'],
+    now,
+    refreshCooldownMs: 15_000,
+    fetchImpl: mockFetch,
+  };
+
+  // 1. Initial non-refresh request populates cache from mirror1
+  const initial = await saavnClient.proxySongDetails('song-coalesce', opts);
+  assert.equal(initial.data[0].name, 'M1-1');
+  assert.equal(upstreamHits, 1);
+
+  // 2. Five concurrent refresh requests must coalesce to 1 upstream fetch (preferring mirror2)
+  const concurrentResults = await Promise.all(
+    Array.from({ length: 5 }, () => saavnClient.proxySongDetails('song-coalesce', { ...opts, refresh: true }))
+  );
+  assert.equal(upstreamHits, 2, 'Concurrent refresh requests must coalesce to 1 upstream fetch');
+  assert.equal(mirror2Hits, 1, 'Refresh must prefer alternate mirror');
+  for (const result of concurrentResults) {
+    assert.equal(result.data[0].name, 'M2-1');
+  }
+
+  // 3. Repeated refresh within cooldown window reuses refreshed cache entry without calling upstream
+  nowMs += 5_000;
+  const throttled = await saavnClient.proxySongDetails('song-coalesce', { ...opts, refresh: true });
+  assert.equal(throttled.data[0].name, 'M2-1');
+  assert.equal(upstreamHits, 2, 'Repeated refresh within cooldown must reuse cached entry');
+
+  // 4. After cooldown expires, refresh hits upstream again (alternating back to mirror1)
+  nowMs += 11_000;
+  const afterCooldown = await saavnClient.proxySongDetails('song-coalesce', { ...opts, refresh: true });
+  assert.equal(afterCooldown.data[0].name, 'M1-2');
+  assert.equal(upstreamHits, 3, 'Refresh after cooldown expires must hit upstream again');
+
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+});
+
+test('saavnClient: failed refresh does not record cooldown timestamp so immediate retry succeeds', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  let nowMs = 1_700_000_000_000;
+  const now = () => nowMs;
+  let shouldFail = false;
+  let hits = 0;
+
+  const mockFetch = async () => {
+    hits += 1;
+    if (shouldFail) {
+      return { ok: false, status: 502, json: async () => ({ success: false }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: [{ id: 'song-retry', version: hits }] }),
+    };
+  };
+
+  const opts = {
+    endpoints: ['https://single-mirror.test/api'],
+    now,
+    refreshCooldownMs: 15_000,
+    fetchImpl: mockFetch,
+  };
+
+  // Populate cache first
+  const initial = await saavnClient.proxySongDetails('song-retry', opts);
+  assert.equal(initial.data[0].version, 1);
+  assert.equal(hits, 1);
+
+  // Trigger a failing refresh
+  shouldFail = true;
+  await assert.rejects(
+    () => saavnClient.proxySongDetails('song-retry', { ...opts, refresh: true }),
+    /JioSaavn HTTP 502/
+  );
+  assert.equal(hits, 2);
+
+  // Immediate retry at the same timestamp must NOT be blocked by cooldown
+  shouldFail = false;
+  const recovered = await saavnClient.proxySongDetails('song-retry', { ...opts, refresh: true });
+  assert.equal(recovered.data[0].version, 3);
+  assert.equal(hits, 3);
+
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+});
+
+test('Server /api/catalog/*: scopes ?refresh=1 cache bypass to /api/catalog/songs/:id, coalesces concurrent refreshes, and rate-limits excessive refresh bursts', async () => {
+  const prevEndpoints = process.env.JIOSAAVN_API_ENDPOINTS;
+  const prevRateMax = process.env.JIOSAAVN_REFRESH_RATE_LIMIT_MAX;
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  let upstreamSongHits = 0;
+  const upstream = await startMockUpstream((req, res) => {
+    if (req.url.startsWith('/api/songs/burst-song')) {
+      upstreamSongHits += 1;
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({
+          success: true,
+          data: [{ id: 'burst-song', name: `Hit ${upstreamSongHits}`, downloadUrl: [{ url: 'https://aac.saavncdn.com/burst.mp4' }] }],
+        }));
+      }, 50);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ success: true, data: { results: [{ id: 's1', name: 'Demo' }], songs: [{ id: 's1', name: 'Demo' }] } }));
+  });
+
+  try {
+    process.env.JIOSAAVN_API_ENDPOINTS = upstream.baseUrl;
+
+    // 1. Concurrent ?refresh=1 requests for the same song coalesce to 1 upstream hit
+    const refreshResponses = await Promise.all(
+      Array.from({ length: 5 }, async () => {
+        const res = createMockRes();
+        await serverHandler({
+          method: 'GET',
+          url: '/api/catalog/songs/burst-song?refresh=1',
+          headers: { host: 'localhost:3000', 'x-forwarded-for': '198.51.100.10' },
+        }, res);
+        return res;
+      })
+    );
+    assert.equal(upstreamSongHits, 1, '5 concurrent ?refresh=1 requests must coalesce to 1 upstream fetch');
+    for (const res of refreshResponses) {
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['cache-control'], 'no-store, private');
+    }
+
+    // 2. ?refresh=1 on unrelated public catalog routes must NOT disable edge caching
+    const nonRefreshablePaths = [
+      '/api/catalog/search/songs?query=kesariya&refresh=1',
+      '/api/catalog/songs/burst-song/suggestions?limit=5&refresh=1',
+      '/api/catalog/albums?id=alb-1&refresh=1',
+      '/api/catalog/trending?limit=5&refresh=1',
+    ];
+    for (const p of nonRefreshablePaths) {
+      const serverRes = createMockRes();
+      await serverHandler({ method: 'GET', url: p, headers: { host: 'localhost:3000' } }, serverRes);
+      assert.equal(serverRes.status, 200, `Expected 200 for ${p} on server.js`);
+      assert.match(serverRes.headers['cache-control'], /s-maxage=86400/, `Expected public edge cache header for ${p} on server.js`);
+
+      const vercelRes = createMockRes();
+      await vercelApiHandler({ method: 'GET', url: p, headers: { host: 'tunes.d-verse.in' } }, vercelRes);
+      assert.equal(vercelRes.status, 200, `Expected 200 for ${p} on api/index.js`);
+      assert.match(vercelRes.headers['cache-control'], /s-maxage=86400/, `Expected public edge cache header for ${p} on api/index.js`);
+    }
+
+    // 3. Per-IP refresh rate limit returns 429 when exceeded
+    process.env.JIOSAAVN_REFRESH_RATE_LIMIT_MAX = '2';
+    const ipHeaders = { host: 'localhost:3000', 'x-forwarded-for': '203.0.113.42' };
+
+    const rl1 = createMockRes();
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl1);
+    assert.equal(rl1.status, 200);
+
+    const rl2 = createMockRes();
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl2);
+    assert.equal(rl2.status, 200);
+
+    const rl3 = createMockRes();
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl3);
+    assert.equal(rl3.status, 429, 'Exceeding per-IP refresh rate limit must return 429');
+    assert.equal(rl3.headers['cache-control'], 'no-store, private');
+  } finally {
+    await upstream.close();
+    if (prevEndpoints === undefined) delete process.env.JIOSAAVN_API_ENDPOINTS;
+    else process.env.JIOSAAVN_API_ENDPOINTS = prevEndpoints;
+    if (prevRateMax === undefined) delete process.env.JIOSAAVN_REFRESH_RATE_LIMIT_MAX;
+    else process.env.JIOSAAVN_REFRESH_RATE_LIMIT_MAX = prevRateMax;
+    saavnClient.clearCache();
+    saavnClient.resetCircuitBreaker();
+  }
+});
