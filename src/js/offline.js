@@ -302,6 +302,61 @@
                 return merged.buffer;
             };
 
+            const STREAM_PROXY_PREFIX = '/api/catalog/stream-proxy';
+
+            const isStreamProxyUrl = (url) => typeof url === 'string' && url.startsWith(STREAM_PROXY_PREFIX);
+
+            const isDownloadableUrl = (url) => {
+                if (!url) return false;
+                const value = String(url);
+                return /^https?:/i.test(value) || isStreamProxyUrl(value);
+            };
+
+            const getStreamProxyUrl = (targetUrl) => {
+                if (typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI && typeof jiosaavnAPI.getStreamProxyUrl === 'function') {
+                    return jiosaavnAPI.getStreamProxyUrl(targetUrl);
+                }
+                if (typeof window !== 'undefined' && window.jiosaavnAPI && typeof window.jiosaavnAPI.getStreamProxyUrl === 'function') {
+                    return window.jiosaavnAPI.getStreamProxyUrl(targetUrl);
+                }
+                return `${STREAM_PROXY_PREFIX}?url=${encodeURIComponent(targetUrl)}`;
+            };
+
+            const fetchAudioResponse = async (sourceUrl, controller) => {
+                const alreadyProxied = isStreamProxyUrl(sourceUrl);
+                const requestOptions = alreadyProxied
+                    ? { credentials: 'omit', signal: controller.signal }
+                    : { mode: 'cors', credentials: 'omit', signal: controller.signal };
+
+                let directError = null;
+                try {
+                    const response = await fetch(sourceUrl, requestOptions);
+                    if (response && response.ok) return response;
+                    if (controller.signal.aborted) throw abortError();
+                    directError = new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
+                } catch (err) {
+                    if (controller.signal.aborted || (err && err.name === 'AbortError')) throw err;
+                    directError = err;
+                }
+
+                if (alreadyProxied || !/^https:\/\//i.test(sourceUrl)) {
+                    throw directError;
+                }
+                if (controller.signal.aborted) throw abortError();
+
+                const proxyUrl = getStreamProxyUrl(sourceUrl);
+                if (!proxyUrl || proxyUrl === sourceUrl) {
+                    throw directError;
+                }
+
+                const proxyResponse = await fetch(proxyUrl, { credentials: 'omit', signal: controller.signal });
+                if (!proxyResponse || !proxyResponse.ok) {
+                    if (controller.signal.aborted) throw abortError();
+                    throw new Error(`Download failed (HTTP ${proxyResponse && proxyResponse.status ? proxyResponse.status : 'network error'}).`);
+                }
+                return proxyResponse;
+            };
+
             const getMeta = async (id) => (await readMeta(metaKey(id))) || null;
 
             const download = (song) => {
@@ -310,8 +365,9 @@
                 if (downloadedIds.has(id)) return Promise.resolve(getMeta(id));
                 if (inFlight.has(id)) return inFlight.get(id).promise;
 
-                const sourceUrl = song.url || song.streamUrl || (Array.isArray(song.downloadUrl) ? song.downloadUrl[song.downloadUrl.length - 1]?.url : null);
-                if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
+                const rawSourceUrl = song.url || song.streamUrl || (Array.isArray(song.downloadUrl) ? song.downloadUrl[song.downloadUrl.length - 1]?.url : null);
+                const sourceUrl = rawSourceUrl ? String(rawSourceUrl) : '';
+                if (!isDownloadableUrl(sourceUrl)) {
                     return Promise.reject(new Error('This track has no downloadable audio source.'));
                 }
                 if (!offlineStore.supported()) {
@@ -330,10 +386,7 @@
 
                 const promise = (async () => {
                     try {
-                        const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
-                        if (!response || !response.ok) {
-                            throw new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
-                        }
+                        const response = await fetchAudioResponse(sourceUrl, controller);
                         const plain = await readBody(response, id, controller);
                         if (controller.signal.aborted) throw abortError();
                         const sealed = await encryptBytes(plain);
