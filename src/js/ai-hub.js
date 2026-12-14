@@ -484,15 +484,23 @@
                 title: mix.title || mix.categoryTitle || 'Mix',
                 description: mix.description || '',
                 styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : i,
-                songs
+                songs,
+                ...(mix.degraded || mixes.degraded ? { degraded: true, degradationReason: mix.degradationReason || mixes.degradationReason || null } : {})
             });
         }
-        return playlists.length > 0 ? playlists : null;
+        if (playlists.length === 0) return null;
+        if (mixes.degraded) {
+            playlists.degraded = true;
+            playlists.degradationReason = mixes.degradationReason || null;
+        }
+        return playlists;
     }
 
     async function loadYourMix(userId) {
         try {
             let mix = null;
+            let degraded = false;
+            let degradationReason = null;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
                 const language = getPreferredLanguage();
                 const requestOptions = {
@@ -503,7 +511,11 @@
                 };
                 if (language) requestOptions.language = language;
                 const serverMixes = await window.ai.fetchServerMixes(requestOptions);
-                if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
+                if (serverMixes && serverMixes.length > 0) {
+                    mix = serverMixes[0];
+                    degraded = Boolean(mix.degraded || serverMixes.degraded);
+                    degradationReason = mix.degradationReason || serverMixes.degradationReason || null;
+                }
             }
             if (!mix && window.ai && typeof window.ai.getLocalYourMix === 'function') {
                 mix = window.ai.getLocalYourMix();
@@ -518,7 +530,8 @@
                 title: mix.title || 'Your Mix',
                 description: mix.description || '',
                 styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : 6,
-                songs
+                songs,
+                ...(degraded ? { degraded: true, degradationReason } : {})
             };
         } catch (e) {
             return null;
@@ -539,7 +552,9 @@
                 if (!yourMix) return;
                 if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey) return;
                 const combined = [...basePlaylists, yourMix];
-                writeDailyMixCache(expectedUserId, combined);
+                if (!yourMix.degraded && !playlists?.degraded) {
+                    writeDailyMixCache(expectedUserId, combined);
+                }
                 renderPlaylistView(container, combined, options);
             }).catch(() => {});
         }
@@ -1385,8 +1400,9 @@ async function renderOfflineHome(container) {
                 })).filter(h => h.id || h.title);
 
                 let songList = [];
+                let serverRespondedWithTracks = false;
                 if (window.ai && window.ai.fetchServerAutoplay) {
-                    songList = await window.ai.fetchServerAutoplay({
+                    const serverSongs = await window.ai.fetchServerAutoplay({
                         seedSongId: currentTrack.saavn_id || currentTrack.id,
                         seedTitle: trackTitle,
                         seedArtist: trackArtist,
@@ -1396,14 +1412,18 @@ async function renderOfflineHome(container) {
                         excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
                         negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
                         sessionHistory
-                    }) || [];
+                    });
+                    if (Array.isArray(serverSongs) && serverSongs.length > 0) {
+                        songList = serverSongs;
+                        serverRespondedWithTracks = true;
+                    }
                 }
 
-                if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
+                if (!serverRespondedWithTracks && songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                     songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
                 }
 
-                if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
+                if (!serverRespondedWithTracks && songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                     songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
                 }
 

@@ -2,7 +2,7 @@
   const ANON_USER_KEY = 'dtunesAnonymousUserId';
   const LOCAL_EVENTS_KEY = 'dtunesRecommendationEvents';
   const DUPLICATE_WINDOW_MS = 3500;
-  const API_TIMEOUT_MS = 12000;
+  const API_TIMEOUT_MS = 18000;
   const EVENT_TIMEOUT_MS = 4000;
   const DEFAULT_LIMIT = 20;
   const MIN_LIMIT = 15;
@@ -275,7 +275,12 @@
         const songs = normalizeSongs(data && data.songs);
         if (songs.length > 0) {
           const result = songs.slice(0, limit);
-          playlistCache.set(cacheKey, { songs: result, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
+          if (data && data.degraded) {
+            result.degraded = true;
+            result.degradationReason = data.degradationReason || null;
+          } else {
+            playlistCache.set(cacheKey, { songs: result, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
+          }
           return result;
         }
       } catch (_) {

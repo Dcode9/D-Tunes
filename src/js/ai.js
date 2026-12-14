@@ -530,7 +530,7 @@ Requirements:
         localStorage.removeItem(CACHE_KEY);
     }
 
-    const API_TIMEOUT_MS = 12000;
+    const API_TIMEOUT_MS = 18000;
     const ANON_USER_KEY = 'dtunesAnonymousUserId';
 
     function resolveApiUserId() {
@@ -639,14 +639,23 @@ Requirements:
         if (options.taste && typeof options.taste === 'object') payload.taste = options.taste;
         const data = await postMusicApi('/api/music/mixes', payload);
         if (!data || !Array.isArray(data.mixes) || data.mixes.length === 0) return null;
-        return data.mixes.map((mix, i) => ({
+        const degraded = Boolean(data.degraded);
+        const degradationReason = data.degradationReason || null;
+        const mixes = data.mixes.map((mix, i) => ({
             key: mix.key || `daily-mix-${i + 1}`,
             categoryTitle: mix.categoryTitle || mix.title || 'Mix',
             title: mix.title || mix.categoryTitle || 'Mix',
             description: mix.description || '',
             styleIndex: Number.isFinite(Number(mix.styleIndex)) ? Number(mix.styleIndex) : i,
-            songs: (Array.isArray(mix.songs) ? mix.songs : []).map(normalizeApiSong).filter(Boolean)
+            songs: (Array.isArray(mix.songs) ? mix.songs : []).map(normalizeApiSong).filter(Boolean),
+            ...(degraded ? { degraded: true, degradationReason } : {})
         })).filter(mix => mix.songs.length > 0);
+        if (mixes.length === 0) return null;
+        if (degraded) {
+            mixes.degraded = true;
+            mixes.degradationReason = degradationReason;
+        }
+        return mixes;
     }
 
     async function fetchServerAutoplay(options = {}) {
@@ -670,7 +679,13 @@ Requirements:
         }
         const data = await postMusicApi('/api/music/autoplay', payload);
         if (!data || !Array.isArray(data.songs) || data.songs.length === 0) return null;
-        return data.songs.map(normalizeApiSong).filter(Boolean);
+        const songs = data.songs.map(normalizeApiSong).filter(Boolean);
+        if (songs.length === 0) return null;
+        if (data.degraded) {
+            songs.degraded = true;
+            songs.degradationReason = data.degradationReason || null;
+        }
+        return songs;
     }
 
     function buildClientVibeTaste(infuseTaste) {
@@ -734,7 +749,8 @@ Requirements:
             description: data.description || 'Personalized tracks curated for your vibe.',
             styleIndex: Number.isFinite(Number(data.styleIndex)) ? Number(data.styleIndex) : (isTimeCapsule ? 2 : 0),
             songs,
-            hydrated: true
+            hydrated: true,
+            ...(data.degraded ? { degraded: true, degradationReason: data.degradationReason || null } : {})
         };
     }
 
@@ -751,6 +767,7 @@ Requirements:
     }
 
     window.ai = {
+        API_TIMEOUT_MS,
         generateCustomPlaylists,
         generateQueueAutoplay,
         generateNextSimilar,

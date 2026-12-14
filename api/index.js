@@ -1,4 +1,9 @@
 const handler = require('../server');
+const {
+  DEFAULT_CURATION_BUDGET_MS,
+  DEFAULT_MIXES_BUDGET_MS,
+  attachHttpRequestDeadline,
+} = require('../lib/requestDeadline');
 
 const API_CORS_HEADERS = {
   'access-control-allow-origin': '*',
@@ -106,9 +111,17 @@ module.exports = async (req, res) => {
     applyApiHeaders(res, pathname, req.method, 200, searchParams);
   }
 
+  const isMixesPath = pathname === '/api/music/mixes';
+  const reqCtx = pathname && pathname.startsWith('/api/')
+    ? attachHttpRequestDeadline(req, res, {
+        budgetMs: isMixesPath ? DEFAULT_MIXES_BUDGET_MS : DEFAULT_CURATION_BUDGET_MS,
+      })
+    : null;
+
   try {
     return await handler(req, res);
   } finally {
+    if (reqCtx) reqCtx.cleanup();
     if (originalWriteHead) res.writeHead = originalWriteHead;
   }
 };

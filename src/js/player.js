@@ -1111,8 +1111,9 @@
                     })).filter(h => h.id || h.title);
 
                     let songList = [];
+                    let serverRespondedWithTracks = false;
                     if (window.ai && window.ai.fetchServerAutoplay) {
-                        songList = await window.ai.fetchServerAutoplay({
+                        const serverSongs = await window.ai.fetchServerAutoplay({
                             seedSongId: current?.saavn_id || current?.id,
                             seedTitle,
                             seedArtist,
@@ -1122,14 +1123,18 @@
                             excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
                             negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
                             sessionHistory
-                        }) || [];
+                        });
+                        if (Array.isArray(serverSongs) && serverSongs.length > 0) {
+                            songList = serverSongs;
+                            serverRespondedWithTracks = true;
+                        }
                     }
 
-                    if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
+                    if (!serverRespondedWithTracks && songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                         songList = await jiosaavnAPI.searchSongs(`${seedArtist} hits`, count);
                     }
 
-                    if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
+                    if (!serverRespondedWithTracks && songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                         songList = await window.ai.generateQueueAutoplay(seedTitle, seedArtist, count, disliked);
                     }
 
