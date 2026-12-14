@@ -122,7 +122,7 @@
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
-                        const fetchCount = limit <= 3 ? 5 : Math.min(limit * 2, 24);
+                        const fetchCount = Math.min(Math.max(limit * 2, 10), 30);
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
                         const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                         return utils.deduplicateSongs(songs).slice(0, limit);
@@ -203,7 +203,7 @@
                             allSongs.push(...fallback);
                         } catch (e) {}
                     }
-                    return utils.deduplicateSongs(allSongs).slice(0, limit);
+                    return utils.deduplicateSongs(allSongs, { deprioritizeCompilations: true }).slice(0, limit);
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
                     shouldCache: (res) => Array.isArray(res) && res.length > 0
@@ -219,7 +219,7 @@
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/songs/${encodeURIComponent(id)}/suggestions`);
                         const list = Array.isArray(data.data) ? data.data : (data.data?.results || []);
                         const songs = list.map(jiosaavnAPI.normalizeSong).filter(s => s && String(s.id) !== String(id));
-                        return utils.deduplicateSongs(songs).slice(0, limit);
+                        return utils.deduplicateSongs(songs, { deprioritizeCompilations: true }).slice(0, limit);
                     } catch (e) { return []; }
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
@@ -290,6 +290,7 @@
                     || song.albumTitle
                     || '';
                 const rawAlbumId = albumObj?.id || song.albumId || song.album_id || '';
+                const year = Number(song.year || 0) || null;
 
                 const artistIdSet = new Set();
                 const pushArtistId = (val) => {
@@ -315,17 +316,21 @@
                 const artistIds = Array.from(artistIdSet);
                 const artistId = artistIds[0] || '';
 
-                return {
+                const normalized = {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
                     album: rawAlbum ? utils.decodeHtml(rawAlbum) : '',
                     albumId: rawAlbumId ? String(rawAlbumId).trim() : '',
                     artistId,
                     artistIds,
+                    year,
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
                     duration: song.duration || 0,
                     source: 'jiosaavn'
                 };
+                return typeof utils.applyCanonicalArtwork === 'function'
+                    ? utils.applyCanonicalArtwork(normalized)
+                    : normalized;
             },
             isStreamingUrl: (url) => {
                 if (typeof url !== 'string') return false;

@@ -1457,9 +1457,19 @@
                 } else { area.classList.add('hidden'); }
             },
             addSongToPlaylist: (playlistName) => {
-                const song = songStore.get(ctxMenu.activeStoreId);
+                const rawSong = songStore.get(ctxMenu.activeStoreId);
+                const song = (rawSong && typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(rawSong)
+                    : rawSong;
                 if (song && state.playlists[playlistName]) {
-                    const alreadyPresent = state.playlists[playlistName].some(s => s && String(s.id) === String(song.id));
+                    const alreadyPresent = state.playlists[playlistName].some(s => {
+                        if (!s) return false;
+                        if (String(s.id) === String(song.id)) return true;
+                        if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                            return utils.areDuplicateTracks(s, song);
+                        }
+                        return false;
+                    });
                     if (alreadyPresent) {
                         if (ui.showToast) ui.showToast(`Already in ${playlistName}`, 'info');
                     } else {
@@ -1552,6 +1562,9 @@
                         if (ui.showToast) ui.showToast(`No downloaded tracks available offline in "${name}"`, 'warning');
                         return;
                     }
+                }
+                if (songs.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    songs = utils.deduplicateSongs(songs);
                 }
                 if (songs.length > 0) {
                     if (typeof player !== 'undefined' && typeof player.playFromList === 'function') {
@@ -1798,6 +1811,10 @@
                     }
                 }
                 else { songs = state.playlists[name] || []; }
+
+                if (songs.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    songs = utils.deduplicateSongs(songs);
+                }
 
                 let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration) || 0), 0);
                 let durationStr = totalSec > 3600 ? `${Math.floor(totalSec / 3600)} hr ${Math.floor((totalSec % 3600) / 60)} min` : `${Math.floor(totalSec / 60)} min`;
@@ -2455,7 +2472,10 @@
                     if (song) songs.push(song);
                     else unresolved++;
                 });
-                return { songs, unresolved };
+                const dedupedSongs = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                    ? utils.deduplicateSongs(songs)
+                    : songs;
+                return { songs: dedupedSongs, unresolved };
             },
             renderLibraryLists: () => {
                 const librarySongs = document.getElementById('library-songs');
@@ -2509,8 +2529,11 @@
                         });
                 }
                 if (history) {
-                    history.innerHTML = state.playHistory.length
-                        ? state.playHistory.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'history')).join('')
+                    const historyList = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                        ? utils.deduplicateSongs(state.playHistory || [])
+                        : (state.playHistory || []);
+                    history.innerHTML = historyList.length
+                        ? historyList.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'history')).join('')
                         : ui.libraryEmptyState({
                             icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
                             title: 'Nothing played yet',
@@ -3295,7 +3318,10 @@
                     pArtistEl.classList.toggle('is-clickable', canOpenArtist);
                     pArtistEl.title = canOpenArtist ? `Go to ${String(track.artist || 'Artist').split(',')[0].trim()}` : '';
                 }
-                const safeArt = sanitizeImageUrl(track.img);
+                const resolvedImg = (typeof utils !== 'undefined' && typeof utils.getCanonicalArtwork === 'function')
+                    ? utils.getCanonicalArtwork(track)
+                    : track.img;
+                const safeArt = sanitizeImageUrl(resolvedImg);
                 const artImg = document.getElementById('curr-art-img');
                 if (artImg) {
                     artImg.removeAttribute('crossorigin');
@@ -3320,7 +3346,9 @@
                 ui.setPlayerLoading(!!options.loading);
                 if (ui.updateFullscreenPlayer) ui.updateFullscreenPlayer();
                 const likeBtn = document.getElementById('p-like-btn');
-                const isLiked = state.likedIds.some(item => (typeof item === 'string' ? item === track.id : item.id === track.id));
+                const isLiked = (typeof player !== 'undefined' && typeof player.isLiked === 'function')
+                    ? player.isLiked(track)
+                    : state.likedIds.some(item => (typeof item === 'string' ? item === track.id : item.id === track.id));
                 if (likeBtn) {
                     likeBtn.className = isLiked ? 'np-like is-liked text-red-500' : 'np-like text-gray-400 hover:text-white';
                     const heartSvg = isLiked
@@ -3980,7 +4008,10 @@ const mPlayBtn = document.getElementById('m-icon-play');
             renderHistory: () => {
                 const histEl = document.getElementById('history-list');
                 if (!histEl) return;
-                const historySongs = state.playHistory || [];
+                const rawHistory = state.playHistory || [];
+                const historySongs = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                    ? utils.deduplicateSongs(rawHistory)
+                    : rawHistory;
                 if (historySongs.length === 0) {
                     histEl.innerHTML = '<div class="queue-empty-state">No history yet. Played tracks will appear here.</div>';
                     return;
@@ -4234,7 +4265,10 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 const title = track.name || track.title || 'Unknown Track';
                 const artist = track.artist || 'Unknown Artist';
-                const art = sanitizeImageUrl(track.img || 'DTunes.svg');
+                const resolvedArt = (typeof utils !== 'undefined' && typeof utils.getCanonicalArtwork === 'function')
+                    ? utils.getCanonicalArtwork(track)
+                    : track.img;
+                const art = sanitizeImageUrl(resolvedArt || 'DTunes.svg');
 
                 if (miniTitle) miniTitle.textContent = title;
                 if (miniArtist) miniArtist.textContent = artist;

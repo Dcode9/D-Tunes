@@ -316,14 +316,17 @@
             counter: 0,
             add: (song) => {
                 if (!song) return '';
-                const rawId = song.id ?? song.saavn_id;
+                const canonicalSong = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(song)
+                    : song;
+                const rawId = canonicalSong.id ?? canonicalSong.saavn_id;
                 const key = (rawId !== undefined && rawId !== null && String(rawId) !== '')
                     ? String(rawId)
                     : `tmp_${songStore.counter++}`;
                 if (songStore.songs.has(key)) {
                     songStore.songs.delete(key);
                 }
-                songStore.songs.set(key, song);
+                songStore.songs.set(key, canonicalSong);
                 while (songStore.songs.size > SONG_STORE_MAX_ENTRIES) {
                     const oldestKey = songStore.songs.keys().next().value;
                     if (oldestKey === undefined) break;
@@ -379,7 +382,7 @@
                     ? (durationRaw > 100000 ? Math.round(durationRaw / 1000) : durationRaw)
                     : undefined);
             const url = typeof song.url === 'string' && song.url.startsWith('http') ? song.url : undefined;
-            return {
+            const normalized = {
                 ...song,
                 id,
                 name: title,
@@ -394,6 +397,9 @@
                 ...(url ? { url } : {}),
                 source: song.source || 'jiosaavn'
             };
+            return (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                ? utils.applyCanonicalArtwork(normalized)
+                : normalized;
         };
 
         const firstArray = (...candidates) => candidates.find((value) => Array.isArray(value)) || null;
@@ -839,8 +845,12 @@
                 }
             },
             compactSongs: (songs) => {
+                const list = Array.isArray(songs) ? songs.filter(Boolean) : [];
+                if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    return utils.deduplicateSongs(list).filter((song) => Boolean(cloudLibrary.songId(song)));
+                }
                 const seen = new Set();
-                return (songs || []).filter((song) => {
+                return list.filter((song) => {
                     const id = cloudLibrary.songId(song);
                     if (!id || seen.has(id)) return false;
                     seen.add(id);
