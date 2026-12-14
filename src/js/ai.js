@@ -1,7 +1,21 @@
 (function () {
     const DEFAULT_ENDPOINT = "https://ai.d-verse.in/api/chat";
-    const DEFAULT_MODEL = "mercury-2.5";
+    const DEFAULT_MODEL = "mercury-3";
     const CACHE_KEY = "dtunes_ai_playlists_cache_v2";
+
+    function attachProvenance(list, { source, degraded, fallbackReason } = {}) {
+        if (!Array.isArray(list)) return list;
+        const isDegraded = Boolean(degraded || source === 'fallback');
+        const resolvedSource = typeof source === 'string' && source
+            ? source
+            : (isDegraded ? 'fallback' : 'ai');
+        list.source = resolvedSource;
+        list.degraded = isDegraded;
+        if (isDegraded && fallbackReason) {
+            list.fallbackReason = fallbackReason;
+        }
+        return list;
+    }
 
     // The server-side API (/api/music/autoplay, /api/music/mixes) is preferred;
     // this direct AI path is now a last-resort client fallback only.
@@ -211,17 +225,23 @@ Schema:
   ]
 }`;
 
+        let fallbackReason = 'empty_response';
         try {
             const parsed = await callLLM(prompt, systemPrompt);
             const playlists = parsed.playlists || [];
             if (playlists.length > 0) {
-                return playlists;
+                return attachProvenance(playlists, { source: 'ai', degraded: false });
             }
         } catch (e) {
+            fallbackReason = 'client_llm_error';
             console.warn("[Recommendations] Playlists generation error, using fallback:", e);
         }
 
-        return getFallbackPlaylists();
+        return attachProvenance(getFallbackPlaylists(), {
+            source: 'fallback',
+            degraded: true,
+            fallbackReason
+        });
     }
 
     async function generateQueueAutoplay(seedTitle, seedArtist, count = 8, dislikedSongs = []) {
@@ -639,7 +659,7 @@ Requirements:
         if (options.taste && typeof options.taste === 'object') payload.taste = options.taste;
         const data = await postMusicApi('/api/music/mixes', payload);
         if (!data || !Array.isArray(data.mixes) || data.mixes.length === 0) return null;
-        return data.mixes.map((mix, i) => ({
+        const mixes = data.mixes.map((mix, i) => ({
             key: mix.key || `daily-mix-${i + 1}`,
             categoryTitle: mix.categoryTitle || mix.title || 'Mix',
             title: mix.title || mix.categoryTitle || 'Mix',
@@ -647,6 +667,12 @@ Requirements:
             styleIndex: Number.isFinite(Number(mix.styleIndex)) ? Number(mix.styleIndex) : i,
             songs: (Array.isArray(mix.songs) ? mix.songs : []).map(normalizeApiSong).filter(Boolean)
         })).filter(mix => mix.songs.length > 0);
+        if (mixes.length === 0) return null;
+        return attachProvenance(mixes, {
+            source: data.source,
+            degraded: data.degraded,
+            fallbackReason: data.fallbackReason
+        });
     }
 
     async function fetchServerAutoplay(options = {}) {
