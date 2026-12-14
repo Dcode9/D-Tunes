@@ -961,6 +961,65 @@
             transform: scale(0.92);
             background: rgba(255, 255, 255, 0.08);
         }
+        .top-nav-btn:disabled {
+            opacity: 0.35;
+            background: rgba(255, 255, 255, 0.03);
+            border-color: rgba(255, 255, 255, 0.06);
+            color: rgba(255, 255, 255, 0.45);
+            cursor: not-allowed;
+            transform: none;
+        }
+        .top-nav-btn:disabled:hover {
+            background: rgba(255, 255, 255, 0.03);
+            border-color: rgba(255, 255, 255, 0.06);
+            color: rgba(255, 255, 255, 0.45);
+            transform: none;
+        }
+
+        .artist-card-play-btn {
+            position: absolute;
+            right: 0.65rem;
+            bottom: 0.65rem;
+            z-index: 4;
+            width: 38px;
+            height: 38px;
+            border-radius: 9999px;
+            background: #ffffff;
+            color: #050505;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+            opacity: 0;
+            transform: translateY(6px) scale(0.92);
+            transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+            cursor: pointer;
+        }
+        .group:hover .artist-card-play-btn,
+        .artist-card-play-btn:focus-visible {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+        .artist-card-play-btn:hover {
+            transform: translateY(0) scale(1.07);
+        }
+        @media (hover: none) {
+            .artist-card-play-btn {
+                opacity: 0.95;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        #p-artist.is-clickable {
+            cursor: pointer;
+            text-decoration: underline;
+            text-decoration-color: rgba(255, 255, 255, 0.35);
+            text-underline-offset: 2px;
+        }
+        #p-artist.is-clickable:hover {
+            color: #ffffff;
+            text-decoration-color: rgba(255, 255, 255, 0.85);
+        }
 
         .search-input {
             background: rgba(0, 0, 0, 0.44);

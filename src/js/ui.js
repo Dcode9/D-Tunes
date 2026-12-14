@@ -1,7 +1,385 @@
         // ============================================
         // UI & RENDERING
         // ============================================
+        const DTUNES_MAX_HISTORY = 50;
+        const dtunesRouter = {
+            stack: [{ hash: '#/home', view: 'home' }],
+            index: 0,
+            _suppressHashChange: false,
+            _pendingNav: null,
+            _initialized: false,
+
+            parseHash: (rawHash) => {
+                const raw = String(rawHash || '').trim();
+                if (!raw || raw === '#' || raw === '#/') return { hash: '#/home', view: 'home' };
+                const stripped = raw.replace(/^#\/?/, '').trim();
+                if (!stripped || stripped.includes('=')) return null;
+
+                const parts = stripped.split('/').filter(Boolean);
+                const head = (parts[0] || '').toLowerCase();
+                const rest = parts.slice(1).join('/');
+                const safeDecode = (val) => {
+                    try { return decodeURIComponent(val); } catch (_) { return val; }
+                };
+
+                if (['home', 'library', 'search', 'settings', 'stats', 'reviews'].includes(head) && parts.length === 1) {
+                    return { hash: `#/${head}`, view: head };
+                }
+                if (head === 'artist' && rest) {
+                    const id = safeDecode(rest);
+                    return { hash: `#/artist/${encodeURIComponent(id)}`, view: 'artist', id };
+                }
+                if (head === 'album' && rest) {
+                    const id = safeDecode(rest);
+                    return { hash: `#/album/${encodeURIComponent(id)}`, view: 'album', id };
+                }
+                if (head === 'playlist' && rest) {
+                    const name = safeDecode(rest);
+                    return { hash: `#/playlist/${encodeURIComponent(name)}`, view: 'playlist', name };
+                }
+                if (head === 'track' && rest) {
+                    const id = safeDecode(rest);
+                    return { hash: `#/track/${encodeURIComponent(id)}`, view: 'track', id };
+                }
+                return null;
+            },
+
+            canGoBack: () => dtunesRouter.index > 0,
+            canGoForward: () => dtunesRouter.index < dtunesRouter.stack.length - 1,
+
+            updateNavButtons: () => {
+                const backBtn = document.getElementById('nav-back-btn');
+                const fwdBtn = document.getElementById('nav-forward-btn');
+                const canBack = dtunesRouter.canGoBack();
+                const canFwd = dtunesRouter.canGoForward();
+                if (backBtn) {
+                    backBtn.disabled = !canBack;
+                    backBtn.setAttribute('aria-disabled', String(!canBack));
+                }
+                if (fwdBtn) {
+                    fwdBtn.disabled = !canFwd;
+                    fwdBtn.setAttribute('aria-disabled', String(!canFwd));
+                }
+            },
+
+            _syncBrowserHistory: (mode, hash, index) => {
+                if (typeof window === 'undefined' || !window.history) return;
+                const stateObj = { dtunesRoute: hash, dtunesHistoryIndex: index };
+                try {
+                    if (mode === 'replace' && typeof window.history.replaceState === 'function') {
+                        window.history.replaceState(stateObj, '', hash);
+                        return;
+                    }
+                    if (mode === 'push' && typeof window.history.pushState === 'function') {
+                        window.history.pushState(stateObj, '', hash);
+                        return;
+                    }
+                } catch (_) {
+                    // Fallback for restricted file:// environments
+                    if (window.location && window.location.hash !== hash) {
+                        dtunesRouter._suppressHashChange = true;
+                        window.location.hash = hash;
+                        setTimeout(() => { dtunesRouter._suppressHashChange = false; }, 0);
+                    }
+                }
+            },
+
+            init: () => {
+                if (dtunesRouter._initialized) return;
+                dtunesRouter._initialized = true;
+                const rawHash = (typeof window !== 'undefined' && window.location) ? window.location.hash : '';
+                const parsed = dtunesRouter.parseHash(rawHash);
+                const initialEntry = parsed || { hash: '#/home', view: 'home' };
+                dtunesRouter.stack = [initialEntry];
+                dtunesRouter.index = 0;
+                if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
+                    const hasAuthHash = rawHash && rawHash.includes('=');
+                    if (!hasAuthHash) {
+                        try {
+                            const targetUrl = rawHash ? initialEntry.hash : (window.location.pathname + window.location.search);
+                            window.history.replaceState({ dtunesRoute: initialEntry.hash, dtunesHistoryIndex: 0 }, '', targetUrl);
+                        } catch (_) {}
+                    }
+                }
+                dtunesRouter.updateNavButtons();
+            },
+
+            record: (hash, meta = {}) => {
+                if (!hash) return;
+                const current = dtunesRouter.stack[dtunesRouter.index];
+                if (current && current.hash === hash) {
+                    dtunesRouter.updateNavButtons();
+                    return;
+                }
+                if (dtunesRouter.index < dtunesRouter.stack.length - 1) {
+                    dtunesRouter.stack = dtunesRouter.stack.slice(0, dtunesRouter.index + 1);
+                }
+                const entry = { ...meta, hash };
+                dtunesRouter.stack.push(entry);
+                if (dtunesRouter.stack.length > DTUNES_MAX_HISTORY) {
+                    dtunesRouter.stack.shift();
+                }
+                dtunesRouter.index = dtunesRouter.stack.length - 1;
+                dtunesRouter._syncBrowserHistory('push', hash, dtunesRouter.index);
+                dtunesRouter.updateNavButtons();
+            },
+
+            replaceCurrent: (hash, meta = {}) => {
+                if (!hash) return;
+                const entry = { ...(dtunesRouter.stack[dtunesRouter.index] || {}), ...meta, hash };
+                dtunesRouter.stack[dtunesRouter.index] = entry;
+                dtunesRouter._syncBrowserHistory('replace', hash, dtunesRouter.index);
+                dtunesRouter.updateNavButtons();
+            },
+
+            applyEntry: (entry) => {
+                if (!entry) return false;
+                if (entry.view === 'artist' && entry.id) {
+                    ui.openArtist(entry.id, entry.name || 'Artist', { fromRouter: true });
+                    return true;
+                }
+                if (entry.view === 'album' && entry.id) {
+                    ui.openAlbum(entry.id, { fromRouter: true });
+                    return true;
+                }
+                if (entry.view === 'playlist' && entry.name) {
+                    ui.openPlaylist(entry.name, { fromRouter: true });
+                    return true;
+                }
+                if (entry.view === 'track' && entry.id) {
+                    ui.openTrack(entry.id, { fromRouter: true });
+                    return true;
+                }
+                if (entry.view === 'reviews') {
+                    if (window.isAuthorizedDev && window.isAuthorizedDev()) {
+                        ui.switchView('reviews', { fromRouter: true });
+                        return true;
+                    }
+                    return false;
+                }
+                if (['home', 'library', 'search', 'settings', 'stats'].includes(entry.view)) {
+                    ui.switchView(entry.view, { fromRouter: true });
+                    return true;
+                }
+                return false;
+            },
+
+            handleHashChange: (rawHash) => {
+                if (dtunesRouter._suppressHashChange) return false;
+                const hashStr = rawHash !== undefined ? rawHash : ((typeof window !== 'undefined' && window.location) ? window.location.hash : '');
+                const parsed = dtunesRouter.parseHash(hashStr);
+                if (!parsed) return false;
+                const existingIdx = dtunesRouter.stack.findIndex((e, idx) => idx === dtunesRouter.index && e.hash === parsed.hash);
+                if (existingIdx !== -1) {
+                    dtunesRouter.updateNavButtons();
+                    return true;
+                }
+                // Record external hash edits / link clicks into bounded stack without re-pushing history
+                if (dtunesRouter.index < dtunesRouter.stack.length - 1) {
+                    dtunesRouter.stack = dtunesRouter.stack.slice(0, dtunesRouter.index + 1);
+                }
+                dtunesRouter.stack.push(parsed);
+                if (dtunesRouter.stack.length > DTUNES_MAX_HISTORY) {
+                    dtunesRouter.stack.shift();
+                }
+                dtunesRouter.index = dtunesRouter.stack.length - 1;
+                dtunesRouter.updateNavButtons();
+                return dtunesRouter.applyEntry(parsed);
+            },
+
+            handlePopState: (event) => {
+                const stateRoute = event && event.state && event.state.dtunesRoute;
+                const stateIndex = event && event.state && typeof event.state.dtunesHistoryIndex === 'number'
+                    ? event.state.dtunesHistoryIndex
+                    : null;
+                const rawHash = stateRoute || ((typeof window !== 'undefined' && window.location) ? window.location.hash : '') || '#/home';
+                const parsed = dtunesRouter.parseHash(rawHash) || { hash: '#/home', view: 'home' };
+
+                if (stateIndex !== null && stateIndex >= 0 && stateIndex < dtunesRouter.stack.length) {
+                    // If a modal state was closed via X button and left a duplicate route entry behind, step again
+                    if (dtunesRouter._pendingNav === 'back' && stateIndex === dtunesRouter.index && dtunesRouter.canGoBack()) {
+                        dtunesRouter._pendingNav = null;
+                        dtunesRouter.index -= 1;
+                        const prevEntry = dtunesRouter.stack[dtunesRouter.index];
+                        dtunesRouter._syncBrowserHistory('replace', prevEntry.hash, dtunesRouter.index);
+                        dtunesRouter.updateNavButtons();
+                        return dtunesRouter.applyEntry(prevEntry);
+                    }
+                    dtunesRouter.index = stateIndex;
+                    dtunesRouter._pendingNav = null;
+                    dtunesRouter.updateNavButtons();
+                    return dtunesRouter.applyEntry(dtunesRouter.stack[dtunesRouter.index] || parsed);
+                }
+
+                dtunesRouter._pendingNav = null;
+                // Try matching an adjacent entry in stack first
+                if (dtunesRouter.index > 0 && dtunesRouter.stack[dtunesRouter.index - 1]?.hash === parsed.hash) {
+                    dtunesRouter.index -= 1;
+                } else if (dtunesRouter.index < dtunesRouter.stack.length - 1 && dtunesRouter.stack[dtunesRouter.index + 1]?.hash === parsed.hash) {
+                    dtunesRouter.index += 1;
+                } else {
+                    const foundIdx = dtunesRouter.stack.lastIndexOf(dtunesRouter.stack.find(e => e.hash === parsed.hash));
+                    if (foundIdx !== -1) {
+                        dtunesRouter.index = foundIdx;
+                    } else {
+                        dtunesRouter.stack[dtunesRouter.index] = parsed;
+                    }
+                }
+                dtunesRouter.updateNavButtons();
+                return dtunesRouter.applyEntry(dtunesRouter.stack[dtunesRouter.index] || parsed);
+            },
+
+            back: (fallbackView) => {
+                if (dtunesRouter.canGoBack()) {
+                    dtunesRouter._pendingNav = 'back';
+                    if (typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
+                        const prevIdx = dtunesRouter.index;
+                        window.history.back();
+                        // Fallback if environment's history.back() is a no-op (e.g. unit test mocks)
+                        setTimeout(() => {
+                            if (dtunesRouter._pendingNav === 'back' && dtunesRouter.index === prevIdx && dtunesRouter.canGoBack()) {
+                                dtunesRouter._pendingNav = null;
+                                dtunesRouter.index -= 1;
+                                const entry = dtunesRouter.stack[dtunesRouter.index];
+                                dtunesRouter._syncBrowserHistory('replace', entry.hash, dtunesRouter.index);
+                                dtunesRouter.updateNavButtons();
+                                dtunesRouter.applyEntry(entry);
+                            }
+                        }, 120);
+                    } else {
+                        dtunesRouter._pendingNav = null;
+                        dtunesRouter.index -= 1;
+                        const entry = dtunesRouter.stack[dtunesRouter.index];
+                        dtunesRouter._syncBrowserHistory('replace', entry.hash, dtunesRouter.index);
+                        dtunesRouter.updateNavButtons();
+                        dtunesRouter.applyEntry(entry);
+                    }
+                    return true;
+                }
+                if (fallbackView) {
+                    ui.switchView(fallbackView);
+                    return true;
+                }
+                return false;
+            },
+
+            forward: () => {
+                if (!dtunesRouter.canGoForward()) return false;
+                dtunesRouter._pendingNav = 'forward';
+                if (typeof window !== 'undefined' && window.history && typeof window.history.forward === 'function') {
+                    const prevIdx = dtunesRouter.index;
+                    window.history.forward();
+                    setTimeout(() => {
+                        if (dtunesRouter._pendingNav === 'forward' && dtunesRouter.index === prevIdx && dtunesRouter.canGoForward()) {
+                            dtunesRouter._pendingNav = null;
+                            dtunesRouter.index += 1;
+                            const entry = dtunesRouter.stack[dtunesRouter.index];
+                            dtunesRouter._syncBrowserHistory('replace', entry.hash, dtunesRouter.index);
+                            dtunesRouter.updateNavButtons();
+                            dtunesRouter.applyEntry(entry);
+                        }
+                    }, 120);
+                } else {
+                    dtunesRouter._pendingNav = null;
+                    dtunesRouter.index += 1;
+                    const entry = dtunesRouter.stack[dtunesRouter.index];
+                    dtunesRouter._syncBrowserHistory('replace', entry.hash, dtunesRouter.index);
+                    dtunesRouter.updateNavButtons();
+                    dtunesRouter.applyEntry(entry);
+                }
+                return true;
+            }
+        };
+        if (typeof window !== 'undefined') window.dtunesRouter = dtunesRouter;
+
         const ui = {
+            router: dtunesRouter,
+            goBack: (fallbackView) => dtunesRouter.back(fallbackView),
+            goForward: () => dtunesRouter.forward(),
+
+            copyEntityLink: async (type, value) => {
+                const safeType = String(type || '').trim().toLowerCase();
+                const safeVal = String(value || '').trim();
+                if (!safeType || !safeVal) return false;
+                const rawHref = (typeof window !== 'undefined' && window.location && window.location.href)
+                    ? window.location.href
+                    : 'https://tunes.d-verse.in/';
+                const base = rawHref.split('#')[0].split('?')[0];
+                const shareUrl = `${base}#/${safeType}/${encodeURIComponent(safeVal)}`;
+                let copied = false;
+                try {
+                    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                        await navigator.clipboard.writeText(shareUrl);
+                        copied = true;
+                    }
+                } catch (_) {}
+                if (!copied && typeof document !== 'undefined' && document.body) {
+                    try {
+                        const ta = document.createElement('textarea');
+                        ta.value = shareUrl;
+                        ta.setAttribute('readonly', '');
+                        ta.style.position = 'fixed';
+                        ta.style.opacity = '0';
+                        document.body.appendChild(ta);
+                        ta.select();
+                        copied = document.execCommand('copy');
+                        ta.remove();
+                    } catch (_) {}
+                }
+                if (ui.showToast) {
+                    ui.showToast(copied ? 'Link copied' : 'Unable to copy link', copied ? 'success' : 'error');
+                }
+                return copied ? shareUrl : false;
+            },
+
+            openTrack: async (trackId, options = {}) => {
+                const safeId = String(trackId || '').trim();
+                if (!safeId) return false;
+                if (!options.fromRouter && !options.skipHistory) {
+                    dtunesRouter.record(`#/track/${encodeURIComponent(safeId)}`, { view: 'track', id: safeId });
+                }
+                let song = null;
+                if (typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI.getSong) {
+                    song = await jiosaavnAPI.getSong(safeId);
+                }
+                if (!song && typeof songStore !== 'undefined' && songStore.songs) {
+                    for (const candidate of songStore.songs.values()) {
+                        if (candidate && String(candidate.id) === safeId) {
+                            song = candidate;
+                            break;
+                        }
+                    }
+                }
+                if (!song) {
+                    if (ui.showToast) ui.showToast('Track could not be loaded', 'error');
+                    return false;
+                }
+                if (typeof songStore !== 'undefined' && songStore.add) songStore.add(song);
+                if (typeof player !== 'undefined' && player.playDirect) {
+                    state.queue = [song];
+                    state.userQueue = [];
+                    state.idx = 0;
+                    player.playDirect(song);
+                } else if (ui.updateMetadata) {
+                    state.currentTrack = song;
+                    ui.updateMetadata(song);
+                }
+                return true;
+            },
+
+            openCurrentArtist: (event) => {
+                if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+                const track = state && state.currentTrack;
+                if (!track) return;
+                const artistId = track.artistId ? String(track.artistId).trim() : '';
+                const artistName = String(track.artist || '').split(',')[0].trim();
+                if (!artistId && !artistName) return;
+                if (document.body.classList.contains('mobile-player-open')) {
+                    ui.toggleMobilePlayer(false);
+                }
+                ui.openArtist(artistId, artistName || 'Artist');
+            },
+
             getCurrentView: () => {
                 if (!document.getElementById('view-home').classList.contains('hidden')) return 'home';
                 if (!document.getElementById('view-search').classList.contains('hidden')) return 'search';
@@ -113,7 +491,7 @@
                 document.getElementById('main-container')?.scrollTo({ top: 0, behavior: 'smooth' });
             },
 
-            switchView: (view) => {
+            switchView: (view, options = {}) => {
                 if (view === 'reviews') {
                     const isDev = typeof window.isAuthorizedDev === 'function' ? window.isAuthorizedDev() : false;
                     const isTestEnv = typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'test';
@@ -128,6 +506,19 @@
                 const targetView = document.getElementById(`view-${view}`);
                 if (targetView) targetView.classList.remove('hidden');
                 document.getElementById('main-container')?.scrollTo({ top: 0, behavior: 'smooth' });
+
+                if (!options.fromRouter && !options.skipHistory) {
+                    const explicitHash = typeof options.routeHash === 'string' ? options.routeHash : null;
+                    if (explicitHash !== null) {
+                        if (explicitHash) {
+                            dtunesRouter.record(explicitHash, options.routeMeta || { view });
+                        }
+                    } else if (['home', 'library', 'search', 'settings', 'stats', 'reviews'].includes(view)) {
+                        dtunesRouter.record(`#/${view}`, { view });
+                    }
+                } else {
+                    dtunesRouter.updateNavButtons();
+                }
 
                 if (view === 'stats') statsView.render();
                 if (view === 'library') ui.renderLibrary();
@@ -1228,8 +1619,9 @@
                 ui.openPlaylist(newName);
                 ui.showToast(`Saved changes to "${newName}"`, 'success');
             },
-            openPlaylist: async (name) => {
-                ui.switchView('playlist');
+            openPlaylist: async (name, options = {}) => {
+                const routeHash = name ? `#/playlist/${encodeURIComponent(name)}` : '';
+                ui.switchView('playlist', { ...options, routeHash, routeMeta: { view: 'playlist', name } });
                 document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
                 let songs = [];
                 if (name === 'Liked Songs') { 
@@ -1272,6 +1664,8 @@
                 if (plBtnEdit) plBtnEdit.onclick = () => ui.openPlaylistEditor(name);
                 const plBtnDelete = document.getElementById('playlist-btn-delete');
                 if (plBtnDelete) plBtnDelete.onclick = () => ui.deletePlaylist(name);
+                const plShareBtn = document.getElementById('playlist-share-btn');
+                if (plShareBtn) plShareBtn.onclick = () => ui.copyEntityLink('playlist', name);
                 const aiReportBtn = document.getElementById('playlist-ai-report-btn');
                 const isAiPlaylist = /vibe|capsule|daily|mix|ai|generated/i.test(name) || (state.playlistStyles && (state.playlistStyles[name]?.icon === 'sparkles' || state.playlistStyles[name]?.icon === 'history'));
                 if (listEl) listEl.setAttribute('data-ai-mix', isAiPlaylist ? 'true' : 'false');
@@ -1300,13 +1694,16 @@
 
                 updateMarquees();
             },
-            openAlbum: async (albumId) => {
-                ui.switchView('album');
+            openAlbum: async (albumId, options = {}) => {
+                const routeHash = albumId ? `#/album/${encodeURIComponent(albumId)}` : '';
+                ui.switchView('album', { ...options, routeHash, routeMeta: { view: 'album', id: albumId } });
                 const titleEl = document.getElementById('album-view-title');
                 const artistEl = document.getElementById('album-view-artist');
                 const metaEl = document.getElementById('album-view-meta');
                 const artEl = document.getElementById('album-view-art');
                 const listEl = document.getElementById('album-songs-list');
+                const albumShareBtn = document.getElementById('album-share-btn');
+                if (albumShareBtn) albumShareBtn.onclick = () => ui.copyEntityLink('album', albumId);
 
                 if (titleEl) titleEl.textContent = 'Loading album...';
                 if (artistEl) artistEl.textContent = '';
@@ -1327,7 +1724,10 @@
                     if (titleEl) titleEl.textContent = title;
                     if (artistEl) {
                         artistEl.textContent = artist;
-                        artistEl.onclick = () => { if (artistId) ui.openArtist(artistId, artist); };
+                        artistEl.onclick = () => {
+                            const firstArtist = String(artist || '').split(',')[0].trim();
+                            if (artistId || firstArtist) ui.openArtist(artistId || '', firstArtist || 'Artist');
+                        };
                     }
                     
                     let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration) || 0), 0);
@@ -1367,8 +1767,10 @@
                     if (listEl) listEl.innerHTML = '<p class="text-red-400 py-4">Error loading album details. Please try again.</p>';
                 }
             },
-            openArtist: async (artistId, fallbackName = 'Artist') => {
-                ui.switchView('artist');
+            openArtist: async (artistId, fallbackName = 'Artist', options = {}) => {
+                const initialId = artistId ? String(artistId).trim() : '';
+                const routeHash = initialId ? `#/artist/${encodeURIComponent(initialId)}` : '';
+                ui.switchView('artist', { ...options, routeHash, routeMeta: { view: 'artist', id: initialId, name: fallbackName } });
                 const nameEl = document.getElementById('artist-view-name');
                 const subtitleEl = document.getElementById('artist-view-subtitle');
                 const avatarEl = document.getElementById('artist-view-avatar');
@@ -1377,6 +1779,13 @@
                 const albumsGridEl = document.getElementById('artist-albums-grid');
                 const followBtn = document.getElementById('artist-follow-btn');
                 const followText = document.getElementById('artist-follow-text');
+                const artistShareBtn = document.getElementById('artist-share-btn');
+                if (artistShareBtn) {
+                    artistShareBtn.onclick = () => {
+                        const targetId = initialId || fallbackName;
+                        if (targetId) ui.copyEntityLink('artist', targetId);
+                    };
+                }
 
                 if (nameEl) nameEl.textContent = fallbackName;
                 if (subtitleEl) subtitleEl.textContent = 'Loading artist...';
@@ -1403,6 +1812,13 @@
                     }
 
                     const name = artistData?.name || fallbackName;
+                    const resolvedArtistId = String(artistData?.id || initialId || '').trim();
+                    if (!initialId && resolvedArtistId && !options.fromRouter && !options.skipHistory) {
+                        dtunesRouter.record(`#/artist/${encodeURIComponent(resolvedArtistId)}`, { view: 'artist', id: resolvedArtistId, name });
+                    }
+                    if (artistShareBtn && resolvedArtistId) {
+                        artistShareBtn.onclick = () => ui.copyEntityLink('artist', resolvedArtistId);
+                    }
                     const img = artistData?.image ? (Array.isArray(artistData.image) ? artistData.image[artistData.image.length - 1]?.url || artistData.image[0]?.url : artistData.image) : FALLBACK_ART;
                     const topSongs = (artistData?.topSongs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                     const topAlbums = artistData?.topAlbums || [];
@@ -1849,14 +2265,18 @@
             },
             createArtistCard: (artist) => {
                 const id = utils.escapeJs(artist.id || artist.name);
+                const jsName = utils.escapeJs(artist.name || 'Artist');
                 const safeImgUrl = ui.safeArtUrl(artist.img);
                 const safeImg = ui.safeArtAttr(artist.img);
                 return `
-                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
+                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openArtist('${id}', '${jsName}')">
                     <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
                         <img src="${safeImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(safeImgUrl)}', type: 'artist' })" title="Unlike artist">
+                        <button type="button" class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${jsName}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(safeImgUrl)}', type: 'artist' })" title="Unlike artist" aria-label="Unlike artist">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                        </button>
+                        <button type="button" class="artist-card-play-btn" onclick="event.stopPropagation(); playContext('artist', '${id}')" title="Play ${utils.escapeHtml(artist.name || 'Artist')}" aria-label="Play ${utils.escapeHtml(artist.name || 'Artist')}">
+                            <svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                         </button>
                     </div>
                     <div class="min-w-0"><div class="marquee-container"><h4 class="text-sm font-bold text-white marquee-text">${utils.escapeHtml(artist.name)}</h4></div><p class="text-xs text-gray-400">Artist</p></div>
@@ -1922,9 +2342,16 @@
                         </div>
                     </div>`;
                 }
-                const clickHandler = item.type === 'album' ? `ui.openAlbum('${utils.escapeJs(item.id)}')` : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : `playSongById('${storeId}')`);
+                const clickHandler = item.type === 'album'
+                    ? `ui.openAlbum('${utils.escapeJs(item.id)}')`
+                    : (item.type === 'artist'
+                        ? `ui.openArtist('${utils.escapeJs(item.id)}', '${utils.escapeJs(item.name || 'Artist')}')`
+                        : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : `playSongById('${storeId}')`));
                 const dblClickHandler = isContext ? "" : `ondblclick="player.likeSong('${utils.escapeJs(item.id)}')"`;
                 const artistLiked = item.type === 'artist' && state.likedArtists.some(artist => (artist.id || artist.name) === item.id);
+                const artOverlayControl = item.type === 'artist'
+                    ? `<button type="button" class="artist-card-play-btn" onclick="event.stopPropagation(); playContext('artist', '${utils.escapeJs(item.id)}')" title="Play ${utils.escapeHtml(item.name || 'Artist')}" aria-label="Play ${utils.escapeHtml(item.name || 'Artist')}"><svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>`
+                    : `<span class="sc-play" aria-hidden="true"></span>`;
                 
                 // Three-dot menu button at bottom-right corner beside song name, ONLY appears on hover
                 const bottomMenuBtn = isContext && item.type === 'artist' ? `
@@ -1938,15 +2365,16 @@
                 // Lets the hover icon show Pause on the card whose song is playing right now (kept in sync by main.js)
                 const isCurrentCard = !isContext && !!state.currentTrack && String(state.currentTrack.id) === String(item.id);
                 const scIdAttr = isContext ? '' : `data-sc-id="${utils.escapeHtml(String(item.id))}"`;
+                const metaClickAttr = isContext ? `onclick="${clickHandler}"` : '';
 
                 return `
                 <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (state.playing ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
                     <div class="sc-bg" aria-hidden="true">${bgLayers}</div>
                     <div class="sc-art cursor-pointer" onclick="${clickHandler}">
                         <img src="${safeImg}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
-                        <span class="sc-play" aria-hidden="true"></span>
+                        ${artOverlayControl}
                     </div>
-                    <div class="sc-meta">
+                    <div class="sc-meta${isContext ? ' cursor-pointer' : ''}" ${metaClickAttr}>
                         <div class="min-w-0 flex-1">
                             <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(item.name)}</h3></div>
                             <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${utils.escapeHtml(item.artist)}</p></div>
@@ -2399,8 +2827,15 @@
             },
             updateMetadata: (track, options = {}) => {
                 if (!track) return;
-                document.getElementById('p-title').textContent = track.name || track.title || 'Unknown Track'; 
-                document.getElementById('p-artist').textContent = (options.loading && !track.artist) ? 'Loading...' : (track.artist || 'Unknown Artist');
+                document.getElementById('p-title').textContent = track.name || track.title || 'Unknown Track';
+                const pArtistEl = document.getElementById('p-artist');
+                if (pArtistEl) {
+                    const artistLabel = (options.loading && !track.artist) ? 'Loading...' : (track.artist || 'Unknown Artist');
+                    pArtistEl.textContent = artistLabel;
+                    const canOpenArtist = Boolean(track.artistId || (track.artist && String(track.artist).trim()));
+                    pArtistEl.classList.toggle('is-clickable', canOpenArtist);
+                    pArtistEl.title = canOpenArtist ? `Go to ${String(track.artist || 'Artist').split(',')[0].trim()}` : '';
+                }
                 const safeArt = sanitizeImageUrl(track.img);
                 const artImg = document.getElementById('curr-art-img');
                 if (artImg) {

@@ -277,8 +277,21 @@
                 
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
+                const rawPrimaryArtistId = song.artists?.primary?.[0]?.id
+                    || song.artistId
+                    || song.artist_id
+                    || (typeof song.primaryArtistsId === 'string' ? song.primaryArtistsId.split(',')[0].trim() : '');
+                const albumObj = (song.album && typeof song.album === 'object') ? song.album : null;
+                const rawAlbumId = albumObj?.id || song.albumId || song.album_id || '';
+                const rawAlbum = (albumObj ? (albumObj.name || albumObj.title || '') : (typeof song.album === 'string' ? song.album : ''))
+                    || song.album_name
+                    || song.albumTitle
+                    || '';
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
+                    artistId: rawPrimaryArtistId ? String(rawPrimaryArtistId).trim() : '',
+                    albumId: rawAlbumId ? String(rawAlbumId).trim() : '',
+                    album: rawAlbum ? utils.decodeHtml(rawAlbum) : '',
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
                     duration: song.duration || 0,
