@@ -187,6 +187,18 @@ function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtune
   res.end(payload);
 }
 
+function getClientIp(req) {
+  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim().slice(0, 64);
+  }
+  const remote = req && req.socket && req.socket.remoteAddress;
+  if (typeof remote === 'string' && remote.trim()) {
+    return remote.trim().slice(0, 64);
+  }
+  return 'unknown';
+}
+
 function bearerToken(req) {
   const header = req.headers && req.headers.authorization;
   if (typeof header !== 'string') return null;
@@ -345,7 +357,18 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'POST' && url.pathname === '/api/music/wrapped-persona') {
     const body = await parseBodyAllowInvalid(req);
-    const result = await generateWrappedPersona(body || {});
+    const userId = await resolveUserId(req, body.userId);
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+    body.userId = userId;
+    const callerKey = isAuthRequired() ? `user:${userId}` : `ip:${getClientIp(req)}`;
+    const result = await generateWrappedPersona(body || {}, { callerKey });
+    if (result && result.rateLimited) {
+      return sendJson(res, 429, {
+        error: 'Too many requests',
+        persona: result.persona,
+        source: result.source,
+      });
+    }
     return sendJson(res, 200, result);
   }
 
