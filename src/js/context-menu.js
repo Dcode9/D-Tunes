@@ -2,7 +2,7 @@
         // CONTEXT MENU LOGIC
         // ============================================
         const ctxMenu = {
-            activeStoreId: null, activePlaylistName: null,
+            activeStoreId: null, activePlaylistName: null, activeSongPlaylist: null,
             init: () => {
                 const menu = document.getElementById('context-menu');
                 const closeMenu = () => {
@@ -19,6 +19,17 @@
                 document.getElementById('cm-play-next').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addNext(s); };
                 document.getElementById('cm-add-queue').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToQueue(s); };
                 document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
+                const cmRemovePlaylist = document.getElementById('cm-remove-playlist');
+                if (cmRemovePlaylist) {
+                    cmRemovePlaylist.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        const plName = ctxMenu.activeSongPlaylist;
+                        closeMenu();
+                        if (s && plName && typeof ui !== 'undefined' && ui.removeSongFromPlaylist) {
+                            ui.removeSongFromPlaylist(plName, s.id);
+                        }
+                    };
+                }
                 document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); menu.classList.add('hidden'); };
                 document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); menu.classList.add('hidden'); };
                 const cmDownload = document.getElementById('cm-download') || document.getElementById('cm-download-song');
@@ -65,13 +76,27 @@
                 if (cmPlEdit) cmPlEdit.onclick = () => { ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
                 document.getElementById('cm-pl-delete').onclick = () => { ui.deletePlaylist(ctxMenu.activePlaylistName); };
             },
-            showSong: (event, storeId) => {
-                ctxMenu.activeStoreId = storeId; const menu = document.getElementById('context-menu');
+            showSong: (event, storeId, playlistContext = null) => {
+                ctxMenu.activeStoreId = storeId;
+                ctxMenu.activeSongPlaylist = playlistContext || null;
+                const menu = document.getElementById('context-menu');
                 const song = songStore.get(storeId);
                 const likeLabel = document.getElementById('cm-like-song-label');
                 const libraryLabel = document.getElementById('cm-add-library-label');
                 if (likeLabel && song) likeLabel.textContent = player.isLiked(song.id) ? 'Unlike song' : 'Like song';
                 if (libraryLabel && song) libraryLabel.textContent = player.isInLibrary(song.id) ? 'Remove from Library' : 'Add to Library';
+                const removePlaylistBtn = document.getElementById('cm-remove-playlist');
+                const removePlaylistLabel = document.getElementById('cm-remove-playlist-label');
+                if (removePlaylistBtn) {
+                    const hasPlaylistCtx = Boolean(playlistContext);
+                    removePlaylistBtn.classList.toggle('hidden', !hasPlaylistCtx);
+                    removePlaylistBtn.style.display = hasPlaylistCtx ? '' : 'none';
+                    if (removePlaylistLabel && hasPlaylistCtx) {
+                        removePlaylistLabel.textContent = playlistContext === 'Liked Songs'
+                            ? 'Remove from Liked Songs'
+                            : 'Remove from Playlist';
+                    }
+                }
                 const downloadBtn = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (downloadBtn) {
                     const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
@@ -135,14 +160,30 @@
                     menu.style.top = `${y}px`;
                 }
             },
+            createPlaylistWithActiveSong: () => {
+                const song = songStore.get(ctxMenu.activeStoreId);
+                document.getElementById('playlist-selector-modal')?.classList.add('hidden');
+                if (typeof ui !== 'undefined' && ui.toggleModal) {
+                    ui.toggleModal(true, song ? [song] : []);
+                }
+            },
             showPlaylistSelector: () => {
                 const song = songStore.get(ctxMenu.activeStoreId); if(!song) return;
                 const modal = document.getElementById('playlist-selector-modal'); const list = document.getElementById('playlist-selector-list');
+                const playlistNames = Object.keys(state.playlists || {});
                 let html = '';
-                Object.keys(state.playlists).forEach(name => {
-                    html += `<button class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" onclick="ui.addSongToPlaylist('${utils.escapeJs(name)}')">${utils.escapeHtml(name)}</button>`;
+                playlistNames.forEach(name => {
+                    const tracks = Array.isArray(state.playlists[name]) ? state.playlists[name] : [];
+                    const isAdded = tracks.some(s => s && String(s.id) === String(song.id));
+                    const rowClasses = isAdded
+                        ? 'border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15 text-white'
+                        : 'border-white/10 bg-white/5 hover:bg-white/10 text-zinc-200';
+                    const badgeHtml = isAdded
+                        ? `<span class="flex items-center gap-1.5 text-xs font-semibold text-emerald-400 flex-shrink-0"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>Added</span>`
+                        : '';
+                    html += `<button type="button" class="w-full flex items-center justify-between gap-3 text-left px-4 py-3 rounded-2xl border transition ${rowClasses}" data-playlist-added="${isAdded ? 'true' : 'false'}" onclick="ui.addSongToPlaylist('${utils.escapeJs(name)}')"><span class="text-sm font-medium truncate">${utils.escapeHtml(name)}</span>${badgeHtml}</button>`;
                 });
-                if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet.</p>';
+                if (playlistNames.length === 0) html = '<p class="text-zinc-400 text-xs text-center py-3">No playlists created yet. Create one above to add this track.</p>';
                 list.innerHTML = html; modal.classList.remove('hidden');
             }
         };

@@ -381,14 +381,14 @@
                 item.classList.toggle('is-open', !wasOpen);
             },
 
-            toggleModal: (show) => {
+            toggleModal: (show, initialSongs = []) => {
                 const modal = document.getElementById('playlist-modal');
                 if(show) { 
                     modal.classList.remove('hidden'); 
                     document.getElementById('new-playlist-name').value = '';
                     document.getElementById('pl-song-search').value = '';
                     document.getElementById('pl-search-results').innerHTML = '';
-                    stagedPlaylistSongs = [];
+                    stagedPlaylistSongs = Array.isArray(initialSongs) ? initialSongs.filter(Boolean) : [];
                     Object.assign(playlistCoverDraft, {
                         color: '#0ea5e9',
                         icon: 'MusicNote',
@@ -1002,7 +1002,17 @@
             addSongToPlaylist: (playlistName) => {
                 const song = songStore.get(ctxMenu.activeStoreId);
                 if (song && state.playlists[playlistName]) {
-                    if (!state.playlists[playlistName].some(s => s.id === song.id)) { state.playlists[playlistName].push(song); recommendationEvents.record('playlist_add', song, { context: { source: 'playlist' } }); localStorage.setItem('playlists', JSON.stringify(state.playlists)); cloudLibrary.savePlaylist(playlistName); ui.renderPlaylists(); }
+                    const alreadyPresent = state.playlists[playlistName].some(s => s && String(s.id) === String(song.id));
+                    if (alreadyPresent) {
+                        if (ui.showToast) ui.showToast(`Already in ${playlistName}`, 'info');
+                    } else {
+                        state.playlists[playlistName].push(song);
+                        recommendationEvents.record('playlist_add', song, { context: { source: 'playlist' } });
+                        localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                        cloudLibrary.savePlaylist(playlistName);
+                        ui.renderPlaylists();
+                        if (ui.showToast) ui.showToast(`Added to ${playlistName}`, 'success');
+                    }
                 }
                 document.getElementById('playlist-selector-modal').classList.add('hidden');
             },
@@ -1018,7 +1028,13 @@
                     localStorage.setItem('playlists', JSON.stringify(state.playlists)); 
                     cloudLibrary.savePlaylist(playlistName);
                 }
-                ui.renderPlaylists(); ui.openPlaylist(playlistName);
+                ui.renderPlaylists();
+                if (playlistName === 'Liked Songs' && ui.renderLibraryLists) ui.renderLibraryLists();
+                const playlistView = document.getElementById('view-playlist');
+                if (playlistView && !playlistView.classList.contains('hidden')) {
+                    ui.openPlaylist(playlistName);
+                }
+                if (ui.showToast) ui.showToast(`Removed from ${playlistName}`, 'info');
                 if(state.currentTrack && state.currentTrack.id === songId) ui.updateMetadata(state.currentTrack);
             },
             deletePlaylist: (name) => {
@@ -1030,7 +1046,28 @@
                 cloudLibrary.deletePlaylist(name);
                 ui.renderPlaylists(); ui.switchView('home');
             },
-            playPlaylist: async (name) => {
+            _activeCollections: new Map(),
+            registerCollection: (key, songs) => {
+                ui._activeCollections.set(String(key), Array.isArray(songs) ? songs.filter(Boolean) : []);
+                return String(key);
+            },
+            playFromCollection: (key, index = 0, options = {}) => {
+                const songs = ui._activeCollections.get(String(key));
+                if (!songs || songs.length === 0) return false;
+                if (typeof player !== 'undefined' && typeof player.playFromList === 'function') {
+                    return player.playFromList(songs, index, options);
+                }
+                const chosen = songs[index] || songs[0];
+                if (chosen && typeof player !== 'undefined' && player.playDirect) {
+                    state.queue = [...songs];
+                    state.userQueue = [];
+                    state.idx = songs.indexOf(chosen);
+                    player.playDirect(chosen);
+                    return true;
+                }
+                return false;
+            },
+            playPlaylist: async (name, options = {}) => {
                 const offlineNow = (typeof isNetworkOffline === 'function')
                     ? isNetworkOffline()
                     : ((typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
@@ -1059,7 +1096,15 @@
                         return;
                     }
                 }
-                if (songs.length > 0) { state.queue = [...songs]; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
+                if (songs.length > 0) {
+                    if (typeof player !== 'undefined' && typeof player.playFromList === 'function') {
+                        player.playFromList(songs, 0, options);
+                    } else {
+                        state.queue = [...songs]; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]);
+                    }
+                } else if (ui.showToast) {
+                    ui.showToast(name === 'Liked Songs' ? 'No liked songs to play' : 'No songs in this playlist yet', 'info');
+                }
             },
             getPlaylistStyle: (name) => {
                 if (name === 'Liked Songs') return { bg: 'bg-gradient-to-br from-red-900/70 via-zinc-950 to-black', icon: '<svg class="w-20 h-20 text-red-500 drop-shadow-xl" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>', customHtml: null };
@@ -1311,10 +1356,13 @@
                 }
 
                 const listEl = document.getElementById('playlist-songs-list');
+                const playlistListKey = ui.registerCollection('playlist', songs);
                 if (songs.length === 0) { listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>'; } 
-                else { listEl.innerHTML = songs.map(song => ui.createListRow(song, name)).join(''); }
+                else { listEl.innerHTML = songs.map((song, idx) => ui.createListRow(song, name, { collectionKey: playlistListKey, index: idx })).join(''); }
                 
                 document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name);
+                const plShuffle = document.getElementById('playlist-shuffle');
+                if (plShuffle) plShuffle.onclick = () => ui.playPlaylist(name, { shuffle: true });
                 const plPlayNext = document.getElementById('playlist-play-next');
                 if (plPlayNext) plPlayNext.onclick = () => player.addPlaylistNext(name);
                 const plAddQueue = document.getElementById('playlist-add-queue');
@@ -1467,23 +1515,25 @@
                     if (artEl) artEl.src = img;
                     if (ambientEl) ambientEl.src = img;
 
+                    const albumListKey = ui.registerCollection('album', songs);
                     if (songs.length === 0) {
                         if (listEl) listEl.innerHTML = '<p class="text-gray-400 py-4">No songs found in this album.</p>';
                     } else {
                         if (listEl) {
-                            listEl.innerHTML = songs.map(song => ui.createListRow(song)).join('');
+                            listEl.innerHTML = songs.map((song, idx) => ui.createListRow(song, null, { collectionKey: albumListKey, index: idx })).join('');
                         }
                     }
 
                     const albumPlayAll = document.getElementById('album-play-all');
                     if (albumPlayAll) {
                         albumPlayAll.onclick = () => {
-                            if (songs.length > 0) {
-                                state.queue = [...songs];
-                                state.userQueue = [];
-                                state.idx = 0;
-                                player.playDirect(songs[0]);
-                            }
+                            if (songs.length > 0) player.playFromList(songs, 0);
+                        };
+                    }
+                    const albumShuffle = document.getElementById('album-shuffle');
+                    if (albumShuffle) {
+                        albumShuffle.onclick = () => {
+                            if (songs.length > 0) player.playFromList(songs, 0, { shuffle: true });
                         };
                     }
                     const albumPlayNext = document.getElementById('album-play-next');
@@ -1683,23 +1733,25 @@
                         };
                     }
 
+                    const artistListKey = ui.registerCollection('artist', topSongs);
                     if (topSongs.length === 0) {
                         if (topSongsEl) topSongsEl.innerHTML = '<p class="text-gray-400 py-4">No top songs found for this artist.</p>';
                     } else {
                         if (topSongsEl) {
-                            topSongsEl.innerHTML = topSongs.slice(0, 10).map(song => ui.createListRow(song)).join('');
+                            topSongsEl.innerHTML = topSongs.slice(0, 10).map((song, idx) => ui.createListRow(song, null, { collectionKey: artistListKey, index: idx })).join('');
                         }
                     }
 
                     const artistPlayAll = document.getElementById('artist-play-all');
                     if (artistPlayAll) {
                         artistPlayAll.onclick = () => {
-                            if (topSongs.length > 0) {
-                                state.queue = [...topSongs];
-                                state.userQueue = [];
-                                state.idx = 0;
-                                player.playDirect(topSongs[0]);
-                            }
+                            if (topSongs.length > 0) player.playFromList(topSongs, 0);
+                        };
+                    }
+                    const artistShuffle = document.getElementById('artist-shuffle');
+                    if (artistShuffle) {
+                        artistShuffle.onclick = () => {
+                            if (topSongs.length > 0) player.playFromList(topSongs, 0, { shuffle: true });
                         };
                     }
                     const artistAddQueue = document.getElementById('artist-add-queue');
@@ -1921,7 +1973,11 @@
                 const goSearch = "ui.switchView('search'); setTimeout(() => document.getElementById('search-input')?.focus(), 60)";
                 if (librarySongs || fullLikedList) {
                     const liked = ui.resolveStoredSongList(state.likedIds);
-                    let songsHtml = liked.songs.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'library')).join('');
+                    const likedListKey = ui.registerCollection('liked', liked.songs);
+                    let songsHtml = liked.songs.map((song, idx) => {
+                        songStore.add(song);
+                        return ui.createSongPill(song, `ui.playFromCollection('${likedListKey}', ${idx})`, 'library', 'Liked Songs');
+                    }).join('');
                     if (!songsHtml && !liked.unresolved) songsHtml = ui.libraryEmptyState({
                         icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
                         title: 'No liked songs yet',
@@ -2381,11 +2437,14 @@
                     </div>
                 </div>`;
             },
-            createSongPill: (song, clickHandlerStr, context = 'queue') => {
+            createSongPill: (song, clickHandlerStr, context = 'queue', contextPlaylistName = null) => {
                 if (context === 'queue' || context === 'history') {
                     return ui.createPlayerListPill(song, clickHandlerStr, context);
                 }
                 const storeId = songStore.add(song);
+                const ctxMenuCall = contextPlaylistName
+                    ? `ctxMenu.showSong(event, '${storeId}', '${utils.escapeJs(contextPlaylistName)}')`
+                    : `ctxMenu.showSong(event, '${storeId}')`;
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
@@ -2422,21 +2481,28 @@
                             <button type="button" class="np-action-btn" title="Add to Queue" aria-label="Add to Queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${storeId}'))">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M18 15v6m-3-3h6"/></svg>
                             </button>
-                            <button type="button" class="np-action-btn" title="More Options" aria-label="More Options" onclick="event.stopPropagation(); ctxMenu.showSong(event, '${storeId}')">
+                            <button type="button" class="np-action-btn w-10 h-10 md:w-8 md:h-8" title="More Options" aria-label="More Options" onclick="event.stopPropagation(); ${ctxMenuCall}">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
                             </button>
                         </div>
                     </div>
                 </div>`;
             },
-            createListRow: (song, contextPlaylistName = null) => {
+            createListRow: (song, contextPlaylistName = null, listContext = null) => {
                 const storeId = songStore.add(song);
                 const safeImg = ui.safeArtAttr(song.img);
-                const removeBtnHtml = contextPlaylistName ? `<button class="p-2 text-red-400 hover:text-red-500 rounded-full hover:bg-red-500/10 hidden md:block" title="Remove" onclick="event.stopPropagation(); ui.removeSongFromPlaylist('${utils.escapeJs(contextPlaylistName)}', '${utils.escapeJs(song.id)}')"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : '';
+                const ctxMenuCall = contextPlaylistName
+                    ? `ctxMenu.showSong(event, '${storeId}', '${utils.escapeJs(contextPlaylistName)}')`
+                    : `ctxMenu.showSong(event, '${storeId}')`;
+                const rowClickHandler = (listContext && listContext.collectionKey !== undefined && Number.isInteger(listContext.index))
+                    ? `ui.playFromCollection('${utils.escapeJs(listContext.collectionKey)}', ${listContext.index})`
+                    : `playSongById('${storeId}')`;
+                const removeBtnHtml = contextPlaylistName ? `<button type="button" class="p-2 text-red-400 hover:text-red-500 rounded-full hover:bg-red-500/10 hidden md:inline-flex items-center justify-center" title="Remove" aria-label="Remove" onclick="event.stopPropagation(); ui.removeSongFromPlaylist('${utils.escapeJs(contextPlaylistName)}', '${utils.escapeJs(song.id)}')"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : '';
+                const moreBtnHtml = `<button type="button" class="np-action-btn w-10 h-10 md:w-8 md:h-8 text-zinc-300 hover:text-white" title="More Options" aria-label="More Options" onclick="event.stopPropagation(); ${ctxMenuCall}"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>`;
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
-                        <div class="flex items-center gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
+                        <div class="flex items-center gap-3 md:gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden cursor-not-allowed">
                                 <img src="${safeImg}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             </div>
@@ -2444,9 +2510,10 @@
                                 <div class="marquee-container w-full"><h4 class="text-gray-400 font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
                                 <div class="marquee-container w-full mt-0.5"><p class="text-gray-500 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                             </div>
-                            <div class="flex items-center gap-2 mr-2">
+                            <div class="flex items-center gap-1 flex-shrink-0 mr-1">
                                 ${ui.notDownloadedBadge()}
                                 ${removeBtnHtml}
+                                ${moreBtnHtml}
                             </div>
                         </div>
                     </div>`;
@@ -2466,19 +2533,20 @@
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
-                        <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-md overflow-hidden" onclick="playSongById('${storeId}')">
+                    <div class="swipe-song-card flex items-center gap-3 md:gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                        <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-md overflow-hidden" onclick="${rowClickHandler}">
                             <img src="${safeImg}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
                         </div>
-                        <div class="flex-1 min-w-0 cursor-pointer flex flex-col justify-center" onclick="playSongById('${storeId}')">
+                        <div class="flex-1 min-w-0 cursor-pointer flex flex-col justify-center" onclick="${rowClickHandler}">
                             <div class="marquee-container w-full"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
                             <div class="marquee-container w-full mt-0.5"><p class="text-gray-400 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                         </div>
-                        <div class="flex items-center gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition mr-2">
-                            <button class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
-                            <button class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Add to Queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
+                        <div class="flex items-center gap-1 flex-shrink-0 mr-1" onclick="event.stopPropagation()">
+                            <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:inline-flex items-center justify-center" title="Play Next" aria-label="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
+                            <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:inline-flex items-center justify-center" title="Add to Queue" aria-label="Add to Queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
                             ${removeBtnHtml}
+                            ${moreBtnHtml}
                         </div>
                     </div>
                 </div>`;
@@ -2620,13 +2688,20 @@
                 }
 
                 const genListEl = document.getElementById('playlist-songs-list');
+                const genListKey = ui.registerCollection('playlist', songs);
                 if (genListEl) {
                     genListEl.setAttribute('data-ai-mix', 'true');
-                    genListEl.innerHTML = songs.map(song => ui.createListRow(song)).join('');
+                    genListEl.innerHTML = songs.map((song, idx) => ui.createListRow(song, null, { collectionKey: genListKey, index: idx })).join('');
                 }
                 document.getElementById('playlist-play-all').onclick = () => {
-                    if(songs.length > 0) { state.queue = [...songs]; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
+                    if (songs.length > 0) player.playFromList(songs, 0);
                 };
+                const genShuffle = document.getElementById('playlist-shuffle');
+                if (genShuffle) {
+                    genShuffle.onclick = () => {
+                        if (songs.length > 0) player.playFromList(songs, 0, { shuffle: true });
+                    };
+                }
                 updateMarquees();
             },
             enableControls: () => {

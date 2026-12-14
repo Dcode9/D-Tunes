@@ -357,11 +357,14 @@
     </div>
 
     <!-- Playlist Selector Modal -->
-    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden" onclick="if(event.target === this) this.classList.add('hidden')">
-        <div class="glass-panel p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-white/10">
-            <h3 class="text-xl font-medium text-white mb-4" id="pl-sel-title">Add to Playlist</h3>
+    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden p-4" onclick="if(event.target === this) this.classList.add('hidden')">
+        <div class="glass-panel p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-white/10">
+            <h3 class="text-lg font-semibold tracking-tight text-white mb-4" id="pl-sel-title">Add to Playlist</h3>
+            <button id="pl-sel-new-btn" type="button" onclick="ctxMenu.createPlaylistWithActiveSong()" class="w-full mb-4 flex items-center justify-center gap-2 rounded-2xl bg-white py-2.5 px-4 text-sm font-semibold text-black hover:bg-zinc-200 transition active:scale-[0.98]">
+                <span>+ New Playlist</span>
+            </button>
             <div id="playlist-selector-list" class="flex flex-col gap-2 max-h-60 overflow-y-auto custom-scrollbar mb-4"></div>
-            <button onclick="document.getElementById('playlist-selector-modal').classList.add('hidden')" class="w-full px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
+            <button type="button" onclick="document.getElementById('playlist-selector-modal').classList.add('hidden')" class="w-full px-4 py-2 rounded-2xl text-xs font-medium text-zinc-400 hover:text-white hover:bg-white/10 transition">Cancel</button>
         </div>
     </div>
 
@@ -763,6 +766,10 @@
             <button id="cm-add-playlist" class="group">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m8-8H4"/></svg>
                 <span>Add to Playlist</span>
+            </button>
+            <button id="cm-remove-playlist" class="group text-red-400 hover:text-red-300 hover:bg-red-500/15 hidden">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                <span id="cm-remove-playlist-label">Remove from Playlist</span>
             </button>
             <button id="cm-like-song" class="group">
                 <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
@@ -1246,12 +1253,18 @@
             </div>
 
             <div id="library-tab-content-liked" class="library-tab-panel hidden flex flex-col gap-6">
-                <div class="flex items-center justify-between">
+                <div class="flex flex-wrap items-center justify-between gap-2">
                     <h2 class="text-xl font-bold text-white tracking-tight">All Liked Songs</h2>
-                    <button onclick="if(state.likedIds.length > 0) playContext('liked', '')" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                        <span>Play All</span>
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <button id="liked-play-all" onclick="ui.playPlaylist('Liked Songs')" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                            <span>Play All</span>
+                        </button>
+                        <button id="liked-shuffle" onclick="ui.playPlaylist('Liked Songs', { shuffle: true })" class="text-xs font-bold px-3.5 py-1.5 rounded-full border border-white/15 bg-white/10 text-white hover:bg-white/20 transition flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                            <span>Shuffle</span>
+                        </button>
+                    </div>
                 </div>
                 <div id="full-liked-list" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
             </div>
@@ -1364,8 +1377,12 @@
                             
                             <div class="flex flex-col gap-2 w-full max-w-xs mx-auto md:mx-0">
                                 <div class="flex items-center gap-2">
-                                    <button id="playlist-play-all" class="flex-1 bg-white text-black py-3 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-2">
-                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play All
+                                    <button id="playlist-play-all" class="flex-1 bg-white text-black px-4 py-3 rounded-full font-black whitespace-nowrap hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-2">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play All
+                                    </button>
+                                    <button id="playlist-shuffle" class="px-4 py-3 rounded-full border border-white/10 bg-white/10 text-white text-sm font-semibold whitespace-nowrap hover:bg-white/15 active:scale-95 transition flex items-center justify-center gap-1.5 flex-shrink-0">
+                                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                                        <span>Shuffle</span>
                                     </button>
                                 </div>
                                 <div class="flex items-center gap-2">
@@ -1426,10 +1443,16 @@
                             </div>
 
                             <div class="flex flex-col gap-2.5 w-full">
-                                <button id="album-play-all" class="w-full bg-white text-black py-3 rounded-full font-bold text-sm hover:bg-white/90 active:scale-[0.98] transition shadow-xl shadow-black/50 flex items-center justify-center gap-2 cursor-pointer">
-                                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                                    <span>Play Album</span>
-                                </button>
+                                <div class="flex items-center gap-2">
+                                    <button id="album-play-all" class="flex-1 bg-white text-black px-4 py-3 rounded-full font-bold text-sm whitespace-nowrap hover:bg-white/90 active:scale-[0.98] transition shadow-xl shadow-black/50 flex items-center justify-center gap-2 cursor-pointer">
+                                        <svg class="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                                        <span>Play Album</span>
+                                    </button>
+                                    <button id="album-shuffle" class="px-4 py-3 rounded-full border border-white/14 bg-white/10 hover:bg-white/16 text-white text-sm font-semibold whitespace-nowrap active:scale-95 transition flex items-center justify-center gap-1.5 flex-shrink-0 cursor-pointer">
+                                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                                        <span>Shuffle</span>
+                                    </button>
+                                </div>
                                 <div class="grid grid-cols-2 gap-2">
                                     <button id="album-play-next" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
@@ -1476,6 +1499,10 @@
                     <div class="flex flex-wrap items-center justify-center md:justify-start gap-3">
                         <button id="artist-play-all" class="bg-white text-black px-6 py-2.5 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2">
                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play Top Songs
+                        </button>
+                        <button id="artist-shuffle" class="px-5 py-2.5 rounded-full border border-white/15 bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center gap-1.5">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                            <span>Shuffle</span>
                         </button>
                         <button id="artist-add-queue" class="px-5 py-2.5 rounded-full bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center gap-1.5">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
