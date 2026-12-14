@@ -411,7 +411,246 @@ test('/api/catalog/stream-proxy: enforces strict SSRF allowlist (403) and suppor
   assert.equal(rangeRes.headers['content-range'], `bytes 0-15/${fullAudio.length}`);
   assert.equal(rangeRes.headers['accept-ranges'], 'bytes');
   assert.equal(rangeRes.headers['cache-control'], 'no-store, private');
+  assert.equal(rangeRes.headers['x-content-type-options'], 'nosniff');
+  assert.equal(rangeRes.headers['content-disposition'], 'inline');
   assert.equal(rangeRes.bodyBuffer.toString('utf8'), slice.toString('utf8'));
+});
+
+test('/api/catalog/stream-proxy: rejects non-audio MIME types and sets defensive headers on allowed audio responses', async () => {
+  const blockedTypes = [
+    'text/html; charset=utf-8',
+    'image/svg+xml',
+    'application/javascript',
+    'text/plain',
+  ];
+
+  for (const contentType of blockedTypes) {
+    let bodyCancelled = false;
+    const res = createMockRes();
+    await streamProxy.handleStreamProxy(
+      { method: 'GET', headers: {} },
+      res,
+      new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://c.saavncdn.com/inert-check.html')),
+      {
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': contentType }),
+          body: {
+            cancel: async () => { bodyCancelled = true; },
+          },
+          arrayBuffer: async () => Buffer.from('<!-- inert-marker -->'),
+        }),
+      }
+    );
+    assert.equal(res.status, 502, `Expected 502 for blocked Content-Type: ${contentType}`);
+    assert.match(res.headers['content-type'], /^application\/json/);
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    assert.equal(bodyCancelled, true, `Expected upstream body to be cancelled for ${contentType}`);
+  }
+
+  // End-to-end check through server.js matching the inert-check.html reproduction
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (targetUrl) => {
+      if (targetUrl === 'https://c.saavncdn.com/inert-check.html') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+          body: null,
+          arrayBuffer: async () => Buffer.from('<!-- inert-marker -->'),
+        };
+      }
+      throw new Error(`Unexpected fetch URL: ${targetUrl}`);
+    };
+
+    const serverRes = createMockRes();
+    await serverHandler({
+      method: 'GET',
+      url: '/api/catalog/stream-proxy?url=' + encodeURIComponent('https://c.saavncdn.com/inert-check.html'),
+      headers: { host: 'localhost:3000' },
+    }, serverRes);
+    assert.equal(serverRes.status, 502);
+    assert.notEqual(serverRes.headers['content-type'], 'text/html; charset=utf-8');
+    assert.match(serverRes.headers['content-type'], /^application\/json/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // Allowed audio/fallback MIME types (including missing Content-Type -> audio/mp4)
+  const allowedCases = [
+    { upstream: 'audio/mp4', expected: 'audio/mp4' },
+    { upstream: 'audio/mpeg; charset=binary', expected: 'audio/mpeg' },
+    { upstream: 'application/octet-stream', expected: 'application/octet-stream' },
+    { upstream: 'video/mp4', expected: 'video/mp4' },
+    { upstream: null, expected: 'audio/mp4' },
+  ];
+
+  for (const { upstream, expected } of allowedCases) {
+    const hdrs = new Headers({ 'accept-ranges': 'bytes' });
+    if (upstream !== null) hdrs.set('content-type', upstream);
+    const payload = Buffer.from('audio-bytes-ok');
+    const res = createMockRes();
+    await streamProxy.handleStreamProxy(
+      { method: 'GET', headers: {} },
+      res,
+      new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/track.mp4')),
+      {
+        fetchImpl: async () => ({
+          ok: true,
+          status: 200,
+          headers: hdrs,
+          body: null,
+          arrayBuffer: async () => payload,
+        }),
+      }
+    );
+    assert.equal(res.status, 200, `Expected 200 for allowed Content-Type: ${upstream}`);
+    assert.equal(res.headers['content-type'], expected);
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    assert.equal(res.headers['content-disposition'], 'inline');
+    assert.equal(res.headers['access-control-allow-origin'], '*');
+    assert.equal(res.headers['accept-ranges'], 'bytes');
+    assert.equal(res.bodyBuffer.toString('utf8'), 'audio-bytes-ok');
+  }
+});
+
+test('/api/catalog/stream-proxy: enforces Content-Length cap, arrayBuffer cap, Web stream byte cap, and idle timeout', async () => {
+  // 1. Oversized Content-Length rejected with 413 before streaming
+  let arrayBufferCalled = false;
+  const clRes = createMockRes();
+  await streamProxy.handleStreamProxy(
+    { method: 'GET', headers: {} },
+    clRes,
+    new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/huge.mp4')),
+    {
+      maxBytes: 1024,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          'content-type': 'audio/mp4',
+          'content-length': '2048',
+        }),
+        body: null,
+        arrayBuffer: async () => {
+          arrayBufferCalled = true;
+          return Buffer.alloc(2048);
+        },
+      }),
+    }
+  );
+  assert.equal(clRes.status, 413);
+  assert.equal(arrayBufferCalled, false, 'Must reject oversized Content-Length before reading body');
+
+  // 2. Non-numeric Content-Length is ignored, but arrayBuffer() exceeding maxBytes is rejected with 413 before headers are sent
+  const fallbackCapRes = createMockRes();
+  await streamProxy.handleStreamProxy(
+    { method: 'GET', headers: {} },
+    fallbackCapRes,
+    new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/unknown-len.mp4')),
+    {
+      maxBytes: 16,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          'content-type': 'audio/mp4',
+          'content-length': 'not-a-number',
+        }),
+        body: null,
+        arrayBuffer: async () => Buffer.alloc(32, 0x61),
+      }),
+    }
+  );
+  assert.equal(fallbackCapRes.status, 413);
+  assert.match(fallbackCapRes.headers['content-type'], /^application\/json/);
+
+  // 3. Web ReadableStream path: valid stream delivers full audio with nosniff
+  const streamOkRes = createMockRes();
+  await streamProxy.handleStreamProxy(
+    { method: 'GET', headers: {} },
+    streamOkRes,
+    new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/stream-ok.mp4')),
+    {
+      maxBytes: 64,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'audio/mp4' }),
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(Buffer.from('chunk-1-')));
+            controller.enqueue(new Uint8Array(Buffer.from('chunk-2')));
+            controller.close();
+          },
+        }),
+      }),
+    }
+  );
+  assert.equal(streamOkRes.status, 200);
+  assert.equal(streamOkRes.headers['x-content-type-options'], 'nosniff');
+  assert.equal(streamOkRes.headers['content-disposition'], 'inline');
+  assert.equal(streamOkRes.bodyBuffer.toString('utf8'), 'chunk-1-chunk-2');
+
+  // 4. Web ReadableStream path: exceeding maxBytes aborts signal and stops forwarding
+  let streamSignalAborted = false;
+  const streamCapRes = createMockRes();
+  await streamProxy.handleStreamProxy(
+    { method: 'GET', headers: {} },
+    streamCapRes,
+    new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/stream-huge.mp4')),
+    {
+      maxBytes: 10,
+      fetchImpl: async (_url, init) => {
+        init.signal.addEventListener('abort', () => { streamSignalAborted = true; });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'audio/mp4' }),
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(Buffer.from('123456'))); // 6 bytes (allowed)
+              controller.enqueue(new Uint8Array(Buffer.from('789012'))); // +6 = 12 bytes (> 10, must abort)
+              controller.close();
+            },
+          }),
+        };
+      },
+    }
+  );
+  assert.equal(streamSignalAborted, true, 'Upstream AbortSignal must be aborted when Web stream exceeds maxBytes');
+  assert.equal(streamCapRes.writableEnded, true);
+  assert.ok(streamCapRes.bodyBuffer.length <= 10, 'Forwarded bytes must not exceed maxBytes');
+
+  // 5. Web ReadableStream path: idle stall triggers idle timeout and aborts cleanly
+  let stallSignalAborted = false;
+  const stallRes = createMockRes();
+  await streamProxy.handleStreamProxy(
+    { method: 'GET', headers: {} },
+    stallRes,
+    new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/stalled.mp4')),
+    {
+      idleTimeoutMs: 50,
+      fetchImpl: async (_url, init) => {
+        init.signal.addEventListener('abort', () => { stallSignalAborted = true; });
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'audio/mp4' }),
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array(Buffer.from('partial')));
+              // Intentionally never close or send more data to simulate upstream stall
+            },
+          }),
+        };
+      },
+    }
+  );
+  assert.equal(stallSignalAborted, true, 'Upstream AbortSignal must be aborted on streaming idle timeout');
+  assert.equal(stallRes.writableEnded, true, 'Response must be ended cleanly after streaming idle timeout');
 });
 
 test('Browser catalog client (src/js/api.js) routes all requests through /api/catalog/* and zero direct mirror URLs exist in src/js/', async () => {
