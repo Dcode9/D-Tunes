@@ -1011,17 +1011,34 @@
                 const currentVol = (typeof window !== 'undefined' && Number.isFinite(window.dtunesVolume))
                     ? window.dtunesVolume
                     : (typeof state !== 'undefined' && state && Number.isFinite(state.volume) ? state.volume : audio.volume);
+                let nextVol = 0;
                 if (currentVol > 0) {
                     if (typeof state !== 'undefined' && state) {
                         state.lastNonZeroVolume = currentVol;
                         if (typeof safeStorage !== 'undefined') safeStorage.set('lastNonZeroVolume', String(currentVol));
                     }
+                    nextVol = 0;
                     player.setVolume(0);
                 } else {
                     const fallbackVol = (typeof state !== 'undefined' && state && Number.isFinite(state.lastNonZeroVolume) && state.lastNonZeroVolume > 0)
                         ? state.lastNonZeroVolume
                         : 0.8;
+                    nextVol = fallbackVol;
                     player.setVolume(fallbackVol);
+                }
+                if (typeof document !== 'undefined' && typeof syncToggleButton === 'function') {
+                    const muteBtn = document.getElementById('btn-mute') || (typeof document.querySelector === 'function' ? document.querySelector('#volume-control-wrapper button') : null);
+                    if (muteBtn) {
+                        const isMuted = nextVol <= 0;
+                        const muteSvg = isMuted
+                            ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z" fill="currentColor" stroke="none"/><line x1="3" y1="3" x2="21" y2="21"/></svg>'
+                            : '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/><path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/></svg>';
+                        syncToggleButton(muteBtn, isMuted, {
+                            label: isMuted ? 'Unmute' : 'Mute',
+                            title: isMuted ? 'Unmute' : 'Mute',
+                            html: muteSvg
+                        });
+                    }
                 }
             },
             toggleShuffle: () => { 
