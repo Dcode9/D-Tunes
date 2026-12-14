@@ -466,10 +466,16 @@
                 try {
                     let generated = null;
                     if (window.ai && window.ai.generateVibeMix) {
-                        generated = await window.ai.generateVibeMix(promptVal || 'Late Night Chill', {
+                        const rawLang = (typeof document !== 'undefined' ? document.getElementById('preferred-language-select')?.value : '')
+                            || (typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '')
+                            || '';
+                        const preferredLanguage = typeof rawLang === 'string' ? rawLang.trim().toLowerCase() : '';
+                        const vibeOptions = {
                             isTimeCapsule,
                             infuseTaste
-                        });
+                        };
+                        if (preferredLanguage) vibeOptions.language = preferredLanguage;
+                        generated = await window.ai.generateVibeMix(promptVal || 'Late Night Chill', vibeOptions);
                     }
 
                     if (!generated || !Array.isArray(generated.songs) || generated.songs.length === 0) {
@@ -794,6 +800,36 @@
                     try { localStorage.removeItem('dtunes_made_for_you_cache'); } catch (_) {}
                     if (window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
                         window.aiHome.invalidateDailyMixCache();
+                    }
+
+                    const signedInUserId = window.cloudLibrary?.session?.user?.id || null;
+                    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+                    if (signedInUserId && isOnline) {
+                        if (window.dverse?.dtunes && typeof window.dverse.dtunes.saveUserPreferences === 'function') {
+                            try {
+                                Promise.resolve(window.dverse.dtunes.saveUserPreferences({ preferred_language: normalized }))
+                                    .catch((err) => console.warn('[Settings] Failed to sync preferred language:', err));
+                            } catch (_) {}
+                        }
+                        const triggerHomeRefresh = () => {
+                            if (window.aiHome && typeof window.aiHome.renderAIHome === 'function') {
+                                try {
+                                    Promise.resolve(window.aiHome.renderAIHome(true))
+                                        .catch((err) => console.warn('[Settings] Daily mix refresh failed:', err));
+                                } catch (_) {}
+                            }
+                        };
+                        if (window.dverse?.dtunes && typeof window.dverse.dtunes.clearDailyMixes === 'function') {
+                            try {
+                                Promise.resolve(window.dverse.dtunes.clearDailyMixes())
+                                    .catch(() => {})
+                                    .finally(triggerHomeRefresh);
+                            } catch (_) {
+                                triggerHomeRefresh();
+                            }
+                        } else {
+                            triggerHomeRefresh();
+                        }
                     }
                 }
             },

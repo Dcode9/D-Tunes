@@ -13,6 +13,7 @@
 
     let _lastRenderedUserId = null;
     let _lastRenderedDateKey = null;
+    let _lastRenderedLanguage = null;
     let _isRenderingAIHome = false;
     let _cachedDailyPlaylists = null;
     let _cachedDailyPlaylistsDegraded = false;
@@ -241,22 +242,27 @@
         }
     }
 
-    function writeDailyMixCache(userId, playlists, options = {}) {
+    function writeDailyMixCache(userId, playlists, languageOrOptions = {}) {
         try {
             if (!Array.isArray(playlists) || playlists.length === 0) return null;
+            const opts = typeof languageOrOptions === 'string'
+                ? { language: languageOrOptions }
+                : (languageOrOptions && typeof languageOrOptions === 'object' ? languageOrOptions : {});
+            const language = opts.language !== undefined ? opts.language : getPreferredLanguage();
             const now = new Date();
-            const isDegraded = Boolean(options.degraded || playlists.degraded || playlists.source === 'fallback');
+            const isDegraded = Boolean(opts.degraded || playlists.degraded || playlists.source === 'fallback');
             const ttlMs = isDegraded ? DEGRADED_DAILY_MIXES_CACHE_TTL_MS : DAILY_MIXES_CACHE_TTL_MS;
             const payload = {
                 userId: userId || null,
                 dateKey: localDateKey(now),
+                language: normalizeLanguage(language),
                 generatedAt: now.toISOString(),
                 expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
                 playlists
             };
             if (isDegraded) {
                 payload.degraded = true;
-                payload.source = options.source || playlists.source || 'fallback';
+                payload.source = opts.source || playlists.source || 'fallback';
             }
             localStorage.setItem(DAILY_MIXES_CACHE_KEY, JSON.stringify(payload));
             return payload;
@@ -451,15 +457,19 @@
         }
     }
 
+    function normalizeLanguage(val) {
+        return typeof val === 'string' ? val.trim().toLowerCase() : '';
+    }
+
     function getPreferredLanguage() {
         try {
             const el = typeof document !== 'undefined' ? document.getElementById('preferred-language-select') : null;
-            const fromDom = el && typeof el.value === 'string' ? el.value.trim() : '';
+            const fromDom = el && typeof el.value === 'string' ? normalizeLanguage(el.value) : '';
             if (fromDom) return fromDom;
         } catch (_) {}
         try {
             const fromStorage = typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '';
-            return typeof fromStorage === 'string' ? fromStorage.trim() : '';
+            return normalizeLanguage(fromStorage);
         } catch (_) {
             return '';
         }
@@ -565,20 +575,22 @@
         if (!options.offline && options.userId && !alreadyHasYourMix) {
             const expectedUserId = options.userId;
             const expectedDateKey = options.todayKey || localDateKey();
+            const expectedLanguage = normalizeLanguage(options.language !== undefined ? options.language : getPreferredLanguage());
             loadYourMix(expectedUserId).then((yourMix) => {
                 if (!yourMix) return;
-                if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey) return;
+                if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey || _lastRenderedLanguage !== expectedLanguage) return;
                 const baseWithoutFallbackYourMix = basePlaylists.filter(
                     (p) => !(p && (p.key === 'your-mix' || p.mixKey === 'your-mix') && p.isFallback)
                 );
                 const combined = [...baseWithoutFallbackYourMix, yourMix];
                 if (!yourMix.isFallback) {
                     writeDailyMixCache(expectedUserId, combined, {
+                        language: expectedLanguage,
                         degraded: Boolean(options.degraded),
                         source: options.source
                     });
                 }
-                renderPlaylistView(container, combined, options);
+                renderPlaylistView(container, combined, { ...options, language: expectedLanguage });
             }).catch(() => {});
         }
     }
@@ -592,6 +604,7 @@
         try { localStorage.removeItem(LOCAL_MADE_FOR_YOU_CACHE_KEY); } catch (_) {}
         _lastRenderedUserId = null;
         _lastRenderedDateKey = null;
+        _lastRenderedLanguage = null;
         _cachedDailyPlaylists = null;
         _cachedDailyPlaylistsDegraded = false;
         _cachedDailyPlaylistsExpiresAt = 0;
@@ -878,6 +891,7 @@
         _cachedDailyPlaylists = playlists;
         _lastRenderedUserId = userId;
         _lastRenderedDateKey = todayKey;
+        _lastRenderedLanguage = normalizeLanguage(options.language !== undefined ? options.language : getPreferredLanguage());
 
         if (window.updateMarquees) updateMarquees();
         if (window.setupShelfNavButtons) setupShelfNavButtons();
@@ -1093,6 +1107,8 @@ async function renderOfflineHome(container) {
 
         if (!session || !session.user || !session.user.id) {
             _lastRenderedUserId = null;
+            _lastRenderedDateKey = null;
+            _lastRenderedLanguage = null;
             _cachedDailyPlaylists = null;
             renderSignedOutState(container);
             return;
@@ -1100,26 +1116,29 @@ async function renderOfflineHome(container) {
 
         const userId = session.user.id;
         const todayKey = localDateKey();
+        const activeLanguage = getPreferredLanguage();
 
-        // If recommendations are already rendered for today and same user, and forceRefresh is false, do NOT reload!
+        // If recommendations are already rendered for today, same user, and same language, and forceRefresh is false, do NOT reload!
         const hasFallbackMix = Array.isArray(_cachedDailyPlaylists) && _cachedDailyPlaylists.some((p) => p && p.isFallback);
         const hasExistingCards = Boolean(container.querySelector('.scroll-card, .daily-mix-shelf, h2'));
         const inMemoryFresh = !_cachedDailyPlaylistsDegraded || Date.now() < _cachedDailyPlaylistsExpiresAt;
-        if (!forceRefresh && _lastRenderedUserId === userId && _lastRenderedDateKey === todayKey && inMemoryFresh && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards && !hasFallbackMix) {
+        if (!forceRefresh && _lastRenderedUserId === userId && _lastRenderedDateKey === todayKey && _lastRenderedLanguage === activeLanguage && inMemoryFresh && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards && !hasFallbackMix) {
             return;
         }
 
-        // Cached mixes generated today: paint them immediately and skip both the
-        // Supabase read and the AI generation. A cache from a previous day is
-        // ignored online (so mixes still refresh daily) but kept for offline use.
+        // Cached mixes generated today for the active language: paint them immediately and skip both the
+        // Supabase read and the AI generation. A cache from a previous day or different language is
+        // ignored online (so mixes still refresh daily or on language switch) but kept for offline use.
         const localCache = readDailyMixCache();
         const cacheIsFromToday = localCache?.dateKey === todayKey;
-        if (!forceRefresh && cacheIsFromToday && localCache.playlists?.length && (!localCache.userId || localCache.userId === userId)) {
+        const cacheMatchesLanguage = normalizeLanguage(localCache?.language) === activeLanguage;
+        if (!forceRefresh && cacheIsFromToday && cacheMatchesLanguage && localCache.playlists?.length && (!localCache.userId || localCache.userId === userId)) {
             _cachedDailyPlaylistsDegraded = Boolean(localCache.degraded);
             _cachedDailyPlaylistsExpiresAt = Date.parse(localCache.expiresAt) || 0;
             await renderDailyPlaylists(container, localCache.playlists, {
                 userId,
                 todayKey: localCache.dateKey || todayKey,
+                language: activeLanguage,
                 expiresAt: localCache.expiresAt,
                 degraded: Boolean(localCache.degraded),
                 source: localCache.source
@@ -1139,16 +1158,17 @@ async function renderOfflineHome(container) {
             let mixSource = 'ai';
             const supabase = window.dverse?.supabase;
 
-            // 3. First check Supabase for today's saved mixes
+            // 3. First check Supabase for today's saved mixes matching active language
             if (!forceRefresh && supabase) {
                 try {
                     const { data, error } = await supabase
                         .from('dtunes_daily_mixes')
-                        .select('date_key, playlists')
+                        .select('date_key, playlists, language')
                         .eq('user_id', userId)
                         .maybeSingle();
 
-                    if (!error && data && data.date_key === todayKey && Array.isArray(data.playlists) && data.playlists.length > 0) {
+                    const rowLanguage = normalizeLanguage(data?.language);
+                    if (!error && data && data.date_key === todayKey && rowLanguage === activeLanguage && Array.isArray(data.playlists) && data.playlists.length > 0) {
                         playlists = data.playlists;
                     }
                 } catch (e) {
@@ -1208,6 +1228,7 @@ async function renderOfflineHome(container) {
                         await supabase.from('dtunes_daily_mixes').upsert({
                             user_id: userId,
                             date_key: todayKey,
+                            language: activeLanguage || null,
                             playlists: playlists.map(({ key, mixKey, ...rest }) => rest),
                             updated_at: new Date().toISOString()
                         }, { onConflict: 'user_id' });
@@ -1226,6 +1247,7 @@ async function renderOfflineHome(container) {
             // 6. Save today's mixes locally before painting so an offline reload can
             // show them without Supabase or the AI endpoint. Degraded mixes use a short 15-minute TTL.
             const cachePayload = writeDailyMixCache(userId, playlists, {
+                language: activeLanguage,
                 degraded: isDegraded,
                 source: mixSource
             });
@@ -1234,6 +1256,7 @@ async function renderOfflineHome(container) {
             await renderDailyPlaylists(container, playlists, {
                 userId,
                 todayKey,
+                language: activeLanguage,
                 expiresAt: cachePayload?.expiresAt || null,
                 degraded: isDegraded,
                 source: mixSource
@@ -1554,6 +1577,8 @@ async function renderOfflineHome(container) {
             const currentUid = session?.user?.id || null;
             if (event === 'SIGNED_OUT' || !currentUid) {
                 _lastRenderedUserId = null;
+                _lastRenderedDateKey = null;
+                _lastRenderedLanguage = null;
                 _cachedDailyPlaylists = null;
                 clearDailyMixCache();
                 const container = document.getElementById('ai-hub-container');

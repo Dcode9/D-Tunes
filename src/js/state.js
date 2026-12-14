@@ -712,6 +712,32 @@
                 cloudLibrary.remoteRefreshTimer = null;
                 cloudLibrary.applyingRemote = false;
             },
+            applyPreferredLanguage: (rawLang, { refreshMixes = false } = {}) => {
+                const normalized = typeof rawLang === 'string' ? rawLang.trim().toLowerCase() : '';
+                let current = '';
+                try { current = (localStorage.getItem('preferredLanguage') || '').trim().toLowerCase(); } catch (_) {}
+                try {
+                    if (normalized) localStorage.setItem('preferredLanguage', normalized);
+                    else localStorage.removeItem('preferredLanguage');
+                } catch (_) {}
+                try {
+                    const selectEl = document.getElementById('preferred-language-select');
+                    if (selectEl) selectEl.value = normalized;
+                } catch (_) {}
+                if (normalized !== current) {
+                    state.discoverMixes = {};
+                    state.forYouSongs = [];
+                    try { localStorage.removeItem('dtunes_daily_mixes_cache_v1'); } catch (_) {}
+                    try { localStorage.removeItem('dtunes_made_for_you_cache'); } catch (_) {}
+                    if (window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+                        try { window.aiHome.invalidateDailyMixCache(); } catch (_) {}
+                    }
+                    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+                    if (refreshMixes && isOnline && window.aiHome && typeof window.aiHome.renderAIHome === 'function') {
+                        try { Promise.resolve(window.aiHome.renderAIHome(false)).catch(() => {}); } catch (_) {}
+                    }
+                }
+            },
             scheduleRemoteRefresh: (table) => {
                 if (!table || cloudLibrary.applyingRemote || !cloudLibrary.session) return;
                 cloudLibrary.remoteDirty.add(table);
@@ -787,6 +813,12 @@
                             localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
                         } catch (_) {}
                         window.ui?.renderPlaylists?.();
+                    }
+                    if (slices.has('dtunes_user_preferences') && typeof window.dverse?.dtunes?.getUserPreferences === 'function') {
+                        const prefs = await window.dverse.dtunes.getUserPreferences();
+                        if (prefs && prefs.preferred_language !== undefined) {
+                            cloudLibrary.applyPreferredLanguage(prefs.preferred_language || '', { refreshMixes: true });
+                        }
                     }
                 } finally {
                     cloudLibrary.applyingRemote = false;
@@ -1373,14 +1405,15 @@
                     const localSnapshot = cloudLibrary.captureLocalSnapshot();
                     const shouldImportLocal = cloudLibrary.shouldPushLocalSnapshot(localSnapshot);
                     const historySince = cloudLibrary.getHistoryCursor();
-                    const [historyRes, likesRes, libraryRes, playlistsRes, playbackRes, profileRes, searchesRes] = await Promise.allSettled([
+                    const [historyRes, likesRes, libraryRes, playlistsRes, playbackRes, profileRes, searchesRes, preferencesRes] = await Promise.allSettled([
                         window.dverse.dtunes.listHistory(100, historySince),
                         window.dverse.dtunes.listLikes(),
                         window.dverse.dtunes.listLibrary(),
                         window.dverse.dtunes.listPlaylists(),
                         window.dverse.dtunes.getPlaybackState(),
                         window.dverse.dtunes.fetchProfile ? window.dverse.dtunes.fetchProfile(cloudLibrary.session?.user?.id) : Promise.resolve(null),
-                        typeof window.dverse.listRecentSearches === 'function' ? window.dverse.listRecentSearches(25) : Promise.resolve([])
+                        typeof window.dverse.listRecentSearches === 'function' ? window.dverse.listRecentSearches(25) : Promise.resolve([]),
+                        typeof window.dverse.dtunes.getUserPreferences === 'function' ? window.dverse.dtunes.getUserPreferences(cloudLibrary.session?.user?.id) : Promise.resolve(null)
                     ]);
 
                     const history = historyRes.status === 'fulfilled' ? historyRes.value : [];
@@ -1390,6 +1423,11 @@
                     const playbackState = playbackRes.status === 'fulfilled' ? playbackRes.value : null;
                     const profile = profileRes.status === 'fulfilled' ? profileRes.value : null;
                     const recentSearches = searchesRes.status === 'fulfilled' ? (searchesRes.value || []) : [];
+                    const userPreferences = preferencesRes.status === 'fulfilled' ? preferencesRes.value : null;
+
+                    if (userPreferences && userPreferences.preferred_language !== undefined) {
+                        cloudLibrary.applyPreferredLanguage(userPreferences.preferred_language || '', { refreshMixes: true });
+                    }
 
                     const user = cloudLibrary.session?.user;
                     const meta = user?.user_metadata || user?.raw_user_meta_data || {};

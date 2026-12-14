@@ -30,6 +30,20 @@
         { title: "Cruel Summer", artist: "Taylor Swift" }
     ];
 
+    function getPreferredLanguage() {
+        try {
+            const el = typeof document !== 'undefined' ? document.getElementById('preferred-language-select') : null;
+            const fromDom = el && typeof el.value === 'string' ? el.value.trim().toLowerCase() : '';
+            if (fromDom) return fromDom;
+        } catch (_) {}
+        try {
+            const fromStorage = typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '';
+            return typeof fromStorage === 'string' ? fromStorage.trim().toLowerCase() : '';
+        } catch (_) {
+            return '';
+        }
+    }
+
     async function fetchWithRetry(url, options, retries = 2, delay = 800) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
             throw new Error('Offline');
@@ -177,6 +191,7 @@
             effectiveLiked = SEED_PROFILE;
         }
 
+        const preferredLanguage = getPreferredLanguage();
         const systemPrompt = "You are an elite music curation director acclaimed for deep musicology, harmonic continuity, acoustic texture matching, and human-like discovery. You output strictly raw JSON without markdown backticks.";
 
         const prompt = `Analyze this listener's complete music taste profile and listening habits:
@@ -200,13 +215,13 @@ ${likedList.length > 0 ? likedList.join(', ') : 'None yet'}
 ${libList.length > 0 ? libList.join(', ') : 'None yet'}
 
 7. STRICT EXCLUSIONS / DISLIKED SONGS (NEVER recommend these tracks or artists, and avoid their signature characteristics):
-${dislikedList.length > 0 ? dislikedList.join(', ') : 'None'}
+${dislikedList.length > 0 ? dislikedList.join(', ') : 'None'}${preferredLanguage ? `\n\n8. PREFERRED LANGUAGE:\n${preferredLanguage}` : ''}
 
 CURATION INSTRUCTIONS:
 - Generate 6 distinct, immersive personalized playlist categories matching different moods, genres, and facets of their taste.
 - Ensure diversity across all 6 mixes: do NOT repeat the same artist across multiple mixes.
 - Each mix must contain EXACTLY 5 real, popular, widely known songs that exist on streaming platforms.
-- Curate evocative, human playlist titles and descriptions that feel like Spotify/Apple Music editorial mixes (e.g. "Midnight Resonance", "Velvet Acoustic", "Sun-Drenched Drive", "Deep Focus & Flow", "High Voltage Anthem", "Nostalgia & Reprises").
+- Curate evocative, human playlist titles and descriptions that feel like Spotify/Apple Music editorial mixes (e.g. "Midnight Resonance", "Velvet Acoustic", "Sun-Drenched Drive", "Deep Focus & Flow", "High Voltage Anthem", "Nostalgia & Reprises").${preferredLanguage ? `\n- Prioritize songs in ${preferredLanguage} to match the listener's preferred language.` : ''}
 - Strictly obey all negative exclusions.
 
 Format strictly as JSON without markdown.
@@ -244,10 +259,11 @@ Schema:
         });
     }
 
-    async function generateQueueAutoplay(seedTitle, seedArtist, count = 8, dislikedSongs = []) {
+    async function generateQueueAutoplay(seedTitle, seedArtist, count = 8, dislikedSongs = [], language = '') {
         const dislikedList = (dislikedSongs || []).map(d => typeof d === 'object' ? `"${d.name || d.title}" by ${d.artist || 'Artist'}` : String(d));
+        const preferredLanguage = (typeof language === 'string' && language.trim()) ? language.trim().toLowerCase() : getPreferredLanguage();
         
-        const prompt = `The listener is currently enjoying "${seedTitle}" by "${seedArtist}".
+        const prompt = `The listener is currently enjoying "${seedTitle}" by "${seedArtist}".${preferredLanguage ? `\nPreferred language: ${preferredLanguage}. Prioritize songs in ${preferredLanguage} to match the listener's preferred language.` : ''}
 Strict exclusions (never recommend): [${dislikedList.length > 0 ? dislikedList.join(', ') : 'None'}]
 
 Recommend ${count} real, popular, and stylistically similar songs that maintain seamless harmonic, tempo, and emotional continuity with this track for an uninterrupted continuous listening session.
@@ -268,9 +284,10 @@ Return ONLY raw JSON with schema:
         }
     }
 
-    async function generateNextSimilar(currentTrackTitle, currentTrackArtist, dislikedSongs = []) {
+    async function generateNextSimilar(currentTrackTitle, currentTrackArtist, dislikedSongs = [], language = '') {
         const dislikedList = (dislikedSongs || []).map(d => typeof d === 'object' ? `"${d.name || d.title}" by ${d.artist || 'Artist'}` : String(d));
-        const prompt = `The user is listening to "${currentTrackTitle}" by "${currentTrackArtist}".
+        const preferredLanguage = (typeof language === 'string' && language.trim()) ? language.trim().toLowerCase() : getPreferredLanguage();
+        const prompt = `The user is listening to "${currentTrackTitle}" by "${currentTrackArtist}".${preferredLanguage ? `\nPreferred language: ${preferredLanguage}. Prioritize a song in ${preferredLanguage}.` : ''}
 Strict exclusions: [${dislikedList.length > 0 ? dislikedList.join(', ') : 'None'}]
 Recommend EXACTLY ONE highly similar track that provides a seamless, pleasing transition.
 Return ONLY raw JSON: {"title": "Song Name", "artist": "Artist Name"}`;
@@ -461,22 +478,30 @@ ${isTimeCapsule ? `- Older Played Tracks (for rediscovery & time capsule nostalg
 `;
         }
 
+        const preferredLanguage = typeof options.language === 'string'
+            ? options.language.trim().toLowerCase()
+            : getPreferredLanguage();
+        const languageBlock = preferredLanguage ? `\nPreferred Language: ${preferredLanguage}` : '';
+        const languageRequirement = preferredLanguage
+            ? `\n- Prioritize songs in ${preferredLanguage} to match the listener's preferred language.`
+            : '';
+
         let systemInstruction = "You are an expert music curator and playlist architect. Return ONLY valid raw JSON with schema: {\"title\": \"string\", \"description\": \"string\", \"styleIndex\": number (0-6), \"songs\": [{\"title\": \"string\", \"artist\": \"string\"}]}. No markdown formatting.";
 
         let userPrompt = '';
         if (isTimeCapsule) {
-            userPrompt = `Curate a "Musical Time Capsule" playlist for this listener to rediscover forgotten favorites, signature anthems, and deep cuts from their past listening habits.
+            userPrompt = `Curate a "Musical Time Capsule" playlist for this listener to rediscover forgotten favorites, signature anthems, and deep cuts from their past listening habits.${languageBlock}
 ${tasteContext}
 Strict Exclusions (NEVER recommend): [${disliked.length > 0 ? disliked.join(', ') : 'None'}]
 
 Requirements:
 - Curate an evocative, nostalgic title (e.g., "Rewind & Resonance", "Nostalgia Capsule", "Forgotten Echoes").
 - Write an engaging 1-sentence description capturing their personal music journey.
-- Include 8 to 10 real, popular songs that match their past listening era and favorite artists, blending beloved tracks with related nostalgic discoveries.
+- Include 8 to 10 real, popular songs that match their past listening era and favorite artists, blending beloved tracks with related nostalgic discoveries.${languageRequirement}
 - Ensure artist diversity (max 2 tracks per artist).
 - Strictly obey negative exclusions.`;
         } else {
-            userPrompt = `Curate a "Vibe Mix" playlist tailored to this mood / request: "${vibePrompt || 'Feel Good Vibes'}".
+            userPrompt = `Curate a "Vibe Mix" playlist tailored to this mood / request: "${vibePrompt || 'Feel Good Vibes'}".${languageBlock}
 ${tasteContext}
 Strict Exclusions (NEVER recommend): [${disliked.length > 0 ? disliked.join(', ') : 'None'}]
 
@@ -484,7 +509,7 @@ Requirements:
 - Curate a human, aesthetic playlist title fitting the vibe (e.g. "Velvet Midnight", "Golden Hour Drift", "Sunday Morning Brew").
 - Write an evocative 1-sentence description.
 - Pick a styleIndex between 0 and 6.
-- Curate 8 to 10 real, popular songs available on major streaming platforms matching this exact mood and acoustic feel ${infuseTaste ? 'while aligning seamlessly with the listener\'s music taste' : ''}.
+- Curate 8 to 10 real, popular songs available on major streaming platforms matching this exact mood and acoustic feel ${infuseTaste ? 'while aligning seamlessly with the listener\'s music taste' : ''}.${languageRequirement}
 - Ensure artist variety (no duplicate artists).
 - Strictly obey negative exclusions.`;
         }
@@ -754,7 +779,10 @@ Requirements:
             excludedSongIds: toIdList(options.excludedSongIds),
             negativeTitles
         };
-        if (options.language) payload.language = options.language;
+        const resolvedLanguage = typeof options.language === 'string'
+            ? options.language.trim().toLowerCase()
+            : getPreferredLanguage();
+        if (resolvedLanguage) payload.language = resolvedLanguage;
         if (Array.isArray(options.sessionHistory) && options.sessionHistory.length) {
             payload.sessionHistory = options.sessionHistory;
         }

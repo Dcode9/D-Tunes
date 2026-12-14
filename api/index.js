@@ -57,6 +57,10 @@ function resolveApiCacheControl(method, pathname, statusCode = 200, searchParams
     if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) {
       return PRIVATE_API_CACHE_CONTROL;
     }
+    if (pathname === '/api/music/similar' && searchParams && typeof searchParams.get === 'function') {
+      const uid = (searchParams.get('userId') || '').trim();
+      if (uid && uid !== 'anonymous') return PRIVATE_API_CACHE_CONTROL;
+    }
     return PUBLIC_API_CACHE_CONTROL;
   }
   return PRIVATE_API_CACHE_CONTROL;
