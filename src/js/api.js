@@ -283,11 +283,13 @@
                 
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || song.primary_artists || song.artist || 'Unknown Artist';
-                const rawAlbum = (song.album && typeof song.album === 'object')
-                    ? (song.album.name || song.album.title || '')
-                    : (typeof song.album === 'string' ? song.album : (song.albumName || ''));
-                const rawAlbumId = (song.album && typeof song.album === 'object' ? song.album.id : null)
-                    || song.albumId || song.album_id || '';
+                const albumObj = (song.album && typeof song.album === 'object') ? song.album : null;
+                const rawAlbum = (albumObj ? (albumObj.name || albumObj.title || '') : (typeof song.album === 'string' ? song.album : ''))
+                    || song.albumName
+                    || song.album_name
+                    || song.albumTitle
+                    || '';
+                const rawAlbumId = albumObj?.id || song.albumId || song.album_id || '';
 
                 const artistIdSet = new Set();
                 const pushArtistId = (val) => {
@@ -305,6 +307,7 @@
                     song.artistIds.forEach(pushArtistId);
                 }
                 if (song.artistId) pushArtistId(song.artistId);
+                if (song.artist_id) pushArtistId(song.artist_id);
                 const rawPrimaryIds = song.primaryArtistsId || song.primary_artists_id || '';
                 if (typeof rawPrimaryIds === 'string' && rawPrimaryIds.trim()) {
                     rawPrimaryIds.split(',').forEach(pushArtistId);
@@ -315,7 +318,7 @@
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
                     album: rawAlbum ? utils.decodeHtml(rawAlbum) : '',
-                    albumId: rawAlbumId ? String(rawAlbumId) : '',
+                    albumId: rawAlbumId ? String(rawAlbumId).trim() : '',
                     artistId,
                     artistIds,
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),

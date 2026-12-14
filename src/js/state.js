@@ -357,7 +357,19 @@
             const id = String(song.id ?? song.track_id ?? song.trackId ?? '');
             const title = song.title || song.name || song.track_name || 'Unknown Track';
             const artist = song.artist || song.artists || song.artist_name || '';
-            const album = song.album || song.album_name || song.albumTitle || '';
+            const artistId = String(
+                song.artistId
+                ?? song.artist_id
+                ?? song.artists?.primary?.[0]?.id
+                ?? (typeof song.primaryArtistsId === 'string' ? song.primaryArtistsId.split(',')[0].trim() : '')
+                ?? ''
+            ).trim();
+            const albumObj = (song.album && typeof song.album === 'object') ? song.album : null;
+            const album = (albumObj ? (albumObj.name || albumObj.title || '') : (typeof song.album === 'string' ? song.album : ''))
+                || song.album_name
+                || song.albumTitle
+                || '';
+            const albumId = String(song.albumId ?? song.album_id ?? albumObj?.id ?? '').trim();
             const artwork = song.img || song.artwork_url || song.artworkUrl || song.image || song.cover || 'DTunes.svg';
             const durationMsRaw = Number(song.duration_ms ?? song.durationMs);
             const durationRaw = Number(song.duration ?? song.durationSec);
@@ -373,7 +385,9 @@
                 name: title,
                 title,
                 artist,
+                ...(artistId ? { artistId } : {}),
                 album,
+                ...(albumId ? { albumId } : {}),
                 img: artwork,
                 artwork_url: artwork,
                 ...(durationSec ? { duration: durationSec, duration_ms: Math.round(durationSec * 1000) } : {}),

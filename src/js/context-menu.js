@@ -45,6 +45,38 @@
                         }
                     };
                 }
+                const cmGoArtist = document.getElementById('cm-go-artist');
+                if (cmGoArtist) {
+                    cmGoArtist.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        closeMenu();
+                        if (!s) return;
+                        const primaryArtist = String(s.artist || '').split(',')[0].trim();
+                        if (s.artistId || primaryArtist) {
+                            ui.openArtist(s.artistId || '', primaryArtist || 'Artist');
+                        }
+                    };
+                }
+                const cmGoAlbum = document.getElementById('cm-go-album');
+                if (cmGoAlbum) {
+                    cmGoAlbum.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        closeMenu();
+                        if (s && s.albumId) {
+                            ui.openAlbum(s.albumId);
+                        }
+                    };
+                }
+                const cmCopyLink = document.getElementById('cm-copy-link');
+                if (cmCopyLink) {
+                    cmCopyLink.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        closeMenu();
+                        if (s && s.id && typeof ui !== 'undefined' && ui.copyEntityLink) {
+                            ui.copyEntityLink('track', s.id);
+                        }
+                    };
+                }
                 const cmDislike = document.getElementById('cm-dislike-song');
                 if (cmDislike) {
                     cmDislike.onclick = () => {
@@ -108,6 +140,34 @@
                             ? 'Remove offline download'
                             : 'Download for offline';
                     }
+                }
+                const goArtistBtn = document.getElementById('cm-go-artist');
+                if (goArtistBtn) {
+                    const hasArtist = Boolean(song && (song.artistId || (song.artist && String(song.artist).trim())));
+                    goArtistBtn.classList.toggle('hidden', !hasArtist);
+                    goArtistBtn.style.display = hasArtist ? '' : 'none';
+                }
+                const goAlbumBtn = document.getElementById('cm-go-album');
+                if (goAlbumBtn) {
+                    const hasAlbum = Boolean(song && song.albumId && String(song.albumId).trim());
+                    goAlbumBtn.classList.toggle('hidden', !hasAlbum);
+                    goAlbumBtn.style.display = hasAlbum ? '' : 'none';
+                }
+                const copyLinkBtn = document.getElementById('cm-copy-link');
+                if (copyLinkBtn) {
+                    const hasTrackId = Boolean(song && song.id && String(song.id).trim());
+                    copyLinkBtn.classList.toggle('hidden', !hasTrackId);
+                    copyLinkBtn.style.display = hasTrackId ? '' : 'none';
+                }
+                const navDivider = document.getElementById('cm-nav-divider');
+                if (navDivider) {
+                    const anyNavVisible = Boolean(
+                        (goArtistBtn && !goArtistBtn.classList.contains('hidden'))
+                        || (goAlbumBtn && !goAlbumBtn.classList.contains('hidden'))
+                        || (copyLinkBtn && !copyLinkBtn.classList.contains('hidden'))
+                    );
+                    navDivider.classList.toggle('hidden', !anyNavVisible);
+                    navDivider.style.display = anyNavVisible ? '' : 'none';
                 }
                 const triggerEl = event && (event.currentTarget || event.target);
                 const isAiMixSong = Boolean(
