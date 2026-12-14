@@ -174,12 +174,33 @@
     }
   }
 
+  function getPreferredLanguage() {
+    try {
+      const el = typeof document !== 'undefined' ? document.getElementById('preferred-language-select') : null;
+      const fromDom = el && typeof el.value === 'string' ? el.value.trim().toLowerCase() : '';
+      if (fromDom) return fromDom;
+    } catch (_) {}
+    try {
+      const fromStorage = typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '';
+      return typeof fromStorage === 'string' ? fromStorage.trim().toLowerCase() : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function resolveLanguage(value) {
+    if (typeof value === 'string') return value.trim().toLowerCase();
+    return getPreferredLanguage();
+  }
+
   async function generateClientFallback(type, options = {}) {
     const limit = normalizeLimit(options.limit);
+    const lang = resolveLanguage(options.language);
     try {
       if (typeof window !== 'undefined' && window.jiosaavnAPI) {
         if (type === 'artist-radio' && options.artist) {
-          const res = await window.jiosaavnAPI.searchSongs(options.artist, limit);
+          const query = `${options.artist}${lang ? ` ${lang}` : ''}`.trim();
+          const res = await window.jiosaavnAPI.searchSongs(query, limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
         }
@@ -187,7 +208,7 @@
           const song = await window.jiosaavnAPI.getSong(options.songId);
           if (song && (song.artist || song.name || song.primary_artists || song.title)) {
             const artist = (song.artist || song.primary_artists || '').split(',')[0].trim();
-            const query = `${artist} ${song.name || song.title || ''}`.trim();
+            const query = `${artist} ${song.name || song.title || ''}${lang ? ` ${lang}` : ''}`.trim();
             if (query) {
               const res = await window.jiosaavnAPI.searchSongs(query, limit);
               const songs = normalizeSongs(res).filter((s) => String(s.id) !== String(options.songId)).slice(0, limit);
@@ -196,13 +217,11 @@
           }
         }
         if (type === 'late-night') {
-          const lang = options.language || '';
           const res = await window.jiosaavnAPI.searchSongs(`${lang} acoustic romantic songs`.trim(), limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
         }
         if (type === 'discovery') {
-          const lang = options.language || '';
           const res = await window.jiosaavnAPI.searchSongs(`${lang} indie songs`.trim(), limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
@@ -214,7 +233,13 @@
           if (topArtist && topArtist[0]) seed = topArtist[0];
         } catch (_) {}
         if (seed) {
-          const res = await window.jiosaavnAPI.searchSongs(seed, limit);
+          const query = `${seed}${lang ? ` ${lang}` : ''}`.trim();
+          const res = await window.jiosaavnAPI.searchSongs(query, limit);
+          const songs = normalizeSongs(res).slice(0, limit);
+          if (songs.length > 0) return songs;
+        }
+        if (lang) {
+          const res = await window.jiosaavnAPI.searchSongs(`top ${lang} hits`, limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
         }
@@ -237,7 +262,7 @@
     const seedSongId = options.songId || options.seedSongId || '';
     const seedArtist = options.artist || options.seedArtist || '';
     const userId = options.userId || getUserId();
-    const lang = options.language || '';
+    const lang = resolveLanguage(options.language);
     const cacheKey = `${type}|${userId}|${limit}|${lang}|${seedSongId}|${seedArtist}`;
 
     if (!options.force) {
@@ -255,17 +280,18 @@
       if (lang) params.set('language', lang);
 
       if (isOffline()) {
-        const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit });
+        const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit, language: lang });
         if (fallbackSongs.length > 0) {
           playlistCache.set(cacheKey, { songs: fallbackSongs, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
         }
         return fallbackSongs;
       }
 
+      const langQuery = lang ? `&language=${encodeURIComponent(lang)}` : '';
       const endpoint = type === 'similar'
-        ? `/api/music/similar?songId=${encodeURIComponent(seedSongId)}&limit=${encodeURIComponent(String(limit))}`
+        ? `/api/music/similar?songId=${encodeURIComponent(seedSongId)}&limit=${encodeURIComponent(String(limit))}${langQuery}`
         : type === 'artist-radio'
-          ? `/api/music/artist-radio?artist=${encodeURIComponent(seedArtist)}&userId=${encodeURIComponent(userId)}&limit=${encodeURIComponent(String(limit))}`
+          ? `/api/music/artist-radio?artist=${encodeURIComponent(seedArtist)}&userId=${encodeURIComponent(userId)}&limit=${encodeURIComponent(String(limit))}${langQuery}`
           : `/api/music/playlist?${params.toString()}`;
 
       try {
@@ -281,7 +307,7 @@
       } catch (_) {
         // Offline/static hosting fallback (e.g. Vercel static, timeout, server error)
       }
-      const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit });
+      const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit, language: lang });
       if (fallbackSongs.length > 0) {
         playlistCache.set(cacheKey, { songs: fallbackSongs, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
       }

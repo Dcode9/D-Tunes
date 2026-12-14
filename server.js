@@ -156,6 +156,10 @@ function apiCacheControl(req, pathname, status, searchParams) {
     (PUBLIC_CACHEABLE_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams))
   ) {
     if (isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
+    if (pathname === '/api/music/similar' && searchParams && typeof searchParams.get === 'function') {
+      const uid = (searchParams.get('userId') || '').trim();
+      if (uid && uid !== 'anonymous') return PRIVATE_API_CACHE_CONTROL;
+    }
     return PUBLIC_API_CACHE_CONTROL;
   }
   return PRIVATE_API_CACHE_CONTROL;
@@ -391,8 +395,9 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/music/similar') {
     const seedSongId = url.searchParams.get('songId');
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ seedSongId });
-    const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId }, deps);
+    const language = (url.searchParams.get('language') || '').trim() || undefined;
+    const deps = await recommendationDeps({ seedSongId, language });
+    const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps);
     return sendJson(res, 200, { songs: deduplicateSongs(songs) });
   }
 
@@ -400,8 +405,9 @@ async function handleApi(req, res, url) {
     const seedArtist = url.searchParams.get('artist');
     const userId = url.searchParams.get('userId') || 'anonymous';
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ seedArtist });
-    const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist }, deps);
+    const language = (url.searchParams.get('language') || '').trim() || undefined;
+    const deps = await recommendationDeps({ seedArtist, language });
+    const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps);
     return sendJson(res, 200, { songs: deduplicateSongs(songs) });
   }
 
