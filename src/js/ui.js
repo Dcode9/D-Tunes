@@ -35,6 +35,9 @@
                 if (nav) {
                     nav.style.setProperty('--nav-index', String(indexMap[active] ?? 0));
                 }
+                if (typeof syncCurrentNav === 'function') {
+                    syncCurrentNav(navButtons, (btn) => btn.dataset.nav === active, { currentValue: 'page', activeClass: null });
+                }
                 navButtons.forEach((btn) => {
                     const isNowActive = btn.dataset.nav === active;
                     const wasActive = btn.classList.contains('active');
@@ -368,17 +371,37 @@
                 if (!dd) return;
                 const isClosed = dd.classList.contains('hidden');
                 dd.classList.toggle('hidden', !isClosed);
+                if (typeof syncDisclosure === 'function') {
+                    syncDisclosure(document.getElementById('btn-header-avatar'), isClosed, {
+                        controls: 'profile-dropdown',
+                        haspopup: 'menu'
+                    });
+                }
             },
 
             closeProfileDropdown: () => {
                 document.getElementById('profile-dropdown')?.classList.add('hidden');
+                if (typeof syncDisclosure === 'function') {
+                    syncDisclosure(document.getElementById('btn-header-avatar'), false, {
+                        controls: 'profile-dropdown',
+                        haspopup: 'menu'
+                    });
+                }
             },
 
             toggleChangelogAccordion: (id) => {
                 const item = document.getElementById(`changelog-item-${id}`);
                 if (!item) return;
                 const wasOpen = item.classList.contains('is-open');
-                item.classList.toggle('is-open', !wasOpen);
+                const nextOpen = !wasOpen;
+                item.classList.toggle('is-open', nextOpen);
+                const trigger = (typeof item.querySelector === 'function'
+                    ? (item.querySelector('button[aria-controls]') || item.querySelector('.changelog-accordion-header') || item.querySelector('button'))
+                    : null) || document.getElementById(`changelog-header-${id}`);
+                if (trigger && typeof syncDisclosure === 'function') {
+                    const controlsId = (typeof trigger.getAttribute === 'function' && trigger.getAttribute('aria-controls')) || `changelog-panel-${id}`;
+                    syncDisclosure(trigger, nextOpen, { controls: controlsId });
+                }
             },
 
             toggleModal: (show) => {
@@ -795,12 +818,12 @@
 
                     if (presetsContainer) {
                         presetsContainer.innerHTML = Object.entries(EQ_PRESETS).map(([key, preset]) => `
-                            <button onclick="ui.setEqualizerPreset('${key}')" class="eq-preset-chip ${key === currentPreset ? 'active' : ''}" title="${preset.desc}">
+                            <button onclick="ui.setEqualizerPreset('${key}')" class="eq-preset-chip ${key === currentPreset ? 'active' : ''}" aria-pressed="${key === currentPreset ? 'true' : 'false'}" title="${preset.desc}">
                                 <span>${preset.name}</span>
                             </button>
                         `).join('') + `
-                            <button class="eq-preset-chip ${currentPreset === 'custom' ? 'active' : ''}" style="pointer-events:none;">
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-width="2" d="M12 5v14M6 8v8M18 8v8"/></svg>
+                            <button class="eq-preset-chip ${currentPreset === 'custom' ? 'active' : ''}" aria-pressed="${currentPreset === 'custom' ? 'true' : 'false'}" style="pointer-events:none;">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-width="2" d="M12 5v14M6 8v8M18 8v8"/></svg>
                                 <span>Custom</span>
                             </button>
                         `;
@@ -883,11 +906,18 @@
             toggleEqualizerModal: (show) => {
                 const modal = document.getElementById('equalizer-modal');
                 if (!modal) return;
-                if (show) {
+                const isOpen = Boolean(show);
+                if (isOpen) {
                     ui.renderEqualizerSettings();
                     modal.classList.remove('hidden');
                 } else {
                     modal.classList.add('hidden');
+                }
+                if (typeof syncDisclosure === 'function') {
+                    syncDisclosure(document.getElementById('btn-equalizer'), isOpen, {
+                        controls: 'equalizer-modal',
+                        haspopup: 'dialog'
+                    });
                 }
             },
             clearAllData: () => {
@@ -1485,9 +1515,14 @@
             activeLibraryTab: 'all',
             switchLibraryTab: (tab) => {
                 ui.activeLibraryTab = tab || 'all';
-                document.querySelectorAll('.library-filter-tab').forEach(btn => {
-                    btn.classList.toggle('is-active', btn.getAttribute('data-tab') === ui.activeLibraryTab);
-                });
+                const libTabs = document.querySelectorAll('.library-filter-tab');
+                if (typeof syncTabGroup === 'function') {
+                    syncTabGroup(libTabs, (btn) => btn.getAttribute('data-tab') === ui.activeLibraryTab, { activeClass: 'is-active' });
+                } else {
+                    libTabs.forEach(btn => {
+                        btn.classList.toggle('is-active', btn.getAttribute('data-tab') === ui.activeLibraryTab);
+                    });
+                }
                 document.querySelectorAll('.library-tab-panel').forEach(panel => {
                     panel.classList.add('hidden');
                 });
@@ -2369,33 +2404,54 @@
                 updateMarquees();
             },
             updateRepeatBtn: () => {
-                const btn = document.getElementById('btn-repeat');
-                if (!btn) return;
-                if (state.repeat === 0) {
-                    btn.classList.remove('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-                    btn.title = "Repeat Off";
-                } else if (state.repeat === 1) {
-                    btn.classList.add('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-                    btn.title = "Repeat All";
-                } else {
-                    btn.classList.add('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><text x="12" y="15" font-size="8" font-weight="bold" fill="currentColor" stroke="none" text-anchor="middle">1</text></svg>`;
-                    btn.title = "Repeat One";
-                }
-                audio.loop = (state.repeat === 2);
+                const mode = state.repeat === 2 ? 2 : (state.repeat === 1 ? 1 : 0);
+                const isPressed = mode > 0;
+                const label = mode === 2 ? 'Repeat: One' : (mode === 1 ? 'Repeat: All' : 'Repeat: Off');
+                const title = mode === 2 ? 'Repeat One' : (mode === 1 ? 'Repeat All' : 'Repeat Off');
+                const makeRepeatSvg = (size) => mode === 2
+                    ? `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><text x="12" y="15" font-size="8" font-weight="bold" fill="currentColor" stroke="none" text-anchor="middle">1</text></svg>`
+                    : `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
+                const targets = [
+                    { el: document.getElementById('btn-repeat'), size: 18 },
+                    { el: document.getElementById('fs-btn-repeat'), size: 20 }
+                ];
+                targets.forEach(({ el, size }) => {
+                    if (!el) return;
+                    if (typeof syncToggleButton === 'function') {
+                        syncToggleButton(el, isPressed, {
+                            activeClass: 'active-state',
+                            label,
+                            title,
+                            html: makeRepeatSvg(size)
+                        });
+                    } else {
+                        el.classList.toggle('active-state', isPressed);
+                        el.innerHTML = makeRepeatSvg(size);
+                        el.title = title;
+                        el.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+                        el.setAttribute('aria-label', label);
+                    }
+                });
+                audio.loop = (mode === 2);
             },
             updateShuffleBtn: () => {
-                const btn = document.getElementById('btn-shuffle');
-                if (!btn) return;
-                if (state.shuffle) {
-                    btn.classList.add('active-state');
-                    btn.title = "Shuffle On";
-                } else {
-                    btn.classList.remove('active-state');
-                    btn.title = "Shuffle Off";
-                }
+                const isPressed = Boolean(state.shuffle);
+                const title = isPressed ? 'Shuffle On' : 'Shuffle Off';
+                [document.getElementById('btn-shuffle'), document.getElementById('fs-btn-shuffle')].forEach((btn) => {
+                    if (!btn) return;
+                    if (typeof syncToggleButton === 'function') {
+                        syncToggleButton(btn, isPressed, {
+                            activeClass: 'active-state',
+                            label: 'Shuffle',
+                            title
+                        });
+                    } else {
+                        btn.classList.toggle('active-state', isPressed);
+                        btn.title = title;
+                        btn.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+                        btn.setAttribute('aria-label', 'Shuffle');
+                    }
+                });
             },
             updateMetadata: (track, options = {}) => {
                 if (!track) return;
@@ -2427,7 +2483,23 @@
                 if (ui.updateFullscreenPlayer) ui.updateFullscreenPlayer();
                 const likeBtn = document.getElementById('p-like-btn');
                 const isLiked = state.likedIds.some(item => (typeof item === 'string' ? item === track.id : item.id === track.id));
-                likeBtn.className = isLiked ? 'np-like is-liked text-red-500' : 'np-like text-gray-400 hover:text-white';
+                if (likeBtn) {
+                    likeBtn.className = isLiked ? 'np-like is-liked text-red-500' : 'np-like text-gray-400 hover:text-white';
+                    const heartSvg = isLiked
+                        ? '<svg class="heart-glyph w-[19px] h-[19px]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.65a1.5 1.5 0 01-.96-.35C6.15 16.22 3 13.18 3 9.2 3 6.27 5.27 4 8.15 4c1.66 0 3.22.79 3.85 2.02C12.63 4.79 14.19 4 15.85 4 18.73 4 21 6.27 21 9.2c0 3.98-3.15 7.02-8.04 11.1a1.5 1.5 0 01-.96.35z"/></svg>'
+                        : '<svg class="heart-glyph w-[19px] h-[19px]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.65a1.5 1.5 0 01-.96-.35C6.15 16.22 3 13.18 3 9.2 3 6.27 5.27 4 8.15 4c1.66 0 3.22.79 3.85 2.02C12.63 4.79 14.19 4 15.85 4 18.73 4 21 6.27 21 9.2c0 3.98-3.15 7.02-8.04 11.1a1.5 1.5 0 01-.96.35z"/></svg>';
+                    if (typeof syncToggleButton === 'function') {
+                        syncToggleButton(likeBtn, isLiked, {
+                            label: 'Like song',
+                            title: isLiked ? 'Remove from Liked Songs' : 'Like song',
+                            html: heartSvg
+                        });
+                    } else {
+                        likeBtn.innerHTML = heartSvg;
+                        likeBtn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+                        likeBtn.setAttribute('aria-label', 'Like song');
+                    }
+                }
 
                 if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
                     try {
@@ -2693,6 +2765,10 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     mPlayBtn.className = playing ? 'hidden' : 'flex';
                     mPauseBtn.className = playing ? 'flex' : 'hidden';
                 }
+                const mobilePillPlayBtn = document.getElementById('btn-mobile-play') || (mPlayBtn && mPlayBtn.parentElement);
+                if (mobilePillPlayBtn && typeof mobilePillPlayBtn.setAttribute === 'function') {
+                    mobilePillPlayBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+                }
                 const fsPlayIcon = document.getElementById('fs-icon-play');
                 const fsPauseIcon = document.getElementById('fs-icon-pause');
                 if (fsPlayIcon && fsPauseIcon) {
@@ -2706,6 +2782,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 const isCurrentlyQueue = state.queueExpanded && state.sidebarMode !== 'lyrics';
                 const willExpand = (typeof forceState === 'boolean') ? forceState : !isCurrentlyQueue;
+                const queueDesktopBtn = document.getElementById('btn-queue-desktop');
+                const mobileQueueBtn = document.querySelector('.mobile-queue-btn');
+                const lyricsBtn = document.getElementById('btn-lyrics');
 
                 if (!willExpand) {
                     state.queueExpanded = false;
@@ -2714,12 +2793,16 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     wrap.style.height = '';
                     const queueExpand = document.getElementById('queue-expandable-area');
                     if (queueExpand) queueExpand.style.maxHeight = '0px';
-                    document.getElementById('btn-queue-desktop')?.classList.remove('active-state', 'is-active');
-                    document.getElementById('btn-lyrics')?.classList.remove('is-active');
+                    queueDesktopBtn?.classList.remove('active-state', 'is-active');
+                    lyricsBtn?.classList.remove('is-active');
                     if (!state.songDetailsExpanded) {
                         document.body.classList.remove('queue-sidebar-active');
                     }
-                    document.querySelector('.mobile-queue-btn')?.classList.remove('queue-open');
+                    mobileQueueBtn?.classList.remove('queue-open');
+                    if (typeof syncDisclosure === 'function') {
+                        syncDisclosure([queueDesktopBtn, mobileQueueBtn], false, { controls: 'queue-expandable-area' });
+                        syncDisclosure(lyricsBtn, false, { controls: 'sidebar-lyrics-content' });
+                    }
                     return;
                 }
 
@@ -2737,11 +2820,15 @@ const mPlayBtn = document.getElementById('m-icon-play');
                         }
                     });
                 }, 60);
-                document.getElementById('btn-queue-desktop')?.classList.add('active-state', 'is-active');
-                document.getElementById('btn-lyrics')?.classList.remove('is-active');
+                queueDesktopBtn?.classList.add('active-state', 'is-active');
+                lyricsBtn?.classList.remove('is-active');
                 document.body.classList.add('queue-sidebar-active');
                 ui.switchQueueTab(state.activeQueueTab || 'upnext');
-                document.querySelector('.mobile-queue-btn')?.classList.add('queue-open');
+                mobileQueueBtn?.classList.add('queue-open');
+                if (typeof syncDisclosure === 'function') {
+                    syncDisclosure([queueDesktopBtn, mobileQueueBtn], true, { controls: 'queue-expandable-area' });
+                    syncDisclosure(lyricsBtn, false, { controls: 'sidebar-lyrics-content' });
+                }
             },
             toggleSidebarLyrics: async (forceState) => {
                 const wrap = document.getElementById('queue-wrapper');
@@ -2749,6 +2836,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 const isCurrentlyLyrics = state.queueExpanded && state.sidebarMode === 'lyrics';
                 const willOpen = (typeof forceState === 'boolean') ? forceState : !isCurrentlyLyrics;
+                const lyricsBtn = document.getElementById('btn-lyrics');
+                const queueDesktopBtn = document.getElementById('btn-queue-desktop');
+                const mobileQueueBtn = document.querySelector('.mobile-queue-btn');
 
                 if (!willOpen) {
                     state.sidebarMode = null;
@@ -2757,10 +2847,15 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     wrap.style.height = '';
                     const queueExpand = document.getElementById('queue-expandable-area');
                     if (queueExpand) queueExpand.style.maxHeight = '0px';
-                    document.getElementById('btn-lyrics')?.classList.remove('is-active');
-                    document.getElementById('btn-queue-desktop')?.classList.remove('active-state', 'is-active');
+                    lyricsBtn?.classList.remove('is-active');
+                    queueDesktopBtn?.classList.remove('active-state', 'is-active');
+                    mobileQueueBtn?.classList.remove('queue-open');
                     if (!state.songDetailsExpanded) {
                         document.body.classList.remove('queue-sidebar-active');
+                    }
+                    if (typeof syncDisclosure === 'function') {
+                        syncDisclosure(lyricsBtn, false, { controls: 'sidebar-lyrics-content' });
+                        syncDisclosure([queueDesktopBtn, mobileQueueBtn], false, { controls: 'queue-expandable-area' });
                     }
                     return;
                 }
@@ -2778,9 +2873,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                         }
                     });
                 }, 60);
-                document.getElementById('btn-lyrics')?.classList.add('is-active');
-                document.getElementById('btn-queue-desktop')?.classList.remove('active-state', 'is-active');
+                lyricsBtn?.classList.add('is-active');
+                queueDesktopBtn?.classList.remove('active-state', 'is-active');
+                mobileQueueBtn?.classList.remove('queue-open');
                 document.body.classList.add('queue-sidebar-active');
+                if (typeof syncDisclosure === 'function') {
+                    syncDisclosure(lyricsBtn, true, { controls: 'sidebar-lyrics-content' });
+                    syncDisclosure([queueDesktopBtn, mobileQueueBtn], false, { controls: 'queue-expandable-area' });
+                }
 
                 if (state.currentTrack && window.lyricsManager) {
                     await lyricsManager.fetchLyricsForTrack(state.currentTrack);
@@ -3262,10 +3362,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (body) body.setAttribute('data-view', tab);
 
                 const tabs = ['lyrics', 'split', 'queue'];
-                tabs.forEach(t => {
-                    const btn = document.getElementById(`fs-tab-${t}`);
-                    if (btn) btn.classList.toggle('is-active', t === tab);
-                });
+                const tabBtns = tabs.map(t => document.getElementById(`fs-tab-${t}`)).filter(Boolean);
+                if (typeof syncTabGroup === 'function') {
+                    syncTabGroup(tabBtns, (btn) => btn.id === `fs-tab-${tab}`, { activeClass: 'is-active' });
+                } else {
+                    tabBtns.forEach(btn => {
+                        btn.classList.toggle('is-active', btn.id === `fs-tab-${tab}`);
+                    });
+                }
 
                 if (tab === 'queue') {
                     ui.updateFullscreenQueue();
@@ -3306,8 +3410,26 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     pauseIcon.classList.toggle('hidden', !state.playing);
                 }
 
-                document.getElementById('fs-btn-shuffle')?.classList.toggle('active-state', !!state.shuffle);
-                document.getElementById('fs-btn-repeat')?.classList.toggle('active-state', !!state.repeat);
+                const fsShuffleBtn = document.getElementById('fs-btn-shuffle');
+                const fsRepeatBtn = document.getElementById('fs-btn-repeat');
+                const repeatMode = state.repeat === 2 ? 2 : (state.repeat === 1 ? 1 : 0);
+                const repeatLabel = repeatMode === 2 ? 'Repeat: One' : (repeatMode === 1 ? 'Repeat: All' : 'Repeat: Off');
+                const repeatTitle = repeatMode === 2 ? 'Repeat One' : (repeatMode === 1 ? 'Repeat All' : 'Repeat Off');
+                if (typeof syncToggleButton === 'function') {
+                    syncToggleButton(fsShuffleBtn, !!state.shuffle, {
+                        activeClass: 'active-state',
+                        label: 'Shuffle',
+                        title: state.shuffle ? 'Shuffle On' : 'Shuffle Off'
+                    });
+                    syncToggleButton(fsRepeatBtn, repeatMode > 0, {
+                        activeClass: 'active-state',
+                        label: repeatLabel,
+                        title: repeatTitle
+                    });
+                } else {
+                    fsShuffleBtn?.classList.toggle('active-state', !!state.shuffle);
+                    fsRepeatBtn?.classList.toggle('active-state', repeatMode > 0);
+                }
             },
             updateFullscreenQueue: () => {
                 const queueCont = document.getElementById('fullscreen-queue-list');
