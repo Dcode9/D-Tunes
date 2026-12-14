@@ -953,12 +953,26 @@ function createOfflineManager(options = {}) {
       }
 
       const trackName = data.name || data.title || 'Unknown Track';
+      const normalizedAlbum = (data.album && typeof data.album === 'object')
+        ? String(data.album.name || data.album.title || '')
+        : String(data.album || '');
+      const normalizedAlbumId = String(
+        (data.album && typeof data.album === 'object' ? data.album.id : '') ||
+        data.albumId || data.album_id || ''
+      ).trim();
+      const normalizedArtistIds = Array.isArray(data.artistIds)
+        ? data.artistIds.map((v) => String(v || '').trim()).filter(Boolean)
+        : (data.artistId ? [String(data.artistId).trim()].filter(Boolean) : []);
+      const normalizedArtistId = String(data.artistId || normalizedArtistIds[0] || '').trim();
       await enqueueOfflineIndexWrite((index) => {
         index[trackId] = {
           id: trackId,
           name: trackName,
           artist: data.artist || '',
-          album: data.album || '',
+          album: normalizedAlbum,
+          albumId: normalizedAlbumId,
+          artistId: normalizedArtistId,
+          artistIds: normalizedArtistIds,
           img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
           artFile: artFile || undefined,
           duration: Number(data.duration) || 0,

@@ -276,9 +276,42 @@
                 }
                 
                 const rawName = song.name || song.title || 'Unknown';
-                const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
+                const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || song.primary_artists || song.artist || 'Unknown Artist';
+                const rawAlbum = (song.album && typeof song.album === 'object')
+                    ? (song.album.name || song.album.title || '')
+                    : (typeof song.album === 'string' ? song.album : (song.albumName || ''));
+                const rawAlbumId = (song.album && typeof song.album === 'object' ? song.album.id : null)
+                    || song.albumId || song.album_id || '';
+
+                const artistIdSet = new Set();
+                const pushArtistId = (val) => {
+                    if (val === null || val === undefined) return;
+                    const str = String(val).trim();
+                    if (str) artistIdSet.add(str);
+                };
+                if (Array.isArray(song.artists?.primary)) {
+                    song.artists.primary.forEach(a => pushArtistId(a && a.id));
+                }
+                if (Array.isArray(song.artists?.featured)) {
+                    song.artists.featured.forEach(a => pushArtistId(a && a.id));
+                }
+                if (Array.isArray(song.artistIds)) {
+                    song.artistIds.forEach(pushArtistId);
+                }
+                if (song.artistId) pushArtistId(song.artistId);
+                const rawPrimaryIds = song.primaryArtistsId || song.primary_artists_id || '';
+                if (typeof rawPrimaryIds === 'string' && rawPrimaryIds.trim()) {
+                    rawPrimaryIds.split(',').forEach(pushArtistId);
+                }
+                const artistIds = Array.from(artistIdSet);
+                const artistId = artistIds[0] || '';
+
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
+                    album: rawAlbum ? utils.decodeHtml(rawAlbum) : '',
+                    albumId: rawAlbumId ? String(rawAlbumId) : '',
+                    artistId,
+                    artistIds,
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
                     duration: song.duration || 0,

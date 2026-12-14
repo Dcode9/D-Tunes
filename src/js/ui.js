@@ -1015,15 +1015,34 @@
                 ui.renderPlaylists(); ui.switchView('home');
             },
             playPlaylist: async (name) => {
+                const offlineNow = (typeof isNetworkOffline === 'function')
+                    ? isNetworkOffline()
+                    : ((typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                        ? window.__dtunesIsOffline()
+                        : (typeof navigator !== 'undefined' && navigator.onLine === false));
                 let songs = [];
-                if (name === 'Liked Songs') { 
-                    songs = state.likedIds.map(item => typeof item === 'object' ? item : null).filter(Boolean);
-                    if(songs.length !== state.likedIds.length) {
-                        const fetched = await Promise.all(state.likedIds.map(async id => typeof id === 'string' ? await jiosaavnAPI.getSong(id) : id));
-                        songs = fetched.filter(Boolean);
+                if (name === 'Liked Songs') {
+                    if (typeof resolveLikedSongs === 'function') {
+                        songs = await resolveLikedSongs();
+                    } else if (typeof localTrackResolver !== 'undefined' && localTrackResolver && typeof localTrackResolver.resolveTrackList === 'function') {
+                        const res = await localTrackResolver.resolveTrackList(state.likedIds, { allowNetwork: !offlineNow });
+                        songs = res.tracks || [];
+                    } else {
+                        songs = state.likedIds.map(item => typeof item === 'object' ? item : null).filter(Boolean);
+                        if (songs.length !== state.likedIds.length && !offlineNow) {
+                            const fetched = await Promise.all(state.likedIds.map(async id => typeof id === 'string' ? await jiosaavnAPI.getSong(id) : id));
+                            songs = fetched.filter(Boolean);
+                        }
                     }
-                } 
+                }
                 else { songs = state.playlists[name] || []; }
+                if (offlineNow) {
+                    songs = songs.filter(s => !ui.isOfflineUnavailable(s));
+                    if (songs.length === 0) {
+                        if (ui.showToast) ui.showToast(`No downloaded tracks available offline in "${name}"`, 'warning');
+                        return;
+                    }
+                }
                 if (songs.length > 0) { state.queue = [...songs]; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
             },
             getPlaylistStyle: (name) => {
@@ -1231,18 +1250,34 @@
             openPlaylist: async (name) => {
                 ui.switchView('playlist');
                 document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
+                const offlineNow = (typeof isNetworkOffline === 'function')
+                    ? isNetworkOffline()
+                    : ((typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                        ? window.__dtunesIsOffline()
+                        : (typeof navigator !== 'undefined' && navigator.onLine === false));
                 let songs = [];
-                if (name === 'Liked Songs') { 
-                    const loaded = [];
-                    for (let i = 0; i < state.likedIds.length; i++) {
-                        if(typeof state.likedIds[i] === 'string') {
-                            const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
-                            if(fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
-                        } else { loaded.push(state.likedIds[i]); }
+                if (name === 'Liked Songs') {
+                    if (typeof resolveLikedSongs === 'function') {
+                        songs = await resolveLikedSongs();
+                    } else if (typeof localTrackResolver !== 'undefined' && localTrackResolver && typeof localTrackResolver.resolveTrackList === 'function') {
+                        const res = await localTrackResolver.resolveTrackList(state.likedIds, { allowNetwork: !offlineNow });
+                        songs = res.tracks || [];
+                    } else {
+                        const loaded = [];
+                        for (let i = 0; i < state.likedIds.length; i++) {
+                            if (typeof state.likedIds[i] === 'string') {
+                                if (!offlineNow) {
+                                    const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
+                                    if (fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
+                                }
+                            } else if (state.likedIds[i]) {
+                                loaded.push(state.likedIds[i]);
+                            }
+                        }
+                        try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
+                        songs = loaded;
                     }
-                    localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
-                    songs = loaded;
-                } 
+                }
                 else { songs = state.playlists[name] || []; }
 
                 let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration) || 0), 0);
@@ -1300,19 +1335,98 @@
 
                 updateMarquees();
             },
-            openAlbum: async (albumId) => {
+            openAlbum: async (albumId, fallbackName = '') => {
                 ui.switchView('album');
                 const titleEl = document.getElementById('album-view-title');
                 const artistEl = document.getElementById('album-view-artist');
                 const metaEl = document.getElementById('album-view-meta');
+                const offlineNoticeEl = document.getElementById('album-offline-notice');
                 const artEl = document.getElementById('album-view-art');
+                const ambientEl = document.getElementById('album-hero-ambient');
                 const listEl = document.getElementById('album-songs-list');
+                const setNoticeVisible = (visible) => {
+                    if (!offlineNoticeEl) return;
+                    if (visible) {
+                        offlineNoticeEl.classList.remove('hidden');
+                        offlineNoticeEl.classList.add('flex');
+                    } else {
+                        offlineNoticeEl.classList.add('hidden');
+                        offlineNoticeEl.classList.remove('flex');
+                    }
+                };
+                const offlineNow = (typeof isNetworkOffline === 'function')
+                    ? isNetworkOffline()
+                    : ((typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                        ? window.__dtunesIsOffline()
+                        : (typeof navigator !== 'undefined' && navigator.onLine === false));
 
+                setNoticeVisible(false);
                 if (titleEl) titleEl.textContent = 'Loading album...';
                 if (artistEl) artistEl.textContent = '';
                 if (metaEl) metaEl.textContent = '';
                 if (artEl) artEl.src = FALLBACK_ART;
                 if (listEl) listEl.innerHTML = '<div class="text-gray-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading tracks...</div>';
+
+                if (offlineNow) {
+                    const resolved = (typeof localTrackResolver !== 'undefined' && localTrackResolver && typeof localTrackResolver.findOfflineAlbumTracks === 'function')
+                        ? await localTrackResolver.findOfflineAlbumTracks({ albumId, albumName: fallbackName })
+                        : { tracks: [], albumName: fallbackName, artistName: '', artistId: '', img: '' };
+                    const songs = resolved.tracks || [];
+                    const title = resolved.albumName || fallbackName || 'Album';
+                    const artist = resolved.artistName || 'Offline Library';
+                    const artistId = resolved.artistId || '';
+                    const img = ui.safeArtUrl(resolved.img || FALLBACK_ART);
+
+                    setNoticeVisible(true);
+                    if (titleEl) titleEl.textContent = title;
+                    if (artistEl) {
+                        artistEl.textContent = artist;
+                        artistEl.onclick = () => { if (artistId || artist) ui.openArtist(artistId, artist); };
+                    }
+                    let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration) || 0), 0);
+                    let durationStr = totalSec > 3600 ? `${Math.floor(totalSec / 3600)} hr ${Math.floor((totalSec % 3600) / 60)} min` : `${Math.floor(totalSec / 60)} min`;
+                    const countText = `${songs.length} downloaded track${songs.length === 1 ? '' : 's'}${songs.length > 0 ? ` • ${durationStr}` : ''}`;
+                    if (metaEl) metaEl.textContent = offlineNoticeEl ? countText : `${countText} • Showing downloaded tracks only`;
+                    if (artEl) artEl.src = img;
+                    if (ambientEl) ambientEl.src = img;
+
+                    if (songs.length === 0) {
+                        if (listEl) {
+                            listEl.innerHTML = ui.libraryEmptyState({
+                                icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 3l18 18M8.53 8.53A10.95 10.95 0 0112 8c3.04 0 5.79 1.23 7.78 3.22M5 12.55a10.94 10.94 0 015.17-2.39M8.53 16.11a6 6 0 016.95 0M12 20h.01"/></svg>',
+                                title: 'No downloaded tracks for this album',
+                                message: 'You are offline. Open Downloaded Songs to play music saved on this device.',
+                                actionLabel: 'Open Downloaded Songs',
+                                action: "ui.switchView('library'); ui.switchLibraryTab('downloads');"
+                            });
+                        }
+                    } else {
+                        if (listEl) {
+                            listEl.innerHTML = songs.map(song => ui.createListRow(song)).join('');
+                        }
+                    }
+
+                    const albumPlayAll = document.getElementById('album-play-all');
+                    if (albumPlayAll) {
+                        albumPlayAll.onclick = () => {
+                            if (songs.length > 0) {
+                                state.queue = [...songs];
+                                state.userQueue = [];
+                                state.idx = 0;
+                                player.playDirect(songs[0]);
+                            } else if (ui.showToast) {
+                                ui.showToast('No downloaded tracks available for this album', 'warning');
+                            }
+                        };
+                    }
+                    const albumPlayNext = document.getElementById('album-play-next');
+                    if (albumPlayNext) albumPlayNext.onclick = () => player.addAlbumNext(albumId, title);
+                    const albumAddQueue = document.getElementById('album-add-queue');
+                    if (albumAddQueue) albumAddQueue.onclick = () => player.addAlbumToQueue(albumId, title);
+
+                    if (typeof updateMarquees === 'function') updateMarquees();
+                    return;
+                }
 
                 try {
                     const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/albums?id=${encodeURIComponent(albumId)}`);
@@ -1324,6 +1438,7 @@
                     const img = albumData.image ? (Array.isArray(albumData.image) ? albumData.image[albumData.image.length - 1]?.url || albumData.image[0]?.url : albumData.image) : FALLBACK_ART;
                     const songs = (albumData.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
 
+                    setNoticeVisible(false);
                     if (titleEl) titleEl.textContent = title;
                     if (artistEl) {
                         artistEl.textContent = artist;
@@ -1334,7 +1449,6 @@
                     let durationStr = totalSec > 3600 ? `${Math.floor(totalSec / 3600)} hr ${Math.floor((totalSec % 3600) / 60)} min` : `${Math.floor(totalSec / 60)} min`;
                     if (metaEl) metaEl.textContent = `${year ? year + ' • ' : ''}${songs.length} tracks • ${durationStr}`;
                     if (artEl) artEl.src = img;
-                    const ambientEl = document.getElementById('album-hero-ambient');
                     if (ambientEl) ambientEl.src = img;
 
                     if (songs.length === 0) {
@@ -1357,11 +1471,11 @@
                         };
                     }
                     const albumPlayNext = document.getElementById('album-play-next');
-                    if (albumPlayNext) albumPlayNext.onclick = () => player.addAlbumNext(albumId);
+                    if (albumPlayNext) albumPlayNext.onclick = () => player.addAlbumNext(albumId, title);
                     const albumAddQueue = document.getElementById('album-add-queue');
-                    if (albumAddQueue) albumAddQueue.onclick = () => player.addAlbumToQueue(albumId);
+                    if (albumAddQueue) albumAddQueue.onclick = () => player.addAlbumToQueue(albumId, title);
 
-                    updateMarquees();
+                    if (typeof updateMarquees === 'function') updateMarquees();
                 } catch (e) {
                     if (titleEl) titleEl.textContent = 'Failed to load album';
                     if (listEl) listEl.innerHTML = '<p class="text-red-400 py-4">Error loading album details. Please try again.</p>';
@@ -1371,13 +1485,30 @@
                 ui.switchView('artist');
                 const nameEl = document.getElementById('artist-view-name');
                 const subtitleEl = document.getElementById('artist-view-subtitle');
+                const offlineNoticeEl = document.getElementById('artist-offline-notice');
                 const avatarEl = document.getElementById('artist-view-avatar');
                 const heroBgEl = document.getElementById('artist-hero-bg');
                 const topSongsEl = document.getElementById('artist-top-songs-list');
                 const albumsGridEl = document.getElementById('artist-albums-grid');
                 const followBtn = document.getElementById('artist-follow-btn');
                 const followText = document.getElementById('artist-follow-text');
+                const setNoticeVisible = (visible) => {
+                    if (!offlineNoticeEl) return;
+                    if (visible) {
+                        offlineNoticeEl.classList.remove('hidden');
+                        offlineNoticeEl.classList.add('flex');
+                    } else {
+                        offlineNoticeEl.classList.add('hidden');
+                        offlineNoticeEl.classList.remove('flex');
+                    }
+                };
+                const offlineNow = (typeof isNetworkOffline === 'function')
+                    ? isNetworkOffline()
+                    : ((typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                        ? window.__dtunesIsOffline()
+                        : (typeof navigator !== 'undefined' && navigator.onLine === false));
 
+                setNoticeVisible(false);
                 if (nameEl) nameEl.textContent = fallbackName;
                 if (subtitleEl) subtitleEl.textContent = 'Loading artist...';
                 if (avatarEl) avatarEl.src = FALLBACK_ART;
@@ -1387,6 +1518,120 @@
                 const isFollowing = state.likedArtists.some(a => (a.id || a.name) === artistId || a.name === fallbackName);
                 if (followText) followText.textContent = isFollowing ? 'Following' : 'Follow';
                 if (followBtn) followBtn.className = isFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs font-bold transition flex items-center gap-1.5' : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5';
+
+                if (offlineNow) {
+                    const resolved = (typeof localTrackResolver !== 'undefined' && localTrackResolver && typeof localTrackResolver.findOfflineArtistTracks === 'function')
+                        ? await localTrackResolver.findOfflineArtistTracks({
+                            artistId,
+                            artistName: fallbackName && fallbackName !== 'Artist' ? fallbackName : ''
+                        })
+                        : { tracks: [], artistMeta: { id: artistId || fallbackName, name: fallbackName, img: '' } };
+                    const topSongs = resolved.tracks || [];
+                    const meta = resolved.artistMeta || { id: artistId || fallbackName, name: fallbackName, img: '' };
+                    const name = meta.name || fallbackName || 'Artist';
+                    const img = ui.safeArtUrl(meta.img || FALLBACK_ART);
+
+                    setNoticeVisible(true);
+                    if (nameEl) nameEl.textContent = name;
+                    const countLabel = `${topSongs.length} downloaded track${topSongs.length === 1 ? '' : 's'}`;
+                    if (subtitleEl) subtitleEl.textContent = offlineNoticeEl ? countLabel : `${countLabel} • Showing downloaded tracks only`;
+                    if (avatarEl) avatarEl.src = img;
+                    if (heroBgEl) heroBgEl.style.backgroundImage = `url('${img}')`;
+
+                    if (followBtn) {
+                        const followId = artistId || name;
+                        const currentlyFollowing = state.likedArtists.some(a => (a.id || a.name) === followId || a.name === name);
+                        if (followText) followText.textContent = currentlyFollowing ? 'Following' : 'Follow';
+                        followBtn.className = currentlyFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs font-bold transition flex items-center gap-1.5' : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5';
+                        followBtn.onclick = () => {
+                            ui.toggleArtistLike({ id: followId, name, img, type: 'artist' });
+                            const nowFollowing = state.likedArtists.some(a => (a.id || a.name) === followId);
+                            if (followText) followText.textContent = nowFollowing ? 'Following' : 'Follow';
+                            followBtn.className = nowFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs font-bold transition flex items-center gap-1.5' : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5';
+                        };
+                    }
+
+                    if (topSongs.length === 0) {
+                        if (topSongsEl) {
+                            topSongsEl.innerHTML = ui.libraryEmptyState({
+                                icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 3l18 18M8.53 8.53A10.95 10.95 0 0112 8c3.04 0 5.79 1.23 7.78 3.22M5 12.55a10.94 10.94 0 015.17-2.39M8.53 16.11a6 6 0 016.95 0M12 20h.01"/></svg>',
+                                title: 'No downloaded tracks for this artist',
+                                message: 'You are offline. Open Downloaded Songs to play music saved on this device.',
+                                actionLabel: 'Open Downloaded Songs',
+                                action: "ui.switchView('library'); ui.switchLibraryTab('downloads');"
+                            });
+                        }
+                        if (albumsGridEl) albumsGridEl.innerHTML = '<p class="text-gray-400 py-4 col-span-full">No downloaded albums available offline.</p>';
+                    } else {
+                        if (topSongsEl) {
+                            topSongsEl.innerHTML = topSongs.map(song => ui.createListRow(song)).join('');
+                        }
+                        if (albumsGridEl) {
+                            const albumMap = new Map();
+                            topSongs.forEach(song => {
+                                const key = song.albumId || song.album;
+                                if (key && !albumMap.has(key)) {
+                                    albumMap.set(key, {
+                                        id: song.albumId || song.album,
+                                        name: song.album || 'Album',
+                                        img: song.img || FALLBACK_ART
+                                    });
+                                }
+                            });
+                            const offlineAlbums = Array.from(albumMap.values());
+                            if (offlineAlbums.length === 0) {
+                                albumsGridEl.innerHTML = '<p class="text-gray-400 py-4 col-span-full">Showing downloaded tracks only.</p>';
+                            } else {
+                                albumsGridEl.innerHTML = offlineAlbums.map(alb => {
+                                    const albImg = ui.safeArtAttr(alb.img);
+                                    const albId = utils.escapeJs(alb.id);
+                                    const albName = utils.escapeJs(alb.name);
+                                    return `
+                                    <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}', '${albName}')">
+                                        <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
+                                            <img src="${albImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
+                                        </div>
+                                        <div class="w-full min-w-0 flex-1">
+                                            <div class="marquee-container w-full"><h4 class="font-bold text-white text-xs marquee-text">${utils.escapeHtml(alb.name)}</h4></div>
+                                            <p class="text-[11px] text-gray-400 mt-1">Downloaded</p>
+                                        </div>
+                                    </div>`;
+                                }).join('');
+                            }
+                        }
+                    }
+
+                    const artistPlayAll = document.getElementById('artist-play-all');
+                    if (artistPlayAll) {
+                        artistPlayAll.onclick = () => {
+                            if (topSongs.length > 0) {
+                                state.queue = [...topSongs];
+                                state.userQueue = [];
+                                state.idx = 0;
+                                player.playDirect(topSongs[0]);
+                            } else if (ui.showToast) {
+                                ui.showToast('No downloaded tracks available for this artist', 'warning');
+                            }
+                        };
+                    }
+                    const artistAddQueue = document.getElementById('artist-add-queue');
+                    if (artistAddQueue) {
+                        artistAddQueue.onclick = () => {
+                            if (topSongs.length > 0) {
+                                state.userQueue.push(...topSongs);
+                                ui.renderQueue();
+                                primeNextTrack();
+                                persist.save();
+                                ui.showToast(`Added ${topSongs.length} downloaded track${topSongs.length === 1 ? '' : 's'} to queue`);
+                            } else if (ui.showToast) {
+                                ui.showToast('No downloaded tracks available for this artist', 'warning');
+                            }
+                        };
+                    }
+
+                    if (typeof updateMarquees === 'function') updateMarquees();
+                    return;
+                }
 
                 try {
                     let artistData = null;
@@ -1407,6 +1652,7 @@
                     const topSongs = (artistData?.topSongs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                     const topAlbums = artistData?.topAlbums || [];
 
+                    setNoticeVisible(false);
                     if (nameEl) nameEl.textContent = name;
                     if (subtitleEl) subtitleEl.textContent = artistData?.fanCount ? `${parseInt(artistData.fanCount).toLocaleString()} Monthly Listeners` : 'Top Artist';
                     if (avatarEl) avatarEl.src = img;
@@ -1460,8 +1706,9 @@
                             albumsGridEl.innerHTML = topAlbums.map(alb => {
                                 const albImg = ui.safeArtAttr(alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART);
                                 const albId = utils.escapeJs(alb.id || alb.albumId || '');
+                                const albName = utils.escapeJs(alb.name || alb.title || '');
                                 return `
-                                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
+                                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}', '${albName}')">
                                     <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
                                         <img src="${albImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
                                         <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
@@ -1477,9 +1724,10 @@
                         }
                     }
 
-                    updateMarquees();
+                    if (typeof updateMarquees === 'function') updateMarquees();
                 } catch (e) {
                     if (subtitleEl) subtitleEl.textContent = 'Error loading artist details.';
+                    if (topSongsEl) topSongsEl.innerHTML = '<p class="text-red-400 py-4">Error loading artist tracks. Please try again.</p>';
                 }
             },
             activeLibraryTab: 'all',
@@ -1610,13 +1858,31 @@
                     return typeof id === 'string' || typeof id === 'number' ? String(id) : '';
                 };
                 const isSong = item => item && typeof item === 'object' && idOf(item) && (item.name || item.title);
-                const knownSongs = new Map();
-                [state.playHistory, state.libraryIds, state.likedIds, state.queue, state.userQueue,
-                    [state.currentTrack], [...songStore.songs.values()]].forEach(list => {
-                    (Array.isArray(list) ? list : []).forEach(song => {
-                        if (isSong(song)) knownSongs.set(idOf(song), song);
+                const knownSongs = (typeof localTrackResolver !== 'undefined' && localTrackResolver && typeof localTrackResolver.buildLocalTrackIndexSync === 'function')
+                    ? localTrackResolver.buildLocalTrackIndexSync()
+                    : new Map();
+                if (knownSongs.size === 0) {
+                    [state.playHistory, state.libraryIds, state.likedIds, state.queue, state.userQueue,
+                        [state.currentTrack], [...songStore.songs.values()]].forEach(list => {
+                        (Array.isArray(list) ? list : []).forEach(song => {
+                            if (isSong(song)) knownSongs.set(idOf(song), song);
+                        });
                     });
-                });
+                    if (typeof window !== 'undefined' && typeof window.dtunesOfflineList === 'function') {
+                        try {
+                            (window.dtunesOfflineList() || []).forEach(song => {
+                                if (isSong(song) && !knownSongs.has(idOf(song))) knownSongs.set(idOf(song), song);
+                            });
+                        } catch (_) {}
+                    }
+                    if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.listSync === 'function') {
+                        try {
+                            (offlineStore.listSync() || []).forEach(song => {
+                                if (isSong(song) && !knownSongs.has(idOf(song))) knownSongs.set(idOf(song), song);
+                            });
+                        } catch (_) {}
+                    }
+                }
                 const songs = [];
                 const seen = new Set();
                 let unresolved = 0;
@@ -1877,8 +2143,12 @@
                     ? window.__dtunesIsOffline()
                     : (typeof navigator !== 'undefined' && navigator.onLine === false);
                 if (!offline) return false;
+                const trackId = song.saavn_id || song.id;
+                if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(trackId)) {
+                    return false;
+                }
                 if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(song.saavn_id || song.id);
+                return !offlineStore.isDownloaded(trackId);
             },
             notifyOfflineUnavailable: (name) => {
                 const label = name ? `"${name}" is not downloaded` : 'This song is not downloaded';
@@ -1922,7 +2192,7 @@
                         </div>
                     </div>`;
                 }
-                const clickHandler = item.type === 'album' ? `ui.openAlbum('${utils.escapeJs(item.id)}')` : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : `playSongById('${storeId}')`);
+                const clickHandler = item.type === 'album' ? `ui.openAlbum('${utils.escapeJs(item.id)}', '${utils.escapeJs(item.name || '')}')` : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : `playSongById('${storeId}')`);
                 const dblClickHandler = isContext ? "" : `ondblclick="player.likeSong('${utils.escapeJs(item.id)}')"`;
                 const artistLiked = item.type === 'artist' && state.likedArtists.some(artist => (artist.id || artist.name) === item.id);
                 
