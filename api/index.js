@@ -3,7 +3,8 @@ const handler = require('../server');
 const API_CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET,POST,HEAD,OPTIONS',
-  'access-control-allow-headers': 'Content-Type, Authorization, X-Requested-With, Range',
+  'access-control-allow-headers': 'Content-Type, Authorization, X-Requested-With, Range, If-Range',
+  'access-control-expose-headers': 'Content-Length, Content-Range, Accept-Ranges',
   'access-control-max-age': '86400',
 };
 
