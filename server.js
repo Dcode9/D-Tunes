@@ -76,16 +76,75 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/trending',
 ]);
 
+const CATALOG_SONG_PATH_RE = /^\/api\/catalog\/songs\/[^/]+$/;
+const DEFAULT_REFRESH_RATE_LIMIT_MAX = 30;
+const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
+const refreshRateLimitByIp = new Map();
+
+function isRefreshableCatalogSongPath(pathname) {
+  return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
+}
+
 function isRefreshRequested(searchParams) {
   if (!searchParams || typeof searchParams.get !== 'function') return false;
   const val = searchParams.get('refresh');
   return val === '1' || val === 'true';
 }
 
+function getClientIp(req) {
+  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  const realIp = req && req.headers && req.headers['x-real-ip'];
+  if (typeof realIp === 'string' && realIp.trim()) {
+    return realIp.trim();
+  }
+  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
+}
+
+function getRefreshRateLimitConfig() {
+  const rawMax = process.env.JIOSAAVN_REFRESH_RATE_LIMIT_MAX;
+  const rawWindow = process.env.JIOSAAVN_REFRESH_RATE_LIMIT_WINDOW_MS;
+  let max = DEFAULT_REFRESH_RATE_LIMIT_MAX;
+  if (rawMax !== undefined && String(rawMax).trim() !== '') {
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) max = parsedMax;
+  }
+  let windowMs = DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS;
+  if (rawWindow !== undefined && String(rawWindow).trim() !== '') {
+    const parsedWindow = Number(rawWindow);
+    if (Number.isFinite(parsedWindow) && parsedWindow > 0) windowMs = parsedWindow;
+  }
+  return { max, windowMs };
+}
+
+function checkRefreshRateLimit(req, nowMs = Date.now()) {
+  const { max, windowMs } = getRefreshRateLimitConfig();
+  if (max === 0) return { allowed: true };
+  const ip = getClientIp(req);
+  const existing = refreshRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (refreshRateLimitByIp.has(ip)) {
+    refreshRateLimitByIp.delete(ip);
+  } else if (refreshRateLimitByIp.size >= MAX_REFRESH_RATE_LIMIT_IPS) {
+    const oldestIp = refreshRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) refreshRateLimitByIp.delete(oldestIp);
+  }
+  refreshRateLimitByIp.set(ip, entry);
+  return { allowed: entry.count <= max };
+}
+
 function isPublicCacheableCatalogPath(pathname, searchParams) {
   if (typeof pathname !== 'string' || !pathname.startsWith('/api/catalog/')) return false;
   if (pathname === '/api/catalog/stream-proxy') return false;
-  if (isRefreshRequested(searchParams)) return false;
+  if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return false;
   if (PUBLIC_CACHEABLE_API_PATHS.has(pathname)) return true;
   if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
   if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
@@ -155,7 +214,9 @@ function apiCacheControl(req, pathname, status, searchParams) {
     status < 300 &&
     (PUBLIC_CACHEABLE_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams))
   ) {
-    if (isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
+    if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) {
+      return PRIVATE_API_CACHE_CONTROL;
+    }
     return PUBLIC_API_CACHE_CONTROL;
   }
   return PRIVATE_API_CACHE_CONTROL;
@@ -543,6 +604,9 @@ async function handleApi(req, res, url) {
         let songId;
         try { songId = decodeURIComponent(songMatch[1]); } catch { return sendJson(res, 400, { error: 'Invalid song id' }); }
         const refresh = isRefreshRequested(url.searchParams);
+        if (refresh && !checkRefreshRateLimit(req).allowed) {
+          return sendJson(res, 429, { success: false, error: 'Too many refresh requests' });
+        }
         const data = await saavnClient.proxySongDetails(songId, { refresh });
         return sendJson(res, 200, data);
       }
