@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { Writable } = require('node:stream');
 const vm = require('node:vm');
 
 const saavnClient = require('../lib/saavnClient');
@@ -573,4 +574,280 @@ test('player.js recoverFromAudioError: refreshes via /api/catalog/songs/:id?refr
   // Attempt 5: once stream-proxy also fails, skip to next track
   await sandbox.recoverFromAudioError();
   assert.equal(nextCalls, 1, 'Should skip to player.next() only after stream-proxy fallback is exhausted');
+});
+
+function createStreamableMockRes() {
+  let statusCode = 200;
+  const headers = {};
+  const chunks = [];
+  const res = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      callback();
+    },
+  });
+  res.headersSent = false;
+  res.setHeader = (k, v) => { headers[k.toLowerCase()] = v; };
+  res.getHeader = (k) => headers[k.toLowerCase()];
+  res.writeHead = (code, statusMessage, hdrs) => {
+    statusCode = code;
+    const obj = (statusMessage && typeof statusMessage === 'object') ? statusMessage : hdrs;
+    if (obj) {
+      for (const [k, v] of Object.entries(obj)) {
+        headers[k.toLowerCase()] = v;
+      }
+    }
+    res.headersSent = true;
+  };
+  Object.defineProperty(res, 'status', { get: () => statusCode });
+  Object.defineProperty(res, 'headers', { get: () => headers });
+  Object.defineProperty(res, 'bodyBuffer', { get: () => Buffer.concat(chunks) });
+  return res;
+}
+
+test('/api/catalog/stream-proxy: caps Range chunks to 2 MiB, synthesizes initial Range on GET, and handles mid-file and suffix ranges', async () => {
+  const MAX_CHUNK = 2 * 1024 * 1024;
+  assert.equal(streamProxy.MAX_STREAM_CHUNK_BYTES, MAX_CHUNK);
+
+  const trackUrl = 'https://aac.saavncdn.com/song/trending_320.mp4';
+  const proxyUrl = new URL(`http://localhost:3000/api/catalog/stream-proxy?url=${encodeURIComponent(trackUrl)}`);
+  const totalTrackBytes = 10 * 1024 * 1024;
+
+  const cases = [
+    { name: 'open-ended bytes=0-', incoming: 'bytes=0-', expected: 'bytes=0-2097151', contentRange: `bytes 0-2097151/${totalTrackBytes}`, contentLength: MAX_CHUNK },
+    { name: 'missing Range on GET', incoming: undefined, expected: 'bytes=0-2097151', contentRange: `bytes 0-2097151/${totalTrackBytes}`, contentLength: MAX_CHUNK },
+    { name: 'bounded within limit', incoming: 'bytes=0-15', expected: 'bytes=0-15', contentRange: `bytes 0-15/${totalTrackBytes}`, contentLength: 16 },
+    { name: 'bounded exceeding 2 MiB', incoming: 'bytes=0-9000000', expected: 'bytes=0-2097151', contentRange: `bytes 0-2097151/${totalTrackBytes}`, contentLength: MAX_CHUNK },
+    { name: 'mid-file open-ended', incoming: 'bytes=4194304-', expected: 'bytes=4194304-6291455', contentRange: `bytes 4194304-6291455/${totalTrackBytes}`, contentLength: MAX_CHUNK },
+    { name: 'suffix within limit', incoming: 'bytes=-500', expected: 'bytes=-500', contentRange: `bytes ${totalTrackBytes - 500}-${totalTrackBytes - 1}/${totalTrackBytes}`, contentLength: 500 },
+    { name: 'suffix exceeding limit', incoming: 'bytes=-5000000', expected: 'bytes=-2097152', contentRange: `bytes ${totalTrackBytes - MAX_CHUNK}-${totalTrackBytes - 1}/${totalTrackBytes}`, contentLength: MAX_CHUNK },
+    { name: 'malformed range falls back to initial 2 MiB chunk', incoming: 'bytes=abc-def', expected: 'bytes=0-2097151', contentRange: `bytes 0-2097151/${totalTrackBytes}`, contentLength: MAX_CHUNK },
+  ];
+
+  for (const tc of cases) {
+    let seenMethod = null;
+    let seenHeaders = null;
+    const res = createMockRes();
+    const reqHeaders = tc.incoming === undefined ? {} : { range: tc.incoming };
+    await streamProxy.handleStreamProxy(
+      { method: 'GET', headers: reqHeaders },
+      res,
+      proxyUrl,
+      {
+        fetchImpl: async (_target, init) => {
+          seenMethod = init.method;
+          seenHeaders = init.headers;
+          return {
+            status: 206,
+            ok: true,
+            headers: new Headers({
+              'content-type': 'audio/mp4',
+              'content-length': String(tc.contentLength),
+              'content-range': tc.contentRange,
+              'accept-ranges': 'bytes',
+            }),
+            body: null,
+            arrayBuffer: async () => Buffer.from('chunk-ok'),
+          };
+        },
+      }
+    );
+
+    assert.equal(seenMethod, 'GET', `${tc.name}: expected GET upstream`);
+    assert.equal(seenHeaders.range, tc.expected, `${tc.name}: unexpected upstream Range header`);
+    assert.equal(res.status, 206, `${tc.name}: expected 206 Partial Content`);
+    assert.equal(res.headers['content-range'], tc.contentRange, `${tc.name}: expected Content-Range preserved`);
+    assert.equal(res.headers['accept-ranges'], 'bytes', `${tc.name}: expected Accept-Ranges preserved`);
+    assert.ok(Number(res.headers['content-length']) <= MAX_CHUNK, `${tc.name}: Content-Length must not exceed 2 MiB`);
+  }
+});
+
+test('/api/catalog/stream-proxy: forwards HEAD upstream without downloading body', async () => {
+  const trackUrl = 'https://aac.saavncdn.com/song/head_check_320.mp4';
+  const proxyUrl = new URL(`http://localhost:3000/api/catalog/stream-proxy?url=${encodeURIComponent(trackUrl)}`);
+  let seenMethod = null;
+  let seenHeaders = null;
+  let bodyReadAttempted = false;
+
+  const res = createMockRes();
+  await streamProxy.handleStreamProxy(
+    { method: 'HEAD', headers: {} },
+    res,
+    proxyUrl,
+    {
+      fetchImpl: async (_target, init) => {
+        seenMethod = init.method;
+        seenHeaders = init.headers;
+        return {
+          status: 200,
+          ok: true,
+          headers: new Headers({
+            'content-type': 'audio/mp4',
+            'content-length': '8388608',
+            'accept-ranges': 'bytes',
+            etag: '"audio-etag-1"',
+          }),
+          body: null,
+          arrayBuffer: async () => {
+            bodyReadAttempted = true;
+            return Buffer.from('should-not-download');
+          },
+        };
+      },
+    }
+  );
+
+  assert.equal(seenMethod, 'HEAD', 'HEAD request must forward method: HEAD upstream');
+  assert.equal(seenHeaders.range, undefined, 'HEAD without Range should not synthesize a Range header');
+  assert.equal(bodyReadAttempted, false, 'HEAD must not download audio body');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-type'], 'audio/mp4');
+  assert.equal(res.headers['content-length'], '8388608');
+  assert.equal(res.headers['accept-ranges'], 'bytes');
+  assert.equal(res.headers.etag, '"audio-etag-1"');
+  assert.equal(res.bodyBuffer.length, 0);
+});
+
+test('/api/catalog/stream-proxy: awaits ReadableStream completion and aborts upstream fetch on early res close', async () => {
+  const trackUrl = 'https://aac.saavncdn.com/song/slow_stream_320.mp4';
+  const proxyUrl = new URL(`http://localhost:3000/api/catalog/stream-proxy?url=${encodeURIComponent(trackUrl)}`);
+
+  // 1. Slow stream completion: handleStreamProxy must remain pending until all chunks finish
+  let releaseSecondChunk;
+  let normalSignal = null;
+  const slowStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(Buffer.from('part-1-')));
+      releaseSecondChunk = () => {
+        controller.enqueue(new Uint8Array(Buffer.from('part-2')));
+        controller.close();
+      };
+    },
+  });
+
+  const normalRes = createStreamableMockRes();
+  let resolved = false;
+  const pendingPromise = streamProxy.handleStreamProxy(
+    { method: 'GET', headers: { range: 'bytes=0-' } },
+    normalRes,
+    proxyUrl,
+    {
+      fetchImpl: async (_target, init) => {
+        normalSignal = init.signal;
+        return {
+          status: 206,
+          ok: true,
+          headers: new Headers({
+            'content-type': 'audio/mp4',
+            'content-length': '13',
+            'content-range': 'bytes 0-12/100',
+            'accept-ranges': 'bytes',
+          }),
+          body: slowStream,
+        };
+      },
+    }
+  ).then(() => { resolved = true; });
+
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(resolved, false, 'handleStreamProxy must not resolve while ReadableStream is still piping');
+  assert.equal(normalSignal.aborted, false);
+
+  releaseSecondChunk();
+  await pendingPromise;
+
+  assert.equal(resolved, true);
+  assert.equal(normalRes.status, 206);
+  assert.equal(normalRes.bodyBuffer.toString('utf8'), 'part-1-part-2');
+  assert.equal(normalSignal.aborted, false, 'Normal completion must not abort upstream AbortSignal');
+
+  // 2. Early client disconnect: mid-stream res close must abort upstream AbortSignal
+  let disconnectSignal = null;
+  let streamCancelled = false;
+  const stalledStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(Buffer.from('initial-bytes')));
+    },
+    cancel() {
+      streamCancelled = true;
+    },
+  });
+
+  const disconnectRes = createStreamableMockRes();
+  let disconnectResolved = false;
+  const disconnectPromise = streamProxy.handleStreamProxy(
+    { method: 'GET', headers: { range: 'bytes=0-' } },
+    disconnectRes,
+    proxyUrl,
+    {
+      fetchImpl: async (_target, init) => {
+        disconnectSignal = init.signal;
+        return {
+          status: 206,
+          ok: true,
+          headers: new Headers({
+            'content-type': 'audio/mp4',
+            'content-length': '2097152',
+            'content-range': 'bytes 0-2097151/8388608',
+            'accept-ranges': 'bytes',
+          }),
+          body: stalledStream,
+        };
+      },
+    }
+  ).then(() => { disconnectResolved = true; });
+
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(disconnectResolved, false, 'handleStreamProxy must remain pending while waiting for more chunks');
+  assert.equal(disconnectSignal.aborted, false);
+
+  // Simulate client disconnect mid-stream
+  disconnectRes.emit('close');
+  await disconnectPromise;
+
+  assert.equal(disconnectSignal.aborted, true, 'Mid-stream res close must set AbortSignal.aborted to true');
+  assert.equal(streamCancelled, true, 'Mid-stream res close must cancel the upstream ReadableStream');
+  assert.equal(disconnectResolved, true);
+});
+
+test('vercel.json and api/index.js configure maxDuration and range/HEAD CORS headers for /api/*', async () => {
+  const vercelPath = path.join(__dirname, '..', 'vercel.json');
+  const vercelConfig = JSON.parse(fs.readFileSync(vercelPath, 'utf8'));
+
+  // Functions maxDuration configured and aligned with STREAM_FETCH_TIMEOUT_MS
+  assert.ok(vercelConfig.functions && vercelConfig.functions['api/index.js'], 'vercel.json must configure functions["api/index.js"]');
+  const maxDuration = vercelConfig.functions['api/index.js'].maxDuration;
+  assert.equal(typeof maxDuration, 'number');
+  assert.ok(maxDuration >= 15, `Expected maxDuration >= 15s, got ${maxDuration}`);
+  assert.ok(
+    streamProxy.STREAM_FETCH_TIMEOUT_MS < maxDuration * 1000,
+    `STREAM_FETCH_TIMEOUT_MS (${streamProxy.STREAM_FETCH_TIMEOUT_MS}) must be strictly below maxDuration (${maxDuration * 1000}ms)`
+  );
+
+  // /api/(.*) CORS headers in vercel.json
+  const apiHeaderRule = (vercelConfig.headers || []).find((h) => h.source === '/api/(.*)');
+  assert.ok(apiHeaderRule, 'vercel.json must define headers for /api/(.*)');
+  const vercelHeaders = Object.fromEntries(
+    apiHeaderRule.headers.map((entry) => [entry.key.toLowerCase(), entry.value])
+  );
+  assert.match(vercelHeaders['access-control-allow-methods'], /\bHEAD\b/);
+  assert.match(vercelHeaders['access-control-allow-headers'], /\bRange\b/);
+  assert.match(vercelHeaders['access-control-allow-headers'], /\bIf-Range\b/);
+  assert.match(vercelHeaders['access-control-expose-headers'], /\bContent-Length\b/);
+  assert.match(vercelHeaders['access-control-expose-headers'], /\bContent-Range\b/);
+  assert.match(vercelHeaders['access-control-expose-headers'], /\bAccept-Ranges\b/);
+
+  // api/index.js OPTIONS preflight headers
+  const preflightRes = createMockRes();
+  await vercelApiHandler(
+    { method: 'OPTIONS', url: '/api/catalog/stream-proxy', headers: { host: 'tunes.d-verse.in' } },
+    preflightRes
+  );
+  assert.equal(preflightRes.statusCode, 204);
+  assert.match(preflightRes.headers['access-control-allow-methods'], /\bHEAD\b/);
+  assert.match(preflightRes.headers['access-control-allow-headers'], /\bRange\b/);
+  assert.match(preflightRes.headers['access-control-allow-headers'], /\bIf-Range\b/);
+  assert.match(preflightRes.headers['access-control-expose-headers'], /\bContent-Length\b/);
+  assert.match(preflightRes.headers['access-control-expose-headers'], /\bContent-Range\b/);
+  assert.match(preflightRes.headers['access-control-expose-headers'], /\bAccept-Ranges\b/);
 });
