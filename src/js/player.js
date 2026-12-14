@@ -324,13 +324,26 @@
 
         window.playContext = async (type, id) => {
             try {
-                const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/${type}s?id=${encodeURIComponent(id)}`);
                 let songs = [];
-                if(type === 'album') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                else if (type === 'artist') songs = (data.data?.topSongs || data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                
-                if (songs.length > 0) { state.queue = songs; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
-            } catch(e) {}
+                if (type === 'liked') {
+                    songs = await resolveLikedSongs();
+                } else {
+                    const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/${type}s?id=${encodeURIComponent(id)}`);
+                    if (type === 'album') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    else if (type === 'artist') songs = (data.data?.topSongs || data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                }
+
+                if (songs.length > 0) {
+                    player.playFromList(songs, 0);
+                } else if (typeof ui !== 'undefined' && ui.showToast) {
+                    ui.showToast(type === 'liked' ? 'No liked songs to play' : 'No playable tracks found', 'info');
+                }
+            } catch (e) {
+                console.error('[DTunes] Failed to play context:', type, id, e);
+                if (typeof ui !== 'undefined' && ui.showToast) {
+                    ui.showToast('Unable to start playback. Please try again.', 'error');
+                }
+            }
         };
 
         const recommendationEvents = {
@@ -487,6 +500,48 @@
             },
             smoothGlideToStart: () => {
                 audio.currentTime = 0;
+            },
+
+            playFromList: (songs, index = 0, options = {}) => {
+                const list = Array.isArray(songs) ? songs.filter(Boolean) : [];
+                if (list.length === 0) return false;
+
+                const shouldShuffle = Boolean(options && options.shuffle);
+                let targetIdx = Number.isInteger(index) ? index : parseInt(index, 10);
+                if (!Number.isFinite(targetIdx) || targetIdx < 0 || targetIdx >= list.length) {
+                    targetIdx = 0;
+                }
+
+                if (shouldShuffle) {
+                    const playableIndices = [];
+                    for (let i = 0; i < list.length; i++) {
+                        if (!isOfflineBlockedTrack(list[i])) playableIndices.push(i);
+                    }
+                    if (playableIndices.length === 0) {
+                        notifyOfflineBlockedTrack(list[0]);
+                        return false;
+                    }
+                    targetIdx = playableIndices[Math.floor(Math.random() * playableIndices.length)];
+                } else if (isOfflineBlockedTrack(list[targetIdx])) {
+                    notifyOfflineBlockedTrack(list[targetIdx]);
+                    return false;
+                }
+
+                state.queue = [...list];
+                state.userQueue = [];
+                state.idx = targetIdx;
+
+                if (shouldShuffle) {
+                    state.shuffle = true;
+                    try { localStorage.setItem('playShuffle', 'true'); } catch (_) {}
+                    generateShuffledQueue();
+                    if (typeof ui !== 'undefined' && ui.updateShuffleBtn) ui.updateShuffleBtn();
+                } else if (state.shuffle) {
+                    generateShuffledQueue();
+                }
+
+                player.playDirect(state.queue[state.idx]);
+                return true;
             },
 
             playDirect: async (track) => {
