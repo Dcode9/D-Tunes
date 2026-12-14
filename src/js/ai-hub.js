@@ -456,18 +456,25 @@
         }
     }
 
+    function buildMixExclusionSignals() {
+        const disliked = Array.isArray(state.dislikedSongs) ? state.dislikedSongs : [];
+        return {
+            sessionHistory: (Array.isArray(state.playHistory) ? state.playHistory : []).slice(0, 10),
+            dislikedSongIds: disliked.map(d => (d && typeof d === 'object') ? (d.id || d.saavn_id || d.saavnId) : d).filter(Boolean),
+            negativeTitles: disliked.map(d => (d && typeof d === 'object') ? (d.name || d.title) : '').filter(Boolean)
+        };
+    }
+
     async function fetchDailyMixesFromApi(userId) {
         if (!window.ai || typeof window.ai.fetchServerMixes !== 'function') return null;
-        const disliked = state.dislikedSongs || [];
         const taste = await buildDailyMixTastePayload();
         const language = getPreferredLanguage();
+        const exclusions = buildMixExclusionSignals();
         const requestOptions = {
             userId,
             limit: 20,
             currentQueueIds: state.queue || [],
-            sessionHistory: (state.playHistory || []).slice(0, 10),
-            dislikedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
-            negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : '').filter(Boolean),
+            ...exclusions,
             taste: taste || undefined
         };
         if (language) requestOptions.language = language;
@@ -493,13 +500,16 @@
     async function loadYourMix(userId) {
         try {
             let mix = null;
+            let isFallback = false;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
                 const language = getPreferredLanguage();
+                const exclusions = buildMixExclusionSignals();
                 const requestOptions = {
                     userId,
                     type: 'your-mix',
                     limit: 20,
-                    currentQueueIds: state.queue || []
+                    currentQueueIds: state.queue || [],
+                    ...exclusions
                 };
                 if (language) requestOptions.language = language;
                 const serverMixes = await window.ai.fetchServerMixes(requestOptions);
@@ -507,6 +517,7 @@
             }
             if (!mix && window.ai && typeof window.ai.getLocalYourMix === 'function') {
                 mix = window.ai.getLocalYourMix();
+                isFallback = true;
             }
             if (!mix) return null;
             const songs = await hydrateApiSongs(mix.songs);
@@ -518,7 +529,8 @@
                 title: mix.title || 'Your Mix',
                 description: mix.description || '',
                 styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : 6,
-                songs
+                songs,
+                isFallback: Boolean(mix.isFallback || isFallback)
             };
         } catch (e) {
             return null;
@@ -527,7 +539,7 @@
 
     async function renderDailyPlaylists(container, playlists, options = {}) {
         const basePlaylists = Array.isArray(playlists) ? playlists : [];
-        const alreadyHasYourMix = basePlaylists.some((p) => p && (p.key === 'your-mix' || p.mixKey === 'your-mix'));
+        const alreadyHasYourMix = basePlaylists.some((p) => p && (p.key === 'your-mix' || p.mixKey === 'your-mix') && !p.isFallback);
 
         // Paint immediately without blocking on Your Mix network fetch
         renderPlaylistView(container, basePlaylists, options);
@@ -538,8 +550,13 @@
             loadYourMix(expectedUserId).then((yourMix) => {
                 if (!yourMix) return;
                 if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey) return;
-                const combined = [...basePlaylists, yourMix];
-                writeDailyMixCache(expectedUserId, combined);
+                const baseWithoutFallbackYourMix = basePlaylists.filter(
+                    (p) => !(p && (p.key === 'your-mix' || p.mixKey === 'your-mix') && p.isFallback)
+                );
+                const combined = [...baseWithoutFallbackYourMix, yourMix];
+                if (!yourMix.isFallback) {
+                    writeDailyMixCache(expectedUserId, combined);
+                }
                 renderPlaylistView(container, combined, options);
             }).catch(() => {});
         }
@@ -1062,8 +1079,9 @@ async function renderOfflineHome(container) {
         const todayKey = localDateKey();
 
         // If recommendations are already rendered for today and same user, and forceRefresh is false, do NOT reload!
+        const hasFallbackMix = Array.isArray(_cachedDailyPlaylists) && _cachedDailyPlaylists.some((p) => p && p.isFallback);
         const hasExistingCards = Boolean(container.querySelector('.scroll-card, .daily-mix-shelf, h2'));
-        if (!forceRefresh && _lastRenderedUserId === userId && _lastRenderedDateKey === todayKey && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards) {
+        if (!forceRefresh && _lastRenderedUserId === userId && _lastRenderedDateKey === todayKey && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards && !hasFallbackMix) {
             return;
         }
 
