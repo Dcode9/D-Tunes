@@ -15,6 +15,8 @@
     let _lastRenderedDateKey = null;
     let _isRenderingAIHome = false;
     let _cachedDailyPlaylists = null;
+    let _cachedDailyPlaylistsDegraded = false;
+    let _cachedDailyPlaylistsExpiresAt = 0;
     var state = (typeof window !== "undefined" && window.state) ? window.state : ((typeof globalThis !== "undefined" && globalThis.state) ? globalThis.state : {});
     var jiosaavnAPI = (typeof window !== "undefined" && window.jiosaavnAPI) ? window.jiosaavnAPI : ((typeof globalThis !== "undefined" && globalThis.jiosaavnAPI) ? globalThis.jiosaavnAPI : {});
     var songStore = (typeof window !== "undefined" && window.songStore) ? window.songStore : ((typeof globalThis !== "undefined" && globalThis.songStore) ? globalThis.songStore : {});
@@ -28,6 +30,7 @@
     function writeLocalDailyCache(uid, pl) { const r = writeDailyMixCache(uid, pl); if (r) { try { localStorage.setItem(LOCAL_MADE_FOR_YOU_CACHE_KEY, JSON.stringify(r)); } catch (_) {} } return r; }
 
     const DAILY_MIXES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+    const DEGRADED_DAILY_MIXES_CACHE_TTL_MS = 15 * 60 * 1000;
     const TRENDING_CACHE_KEY = 'dtunes_trending_cache_v1';
     const TRENDING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
@@ -238,17 +241,23 @@
         }
     }
 
-    function writeDailyMixCache(userId, playlists) {
+    function writeDailyMixCache(userId, playlists, options = {}) {
         try {
             if (!Array.isArray(playlists) || playlists.length === 0) return null;
             const now = new Date();
+            const isDegraded = Boolean(options.degraded || playlists.degraded || playlists.source === 'fallback');
+            const ttlMs = isDegraded ? DEGRADED_DAILY_MIXES_CACHE_TTL_MS : DAILY_MIXES_CACHE_TTL_MS;
             const payload = {
                 userId: userId || null,
                 dateKey: localDateKey(now),
                 generatedAt: now.toISOString(),
-                expiresAt: new Date(now.getTime() + DAILY_MIXES_CACHE_TTL_MS).toISOString(),
+                expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
                 playlists
             };
+            if (isDegraded) {
+                payload.degraded = true;
+                payload.source = options.source || playlists.source || 'fallback';
+            }
             localStorage.setItem(DAILY_MIXES_CACHE_KEY, JSON.stringify(payload));
             return payload;
         } catch (e) {
@@ -494,7 +503,16 @@
                 songs
             });
         }
-        return playlists.length > 0 ? playlists : null;
+        if (playlists.length === 0) return null;
+        const degraded = Boolean(mixes.degraded || mixes.source === 'fallback');
+        playlists.source = typeof mixes.source === 'string' && mixes.source
+            ? mixes.source
+            : (degraded ? 'fallback' : 'ai');
+        playlists.degraded = degraded;
+        if (degraded && mixes.fallbackReason) {
+            playlists.fallbackReason = mixes.fallbackReason;
+        }
+        return playlists;
     }
 
     async function loadYourMix(userId) {
@@ -555,7 +573,10 @@
                 );
                 const combined = [...baseWithoutFallbackYourMix, yourMix];
                 if (!yourMix.isFallback) {
-                    writeDailyMixCache(expectedUserId, combined);
+                    writeDailyMixCache(expectedUserId, combined, {
+                        degraded: Boolean(options.degraded),
+                        source: options.source
+                    });
                 }
                 renderPlaylistView(container, combined, options);
             }).catch(() => {});
@@ -572,6 +593,8 @@
         _lastRenderedUserId = null;
         _lastRenderedDateKey = null;
         _cachedDailyPlaylists = null;
+        _cachedDailyPlaylistsDegraded = false;
+        _cachedDailyPlaylistsExpiresAt = 0;
     }
 
     async function refreshDailyMixesFromCloud() {
@@ -1081,7 +1104,8 @@ async function renderOfflineHome(container) {
         // If recommendations are already rendered for today and same user, and forceRefresh is false, do NOT reload!
         const hasFallbackMix = Array.isArray(_cachedDailyPlaylists) && _cachedDailyPlaylists.some((p) => p && p.isFallback);
         const hasExistingCards = Boolean(container.querySelector('.scroll-card, .daily-mix-shelf, h2'));
-        if (!forceRefresh && _lastRenderedUserId === userId && _lastRenderedDateKey === todayKey && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards && !hasFallbackMix) {
+        const inMemoryFresh = !_cachedDailyPlaylistsDegraded || Date.now() < _cachedDailyPlaylistsExpiresAt;
+        if (!forceRefresh && _lastRenderedUserId === userId && _lastRenderedDateKey === todayKey && inMemoryFresh && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards && !hasFallbackMix) {
             return;
         }
 
@@ -1091,10 +1115,14 @@ async function renderOfflineHome(container) {
         const localCache = readDailyMixCache();
         const cacheIsFromToday = localCache?.dateKey === todayKey;
         if (!forceRefresh && cacheIsFromToday && localCache.playlists?.length && (!localCache.userId || localCache.userId === userId)) {
+            _cachedDailyPlaylistsDegraded = Boolean(localCache.degraded);
+            _cachedDailyPlaylistsExpiresAt = Date.parse(localCache.expiresAt) || 0;
             await renderDailyPlaylists(container, localCache.playlists, {
                 userId,
                 todayKey: localCache.dateKey || todayKey,
-                expiresAt: localCache.expiresAt
+                expiresAt: localCache.expiresAt,
+                degraded: Boolean(localCache.degraded),
+                source: localCache.source
             });
             return;
         }
@@ -1107,6 +1135,8 @@ async function renderOfflineHome(container) {
 
         try {
             let playlists = null;
+            let isDegraded = false;
+            let mixSource = 'ai';
             const supabase = window.dverse?.supabase;
 
             // 3. First check Supabase for today's saved mixes
@@ -1129,6 +1159,10 @@ async function renderOfflineHome(container) {
             // 4. If not generated for today, generate and hydrate
             if (!playlists || playlists.length === 0) {
                 playlists = await fetchDailyMixesFromApi(userId);
+                if (playlists && playlists.length > 0) {
+                    isDegraded = Boolean(playlists.degraded || playlists.source === 'fallback');
+                    mixSource = playlists.source || (isDegraded ? 'fallback' : 'ai');
+                }
 
                 if (!playlists || playlists.length === 0) {
                     const history = state.playHistory || [];
@@ -1141,6 +1175,9 @@ async function renderOfflineHome(container) {
                         container.innerHTML = '';
                         return;
                     }
+
+                    isDegraded = Boolean(generated.degraded || generated.source === 'fallback');
+                    mixSource = generated.source || (isDegraded ? 'fallback' : 'ai');
 
                     const hydratedPlaylists = [];
                     for (let i = 0; i < generated.length; i++) {
@@ -1165,8 +1202,8 @@ async function renderOfflineHome(container) {
                     return;
                 }
 
-                // 5. Update user's single row in Supabase for today
-                if (supabase && playlists.length > 0) {
+                // 5. Update user's single row in Supabase for today (never persist degraded fallback mixes)
+                if (supabase && playlists.length > 0 && !isDegraded) {
                     try {
                         await supabase.from('dtunes_daily_mixes').upsert({
                             user_id: userId,
@@ -1187,12 +1224,19 @@ async function renderOfflineHome(container) {
             }
 
             // 6. Save today's mixes locally before painting so an offline reload can
-            // show them without Supabase or the AI endpoint.
-            const cachePayload = writeDailyMixCache(userId, playlists);
+            // show them without Supabase or the AI endpoint. Degraded mixes use a short 15-minute TTL.
+            const cachePayload = writeDailyMixCache(userId, playlists, {
+                degraded: isDegraded,
+                source: mixSource
+            });
+            _cachedDailyPlaylistsDegraded = isDegraded;
+            _cachedDailyPlaylistsExpiresAt = cachePayload?.expiresAt ? (Date.parse(cachePayload.expiresAt) || 0) : 0;
             await renderDailyPlaylists(container, playlists, {
                 userId,
                 todayKey,
-                expiresAt: cachePayload?.expiresAt || null
+                expiresAt: cachePayload?.expiresAt || null,
+                degraded: isDegraded,
+                source: mixSource
             });
 
             // Cache diagnostics are developer-only; regular listeners never see them.

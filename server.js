@@ -222,7 +222,20 @@ function apiCacheControl(req, pathname, status, searchParams) {
   return PRIVATE_API_CACHE_CONTROL;
 }
 
-async function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesSearchParams) {
+function aiResponseHeaders(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+  const source = typeof payload.source === 'string' && payload.source ? payload.source : null;
+  const degraded = typeof payload.degraded === 'boolean'
+    ? payload.degraded
+    : (source === 'fallback');
+  if (!source && typeof payload.degraded !== 'boolean') return null;
+  const headers = {};
+  if (source) headers['x-dtunes-ai-source'] = source;
+  headers['x-dtunes-degraded'] = degraded ? 'true' : 'false';
+  return headers;
+}
+
+async function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesSearchParams, extraHeaders = null) {
   const rawBuffer = Buffer.from(JSON.stringify(body), 'utf8');
   const encoding = rawBuffer.length > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
   const headers = {
@@ -230,6 +243,7 @@ async function sendJson(res, status, body, req = res._dtunesReq, pathname = res.
     'access-control-allow-origin': '*',
     'cache-control': apiCacheControl(req, pathname, status, searchParams),
     vary: 'Accept-Encoding',
+    ...(extraHeaders || {}),
   };
 
   let payload = rawBuffer;
@@ -271,6 +285,10 @@ function getClientIp(req) {
     return remote.trim().slice(0, 64);
   }
   return 'unknown';
+}
+
+function sendCurationJson(res, status, body) {
+  return sendJson(res, status, body, res._dtunesReq, res._dtunesPathname, res._dtunesSearchParams, aiResponseHeaders(body));
 }
 
 function bearerToken(req) {
@@ -418,7 +436,7 @@ async function handleApi(req, res, url) {
     const userId = await resolveUserId(req, body.userId);
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = userId;
-    return sendJson(res, 200, await buildMixes(body, { accessToken: bearerToken(req) }));
+    return sendCurationJson(res, 200, await buildMixes(body, { accessToken: bearerToken(req) }));
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/vibe-mix') {
@@ -426,7 +444,7 @@ async function handleApi(req, res, url) {
     const userId = await resolveUserId(req, body.userId);
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = userId;
-    return sendJson(res, 200, await buildVibeMix(body, { accessToken: bearerToken(req) }));
+    return sendCurationJson(res, 200, await buildVibeMix(body, { accessToken: bearerToken(req) }));
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/wrapped-persona') {
@@ -437,13 +455,15 @@ async function handleApi(req, res, url) {
     const callerKey = isAuthRequired() ? `user:${userId}` : `ip:${getClientIp(req)}`;
     const result = await generateWrappedPersona(body || {}, { callerKey });
     if (result && result.rateLimited) {
-      return sendJson(res, 429, {
+      return sendCurationJson(res, 429, {
         error: 'Too many requests',
         persona: result.persona,
         source: result.source,
+        degraded: true,
+        fallbackReason: result.fallbackReason || 'rate_limited',
       });
     }
-    return sendJson(res, 200, result);
+    return sendCurationJson(res, 200, result);
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/feedback') {
@@ -482,7 +502,7 @@ async function handleApi(req, res, url) {
     const userId = await resolveUserId(req, normalized.userId);
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     normalized.userId = userId;
-    return sendJson(res, 200, await buildAutoplay(normalized, { accessToken: bearerToken(req) }));
+    return sendCurationJson(res, 200, await buildAutoplay(normalized, { accessToken: bearerToken(req) }));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/similar') {
