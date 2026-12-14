@@ -369,6 +369,8 @@
     if (expiresIn) allParams.set('expires_in', expiresIn);
     const tokenType = hashParams.get('token_type') || searchParams.get('token_type');
     if (tokenType) allParams.set('token_type', tokenType);
+    const stateParam = searchParams.get('state') || hashParams.get('state');
+    if (stateParam) allParams.set('state', stateParam);
 
     const qs = allParams.toString();
     const deepLinkUrl = 'dtunes://auth?' + qs;
@@ -393,6 +395,7 @@
               expires_in: expiresIn,
               token_type: tokenType
             };
+        if (stateParam) payload.state = stateParam;
         fetch('http://127.0.0.1:49200/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -722,7 +725,7 @@
   }
 
   
-  function notifyDesktopAppIfRunning(session) {
+  function notifyDesktopAppIfRunning(session, stateParam) {
     if (!session || typeof window === 'undefined' || window.electronAPI) return;
     try {
       const payload = {
@@ -731,6 +734,7 @@
         expires_in: session.expires_in,
         token_type: session.token_type
       };
+      if (stateParam) payload.state = stateParam;
       fetch('http://127.0.0.1:49200/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -749,6 +753,8 @@
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
     if (!isDesktopAuth) return;
 
+    const stateParam = searchParams.get('state') || hashParams.get('state');
+
     try { sessionStorage.removeItem('dverse_desktop_auth'); } catch (_) {}
 
     try {
@@ -759,11 +765,16 @@
     } catch (_) {}
 
     // 1. Notify desktop app via loopback server on port 49200
-    notifyDesktopAppIfRunning(session);
+    notifyDesktopAppIfRunning(session, stateParam);
 
     // 2. Build deep link URLs
-    const deepLinkUrl = `dtunes://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}`;
-    const intentUrl = `intent://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+    const deepLinkParams = new URLSearchParams();
+    deepLinkParams.set('access_token', session.access_token);
+    deepLinkParams.set('refresh_token', session.refresh_token);
+    if (stateParam) deepLinkParams.set('state', stateParam);
+    const qs = deepLinkParams.toString();
+    const deepLinkUrl = `dtunes://auth?${qs}`;
+    const intentUrl = `intent://auth?${qs}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
     const primaryUrl = isAndroid ? intentUrl : deepLinkUrl;
 
     // 3. Render desktop handoff UI in browser
@@ -954,11 +965,11 @@
         if (error) throw error;
         if (data?.url) {
           console.log('[DVerse] Opening OAuth URL in system browser:', data.url);
-          if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
-            await window.electronAPI.openExternalUrl(data.url);
-            return;
-          } else if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
+          if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
             await window.electronAPI.startGoogleLogin(data.url);
+            return;
+          } else if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
+            await window.electronAPI.openExternalUrl(data.url);
             return;
           }
         }
