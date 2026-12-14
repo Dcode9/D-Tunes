@@ -1420,6 +1420,10 @@
                             <div class="marquee-container mb-1 w-full"><h2 class="text-2xl md:text-3xl font-bold tracking-tight text-white marquee-text" id="album-view-title">Album Name</h2></div>
                             <p class="text-zinc-200 text-sm mb-1 font-semibold cursor-pointer hover:text-white hover:underline transition" id="album-view-artist">Artist</p>
                             <p class="text-zinc-400 mb-5 text-xs font-medium" id="album-view-meta">2024 • 12 songs • 42 min</p>
+                            <div id="album-offline-notice" class="hidden items-center justify-center md:justify-start gap-1.5 -mt-3 mb-5 text-xs font-medium text-zinc-400">
+                                <svg class="w-3.5 h-3.5 flex-shrink-0 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M8.53 8.53A10.95 10.95 0 0112 8c3.04 0 5.79 1.23 7.78 3.22M1.42 9a15.92 15.92 0 014.11-2.88M5 12.55a10.94 10.94 0 015.17-2.39M10.71 5.05A16 16 0 0122.58 9M8.53 16.11a6 6 0 016.95 0M12 20h.01"/></svg>
+                                <span>Offline mode • Showing downloaded tracks only</span>
+                            </div>
 
                             <div class="flex flex-col gap-2.5 w-full">
                                 <button id="album-play-all" class="w-full bg-white text-black py-3 rounded-full font-bold text-sm hover:bg-white/90 active:scale-[0.98] transition shadow-xl shadow-black/50 flex items-center justify-center gap-2 cursor-pointer">
@@ -1464,6 +1468,10 @@
                     </div>
                     <h1 id="artist-view-name" class="text-3xl md:text-5xl font-black text-white mb-2 truncate">Artist Name</h1>
                     <p id="artist-view-subtitle" class="text-xs md:text-sm text-gray-300 mb-4">Top Artist</p>
+                    <div id="artist-offline-notice" class="hidden items-center justify-center md:justify-start gap-1.5 -mt-2 mb-4 text-xs font-medium text-zinc-300">
+                        <svg class="w-3.5 h-3.5 flex-shrink-0 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M8.53 8.53A10.95 10.95 0 0112 8c3.04 0 5.79 1.23 7.78 3.22M1.42 9a15.92 15.92 0 014.11-2.88M5 12.55a10.94 10.94 0 015.17-2.39M10.71 5.05A16 16 0 0122.58 9M8.53 16.11a6 6 0 016.95 0M12 20h.01"/></svg>
+                        <span>Offline mode • Showing downloaded tracks only</span>
+                    </div>
                     
                     <div class="flex flex-wrap items-center justify-center md:justify-start gap-3">
                         <button id="artist-play-all" class="bg-white text-black px-6 py-2.5 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2">
