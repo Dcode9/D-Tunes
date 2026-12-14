@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.3-beta5';
+const VERSION = 'dtunes-shell-v1.5.4-beta5';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -88,7 +88,27 @@ function isCacheableSaavnImage(url, request) {
   return /\.(jpg|jpeg|png|webp|avif|gif)(\?|$)/i.test(url.pathname);
 }
 
+function hasRangeHeader(request) {
+  if (!request || !request.headers) return false;
+  if (typeof request.headers.has === 'function') {
+    return request.headers.has('range');
+  }
+  if (typeof request.headers.get === 'function') {
+    return Boolean(request.headers.get('range'));
+  }
+  if (typeof request.headers === 'object') {
+    return Object.keys(request.headers).some((key) => key.toLowerCase() === 'range' && Boolean(request.headers[key]));
+  }
+  return false;
+}
+
 function shouldSkip(url, request) {
+  if (url.origin === self.location.origin) {
+    const pathname = (url.pathname || '').toLowerCase();
+    if (pathname === '/api' || pathname.startsWith('/api/')) return true;
+  }
+  if (request && (request.destination === 'audio' || request.destination === 'video')) return true;
+  if (hasRangeHeader(request)) return true;
   if (NO_CACHE.test(url.pathname)) return true;
   if (NO_CACHE_HOSTS.test(url.hostname)) {
     return !isCacheableSaavnImage(url, request);
@@ -211,22 +231,42 @@ async function networkFirst(request, cacheKey) {
   }
 }
 
-function urlHasSearch(url) {
-  return url.includes('?');
+function isVersionedShellAsset(urlString) {
+  try {
+    const parsed = new URL(urlString, self.location.origin);
+    if (parsed.origin !== self.location.origin) return false;
+    const pathname = parsed.pathname.toLowerCase();
+    if (pathname === '/api' || pathname.startsWith('/api/')) return false;
+    return parsed.searchParams.has('v') && parsed.searchParams.get('v') !== '';
+  } catch (_) {
+    return false;
+  }
 }
 
 function unversionedUrl(url) {
   return url.split('?')[0];
 }
 
+function isCacheableResponse(response) {
+  if (!response) return false;
+  if (response.type === 'opaque') return true;
+  if (!response.ok || response.status === 206) return false;
+  if (response.headers && typeof response.headers.get === 'function') {
+    const cacheControl = (response.headers.get('cache-control') || '').toLowerCase();
+    if (/\b(no-store|private)\b/.test(cacheControl)) return false;
+  }
+  return true;
+}
+
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
+  const versionedShellAsset = isVersionedShellAsset(request.url);
   const cached = (await cache.match(request))
-    || (await cache.match(request, { ignoreSearch: true }));
+    || (versionedShellAsset ? await cache.match(request, { ignoreSearch: true }) : null);
   const network = fetch(request).then((response) => {
-    if (response && (response.ok || response.type === 'opaque')) {
+    if (isCacheableResponse(response)) {
       const writes = [cache.put(request, response.clone())];
-      if (urlHasSearch(request.url)) {
+      if (versionedShellAsset) {
         writes.push(cache.put(unversionedUrl(request.url), response.clone()));
       }
       Promise.allSettled(writes).catch(() => {});

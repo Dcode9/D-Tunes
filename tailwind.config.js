@@ -9,7 +9,11 @@ module.exports = {
     './downloads/index.html',
   ],
   theme: {
-    extend: {},
+    extend: {
+      borderColor: {
+        control: 'var(--control-border)',
+      },
+    },
   },
   plugins: [],
 };

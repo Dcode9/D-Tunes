@@ -369,6 +369,8 @@
     if (expiresIn) allParams.set('expires_in', expiresIn);
     const tokenType = hashParams.get('token_type') || searchParams.get('token_type');
     if (tokenType) allParams.set('token_type', tokenType);
+    const stateParam = searchParams.get('state') || hashParams.get('state');
+    if (stateParam) allParams.set('state', stateParam);
 
     const qs = allParams.toString();
     const deepLinkUrl = 'dtunes://auth?' + qs;
@@ -393,6 +395,7 @@
               expires_in: expiresIn,
               token_type: tokenType
             };
+        if (stateParam) payload.state = stateParam;
         fetch('http://127.0.0.1:49200/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -722,7 +725,7 @@
   }
 
   
-  function notifyDesktopAppIfRunning(session) {
+  function notifyDesktopAppIfRunning(session, stateParam) {
     if (!session || typeof window === 'undefined' || window.electronAPI) return;
     try {
       const payload = {
@@ -731,6 +734,7 @@
         expires_in: session.expires_in,
         token_type: session.token_type
       };
+      if (stateParam) payload.state = stateParam;
       fetch('http://127.0.0.1:49200/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -749,6 +753,8 @@
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
     if (!isDesktopAuth) return;
 
+    const stateParam = searchParams.get('state') || hashParams.get('state');
+
     try { sessionStorage.removeItem('dverse_desktop_auth'); } catch (_) {}
 
     try {
@@ -759,11 +765,16 @@
     } catch (_) {}
 
     // 1. Notify desktop app via loopback server on port 49200
-    notifyDesktopAppIfRunning(session);
+    notifyDesktopAppIfRunning(session, stateParam);
 
     // 2. Build deep link URLs
-    const deepLinkUrl = `dtunes://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}`;
-    const intentUrl = `intent://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+    const deepLinkParams = new URLSearchParams();
+    deepLinkParams.set('access_token', session.access_token);
+    deepLinkParams.set('refresh_token', session.refresh_token);
+    if (stateParam) deepLinkParams.set('state', stateParam);
+    const qs = deepLinkParams.toString();
+    const deepLinkUrl = `dtunes://auth?${qs}`;
+    const intentUrl = `intent://auth?${qs}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
     const primaryUrl = isAndroid ? intentUrl : deepLinkUrl;
 
     // 3. Render desktop handoff UI in browser
@@ -954,11 +965,11 @@
         if (error) throw error;
         if (data?.url) {
           console.log('[DVerse] Opening OAuth URL in system browser:', data.url);
-          if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
-            await window.electronAPI.openExternalUrl(data.url);
-            return;
-          } else if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
+          if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
             await window.electronAPI.startGoogleLogin(data.url);
+            return;
+          } else if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
+            await window.electronAPI.openExternalUrl(data.url);
             return;
           }
         }
@@ -2004,6 +2015,129 @@
     }
   }
 
+  let _lastLocalPrefWriteAt = 0;
+  let _lastLocalPrefLanguage = null;
+  let _lastLocalPrefUpdatedAt = null;
+
+  function normalizePreferredLanguage(val) {
+    return typeof val === 'string' ? val.trim().toLowerCase() : '';
+  }
+
+  function isRecentLocalPreferenceWrite(payload) {
+    if (!_lastLocalPrefWriteAt || (Date.now() - _lastLocalPrefWriteAt) >= 10000) return false;
+    const row = payload && payload.new ? payload.new : null;
+    if (!row) return true;
+    const incomingLang = normalizePreferredLanguage(row.preferred_language);
+    if (incomingLang === _lastLocalPrefLanguage) return true;
+    if (row.updated_at && _lastLocalPrefUpdatedAt && row.updated_at <= _lastLocalPrefUpdatedAt) return true;
+    return false;
+  }
+
+  function applyRemotePreferenceUpdate(payload) {
+    const row = payload && payload.new ? payload.new : null;
+    const nextLang = normalizePreferredLanguage(row ? row.preferred_language : '');
+    if (window.cloudLibrary && typeof window.cloudLibrary.applyPreferredLanguage === 'function') {
+      window.cloudLibrary.applyPreferredLanguage(nextLang, { refreshMixes: true });
+      return;
+    }
+    let prevLang = '';
+    try { prevLang = normalizePreferredLanguage(localStorage.getItem('preferredLanguage') || ''); } catch (_) {}
+    try {
+      if (nextLang) localStorage.setItem('preferredLanguage', nextLang);
+      else localStorage.removeItem('preferredLanguage');
+    } catch (_) {}
+    try {
+      const selectEl = typeof document !== 'undefined' ? document.getElementById('preferred-language-select') : null;
+      if (selectEl) selectEl.value = nextLang;
+    } catch (_) {}
+    if (nextLang !== prevLang) {
+      if (window.state) {
+        window.state.discoverMixes = {};
+        window.state.forYouSongs = [];
+      }
+      try { localStorage.removeItem('dtunes_daily_mixes_cache_v1'); } catch (_) {}
+      try { localStorage.removeItem('dtunes_made_for_you_cache'); } catch (_) {}
+      if (window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+        try { window.aiHome.invalidateDailyMixCache(); } catch (_) {}
+      }
+      if (window.aiHome && typeof window.aiHome.renderAIHome === 'function') {
+        try { Promise.resolve(window.aiHome.renderAIHome(false)).catch(() => {}); } catch (_) {}
+      }
+    }
+  }
+
+  async function getUserPreferences(userId = null) {
+    if (!client) return null;
+    const session = currentSession || await getSession();
+    const effectiveUserId = userId || session?.user?.id;
+    if (!effectiveUserId) return null;
+    try {
+      const { data, error } = await client
+        .from('dtunes_user_preferences')
+        .select('user_id, preferred_language, updated_at')
+        .eq('user_id', effectiveUserId)
+        .maybeSingle();
+      if (error) {
+        console.warn('[DVerse] getUserPreferences select error:', error.message);
+        return null;
+      }
+      return data || null;
+    } catch (err) {
+      console.warn('[DVerse] getUserPreferences exception:', err);
+      return null;
+    }
+  }
+
+  async function saveUserPreferences(prefs = {}) {
+    if (!client) return null;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return null;
+    const normalized = normalizePreferredLanguage(prefs.preferred_language ?? prefs.preferredLanguage ?? '');
+    const nowIso = new Date().toISOString();
+    _lastLocalPrefWriteAt = Date.now();
+    _lastLocalPrefLanguage = normalized;
+    _lastLocalPrefUpdatedAt = nowIso;
+    try {
+      const { data, error } = await client
+        .from('dtunes_user_preferences')
+        .upsert({
+          user_id: session.user.id,
+          preferred_language: normalized,
+          updated_at: nowIso
+        }, { onConflict: 'user_id' })
+        .select('user_id, preferred_language, updated_at')
+        .maybeSingle();
+      if (error) {
+        console.warn('[DVerse] saveUserPreferences error:', error.message);
+        return null;
+      }
+      return data || { user_id: session.user.id, preferred_language: normalized, updated_at: nowIso };
+    } catch (err) {
+      console.warn('[DVerse] saveUserPreferences exception:', err);
+      return null;
+    }
+  }
+
+  async function clearDailyMixes() {
+    if (!client) return false;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return false;
+    try {
+      const { error } = await client
+        .from('dtunes_daily_mixes')
+        .delete()
+        .eq('user_id', session.user.id);
+      if (error) {
+        console.warn('[DVerse] clearDailyMixes error:', error.message);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('[DVerse] clearDailyMixes exception:', err);
+      return false;
+    }
+  }
+
   function subscribeToCloud(handler) {
     if (!client || typeof handler !== 'function') return null;
     const userId = currentSession?.user?.id;
@@ -2016,7 +2150,8 @@
       'dtunes_playlists',
       'dtunes_playlist_items',
       'dtunes_history',
-      'dtunes_daily_mixes'
+      'dtunes_daily_mixes',
+      'dtunes_user_preferences'
     ];
     const channel = client.channel('dtunes-' + userId);
     tables.forEach((table) => {
@@ -2026,6 +2161,10 @@
         table,
         filter: 'user_id=eq.' + userId
       }, (payload) => {
+        if (table === 'dtunes_user_preferences') {
+          if (isRecentLocalPreferenceWrite(payload)) return;
+          try { applyRemotePreferenceUpdate(payload); } catch (err) { console.warn('[DVerse] Preference sync failed:', err); }
+        }
         try { handler(table, payload); } catch (err) { console.warn('[DVerse] Realtime handler error:', err); }
         if (table === 'dtunes_daily_mixes' && window.aiHome && typeof window.aiHome.refreshDailyMixesFromCloud === 'function') {
           try { window.aiHome.refreshDailyMixesFromCloud().catch(() => {}); } catch (err) { console.warn('[DVerse] Daily mixes refresh failed:', err); }
@@ -2105,7 +2244,10 @@
       fetchListeningDaily,
       fetchWrappedData,
       fetchProfile,
-      updateProfile
+      updateProfile,
+      getUserPreferences,
+      saveUserPreferences,
+      clearDailyMixes
     }
   };
   window.dispatchEvent(new CustomEvent('dverse:ready', { detail: { configured: ready } }));

@@ -35,11 +35,21 @@
             }
         };
 
+        const API_FETCH_TIMEOUT_MS = 8000;
+        const API_FETCH_MAX_ATTEMPTS = 2;
+
         const runCachedCoalesced = (cacheKey, fetcher, options = {}) => {
-            const { ttlMs = API_TTL_DEFAULT_MS, shouldCache = (v) => Boolean(v) } = options;
-            const cached = apiCache.get(cacheKey);
-            if (cached !== undefined) return Promise.resolve(cached);
-            if (apiInFlightRequests.has(cacheKey)) return apiInFlightRequests.get(cacheKey);
+            const {
+                ttlMs = API_TTL_DEFAULT_MS,
+                shouldCache = (v) => Boolean(v),
+                bypassCache = false,
+                inflightKey = bypassCache ? `${cacheKey}:refresh` : cacheKey,
+            } = options;
+            if (!bypassCache) {
+                const cached = apiCache.get(cacheKey);
+                if (cached !== undefined) return Promise.resolve(cached);
+            }
+            if (apiInFlightRequests.has(inflightKey)) return apiInFlightRequests.get(inflightKey);
 
             const promise = (async () => {
                 try {
@@ -49,11 +59,13 @@
                     }
                     return result;
                 } finally {
-                    apiInFlightRequests.delete(cacheKey);
+                    if (apiInFlightRequests.get(inflightKey) === promise) {
+                        apiInFlightRequests.delete(inflightKey);
+                    }
                 }
             })();
 
-            apiInFlightRequests.set(cacheKey, promise);
+            apiInFlightRequests.set(inflightKey, promise);
             return promise;
         };
 
@@ -67,7 +79,7 @@
         const getQualityKey = () => (typeof state !== 'undefined' && state && state.quality) ? state.quality : 'high';
 
         const jiosaavnAPI = {
-            fetchWithRetry: async (url, retries = 3) => {
+            fetchWithRetry: async (url, retries = API_FETCH_MAX_ATTEMPTS) => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) {
                     throw new Error('Offline');
                 }
@@ -83,7 +95,7 @@
                         let fetchSignal;
                         if (typeof AbortController !== 'undefined') {
                             const controller = new AbortController();
-                            timeoutId = setTimeout(() => controller.abort(), 6000);
+                            timeoutId = setTimeout(() => controller.abort(), API_FETCH_TIMEOUT_MS);
                             fetchSignal = controller.signal;
                         }
                         const response = await fetch(url, fetchSignal ? { signal: fetchSignal } : undefined);
@@ -110,7 +122,7 @@
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
-                        const fetchCount = limit <= 3 ? 5 : Math.min(limit * 2, 24);
+                        const fetchCount = Math.min(Math.max(limit * 2, 10), 30);
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
                         const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                         return utils.deduplicateSongs(songs).slice(0, limit);
@@ -191,7 +203,7 @@
                             allSongs.push(...fallback);
                         } catch (e) {}
                     }
-                    return utils.deduplicateSongs(allSongs).slice(0, limit);
+                    return utils.deduplicateSongs(allSongs, { deprioritizeCompilations: true }).slice(0, limit);
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
                     shouldCache: (res) => Array.isArray(res) && res.length > 0
@@ -207,7 +219,7 @@
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/songs/${encodeURIComponent(id)}/suggestions`);
                         const list = Array.isArray(data.data) ? data.data : (data.data?.results || []);
                         const songs = list.map(jiosaavnAPI.normalizeSong).filter(s => s && String(s.id) !== String(id));
-                        return utils.deduplicateSongs(songs).slice(0, limit);
+                        return utils.deduplicateSongs(songs, { deprioritizeCompilations: true }).slice(0, limit);
                     } catch (e) { return []; }
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
@@ -230,17 +242,11 @@
                     } catch (e) { return null; }
                 };
 
-                if (refresh) {
-                    const freshSong = await fetchSong();
-                    if (freshSong && freshSong.id) {
-                        apiCache.set(cacheKey, freshSong, API_TTL_LONG_MS);
-                    }
-                    return freshSong;
-                }
-
                 return runCachedCoalesced(cacheKey, fetchSong, {
                     ttlMs: API_TTL_LONG_MS,
-                    shouldCache: (res) => Boolean(res && res.id)
+                    shouldCache: (res) => Boolean(res && res.id),
+                    bypassCache: refresh,
+                    inflightKey: refresh ? `${cacheKey}:refresh` : cacheKey,
                 });
             },
             getAlbum: async (id) => {
@@ -276,14 +282,55 @@
                 }
                 
                 const rawName = song.name || song.title || 'Unknown';
-                const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
-                return {
+                const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || song.primary_artists || song.artist || 'Unknown Artist';
+                const albumObj = (song.album && typeof song.album === 'object') ? song.album : null;
+                const rawAlbum = (albumObj ? (albumObj.name || albumObj.title || '') : (typeof song.album === 'string' ? song.album : ''))
+                    || song.albumName
+                    || song.album_name
+                    || song.albumTitle
+                    || '';
+                const rawAlbumId = albumObj?.id || song.albumId || song.album_id || '';
+                const year = Number(song.year || 0) || null;
+
+                const artistIdSet = new Set();
+                const pushArtistId = (val) => {
+                    if (val === null || val === undefined) return;
+                    const str = String(val).trim();
+                    if (str) artistIdSet.add(str);
+                };
+                if (Array.isArray(song.artists?.primary)) {
+                    song.artists.primary.forEach(a => pushArtistId(a && a.id));
+                }
+                if (Array.isArray(song.artists?.featured)) {
+                    song.artists.featured.forEach(a => pushArtistId(a && a.id));
+                }
+                if (Array.isArray(song.artistIds)) {
+                    song.artistIds.forEach(pushArtistId);
+                }
+                if (song.artistId) pushArtistId(song.artistId);
+                if (song.artist_id) pushArtistId(song.artist_id);
+                const rawPrimaryIds = song.primaryArtistsId || song.primary_artists_id || '';
+                if (typeof rawPrimaryIds === 'string' && rawPrimaryIds.trim()) {
+                    rawPrimaryIds.split(',').forEach(pushArtistId);
+                }
+                const artistIds = Array.from(artistIdSet);
+                const artistId = artistIds[0] || '';
+
+                const normalized = {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
+                    album: rawAlbum ? utils.decodeHtml(rawAlbum) : '',
+                    albumId: rawAlbumId ? String(rawAlbumId).trim() : '',
+                    artistId,
+                    artistIds,
+                    year,
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
                     duration: song.duration || 0,
                     source: 'jiosaavn'
                 };
+                return typeof utils.applyCanonicalArtwork === 'function'
+                    ? utils.applyCanonicalArtwork(normalized)
+                    : normalized;
             },
             isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/api/catalog/stream-proxy')))
         };

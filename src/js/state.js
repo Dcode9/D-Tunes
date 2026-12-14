@@ -316,14 +316,17 @@
             counter: 0,
             add: (song) => {
                 if (!song) return '';
-                const rawId = song.id ?? song.saavn_id;
+                const canonicalSong = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(song)
+                    : song;
+                const rawId = canonicalSong.id ?? canonicalSong.saavn_id;
                 const key = (rawId !== undefined && rawId !== null && String(rawId) !== '')
                     ? String(rawId)
                     : `tmp_${songStore.counter++}`;
                 if (songStore.songs.has(key)) {
                     songStore.songs.delete(key);
                 }
-                songStore.songs.set(key, song);
+                songStore.songs.set(key, canonicalSong);
                 while (songStore.songs.size > SONG_STORE_MAX_ENTRIES) {
                     const oldestKey = songStore.songs.keys().next().value;
                     if (oldestKey === undefined) break;
@@ -357,7 +360,19 @@
             const id = String(song.id ?? song.track_id ?? song.trackId ?? '');
             const title = song.title || song.name || song.track_name || 'Unknown Track';
             const artist = song.artist || song.artists || song.artist_name || '';
-            const album = song.album || song.album_name || song.albumTitle || '';
+            const artistId = String(
+                song.artistId
+                ?? song.artist_id
+                ?? song.artists?.primary?.[0]?.id
+                ?? (typeof song.primaryArtistsId === 'string' ? song.primaryArtistsId.split(',')[0].trim() : '')
+                ?? ''
+            ).trim();
+            const albumObj = (song.album && typeof song.album === 'object') ? song.album : null;
+            const album = (albumObj ? (albumObj.name || albumObj.title || '') : (typeof song.album === 'string' ? song.album : ''))
+                || song.album_name
+                || song.albumTitle
+                || '';
+            const albumId = String(song.albumId ?? song.album_id ?? albumObj?.id ?? '').trim();
             const artwork = song.img || song.artwork_url || song.artworkUrl || song.image || song.cover || 'DTunes.svg';
             const durationMsRaw = Number(song.duration_ms ?? song.durationMs);
             const durationRaw = Number(song.duration ?? song.durationSec);
@@ -367,19 +382,24 @@
                     ? (durationRaw > 100000 ? Math.round(durationRaw / 1000) : durationRaw)
                     : undefined);
             const url = typeof song.url === 'string' && song.url.startsWith('http') ? song.url : undefined;
-            return {
+            const normalized = {
                 ...song,
                 id,
                 name: title,
                 title,
                 artist,
+                ...(artistId ? { artistId } : {}),
                 album,
+                ...(albumId ? { albumId } : {}),
                 img: artwork,
                 artwork_url: artwork,
                 ...(durationSec ? { duration: durationSec, duration_ms: Math.round(durationSec * 1000) } : {}),
                 ...(url ? { url } : {}),
                 source: song.source || 'jiosaavn'
             };
+            return (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                ? utils.applyCanonicalArtwork(normalized)
+                : normalized;
         };
 
         const firstArray = (...candidates) => candidates.find((value) => Array.isArray(value)) || null;
@@ -712,6 +732,32 @@
                 cloudLibrary.remoteRefreshTimer = null;
                 cloudLibrary.applyingRemote = false;
             },
+            applyPreferredLanguage: (rawLang, { refreshMixes = false } = {}) => {
+                const normalized = typeof rawLang === 'string' ? rawLang.trim().toLowerCase() : '';
+                let current = '';
+                try { current = (localStorage.getItem('preferredLanguage') || '').trim().toLowerCase(); } catch (_) {}
+                try {
+                    if (normalized) localStorage.setItem('preferredLanguage', normalized);
+                    else localStorage.removeItem('preferredLanguage');
+                } catch (_) {}
+                try {
+                    const selectEl = document.getElementById('preferred-language-select');
+                    if (selectEl) selectEl.value = normalized;
+                } catch (_) {}
+                if (normalized !== current) {
+                    state.discoverMixes = {};
+                    state.forYouSongs = [];
+                    try { localStorage.removeItem('dtunes_daily_mixes_cache_v1'); } catch (_) {}
+                    try { localStorage.removeItem('dtunes_made_for_you_cache'); } catch (_) {}
+                    if (window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+                        try { window.aiHome.invalidateDailyMixCache(); } catch (_) {}
+                    }
+                    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+                    if (refreshMixes && isOnline && window.aiHome && typeof window.aiHome.renderAIHome === 'function') {
+                        try { Promise.resolve(window.aiHome.renderAIHome(false)).catch(() => {}); } catch (_) {}
+                    }
+                }
+            },
             scheduleRemoteRefresh: (table) => {
                 if (!table || cloudLibrary.applyingRemote || !cloudLibrary.session) return;
                 cloudLibrary.remoteDirty.add(table);
@@ -788,13 +834,23 @@
                         } catch (_) {}
                         window.ui?.renderPlaylists?.();
                     }
+                    if (slices.has('dtunes_user_preferences') && typeof window.dverse?.dtunes?.getUserPreferences === 'function') {
+                        const prefs = await window.dverse.dtunes.getUserPreferences();
+                        if (prefs && prefs.preferred_language !== undefined) {
+                            cloudLibrary.applyPreferredLanguage(prefs.preferred_language || '', { refreshMixes: true });
+                        }
+                    }
                 } finally {
                     cloudLibrary.applyingRemote = false;
                 }
             },
             compactSongs: (songs) => {
+                const list = Array.isArray(songs) ? songs.filter(Boolean) : [];
+                if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    return utils.deduplicateSongs(list).filter((song) => Boolean(cloudLibrary.songId(song)));
+                }
                 const seen = new Set();
-                return (songs || []).filter((song) => {
+                return list.filter((song) => {
                     const id = cloudLibrary.songId(song);
                     if (!id || seen.has(id)) return false;
                     seen.add(id);
@@ -1373,14 +1429,15 @@
                     const localSnapshot = cloudLibrary.captureLocalSnapshot();
                     const shouldImportLocal = cloudLibrary.shouldPushLocalSnapshot(localSnapshot);
                     const historySince = cloudLibrary.getHistoryCursor();
-                    const [historyRes, likesRes, libraryRes, playlistsRes, playbackRes, profileRes, searchesRes] = await Promise.allSettled([
+                    const [historyRes, likesRes, libraryRes, playlistsRes, playbackRes, profileRes, searchesRes, preferencesRes] = await Promise.allSettled([
                         window.dverse.dtunes.listHistory(100, historySince),
                         window.dverse.dtunes.listLikes(),
                         window.dverse.dtunes.listLibrary(),
                         window.dverse.dtunes.listPlaylists(),
                         window.dverse.dtunes.getPlaybackState(),
                         window.dverse.dtunes.fetchProfile ? window.dverse.dtunes.fetchProfile(cloudLibrary.session?.user?.id) : Promise.resolve(null),
-                        typeof window.dverse.listRecentSearches === 'function' ? window.dverse.listRecentSearches(25) : Promise.resolve([])
+                        typeof window.dverse.listRecentSearches === 'function' ? window.dverse.listRecentSearches(25) : Promise.resolve([]),
+                        typeof window.dverse.dtunes.getUserPreferences === 'function' ? window.dverse.dtunes.getUserPreferences(cloudLibrary.session?.user?.id) : Promise.resolve(null)
                     ]);
 
                     const history = historyRes.status === 'fulfilled' ? historyRes.value : [];
@@ -1390,6 +1447,11 @@
                     const playbackState = playbackRes.status === 'fulfilled' ? playbackRes.value : null;
                     const profile = profileRes.status === 'fulfilled' ? profileRes.value : null;
                     const recentSearches = searchesRes.status === 'fulfilled' ? (searchesRes.value || []) : [];
+                    const userPreferences = preferencesRes.status === 'fulfilled' ? preferencesRes.value : null;
+
+                    if (userPreferences && userPreferences.preferred_language !== undefined) {
+                        cloudLibrary.applyPreferredLanguage(userPreferences.preferred_language || '', { refreshMixes: true });
+                    }
 
                     const user = cloudLibrary.session?.user;
                     const meta = user?.user_metadata || user?.raw_user_meta_data || {};

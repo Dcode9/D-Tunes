@@ -244,11 +244,23 @@
                 const seenIds = new Set();
                 const seenMeta = new Set();
                 const out = [];
-                for (const item of list) {
-                    if (!item || typeof item !== 'object') continue;
+                for (const rawItem of list) {
+                    if (!rawItem || typeof rawItem !== 'object') continue;
+                    const item = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                        ? utils.applyCanonicalArtwork(rawItem)
+                        : rawItem;
                     const { idKey, metaKey } = searchManager.getSearchHistoryKey(item);
                     if (!idKey && !metaKey) continue;
                     if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
+                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        const existingIdx = out.findIndex(existing => utils.areDuplicateTracks(existing, item));
+                        if (existingIdx !== -1) {
+                            if (typeof utils.mergeDuplicateTracks === 'function') {
+                                out[existingIdx] = utils.mergeDuplicateTracks(out[existingIdx], item);
+                            }
+                            continue;
+                        }
+                    }
                     if (idKey) seenIds.add(idKey);
                     if (metaKey) seenMeta.add(metaKey);
                     out.push(item);
@@ -259,14 +271,19 @@
 
             addToRecentSearches: (song) => {
                 if (!song || !song.id) return;
+                const canonicalSong = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(song)
+                    : song;
                 const normalized = {
-                    id: song.id,
-                    name: song.name || song.title || 'Unknown Track',
-                    title: song.title || song.name || 'Unknown Track',
-                    artist: song.artist || 'Unknown Artist',
-                    img: song.img || FALLBACK_ART,
-                    url: song.url,
-                    duration: song.duration || 0,
+                    id: canonicalSong.id,
+                    name: canonicalSong.name || canonicalSong.title || 'Unknown Track',
+                    title: canonicalSong.title || canonicalSong.name || 'Unknown Track',
+                    artist: canonicalSong.artist || 'Unknown Artist',
+                    album: canonicalSong.album || '',
+                    year: canonicalSong.year || '',
+                    img: canonicalSong.img || FALLBACK_ART,
+                    url: canonicalSong.url,
+                    duration: canonicalSong.duration || 0,
                     searchedAt: Date.now()
                 };
 
@@ -1008,7 +1025,7 @@
                         for (const artistSongs of artistResults) {
                             picks.push(...(artistSongs || []));
                         }
-                        const uniquePicks = utils.deduplicateSongs(picks);
+                        const uniquePicks = utils.deduplicateSongs(picks, { deprioritizeCompilations: true });
                         if (!state.quickPicks.length || forceRefresh) {
                             uniquePicks.sort(() => Math.random() - 0.5);
                         }

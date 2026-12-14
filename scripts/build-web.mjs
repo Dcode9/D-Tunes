@@ -67,6 +67,7 @@ const jsOrder = [
   'src/js/ai.js',
   'src/js/recommendationClient.js',
   'src/js/utils.js',
+  'src/js/a11y-state.js',
   'src/js/api.js',
   'src/js/spotify.js',
   'src/js/timer.js',

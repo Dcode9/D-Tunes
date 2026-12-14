@@ -8,6 +8,18 @@
             if (volFill) volFill.style.width = pct;
             if (volEdge) volEdge.style.left = pct;
             if (volSlider && document.activeElement !== volSlider) volSlider.value = String(v);
+            const muteBtn = document.getElementById('btn-mute') || (typeof document.querySelector === 'function' ? document.querySelector('#volume-control-wrapper button') : null);
+            if (muteBtn && typeof syncToggleButton === 'function') {
+                const isMuted = v <= 0;
+                const muteSvg = isMuted
+                    ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z" fill="currentColor" stroke="none"/><line x1="3" y1="3" x2="21" y2="21"/></svg>'
+                    : '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/><path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/></svg>';
+                syncToggleButton(muteBtn, isMuted, {
+                    label: isMuted ? 'Unmute' : 'Mute',
+                    title: isMuted ? 'Unmute' : 'Mute',
+                    html: muteSvg
+                });
+            }
         };
 
         let _cachedSeekEdgeEl = null;
@@ -988,8 +1000,8 @@
                 }
             });
 
-            // Android Hardware Back Button / Swipe-Back Navigation (popstate)
-            window.addEventListener('popstate', () => {
+            // Android Hardware Back Button / Swipe-Back Navigation & Browser History (popstate)
+            window.addEventListener('popstate', (event) => {
                 const lyricsModal = document.getElementById('lyrics-modal');
                 if (lyricsModal && !lyricsModal.classList.contains('hidden')) {
                     ui.toggleLyricsModal(false);
@@ -1006,6 +1018,10 @@
                 }
                 if (state.queueExpanded && !deviceMode.isMobileUI()) {
                     ui.toggleQueue(false, true);
+                    return;
+                }
+                if (ui.router && typeof ui.router.handlePopState === 'function') {
+                    ui.router.handlePopState(event);
                     return;
                 }
                 const currentView = ui.getCurrentView();
@@ -1316,27 +1332,39 @@
                 document.getElementById('profile-dropdown-reviews')?.classList.remove('hidden');
             }
 
-            // Direct deep-link support (?view=reviews or #reviews)
+            // Initialize hash router & direct deep-link support (?view=settings, #library, #/artist/<id>, #/album/<id>, #/playlist/<name>, #/track/<id>)
             try {
+                if (ui.router && typeof ui.router.init === 'function') {
+                    ui.router.init();
+                }
                 const urlParams = new URLSearchParams(window.location.search);
-                const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-                const requestedView = (urlParams.get('view') || (rawHash && !rawHash.includes('=') ? rawHash : '')).toLowerCase();
-                if (requestedView === 'reviews') {
+                const queryView = (urlParams.get('view') || '').trim().toLowerCase();
+                const parsedHash = (ui.router && typeof ui.router.parseHash === 'function')
+                    ? ui.router.parseHash(window.location.hash)
+                    : null;
+
+                if (queryView === 'reviews') {
                     if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews');
+                        ui.switchView('reviews', { fromRouter: true });
                     }
-                } else if (['settings', 'library', 'stats'].includes(requestedView)) {
-                    ui.switchView(requestedView);
+                } else if (['settings', 'library', 'stats', 'search', 'home'].includes(queryView)) {
+                    ui.switchView(queryView, { fromRouter: true });
+                } else if (parsedHash && parsedHash.view && parsedHash.view !== 'home') {
+                    ui.router.applyEntry(parsedHash);
                 }
             } catch (e) {}
 
             window.addEventListener('hashchange', () => {
+                if (ui.router && typeof ui.router.handleHashChange === 'function') {
+                    ui.router.handleHashChange(window.location.hash);
+                    return;
+                }
                 const h = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
                 if (h === 'reviews') {
                     if (window.isAuthorizedDev && window.isAuthorizedDev()) {
                         ui.switchView('reviews');
                     }
-                } else if (['settings', 'library', 'stats', 'home'].includes(h)) {
+                } else if (['settings', 'library', 'stats', 'home', 'search'].includes(h)) {
                     ui.switchView(h);
                 }
             });
