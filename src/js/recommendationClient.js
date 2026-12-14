@@ -63,26 +63,41 @@
 
   function toAppSong(song) {
     if (!song) return null;
-    return {
+    const normalized = {
       ...song,
       id: song.saavn_id || song.id || null,
       name: song.name || song.title || '',
       artist: song.artist || song.primary_artists || song.primaryArtists || 'Unknown Artist',
+      album: song.album?.name || (typeof song.album === 'string' ? song.album : '') || song.album_name || '',
+      year: Number(song.year || 0) || null,
       img: song.img || song.image_url || 'DTunes.svg',
       url: song.url || song.play_url || null,
       duration: song.duration || song.duration_seconds || 0,
       source: song.source || 'recommendation',
     };
+    if (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function') {
+      return utils.applyCanonicalArtwork(normalized);
+    }
+    return normalized;
   }
 
   function normalizeSongs(list) {
     if (!Array.isArray(list)) return [];
-    const seen = new Set();
-    const out = [];
+    const mapped = [];
     for (const item of list) {
       const appSong = toAppSong(item);
       const id = appSong && appSong.id != null ? String(appSong.id) : '';
-      if (!id || seen.has(id)) continue;
+      if (!id) continue;
+      mapped.push(appSong);
+    }
+    if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+      return utils.deduplicateSongs(mapped, { deprioritizeCompilations: true });
+    }
+    const seen = new Set();
+    const out = [];
+    for (const appSong of mapped) {
+      const id = String(appSong.id);
+      if (seen.has(id)) continue;
       seen.add(id);
       out.push(appSong);
     }

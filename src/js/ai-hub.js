@@ -368,7 +368,10 @@
         };
 
         await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, () => worker()));
-        return results.filter(Boolean);
+        const valid = results.filter(Boolean);
+        return (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+            ? utils.deduplicateSongs(valid, { deprioritizeCompilations: true })
+            : valid;
     }
 
     function resolveTasteSong(item) {
@@ -1253,7 +1256,10 @@ async function renderOfflineHome(container) {
 
         const cached = readTrendingCache();
         if (cached?.songs?.length) {
-            paint(cached.songs);
+            const cachedSongs = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                ? utils.deduplicateSongs(cached.songs, { deprioritizeCompilations: true })
+                : cached.songs;
+            paint(cachedSongs);
             return;
         }
         grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
@@ -1269,6 +1275,9 @@ async function renderOfflineHome(container) {
                 }
             }
             if (songs && songs.length > 0) {
+                if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    songs = utils.deduplicateSongs(songs, { deprioritizeCompilations: true });
+                }
                 writeTrendingCache(songs);
                 paint(songs);
             } else if (!cached?.songs?.length) {
@@ -1427,22 +1436,40 @@ async function renderOfflineHome(container) {
                         if (title) excludedTitles.add(title);
                     }
                 };
+                const excludedTracks = [
+                    ...(disliked || []),
+                    ...(state.playHistory || []),
+                    ...(state.queue || []),
+                    ...(state.userQueue || [])
+                ].filter(item => item && typeof item === 'object');
                 for (const item of disliked) addExcludedEntry(item);
                 for (const item of (state.playHistory || [])) addExcludedEntry(item);
                 for (const item of (state.queue || [])) addExcludedEntry(item);
+                for (const item of (state.userQueue || [])) addExcludedEntry(item);
 
-                const hydrated = [];
+                let hydrated = [];
                 const seenIds = new Set();
                 const seenTitles = new Set();
                 for (const track of await hydrateApiSongs(songList)) {
-                    const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
+                    const rawAppTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
+                    const appTrack = (rawAppTrack && typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                        ? utils.applyCanonicalArtwork(rawAppTrack)
+                        : rawAppTrack;
                     const trackId = cleanSongId(appTrack?.id || appTrack?.saavn_id);
                     const normalizedTitle = normTitle(appTrack?.name || appTrack?.title);
                     if (trackId && (excludedIds.has(trackId) || seenIds.has(trackId))) continue;
                     if (normalizedTitle && (excludedTitles.has(normalizedTitle) || seenTitles.has(normalizedTitle))) continue;
+                    if (appTrack && typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        if (excludedTracks.some(existing => utils.areDuplicateTracks(appTrack, existing))) continue;
+                        if (hydrated.some(existing => utils.areDuplicateTracks(appTrack, existing))) continue;
+                    }
                     if (trackId) seenIds.add(trackId);
                     if (normalizedTitle) seenTitles.add(normalizedTitle);
                     hydrated.push(appTrack);
+                }
+
+                if (hydrated.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    hydrated = utils.deduplicateSongs(hydrated, { deprioritizeCompilations: true });
                 }
 
                 if (hydrated.length > 0) {

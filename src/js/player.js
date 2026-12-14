@@ -90,7 +90,12 @@
                 const freshDetails = nextTrack.url || offlineUrl ? null : await jiosaavnAPI.getSong(nextTrack.id);
                 const playUrl = offlineUrl || freshDetails?.url || nextTrack.url;
                 if (!playUrl || state.nextTrackPreloadId !== nextTrack.id) return;
-                if (freshDetails) Object.assign(nextTrack, freshDetails, { url: playUrl });
+                if (freshDetails) {
+                    const merged = (typeof utils !== 'undefined' && typeof utils.mergeTrackPreservingArtwork === 'function')
+                        ? utils.mergeTrackPreservingArtwork(nextTrack, freshDetails)
+                        : { ...nextTrack, ...freshDetails };
+                    Object.assign(nextTrack, merged, { url: playUrl });
+                }
                 if (preloadAudio) {
                     preloadAudio.src = playUrl;
                     preloadAudio.load();
@@ -329,6 +334,9 @@
                 if(type === 'album') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                 else if (type === 'artist') songs = (data.data?.topSongs || data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                 
+                if (songs.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    songs = utils.deduplicateSongs(songs, { deprioritizeCompilations: type === 'artist' });
+                }
                 if (songs.length > 0) { state.queue = songs; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
             } catch(e) {}
         };
@@ -504,8 +512,11 @@
                 state.loaded = false;
                 state._audioRetryCount = 0;
                 state._usingStreamProxy = false;
-                state.currentTrack = { ...track };
-                resetSeekbarAndTimes(track);
+                const canonicalTrack = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork({ ...track })
+                    : { ...track };
+                state.currentTrack = canonicalTrack;
+                resetSeekbarAndTimes(canonicalTrack);
 
                 document.body.classList.add('has-active-track');
                 document.getElementById('queue-wrapper')?.classList.remove('preview-expanded', 'track-swap-out');
@@ -585,7 +596,14 @@
                     if (typeof viz !== 'undefined') viz.start();
                     
                     const trackWithTime = { ...state.currentTrack, playedAt: new Date().toISOString() };
-                    state.playHistory = state.playHistory.filter(t => t.id !== track.id);
+                    state.playHistory = state.playHistory.filter(t => {
+                        if (!t) return false;
+                        if (t.id === track.id) return false;
+                        if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                            return !utils.areDuplicateTracks(t, state.currentTrack);
+                        }
+                        return true;
+                    });
                     state.playHistory.unshift(trackWithTime);
                     if(state.playHistory.length > 100) state.playHistory.pop();
                     localStorage.setItem('playHistory', JSON.stringify(state.playHistory));
@@ -643,12 +661,15 @@
                             jiosaavnAPI.getSong(track.id).then((freshDetails) => {
                                 if (currentRequestId === playRequestId && freshDetails) {
                                     const prev = state.currentTrack || {};
+                                    const mergedTrack = (typeof utils !== 'undefined' && typeof utils.mergeTrackPreservingArtwork === 'function')
+                                        ? utils.mergeTrackPreservingArtwork(prev, freshDetails)
+                                        : { ...prev, ...freshDetails };
                                     const prevTitle = prev.name || prev.title || '';
-                                    const nextTitle = freshDetails.name || freshDetails.title || prevTitle;
+                                    const nextTitle = mergedTrack.name || mergedTrack.title || prevTitle;
                                     const prevArtist = prev.artist || '';
-                                    const nextArtist = freshDetails.artist || prevArtist;
-                                    const sameMetadata = freshDetails.img === prev.img && nextTitle === prevTitle && nextArtist === prevArtist;
-                                    state.currentTrack = { ...prev, ...freshDetails };
+                                    const nextArtist = mergedTrack.artist || prevArtist;
+                                    const sameMetadata = mergedTrack.img === prev.img && nextTitle === prevTitle && nextArtist === prevArtist;
+                                    state.currentTrack = mergedTrack;
                                     if (!sameMetadata) {
                                         ui.updateMetadata(state.currentTrack);
                                         if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
@@ -676,7 +697,9 @@
                         }
                         if (!playUrl) throw new Error('No audio URL found');
                         
-                        track = { ...track, ...freshDetails, url: playUrl };
+                        track = (typeof utils !== 'undefined' && typeof utils.mergeTrackPreservingArtwork === 'function')
+                            ? { ...utils.mergeTrackPreservingArtwork(track, freshDetails), url: playUrl }
+                            : { ...track, ...freshDetails, url: playUrl };
                         state.currentTrack = track;
                         await setupAndStartPlayback(playUrl);
                     }
@@ -931,23 +954,32 @@
                     }
                 }
 
-                const idx = state.likedIds.findIndex(item => (typeof item === 'string' ? item === songId : item.id === songId));
+                const canonicalSongToLike = (songToLike && typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(songToLike)
+                    : songToLike;
+                const matchesLikedItem = (item) => {
+                    if (typeof item === 'string') return item === songId;
+                    if (!item) return false;
+                    if (item.id === songId) return true;
+                    return Boolean(canonicalSongToLike && typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function' && utils.areDuplicateTracks(item, canonicalSongToLike));
+                };
+                const idx = state.likedIds.findIndex(matchesLikedItem);
                 const nextLiked = idx === -1;
                 if(idx === -1) { 
-                    state.likedIds.push(songToLike || songId); 
-                    recommendationEvents.record('like', songToLike || { id: songId }, { context: { source: 'manual' } });
+                    state.likedIds.push(canonicalSongToLike || songId); 
+                    recommendationEvents.record('like', canonicalSongToLike || { id: songId }, { context: { source: 'manual' } });
                 } else { 
-                    state.likedIds.splice(idx, 1); 
-                    recommendationEvents.record('unlike', songToLike || { id: songId }, { context: { source: 'manual' } });
+                    state.likedIds = state.likedIds.filter(item => !matchesLikedItem(item));
+                    recommendationEvents.record('unlike', canonicalSongToLike || { id: songId }, { context: { source: 'manual' } });
                 }
                 
                 localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
-                cloudLibrary.setLiked(songToLike || { id: songId }, nextLiked);
+                cloudLibrary.setLiked(canonicalSongToLike || { id: songId }, nextLiked);
                 // Liking always adds to Library Songs; unliking does not remove from library.
                 if (nextLiked && !player.isInLibrary(songId)) {
-                    state.libraryIds.push(songToLike || songId);
+                    state.libraryIds.push(canonicalSongToLike || songId);
                     localStorage.setItem('libraryIds', JSON.stringify(state.libraryIds));
-                    cloudLibrary.setLibrary(songToLike || { id: songId }, true);
+                    cloudLibrary.setLibrary(canonicalSongToLike || { id: songId }, true);
                     ui.renderLibraryLists();
                 }
                 if(state.currentTrack && state.currentTrack.id === songId) ui.updateMetadata(state.currentTrack); 
@@ -955,7 +987,17 @@
                 if (!document.getElementById('view-playlist').classList.contains('hidden') && document.getElementById('playlist-view-title').textContent === 'Liked Songs') { ui.openPlaylist('Liked Songs'); }
             },
             toggleLike: () => { player.likeSong(); },
-            isLiked: (songId) => state.likedIds.some(item => (typeof item === 'object' ? item.id : item) === songId),
+            isLiked: (songId) => {
+                if (!songId) return false;
+                const targetId = typeof songId === 'object' ? songId.id : songId;
+                if (state.likedIds.some(item => (typeof item === 'object' ? item?.id : item) === targetId)) return true;
+                if (typeof utils === 'undefined' || typeof utils.areDuplicateTracks !== 'function') return false;
+                const targetObj = typeof songId === 'object'
+                    ? songId
+                    : (state.currentTrack?.id === targetId ? state.currentTrack : (typeof songStore !== 'undefined' && songStore.getByTrackId ? songStore.getByTrackId(targetId) : null));
+                if (!targetObj) return false;
+                return state.likedIds.some(item => typeof item === 'object' && item && utils.areDuplicateTracks(item, targetObj));
+            },
             isDisliked: (songId) => {
                 if (!state.dislikedSongs) return false;
                 return state.dislikedSongs.some(item => (typeof item === 'object' ? item.id : item) === songId);
@@ -996,7 +1038,17 @@
 
                 localStorage.setItem('dislikedSongs', JSON.stringify(state.dislikedSongs));
             },
-            isInLibrary: (songId) => state.libraryIds.some(item => (typeof item === 'object' ? item.id : item) === songId),
+            isInLibrary: (songId) => {
+                if (!songId) return false;
+                const targetId = typeof songId === 'object' ? songId.id : songId;
+                if (state.libraryIds.some(item => (typeof item === 'object' ? item?.id : item) === targetId)) return true;
+                if (typeof utils === 'undefined' || typeof utils.areDuplicateTracks !== 'function') return false;
+                const targetObj = typeof songId === 'object'
+                    ? songId
+                    : (state.currentTrack?.id === targetId ? state.currentTrack : (typeof songStore !== 'undefined' && songStore.getByTrackId ? songStore.getByTrackId(targetId) : null));
+                if (!targetObj) return false;
+                return state.libraryIds.some(item => typeof item === 'object' && item && utils.areDuplicateTracks(item, targetObj));
+            },
             addToLibrary: (songId = null) => {
                 let songToAdd = null;
                 if (!songId) {
@@ -1017,34 +1069,68 @@
                         }
                     }
                 }
-                const idx = state.libraryIds.findIndex(item => (typeof item === 'string' ? item === songId : item.id === songId));
+                const canonicalSongToAdd = (songToAdd && typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(songToAdd)
+                    : songToAdd;
+                const matchesLibItem = (item) => {
+                    if (typeof item === 'string') return item === songId;
+                    if (!item) return false;
+                    if (item.id === songId) return true;
+                    return Boolean(canonicalSongToAdd && typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function' && utils.areDuplicateTracks(item, canonicalSongToAdd));
+                };
+                const idx = state.libraryIds.findIndex(matchesLibItem);
                 const nextInLibrary = idx === -1;
-                if (idx === -1) state.libraryIds.push(songToAdd || songId);
-                else state.libraryIds.splice(idx, 1);
+                if (idx === -1) state.libraryIds.push(canonicalSongToAdd || songId);
+                else state.libraryIds = state.libraryIds.filter(item => !matchesLibItem(item));
                 localStorage.setItem('libraryIds', JSON.stringify(state.libraryIds));
-                cloudLibrary.setLibrary(songToAdd || { id: songId }, nextInLibrary);
+                cloudLibrary.setLibrary(canonicalSongToAdd || { id: songId }, nextInLibrary);
                 ui.renderLibraryLists();
             },
             addNext: (song) => { 
-                state.userQueue.unshift(song); 
-                recommendationEvents.record('queue_add', song, { context: { source: 'manual' } }); 
+                const canonical = (song && typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(song)
+                    : song;
+                state.userQueue = (state.userQueue || []).filter(item => {
+                    if (!item || !canonical) return true;
+                    if (item.id && canonical.id && item.id === canonical.id) return false;
+                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        return !utils.areDuplicateTracks(item, canonical);
+                    }
+                    return true;
+                });
+                state.userQueue.unshift(canonical); 
+                recommendationEvents.record('queue_add', canonical, { context: { source: 'manual' } }); 
                 ui.renderQueue(); 
                 primeNextTrack(); 
                 persist.save(); 
-                if (ui.showToast) ui.showToast(`Playing "${song.name || 'Song'}" next`);
+                if (ui.showToast) ui.showToast(`Playing "${canonical?.name || 'Song'}" next`);
             },
             addToQueue: (song) => { 
-                state.userQueue.push(song); 
-                recommendationEvents.record('queue_add', song, { context: { source: 'manual' } }); 
+                const canonical = (song && typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(song)
+                    : song;
+                state.userQueue = (state.userQueue || []).filter(item => {
+                    if (!item || !canonical) return true;
+                    if (item.id && canonical.id && item.id === canonical.id) return false;
+                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        return !utils.areDuplicateTracks(item, canonical);
+                    }
+                    return true;
+                });
+                state.userQueue.push(canonical); 
+                recommendationEvents.record('queue_add', canonical, { context: { source: 'manual' } }); 
                 ui.renderQueue(); 
                 primeNextTrack(); 
                 persist.save(); 
-                if (ui.showToast) ui.showToast(`Added "${song.name || 'Song'}" to queue`);
+                if (ui.showToast) ui.showToast(`Added "${canonical?.name || 'Song'}" to queue`);
             },
             addPlaylistNext: async (name) => {
-                const songs = name === 'Liked Songs'
+                let songs = name === 'Liked Songs'
                     ? await resolveLikedSongs()
                     : (state.playlists[name] || []);
+                if (songs.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    songs = utils.deduplicateSongs(songs);
+                }
                 if (songs.length === 0) { if (ui.showToast) ui.showToast('No tracks in playlist to add', 'error'); return; }
                 state.userQueue.unshift(...songs);
                 ui.renderQueue();
@@ -1053,9 +1139,12 @@
                 if (ui.showToast) ui.showToast(`Added ${songs.length} tracks to play next`);
             },
             addPlaylistToQueue: async (name) => {
-                const songs = name === 'Liked Songs'
+                let songs = name === 'Liked Songs'
                     ? await resolveLikedSongs()
                     : (state.playlists[name] || []);
+                if (songs.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    songs = utils.deduplicateSongs(songs);
+                }
                 if (songs.length === 0) { if (ui.showToast) ui.showToast('No tracks in playlist to add', 'error'); return; }
                 state.userQueue.push(...songs);
                 ui.renderQueue();
@@ -1066,7 +1155,10 @@
             addAlbumNext: async (albumId) => {
                 try {
                     const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/albums?id=${encodeURIComponent(albumId)}`);
-                    const songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    let songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    if (songs.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                        songs = utils.deduplicateSongs(songs);
+                    }
                     if (songs.length === 0) { if (ui.showToast) ui.showToast('No album songs found', 'error'); return; }
                     state.userQueue.unshift(...songs);
                     ui.renderQueue();
@@ -1080,7 +1172,10 @@
             addAlbumToQueue: async (albumId) => {
                 try {
                     const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/albums?id=${encodeURIComponent(albumId)}`);
-                    const songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    let songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    if (songs.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                        songs = utils.deduplicateSongs(songs);
+                    }
                     if (songs.length === 0) { if (ui.showToast) ui.showToast('No album songs found', 'error'); return; }
                     state.userQueue.push(...songs);
                     ui.renderQueue();
@@ -1153,11 +1248,18 @@
                             if (title) excludedTitles.add(title);
                         }
                     };
+                    const excludedTracks = [
+                        ...(disliked || []),
+                        ...(state.playHistory || []),
+                        ...(state.queue || []),
+                        ...(state.userQueue || [])
+                    ].filter(item => item && typeof item === 'object');
                     for (const item of disliked) addExcludedEntry(item);
                     for (const item of (state.playHistory || [])) addExcludedEntry(item);
                     for (const item of (state.queue || [])) addExcludedEntry(item);
+                    for (const item of (state.userQueue || [])) addExcludedEntry(item);
 
-                    const hydrated = [];
+                    let hydrated = [];
                     const seenIds = new Set();
                     const seenTitles = new Set();
                     for (const s of songList) {
@@ -1171,14 +1273,25 @@
                             if (results && results.length > 0) track = results[0];
                         }
                         if (track && track.url && track.img && !track.img.includes('DTunes.svg') && track.img !== FALLBACK_ART) {
-                            const trackId = cleanSongId(track.id || track.saavn_id);
-                            const normalizedTitle = normTitle(track.name || track.title);
+                            const canonicalTrack = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                                ? utils.applyCanonicalArtwork(track)
+                                : track;
+                            const trackId = cleanSongId(canonicalTrack.id || canonicalTrack.saavn_id);
+                            const normalizedTitle = normTitle(canonicalTrack.name || canonicalTrack.title);
                             if (trackId && (excludedIds.has(trackId) || seenIds.has(trackId))) continue;
                             if (normalizedTitle && (excludedTitles.has(normalizedTitle) || seenTitles.has(normalizedTitle))) continue;
+                            if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                                if (excludedTracks.some(existing => utils.areDuplicateTracks(canonicalTrack, existing))) continue;
+                                if (hydrated.some(existing => utils.areDuplicateTracks(canonicalTrack, existing))) continue;
+                            }
                             if (trackId) seenIds.add(trackId);
                             if (normalizedTitle) seenTitles.add(normalizedTitle);
-                            hydrated.push(track);
+                            hydrated.push(canonicalTrack);
                         }
+                    }
+
+                    if (hydrated.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                        hydrated = utils.deduplicateSongs(hydrated, { deprioritizeCompilations: true });
                     }
 
                     if (hydrated.length > 0) {
