@@ -19,6 +19,11 @@ const {
   buildVibeMix,
   recordFeedback,
 } = require('./lib/recommendationRoutes');
+const {
+  DEFAULT_CURATION_BUDGET_MS,
+  DEFAULT_MIXES_BUDGET_MS,
+  attachHttpRequestDeadline,
+} = require('./lib/requestDeadline');
 
 const brotliCompress = promisify(zlib.brotliCompress);
 const gzipCompress = promisify(zlib.gzip);
@@ -240,6 +245,7 @@ function aiResponseHeaders(payload) {
 }
 
 async function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesSearchParams, extraHeaders = null) {
+  if (!res || res.writableEnded || res.destroyed) return;
   const rawBuffer = Buffer.from(JSON.stringify(body), 'utf8');
   const encoding = rawBuffer.length > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
   const headers = {
@@ -428,27 +434,63 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/recommendations') {
-    const body = await parseBodyAllowInvalid(req);
-    const userId = await resolveUserId(req, body.userId);
-    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-    body.userId = userId;
-    return sendJson(res, 200, await buildRecommendations(body, { accessToken: bearerToken(req) }));
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const body = await parseBodyAllowInvalid(req);
+      if (reqCtx.signal.aborted) return;
+      const userId = await resolveUserId(req, body.userId);
+      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+      body.userId = userId;
+      const result = await buildRecommendations(body, {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, result);
+    } finally {
+      reqCtx.cleanup();
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/mixes') {
-    const body = await parseBodyAllowInvalid(req);
-    const userId = await resolveUserId(req, body.userId);
-    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-    body.userId = userId;
-    return sendCurationJson(res, 200, await buildMixes(body, { accessToken: bearerToken(req) }));
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_MIXES_BUDGET_MS });
+    try {
+      const body = await parseBodyAllowInvalid(req);
+      if (reqCtx.signal.aborted) return;
+      const userId = await resolveUserId(req, body.userId);
+      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+      body.userId = userId;
+      const result = await buildMixes(body, {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendCurationJson(res, 200, result);
+    } finally {
+      reqCtx.cleanup();
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/vibe-mix') {
-    const body = await parseBodyAllowInvalid(req);
-    const userId = await resolveUserId(req, body.userId);
-    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-    body.userId = userId;
-    return sendCurationJson(res, 200, await buildVibeMix(body, { accessToken: bearerToken(req) }));
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const body = await parseBodyAllowInvalid(req);
+      if (reqCtx.signal.aborted) return;
+      const userId = await resolveUserId(req, body.userId);
+      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+      body.userId = userId;
+      const result = await buildVibeMix(body, {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendCurationJson(res, 200, result);
+    } finally {
+      reqCtx.cleanup();
+    }
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/wrapped-persona') {
@@ -479,62 +521,101 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/recommendations') {
-    const userId = await resolveUserId(req, url.searchParams.get('userId'));
-    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-    const type = url.searchParams.get('type') || PLAYLIST_TYPES.FOR_YOU;
-    const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps(
-      { language: url.searchParams.get('language') },
-      { userId, accessToken: bearerToken(req) }
-    );
-    const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const userId = await resolveUserId(req, url.searchParams.get('userId'));
+      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+      const type = url.searchParams.get('type') || PLAYLIST_TYPES.FOR_YOU;
+      const limit = Number(url.searchParams.get('limit') || 25);
+      const deps = await recommendationDeps(
+        { language: url.searchParams.get('language') },
+        { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs }
+      );
+      const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    } finally {
+      reqCtx.cleanup();
+    }
   }
 
   if ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/api/music/autoplay') {
-    const body = req.method === 'POST' ? await parseBodyAllowInvalid(req) : {};
-    const params = url.searchParams;
-    const normalized = {
-      ...body,
-      seedSongId: body.seedSongId || body.songId || params.get('seedSongId') || params.get('songId') || undefined,
-      userId: body.userId || params.get('userId') || 'anonymous',
-      language: body.language || params.get('language') || undefined,
-      limit: Number(body.limit || params.get('limit') || 10),
-      currentQueueIds: toIdArray(body.currentQueueIds || params.getAll('currentQueueIds')),
-      excludedSongIds: toIdArray(body.excludedSongIds || params.getAll('excludedSongIds')),
-    };
-    const userId = await resolveUserId(req, normalized.userId);
-    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-    normalized.userId = userId;
-    return sendCurationJson(res, 200, await buildAutoplay(normalized, { accessToken: bearerToken(req) }));
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const body = req.method === 'POST' ? await parseBodyAllowInvalid(req) : {};
+      if (reqCtx.signal.aborted) return;
+      const params = url.searchParams;
+      const normalized = {
+        ...body,
+        seedSongId: body.seedSongId || body.songId || params.get('seedSongId') || params.get('songId') || undefined,
+        userId: body.userId || params.get('userId') || 'anonymous',
+        language: body.language || params.get('language') || undefined,
+        limit: Number(body.limit || params.get('limit') || 10),
+        currentQueueIds: toIdArray(body.currentQueueIds || params.getAll('currentQueueIds')),
+        excludedSongIds: toIdArray(body.excludedSongIds || params.getAll('excludedSongIds')),
+      };
+      const userId = await resolveUserId(req, normalized.userId);
+      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+      normalized.userId = userId;
+      const result = await buildAutoplay(normalized, {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendCurationJson(res, 200, result);
+    } finally {
+      reqCtx.cleanup();
+    }
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/similar') {
-    const seedSongId = url.searchParams.get('songId');
-    const limit = Number(url.searchParams.get('limit') || 25);
-    const language = (url.searchParams.get('language') || '').trim() || undefined;
-    const deps = await recommendationDeps({ seedSongId, language });
-    const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const seedSongId = url.searchParams.get('songId');
+      const limit = Number(url.searchParams.get('limit') || 25);
+      const language = (url.searchParams.get('language') || '').trim() || undefined;
+      const deps = await recommendationDeps({ seedSongId, language }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
+      const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps);
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    } finally {
+      reqCtx.cleanup();
+    }
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/artist-radio') {
-    const seedArtist = url.searchParams.get('artist');
-    const userId = url.searchParams.get('userId') || 'anonymous';
-    const limit = Number(url.searchParams.get('limit') || 25);
-    const language = (url.searchParams.get('language') || '').trim() || undefined;
-    const deps = await recommendationDeps({ seedArtist, language });
-    const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const seedArtist = url.searchParams.get('artist');
+      const userId = url.searchParams.get('userId') || 'anonymous';
+      const limit = Number(url.searchParams.get('limit') || 25);
+      const language = (url.searchParams.get('language') || '').trim() || undefined;
+      const deps = await recommendationDeps({ seedArtist, language }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
+      const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps);
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    } finally {
+      reqCtx.cleanup();
+    }
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/playlist') {
-    const type = url.searchParams.get('type') || PLAYLIST_TYPES.LATE_NIGHT;
-    const userId = url.searchParams.get('userId') || 'anonymous';
-    const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ language: url.searchParams.get('language') });
-    const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
-    return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const type = url.searchParams.get('type') || PLAYLIST_TYPES.LATE_NIGHT;
+      const userId = url.searchParams.get('userId') || 'anonymous';
+      const limit = Number(url.searchParams.get('limit') || 25);
+      const deps = await recommendationDeps(
+        { language: url.searchParams.get('language') },
+        { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs }
+      );
+      const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+    } finally {
+      reqCtx.cleanup();
+    }
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/lyrics') {

@@ -510,7 +510,8 @@
                 title: mix.title || mix.categoryTitle || 'Mix',
                 description: mix.description || '',
                 styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : i,
-                songs
+                songs,
+                ...(mix.degraded || mixes.degraded ? { degraded: true, degradationReason: mix.degradationReason || mixes.degradationReason || null } : {})
             });
         }
         if (playlists.length === 0) return null;
@@ -519,8 +520,9 @@
             ? mixes.source
             : (degraded ? 'fallback' : 'ai');
         playlists.degraded = degraded;
-        if (degraded && mixes.fallbackReason) {
-            playlists.fallbackReason = mixes.fallbackReason;
+        if (degraded) {
+            if (mixes.fallbackReason) playlists.fallbackReason = mixes.fallbackReason;
+            if (mixes.degradationReason !== undefined) playlists.degradationReason = mixes.degradationReason || null;
         }
         return playlists;
     }
@@ -529,6 +531,8 @@
         try {
             let mix = null;
             let isFallback = false;
+            let degraded = false;
+            let degradationReason = null;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
                 const language = getPreferredLanguage();
                 const exclusions = buildMixExclusionSignals();
@@ -541,7 +545,11 @@
                 };
                 if (language) requestOptions.language = language;
                 const serverMixes = await window.ai.fetchServerMixes(requestOptions);
-                if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
+                if (serverMixes && serverMixes.length > 0) {
+                    mix = serverMixes[0];
+                    degraded = Boolean(mix.degraded || serverMixes.degraded);
+                    degradationReason = mix.degradationReason || serverMixes.degradationReason || null;
+                }
             }
             if (!mix && window.ai && typeof window.ai.getLocalYourMix === 'function') {
                 mix = window.ai.getLocalYourMix();
@@ -558,7 +566,8 @@
                 description: mix.description || '',
                 styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : 6,
                 songs,
-                isFallback: Boolean(mix.isFallback || isFallback)
+                isFallback: Boolean(mix.isFallback || isFallback),
+                ...(degraded ? { degraded: true, degradationReason } : {})
             };
         } catch (e) {
             return null;
@@ -583,7 +592,7 @@
                     (p) => !(p && (p.key === 'your-mix' || p.mixKey === 'your-mix') && p.isFallback)
                 );
                 const combined = [...baseWithoutFallbackYourMix, yourMix];
-                if (!yourMix.isFallback) {
+                if (!yourMix.isFallback && !yourMix.degraded && !playlists?.degraded) {
                     writeDailyMixCache(expectedUserId, combined, {
                         language: expectedLanguage,
                         degraded: Boolean(options.degraded),
@@ -1471,8 +1480,9 @@ async function renderOfflineHome(container) {
 
                 let songList = [];
                 let serverTimedOut = false;
+                let serverRespondedWithTracks = false;
                 if (window.ai && window.ai.fetchServerAutoplay) {
-                    songList = await window.ai.fetchServerAutoplay({
+                    const serverSongs = await window.ai.fetchServerAutoplay({
                         seedSongId: currentTrack.saavn_id || currentTrack.id,
                         seedTitle: trackTitle,
                         seedArtist: trackArtist,
@@ -1482,17 +1492,21 @@ async function renderOfflineHome(container) {
                         excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
                         negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
                         sessionHistory
-                    }) || [];
+                    });
+                    if (Array.isArray(serverSongs) && serverSongs.length > 0) {
+                        songList = serverSongs;
+                        serverRespondedWithTracks = true;
+                    }
                     if (songList.length === 0 && typeof window.ai.didServerRequestTimeout === 'function') {
                         serverTimedOut = Boolean(window.ai.didServerRequestTimeout('/api/music/autoplay'));
                     }
                 }
 
-                if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
+                if (!serverRespondedWithTracks && songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                     songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
                 }
 
-                if (!serverTimedOut && songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
+                if (!serverTimedOut && !serverRespondedWithTracks && songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                     songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
                 }
 
