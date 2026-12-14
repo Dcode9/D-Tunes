@@ -35,11 +35,21 @@
             }
         };
 
+        const API_FETCH_TIMEOUT_MS = 8000;
+        const API_FETCH_MAX_ATTEMPTS = 2;
+
         const runCachedCoalesced = (cacheKey, fetcher, options = {}) => {
-            const { ttlMs = API_TTL_DEFAULT_MS, shouldCache = (v) => Boolean(v) } = options;
-            const cached = apiCache.get(cacheKey);
-            if (cached !== undefined) return Promise.resolve(cached);
-            if (apiInFlightRequests.has(cacheKey)) return apiInFlightRequests.get(cacheKey);
+            const {
+                ttlMs = API_TTL_DEFAULT_MS,
+                shouldCache = (v) => Boolean(v),
+                bypassCache = false,
+                inflightKey = bypassCache ? `${cacheKey}:refresh` : cacheKey,
+            } = options;
+            if (!bypassCache) {
+                const cached = apiCache.get(cacheKey);
+                if (cached !== undefined) return Promise.resolve(cached);
+            }
+            if (apiInFlightRequests.has(inflightKey)) return apiInFlightRequests.get(inflightKey);
 
             const promise = (async () => {
                 try {
@@ -49,11 +59,13 @@
                     }
                     return result;
                 } finally {
-                    apiInFlightRequests.delete(cacheKey);
+                    if (apiInFlightRequests.get(inflightKey) === promise) {
+                        apiInFlightRequests.delete(inflightKey);
+                    }
                 }
             })();
 
-            apiInFlightRequests.set(cacheKey, promise);
+            apiInFlightRequests.set(inflightKey, promise);
             return promise;
         };
 
@@ -67,7 +79,7 @@
         const getQualityKey = () => (typeof state !== 'undefined' && state && state.quality) ? state.quality : 'high';
 
         const jiosaavnAPI = {
-            fetchWithRetry: async (url, retries = 3) => {
+            fetchWithRetry: async (url, retries = API_FETCH_MAX_ATTEMPTS) => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) {
                     throw new Error('Offline');
                 }
@@ -83,7 +95,7 @@
                         let fetchSignal;
                         if (typeof AbortController !== 'undefined') {
                             const controller = new AbortController();
-                            timeoutId = setTimeout(() => controller.abort(), 6000);
+                            timeoutId = setTimeout(() => controller.abort(), API_FETCH_TIMEOUT_MS);
                             fetchSignal = controller.signal;
                         }
                         const response = await fetch(url, fetchSignal ? { signal: fetchSignal } : undefined);
@@ -230,17 +242,11 @@
                     } catch (e) { return null; }
                 };
 
-                if (refresh) {
-                    const freshSong = await fetchSong();
-                    if (freshSong && freshSong.id) {
-                        apiCache.set(cacheKey, freshSong, API_TTL_LONG_MS);
-                    }
-                    return freshSong;
-                }
-
                 return runCachedCoalesced(cacheKey, fetchSong, {
                     ttlMs: API_TTL_LONG_MS,
-                    shouldCache: (res) => Boolean(res && res.id)
+                    shouldCache: (res) => Boolean(res && res.id),
+                    bypassCache: refresh,
+                    inflightKey: refresh ? `${cacheKey}:refresh` : cacheKey,
                 });
             },
             getAlbum: async (id) => {

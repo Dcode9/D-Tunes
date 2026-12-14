@@ -601,12 +601,23 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/catalog/')) {
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        controller.abort();
+      }
+    };
+    if (typeof res.on === 'function') {
+      res.on('close', onClose);
+    }
+    const signal = controller.signal;
     try {
       if (url.pathname === '/api/catalog/search/songs') {
         const query = url.searchParams.get('query') || url.searchParams.get('q') || '';
         if (!query.trim()) return sendJson(res, 400, { error: 'query parameter is required' });
         const limit = Number(url.searchParams.get('limit') || 20);
-        const data = await saavnClient.proxySearchSongs(query, limit);
+        const data = await saavnClient.proxySearchSongs(query, limit, { signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }
 
@@ -614,7 +625,8 @@ async function handleApi(req, res, url) {
         const query = url.searchParams.get('query') || url.searchParams.get('q') || '';
         if (!query.trim()) return sendJson(res, 400, { error: 'query parameter is required' });
         const limit = Number(url.searchParams.get('limit') || 8);
-        const data = await saavnClient.proxySearchAlbums(query, limit);
+        const data = await saavnClient.proxySearchAlbums(query, limit, { signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }
 
@@ -622,7 +634,8 @@ async function handleApi(req, res, url) {
         const query = url.searchParams.get('query') || url.searchParams.get('q') || '';
         if (!query.trim()) return sendJson(res, 400, { error: 'query parameter is required' });
         const limit = Number(url.searchParams.get('limit') || 8);
-        const data = await saavnClient.proxySearchArtists(query, limit);
+        const data = await saavnClient.proxySearchArtists(query, limit, { signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }
 
@@ -631,7 +644,8 @@ async function handleApi(req, res, url) {
         let songId;
         try { songId = decodeURIComponent(suggestionsMatch[1]); } catch { return sendJson(res, 400, { error: 'Invalid song id' }); }
         const limit = Number(url.searchParams.get('limit') || 20);
-        const data = await saavnClient.proxySongSuggestions(songId, limit);
+        const data = await saavnClient.proxySongSuggestions(songId, limit, { signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }
 
@@ -643,7 +657,8 @@ async function handleApi(req, res, url) {
         if (refresh && !checkRefreshRateLimit(req).allowed) {
           return sendJson(res, 429, { success: false, error: 'Too many refresh requests' });
         }
-        const data = await saavnClient.proxySongDetails(songId, { refresh });
+        const data = await saavnClient.proxySongDetails(songId, { refresh, signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }
 
@@ -653,7 +668,8 @@ async function handleApi(req, res, url) {
         let albumId;
         try { albumId = albumMatch[1] ? decodeURIComponent(rawId) : rawId; } catch { return sendJson(res, 400, { error: 'Invalid album id' }); }
         if (!albumId.trim()) return sendJson(res, 400, { error: 'id parameter is required' });
-        const data = await saavnClient.proxyAlbumDetails(albumId);
+        const data = await saavnClient.proxyAlbumDetails(albumId, { signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }
 
@@ -664,7 +680,8 @@ async function handleApi(req, res, url) {
         try { artistId = artistMatch[1] ? decodeURIComponent(rawId) : rawId; } catch { return sendJson(res, 400, { error: 'Invalid artist id' }); }
         if (!artistId.trim()) return sendJson(res, 400, { error: 'id parameter is required' });
         const songCount = url.searchParams.get('songCount');
-        const data = await saavnClient.proxyArtistDetails(artistId, { songCount });
+        const data = await saavnClient.proxyArtistDetails(artistId, { songCount, signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }
 
@@ -674,17 +691,26 @@ async function handleApi(req, res, url) {
         let playlistId;
         try { playlistId = playlistMatch[1] ? decodeURIComponent(rawId) : rawId; } catch { return sendJson(res, 400, { error: 'Invalid playlist id' }); }
         if (!playlistId.trim()) return sendJson(res, 400, { error: 'id parameter is required' });
-        const data = await saavnClient.proxyPlaylistDetails(playlistId);
+        const data = await saavnClient.proxyPlaylistDetails(playlistId, { signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }
 
       if (url.pathname === '/api/catalog/trending') {
         const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit') || 25)));
-        const songs = await saavnClient.getTrending(limit);
+        const songs = await saavnClient.getTrending(limit, { signal });
+        if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, { success: true, data: { songs } });
       }
     } catch (err) {
+      if (signal.aborted || res.writableEnded) return;
       return sendJson(res, 502, { success: false, error: err.message || 'Catalog upstream unavailable' });
+    } finally {
+      if (typeof res.off === 'function') {
+        res.off('close', onClose);
+      } else if (typeof res.removeListener === 'function') {
+        res.removeListener('close', onClose);
+      }
     }
   }
 

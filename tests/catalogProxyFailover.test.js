@@ -1303,3 +1303,409 @@ test('Server /api/catalog/*: scopes ?refresh=1 cache bypass to /api/catalog/song
     saavnClient.resetCircuitBreaker();
   }
 });
+
+test('saavnClient: staggered hedged failover launches secondary after hedge delay, aborts hung primary, and excludes winning-race cancellations from circuit breaker', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  const endpoints = [
+    'https://mirror1.test/api',
+    'https://mirror2.test/api',
+    'https://mirror3.test/api',
+  ];
+  const starts = [];
+  let mirror1Aborted = false;
+  let mirror3Hits = 0;
+
+  const mockFetch = (url, { signal } = {}) => new Promise((resolve, reject) => {
+    starts.push({ url, at: Date.now() });
+    if (url.startsWith(endpoints[0])) {
+      signal.addEventListener('abort', () => {
+        mirror1Aborted = true;
+        reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      }, { once: true });
+      return;
+    }
+    if (url.startsWith(endpoints[1])) {
+      setTimeout(() => {
+        resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, data: [{ id: 'hedged-1', from: 'mirror2' }] }),
+        });
+      }, 10);
+      return;
+    }
+    mirror3Hits++;
+    resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: [{ id: 'hedged-1', from: 'mirror3' }] }),
+    });
+  });
+
+  const startedAt = Date.now();
+  const result = await saavnClient.fetchJsonWithMeta('/songs/hedged-1', {
+    endpoints,
+    timeout: 5500,
+    hedgeDelayMs: 60,
+    fetchImpl: mockFetch,
+  });
+  const elapsedMs = Date.now() - startedAt;
+
+  assert.equal(result.endpoint, endpoints[1]);
+  assert.equal(result.data.data[0].from, 'mirror2');
+  assert.ok(elapsedMs >= 50 && elapsedMs < 500, `Expected hedged completion ~70ms, got ${elapsedMs}ms`);
+  assert.equal(mirror1Aborted, true, 'Losing hung primary mirror must be aborted on secondary win');
+  assert.equal(mirror3Hits, 0, 'Mirror 3 must not be launched once mirror 2 wins');
+
+  const cbState = saavnClient.getCircuitBreakerState();
+  const m1Health = cbState[endpoints[0]];
+  assert.equal(
+    m1Health ? m1Health.consecutiveFailures : 0,
+    0,
+    'Winning-race cancellation must not increment circuit-breaker failure count for mirror 1'
+  );
+  assert.equal(m1Health ? m1Health.isOpen : false, false);
+});
+
+test('saavnClient: two hung mirrors hedge to mirror 3 and abort both hung mirrors', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  const endpoints = [
+    'https://m1.test/api',
+    'https://m2.test/api',
+    'https://m3.test/api',
+  ];
+  const aborted = { m1: false, m2: false };
+
+  const mockFetch = (url, { signal } = {}) => new Promise((resolve, reject) => {
+    if (url.startsWith(endpoints[0])) {
+      signal.addEventListener('abort', () => {
+        aborted.m1 = true;
+        reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      }, { once: true });
+      return;
+    }
+    if (url.startsWith(endpoints[1])) {
+      signal.addEventListener('abort', () => {
+        aborted.m2 = true;
+        reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      }, { once: true });
+      return;
+    }
+    setTimeout(() => {
+      resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: [{ id: 'hedged-3', from: 'm3' }] }),
+      });
+    }, 10);
+  });
+
+  const startedAt = Date.now();
+  const result = await saavnClient.fetchJsonWithMeta('/songs/hedged-3', {
+    endpoints,
+    timeout: 5500,
+    hedgeDelayMs: 50,
+    fetchImpl: mockFetch,
+  });
+  const elapsedMs = Date.now() - startedAt;
+
+  assert.equal(result.endpoint, endpoints[2]);
+  assert.equal(result.data.data[0].from, 'm3');
+  assert.ok(elapsedMs >= 90 && elapsedMs < 600, `Expected 2-hedge completion ~110ms, got ${elapsedMs}ms`);
+  assert.equal(aborted.m1, true, 'Hung mirror 1 must be aborted when mirror 3 wins');
+  assert.equal(aborted.m2, true, 'Hung mirror 2 must be aborted when mirror 3 wins');
+});
+
+test('saavnClient: enforces single overall server deadline across all mirrors and records timeout failures', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  const endpoints = [
+    'https://dead1.test/api',
+    'https://dead2.test/api',
+    'https://dead3.test/api',
+  ];
+  const abortedUrls = [];
+
+  const mockFetch = (url, { signal } = {}) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => {
+      abortedUrls.push(url);
+      reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    }, { once: true });
+  });
+
+  const startedAt = Date.now();
+  await assert.rejects(
+    () => saavnClient.fetchJsonWithMeta('/songs/all-dead', {
+      endpoints,
+      timeout: 140,
+      hedgeDelayMs: 35,
+      fetchImpl: mockFetch,
+    }),
+    (err) => err && err.name === 'TimeoutError'
+  );
+  const elapsedMs = Date.now() - startedAt;
+
+  assert.ok(elapsedMs < 350, `Overall deadline must bound total wait (~140ms), got ${elapsedMs}ms`);
+  assert.equal(abortedUrls.length, 3, 'All active mirror attempts must be aborted at deadline');
+  const cb = saavnClient.getCircuitBreakerState();
+  for (const ep of endpoints) {
+    assert.equal(cb[ep].consecutiveFailures, 1, `Timed-out mirror ${ep} should record failure`);
+  }
+});
+
+test('Server /api/catalog/*: client disconnect aborts unshared upstream mirror fetch within 50ms', async () => {
+  const prevEnv = process.env.JIOSAAVN_API_ENDPOINTS;
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  let upstreamRequestStartedResolve;
+  const upstreamRequestStarted = new Promise((r) => { upstreamRequestStartedResolve = r; });
+  let upstreamClosedAt = null;
+  let upstreamClosedResolve;
+  const upstreamClosed = new Promise((r) => { upstreamClosedResolve = r; });
+
+  const hungUpstream = await startMockUpstream((req, res) => {
+    upstreamRequestStartedResolve();
+    req.on('close', () => {
+      if (!res.writableEnded && upstreamClosedAt === null) {
+        upstreamClosedAt = Date.now();
+        upstreamClosedResolve();
+      }
+    });
+    // Intentionally never respond
+  });
+
+  const appServer = http.createServer(serverHandler);
+  await new Promise((resolve) => appServer.listen(0, '127.0.0.1', resolve));
+  const { port } = appServer.address();
+
+  try {
+    process.env.JIOSAAVN_API_ENDPOINTS = hungUpstream.baseUrl;
+
+    const clientReq = http.get(`http://127.0.0.1:${port}/api/catalog/songs/disconnect-test`);
+    clientReq.on('error', () => {});
+
+    await upstreamRequestStarted;
+    const disconnectAt = Date.now();
+    clientReq.destroy();
+
+    await Promise.race([
+      upstreamClosed,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Upstream was not aborted after client disconnect')), 500)),
+    ]);
+
+    const abortDelayMs = upstreamClosedAt - disconnectAt;
+    assert.ok(abortDelayMs <= 50, `Expected upstream abort within 50ms of disconnect, got ${abortDelayMs}ms`);
+
+    const cb = saavnClient.getCircuitBreakerState();
+    assert.equal(
+      cb[hungUpstream.baseUrl] ? cb[hungUpstream.baseUrl].consecutiveFailures : 0,
+      0,
+      'Client-initiated disconnect must not increment circuit-breaker failures'
+    );
+  } finally {
+    await new Promise((r) => appServer.close(r));
+    await hungUpstream.close();
+    if (prevEnv === undefined) delete process.env.JIOSAAVN_API_ENDPOINTS;
+    else process.env.JIOSAAVN_API_ENDPOINTS = prevEnv;
+    saavnClient.clearCache();
+    saavnClient.resetCircuitBreaker();
+  }
+});
+
+test('saavnClient: reference-counted coalescing preserves shared in-flight fetch on single disconnect and aborts when all callers disconnect', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  // Case 1: 2 callers share fetch; caller 1 disconnects, caller 2 succeeds
+  let fetchCount1 = 0;
+  let upstreamAborted1 = false;
+  let resolveUpstream1;
+  const mockFetch1 = (url, { signal }) => {
+    fetchCount1++;
+    return new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => {
+        upstreamAborted1 = true;
+        reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      }, { once: true });
+      resolveUpstream1 = () => resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: [{ id: 'shared-1' }] }),
+      });
+    });
+  };
+
+  const c1 = new AbortController();
+  const c2 = new AbortController();
+  const opts1 = {
+    cacheKey: 'raw:song:shared-1',
+    endpoints: ['https://shared.test/api'],
+    fetchImpl: mockFetch1,
+  };
+  const p1 = saavnClient.fetchRawCatalog('/songs/shared-1', { ...opts1, signal: c1.signal });
+  const p2 = saavnClient.fetchRawCatalog('/songs/shared-1', { ...opts1, signal: c2.signal });
+
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fetchCount1, 1, 'Concurrent callers must coalesce into one upstream fetch');
+
+  c1.abort();
+  await assert.rejects(() => p1, (err) => err && err.name === 'AbortError');
+  assert.equal(upstreamAborted1, false, 'Upstream fetch must stay alive while caller 2 is still connected');
+
+  resolveUpstream1();
+  const res2 = await p2;
+  assert.equal(res2.data[0].id, 'shared-1');
+
+  // Case 2: 2 callers share fetch; BOTH disconnect -> upstream aborts immediately
+  let upstreamAborted2 = false;
+  const mockFetch2 = (url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => {
+      upstreamAborted2 = true;
+      reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    }, { once: true });
+  });
+
+  const c3 = new AbortController();
+  const c4 = new AbortController();
+  const opts2 = {
+    cacheKey: 'raw:song:shared-2',
+    endpoints: ['https://shared.test/api'],
+    fetchImpl: mockFetch2,
+  };
+  const p3 = saavnClient.fetchRawCatalog('/songs/shared-2', { ...opts2, signal: c3.signal });
+  const p4 = saavnClient.fetchRawCatalog('/songs/shared-2', { ...opts2, signal: c4.signal });
+
+  await new Promise((r) => setTimeout(r, 15));
+  c3.abort();
+  await assert.rejects(() => p3, (err) => err && err.name === 'AbortError');
+  assert.equal(upstreamAborted2, false, 'Upstream must stay alive until last caller disconnects');
+
+  c4.abort();
+  await assert.rejects(() => p4, (err) => err && err.name === 'AbortError');
+  assert.equal(upstreamAborted2, true, 'Upstream must abort once all shared callers disconnect');
+});
+
+test('Concurrent ?refresh=1 requests bypass cache while coalescing into one upstream failover operation (server + browser)', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  // --- Server-side refresh coalescing + alternate mirror preference ---
+  const endpoints = ['https://m1.refresh.test/api', 'https://m2.refresh.test/api'];
+  let m1Hits = 0;
+  let m2Hits = 0;
+
+  const mockServerFetch = async (url) => {
+    if (url.startsWith(endpoints[0])) {
+      m1Hits++;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: [{ id: 'song-r1', url: 'https://aac.saavncdn.com/m1.mp4' }] }),
+      };
+    }
+    m2Hits++;
+    await new Promise((r) => setTimeout(r, 30));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: [{ id: 'song-r1', url: 'https://aac.saavncdn.com/m2-fresh.mp4' }] }),
+    };
+  };
+
+  // Seed cache from mirror 1
+  const initial = await saavnClient.proxySongDetails('song-r1', { endpoints, fetchImpl: mockServerFetch });
+  assert.equal(initial.data[0].url, 'https://aac.saavncdn.com/m1.mp4');
+  assert.equal(m1Hits, 1);
+  assert.equal(m2Hits, 0);
+
+  // Fire 2 concurrent refresh requests -> must bypass cache, prefer mirror 2, and coalesce into 1 upstream call
+  const [r1, r2] = await Promise.all([
+    saavnClient.proxySongDetails('song-r1', { refresh: true, endpoints, fetchImpl: mockServerFetch }),
+    saavnClient.proxySongDetails('song-r1', { refresh: true, endpoints, fetchImpl: mockServerFetch }),
+  ]);
+  assert.equal(r1.data[0].url, 'https://aac.saavncdn.com/m2-fresh.mp4');
+  assert.equal(r2.data[0].url, 'https://aac.saavncdn.com/m2-fresh.mp4');
+  assert.equal(m2Hits, 1, 'Concurrent ?refresh=1 calls must coalesce into one upstream request');
+
+  // --- Browser-side (src/js/api.js) refresh coalescing + 8,000ms timeout / 2-attempt budget ---
+  const apiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'api.js'), 'utf8');
+  let browserFetchCalls = 0;
+  let refreshFetchCalls = 0;
+  const recordedTimeouts = [];
+
+  const sandbox = {
+    window: {},
+    navigator: { onLine: true },
+    state: { quality: 'high' },
+    FALLBACK_ART: '/assets/favicon.png',
+    sanitizeImageUrl: (u) => u,
+    utils: {
+      decodeHtml: (s) => s,
+      deduplicateSongs: (arr) => arr,
+      areDuplicateTracks: () => false,
+    },
+    AbortController: global.AbortController,
+    setTimeout: (fn, ms, ...args) => {
+      recordedTimeouts.push(ms);
+      return setTimeout(fn, ms, ...args);
+    },
+    clearTimeout,
+    console,
+    fetch: async (url) => {
+      browserFetchCalls++;
+      if (url === '/api/catalog/songs/s-coalesce') {
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: [{ id: 's-coalesce', name: 'Track', downloadUrl: [{ url: 'https://aac.saavncdn.com/v1.mp4' }] }],
+          }),
+        };
+      }
+      if (url === '/api/catalog/songs/s-coalesce?refresh=1') {
+        refreshFetchCalls++;
+        await new Promise((r) => setTimeout(r, 30));
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: [{ id: 's-coalesce', name: 'Track', downloadUrl: [{ url: 'https://aac.saavncdn.com/v2-fresh.mp4' }] }],
+          }),
+        };
+      }
+      throw new Error('Simulated upstream failure');
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(apiSource, sandbox, { filename: 'src/js/api.js' });
+
+  const api = sandbox.window.jiosaavnAPI;
+  const seeded = await api.getSong('s-coalesce');
+  assert.equal(seeded.url, 'https://aac.saavncdn.com/v1.mp4');
+
+  const [br1, br2] = await Promise.all([
+    api.getSong('s-coalesce', { refresh: true }),
+    api.getSong('s-coalesce', { refresh: true }),
+  ]);
+  assert.equal(br1.url, 'https://aac.saavncdn.com/v2-fresh.mp4');
+  assert.equal(br2.url, 'https://aac.saavncdn.com/v2-fresh.mp4');
+  assert.equal(refreshFetchCalls, 1, 'Browser concurrent getSong({ refresh: true }) must coalesce into one network request');
+
+  // Subsequent non-refresh call should hit updated cache
+  const afterRefresh = await api.getSong('s-coalesce');
+  assert.equal(afterRefresh.url, 'https://aac.saavncdn.com/v2-fresh.mp4');
+  assert.equal(browserFetchCalls, 2);
+
+  // Verify default fetchWithRetry uses 8,000ms per-attempt timeout and 2 attempts
+  recordedTimeouts.length = 0;
+  const beforeFailCalls = browserFetchCalls;
+  await assert.rejects(() => api.fetchWithRetry('/api/catalog/songs/will-fail'));
+  assert.equal(browserFetchCalls - beforeFailCalls, 2, 'fetchWithRetry must default to 2 attempts');
+  assert.ok(recordedTimeouts.includes(8000), 'fetchWithRetry must use 8,000ms per-attempt timeout');
+});
