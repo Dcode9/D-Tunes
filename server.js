@@ -10,6 +10,7 @@ const { verifySupabaseJwt, isAuthRequired, normalizeUserId } = require('./lib/ap
 const lyricsService = require('./lib/lyricsService');
 const saavnClient = require('./lib/saavnClient');
 const { handleStreamProxy } = require('./lib/streamProxy');
+const trackCatalogService = require('./lib/trackCatalogService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   recommendationDeps,
@@ -705,6 +706,27 @@ async function handleApi(req, res, url) {
 
   if (url.pathname === '/api/catalog/stream-proxy') {
     return await handleStreamProxy(req, res, url, { sendJson });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/catalog/tracks/register') {
+    const verifiedUserId = await trackCatalogService.authenticateRequest(
+      req.headers && req.headers.authorization
+    );
+    if (!verifiedUserId) {
+      return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+    }
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+    }
+    const result = await trackCatalogService.registerCatalogTracks(body);
+    const { status, ...payload } = result;
+    return sendJson(res, status || (result.ok ? 200 : 500), payload);
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/catalog/')) {

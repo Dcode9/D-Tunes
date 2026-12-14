@@ -1102,29 +1102,79 @@
         source: 'jiosaavn'
       };
     }
-    return {
-      ...(t.metadata || {}),
+    const meta = (t.metadata && typeof t.metadata === 'object' && !Array.isArray(t.metadata))
+      ? t.metadata
+      : {};
+    const safeAlbum = typeof meta.album === 'string' ? meta.album : '';
+    const safeLanguage = typeof meta.language === 'string' ? meta.language : '';
+    const rawYear = meta.year;
+    const yearNum = (rawYear !== undefined && rawYear !== null && rawYear !== '') ? Number(rawYear) : NaN;
+    const safeYear = Number.isFinite(yearNum) && yearNum > 0 ? Math.trunc(yearNum) : undefined;
+    const rawMetaDuration = Number(meta.duration);
+    const safeMetaDuration = Number.isFinite(rawMetaDuration) && rawMetaDuration > 0 ? rawMetaDuration : undefined;
+    const duration = (t.duration_ms ? Math.round(t.duration_ms / 1000) : undefined)
+      ?? safeMetaDuration
+      ?? (t.duration || undefined);
+
+    const song = {
       id: effectiveId,
-      name: t.metadata?.name || t.metadata?.title || t.title || t.name || 'Unknown Track',
-      title: t.metadata?.title || t.title || t.name || 'Unknown Track',
-      artist: t.metadata?.artist || t.artist || t.artists || '',
-      album: t.metadata?.album || t.album || '',
-      duration: t.metadata?.duration || (t.duration_ms ? Math.round(t.duration_ms / 1000) : (t.duration || undefined)),
-      img: t.metadata?.img || t.artwork_url || t.img || 'DTunes.svg',
-      source: t.source || t.metadata?.source || 'jiosaavn'
+      name: t.title || t.name || 'Unknown Track',
+      title: t.title || t.name || 'Unknown Track',
+      artist: t.artist || t.artists || '',
+      album: t.album || safeAlbum || '',
+      duration,
+      img: t.artwork_url || t.img || 'DTunes.svg',
+      source: t.source || 'jiosaavn'
     };
+    if (safeLanguage) song.language = safeLanguage;
+    if (safeYear !== undefined) song.year = safeYear;
+    return song;
+  }
+
+  const TRACK_REGISTER_ENDPOINT = (typeof window !== 'undefined' && window.DVERSE_TRACK_REGISTER_ENDPOINT)
+    || '/api/catalog/tracks/register';
+
+  async function registerCatalogTracks(trackIds = []) {
+    if (!Array.isArray(trackIds) || !trackIds.length) return { ok: true, registeredIds: [] };
+    if (typeof fetch !== 'function') return { ok: false, error: 'fetch unavailable' };
+    let accessToken = currentSession?.access_token || null;
+    if (!accessToken && client?.auth?.getSession) {
+      try {
+        const { data } = await client.auth.getSession();
+        accessToken = data?.session?.access_token || null;
+      } catch (_) {}
+    }
+    if (!accessToken) {
+      console.warn('[DVerse] Skipping catalog track registration: missing access token');
+      return { ok: false, error: 'Unauthorized' };
+    }
+    try {
+      const response = await fetch(TRACK_REGISTER_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ trackIds })
+      });
+      if (!response || !response.ok) {
+        const status = response ? response.status : 'network';
+        console.warn('[DVerse] Catalog track registration warning:', `HTTP ${status}`);
+        return { ok: false, status };
+      }
+      const data = await response.json().catch(() => ({ ok: true }));
+      return data || { ok: true };
+    } catch (err) {
+      console.warn('[DVerse] Catalog track registration failed:', err);
+      return { ok: false, error: err?.message || 'Registration failed' };
+    }
   }
 
   async function upsertTrack(song) {
     if (!client || !song) return null;
     const track = normalizeTrack(song);
     if (!track.id) return null;
-    try {
-      const { error } = await client
-        .from('dtunes_tracks')
-        .upsert(track, { onConflict: 'id', ignoreDuplicates: true });
-      if (error) console.warn('[DVerse] Track upsert warning:', error.message);
-    } catch (_) {}
+    await registerCatalogTracks([track.id]);
     return track;
   }
 
@@ -1144,14 +1194,7 @@
     const tracks = Array.from(byId.values());
     if (!tracks.length) return [];
     for (const chunk of chunkArray(tracks, chunkSize)) {
-      try {
-        const { error } = await client
-          .from('dtunes_tracks')
-          .upsert(chunk, { onConflict: 'id', ignoreDuplicates: true });
-        if (error) console.warn('[DVerse] Batch track upsert warning:', error.message);
-      } catch (err) {
-        console.warn('[DVerse] Batch track upsert failed:', err);
-      }
+      await registerCatalogTracks(chunk.map((t) => t.id));
     }
     return tracks;
   }
