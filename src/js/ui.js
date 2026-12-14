@@ -546,13 +546,29 @@
                             return null;
                         });
 
-                        for (const s of generated.songs) {
-                            if (isVerifiedPlayable(s)) {
-                                pushUniquePlayable(s);
-                                continue;
+                        const candidates = generated.songs;
+                        const resolved = new Array(candidates.length).fill(null);
+                        const HYDRATION_CONCURRENCY = 6;
+                        let cursor = 0;
+                        const workerCount = Math.min(HYDRATION_CONCURRENCY, candidates.length);
+                        const runWorker = async () => {
+                            while (cursor < candidates.length) {
+                                const idx = cursor++;
+                                const s = candidates[idx];
+                                if (!s) continue;
+                                if (isVerifiedPlayable(s)) {
+                                    resolved[idx] = s;
+                                    continue;
+                                }
+                                try {
+                                    const matched = await searchFn(s.title || s.name, s.artist || s.primary_artists || '');
+                                    if (matched) resolved[idx] = matched;
+                                } catch (_) {}
                             }
-                            const matched = await searchFn(s.title || s.name, s.artist || s.primary_artists || '');
-                            if (matched) pushUniquePlayable(matched);
+                        };
+                        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+                        for (const track of resolved) {
+                            if (track) pushUniquePlayable(track);
                         }
                     }
 

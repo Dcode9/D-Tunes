@@ -1111,6 +1111,7 @@
                     })).filter(h => h.id || h.title);
 
                     let songList = [];
+                    let serverTimedOut = false;
                     if (window.ai && window.ai.fetchServerAutoplay) {
                         songList = await window.ai.fetchServerAutoplay({
                             seedSongId: current?.saavn_id || current?.id,
@@ -1123,13 +1124,16 @@
                             negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
                             sessionHistory
                         }) || [];
+                        if (songList.length === 0 && typeof window.ai.didServerRequestTimeout === 'function') {
+                            serverTimedOut = Boolean(window.ai.didServerRequestTimeout('/api/music/autoplay'));
+                        }
                     }
 
                     if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                         songList = await jiosaavnAPI.searchSongs(`${seedArtist} hits`, count);
                     }
 
-                    if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
+                    if (!serverTimedOut && songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                         songList = await window.ai.generateQueueAutoplay(seedTitle, seedArtist, count, disliked);
                     }
 
@@ -1160,16 +1164,34 @@
                     const hydrated = [];
                     const seenIds = new Set();
                     const seenTitles = new Set();
-                    for (const s of songList) {
-                        let track = null;
-                        if (s.id && s.url && s.img && !s.img.includes('DTunes.svg')) {
-                            track = s;
-                        } else if (window.aiHome && window.aiHome.searchTrackData) {
-                            track = await window.aiHome.searchTrackData(s.title || s.name, s.artist);
-                        } else if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
-                            const results = await jiosaavnAPI.searchSongs(`${s.title || s.name} ${s.artist}`, 1);
-                            if (results && results.length > 0) track = results[0];
+                    const resolvedTracks = new Array(songList.length).fill(null);
+                    const AUTOPLAY_HYDRATION_CONCURRENCY = typeof LIKED_SONG_HYDRATION_CONCURRENCY === 'number'
+                        ? LIKED_SONG_HYDRATION_CONCURRENCY
+                        : 6;
+                    let hydrationCursor = 0;
+                    const workerCount = Math.min(AUTOPLAY_HYDRATION_CONCURRENCY, songList.length);
+                    const runHydrationWorker = async () => {
+                        while (hydrationCursor < songList.length) {
+                            const idx = hydrationCursor++;
+                            const s = songList[idx];
+                            if (!s) continue;
+                            try {
+                                let track = null;
+                                if (s.id && s.url && s.img && !s.img.includes('DTunes.svg')) {
+                                    track = s;
+                                } else if (window.aiHome && window.aiHome.searchTrackData) {
+                                    track = await window.aiHome.searchTrackData(s.title || s.name, s.artist);
+                                } else if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
+                                    const results = await jiosaavnAPI.searchSongs(`${s.title || s.name} ${s.artist}`, 1);
+                                    if (results && results.length > 0) track = results[0];
+                                }
+                                resolvedTracks[idx] = track;
+                            } catch (_) {}
                         }
+                    };
+                    await Promise.all(Array.from({ length: workerCount }, () => runHydrationWorker()));
+
+                    for (const track of resolvedTracks) {
                         if (track && track.url && track.img && !track.img.includes('DTunes.svg') && track.img !== FALLBACK_ART) {
                             const trackId = cleanSongId(track.id || track.saavn_id);
                             const normalizedTitle = normTitle(track.name || track.title);

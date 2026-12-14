@@ -401,7 +401,8 @@ Return ONLY raw JSON: {"title": "Song Name", "artist": "Artist Name"}`;
         const { isTimeCapsule = false, infuseTaste = true } = options;
 
         // Primary path: curated, hydrated, filtered, and deduplicated on the backend
-        const serverMix = await fetchServerVibeMix(vibePrompt, options);
+        const serverStatus = { timedOut: false };
+        const serverMix = await fetchServerVibeMix(vibePrompt, options, serverStatus);
         if (serverMix && Array.isArray(serverMix.songs) && serverMix.songs.length > 0) {
             return serverMix;
         }
@@ -468,19 +469,21 @@ Requirements:
 - Strictly obey negative exclusions.`;
         }
 
-        try {
-            const parsed = await callLLM(userPrompt, systemInstruction);
-            const filtered = filterLocalVibeSongs(parsed?.songs, dislikedSignals);
-            if (parsed && filtered.length > 0) {
-                return {
-                    title: parsed.title || (isTimeCapsule ? "Time Capsule" : "Vibe Mix"),
-                    description: parsed.description || "Curated for your moment.",
-                    styleIndex: typeof parsed.styleIndex === 'number' ? parsed.styleIndex : Math.floor(Math.random() * 7),
-                    songs: filtered
-                };
+        if (!serverStatus.timedOut) {
+            try {
+                const parsed = await callLLM(userPrompt, systemInstruction);
+                const filtered = filterLocalVibeSongs(parsed?.songs, dislikedSignals);
+                if (parsed && filtered.length > 0) {
+                    return {
+                        title: parsed.title || (isTimeCapsule ? "Time Capsule" : "Vibe Mix"),
+                        description: parsed.description || "Curated for your moment.",
+                        styleIndex: typeof parsed.styleIndex === 'number' ? parsed.styleIndex : Math.floor(Math.random() * 7),
+                        songs: filtered
+                    };
+                }
+            } catch (e) {
+                console.warn("[VibeMix] Local AI fallback failed:", e);
             }
-        } catch (e) {
-            console.warn("[VibeMix] Local AI fallback failed:", e);
         }
 
         // Filtered local fallback when both backend and local LLM are unreachable
@@ -532,6 +535,11 @@ Requirements:
 
     const API_TIMEOUT_MS = 12000;
     const ANON_USER_KEY = 'dtunesAnonymousUserId';
+    const lastApiTimeoutByPath = Object.create(null);
+
+    function didServerRequestTimeout(path) {
+        return Boolean(path && lastApiTimeoutByPath[path]);
+    }
 
     function resolveApiUserId() {
         try {
@@ -596,14 +604,20 @@ Requirements:
             .map(String);
     }
 
-    async function postMusicApi(path, payload) {
+    async function postMusicApi(path, payload, status = null) {
+        lastApiTimeoutByPath[path] = false;
+        if (status && typeof status === 'object') status.timedOut = false;
         if (isOfflineNow()) return null;
         let controller = null;
         let timer = null;
+        let timedOut = false;
         try {
             if (typeof AbortController !== 'undefined') {
                 controller = new AbortController();
-                timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+                timer = setTimeout(() => {
+                    timedOut = true;
+                    controller.abort();
+                }, API_TIMEOUT_MS);
             }
             const headers = { 'content-type': 'application/json' };
             try {
@@ -619,6 +633,9 @@ Requirements:
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return await res.json();
         } catch (e) {
+            const abortedOnTimeout = timedOut || (e && (e.name === 'AbortError' || e.name === 'TimeoutError'));
+            lastApiTimeoutByPath[path] = Boolean(abortedOnTimeout);
+            if (status && typeof status === 'object') status.timedOut = Boolean(abortedOnTimeout);
             return null;
         } finally {
             if (timer) clearTimeout(timer);
@@ -649,7 +666,7 @@ Requirements:
         })).filter(mix => mix.songs.length > 0);
     }
 
-    async function fetchServerAutoplay(options = {}) {
+    async function fetchServerAutoplay(options = {}, status = null) {
         const disliked = Array.isArray(options.disliked) ? options.disliked : [];
         const negativeTitles = Array.isArray(options.negativeTitles)
             ? options.negativeTitles
@@ -668,7 +685,7 @@ Requirements:
         if (Array.isArray(options.sessionHistory) && options.sessionHistory.length) {
             payload.sessionHistory = options.sessionHistory;
         }
-        const data = await postMusicApi('/api/music/autoplay', payload);
+        const data = await postMusicApi('/api/music/autoplay', payload, status);
         if (!data || !Array.isArray(data.songs) || data.songs.length === 0) return null;
         return data.songs.map(normalizeApiSong).filter(Boolean);
     }
@@ -693,7 +710,7 @@ Requirements:
         return { artists, liked, history };
     }
 
-    async function fetchServerVibeMix(vibePrompt, options = {}) {
+    async function fetchServerVibeMix(vibePrompt, options = {}, status = null) {
         const isTimeCapsule = Boolean(options.isTimeCapsule);
         const infuseTaste = options.infuseTaste !== false;
         const dislikedSignals = collectDislikedSignals(options.disliked || options.dislikedSongIds);
@@ -720,7 +737,7 @@ Requirements:
             : buildClientVibeTaste(infuseTaste);
         if (taste) payload.taste = taste;
 
-        const data = await postMusicApi('/api/music/vibe-mix', payload);
+        const data = await postMusicApi('/api/music/vibe-mix', payload, status);
         if (!data || !Array.isArray(data.songs) || data.songs.length === 0) return null;
 
         const songs = data.songs
@@ -759,6 +776,7 @@ Requirements:
         fetchServerMixes,
         fetchServerAutoplay,
         fetchServerVibeMix,
+        didServerRequestTimeout,
         getLocalYourMix
     };
 })();

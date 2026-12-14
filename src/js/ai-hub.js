@@ -1385,6 +1385,7 @@ async function renderOfflineHome(container) {
                 })).filter(h => h.id || h.title);
 
                 let songList = [];
+                let serverTimedOut = false;
                 if (window.ai && window.ai.fetchServerAutoplay) {
                     songList = await window.ai.fetchServerAutoplay({
                         seedSongId: currentTrack.saavn_id || currentTrack.id,
@@ -1397,13 +1398,16 @@ async function renderOfflineHome(container) {
                         negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
                         sessionHistory
                     }) || [];
+                    if (songList.length === 0 && typeof window.ai.didServerRequestTimeout === 'function') {
+                        serverTimedOut = Boolean(window.ai.didServerRequestTimeout('/api/music/autoplay'));
+                    }
                 }
 
                 if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                     songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
                 }
 
-                if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
+                if (!serverTimedOut && songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                     songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
                 }
 
