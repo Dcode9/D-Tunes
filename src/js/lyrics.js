@@ -78,30 +78,15 @@
                         album: track.album || '',
                         duration: String(track.duration || 0)
                     });
-                    let res = await fetch(`/api/music/lyrics?${queryParams.toString()}`).catch(() => null);
+                    const res = await fetch(`/api/music/lyrics?${queryParams.toString()}`).catch(() => null);
                     let data = null;
+                    let confirmedMiss = false;
                     if (res && res.ok) {
                         const json = await res.json();
-                        if (json.success && json.lyrics) data = json.lyrics;
-                    }
-
-                    // Fallback to direct LRCLIB fetch if backend didn't find lyrics
-                    if (!data) {
-                        const cleanT = lyricsManager.cleanTitle(trackTitle);
-                        const cleanA = lyricsManager.cleanArtist(trackArtist);
-                        const directRes = await fetch(`https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanT)}&artist_name=${encodeURIComponent(cleanA)}`).catch(() => null);
-                        if (directRes && directRes.ok) {
-                            const lrcJson = await directRes.json();
-                            if (lrcJson.syncedLyrics || lrcJson.plainLyrics || lrcJson.instrumental) {
-                                data = {
-                                    track: lrcJson.trackName || trackTitle,
-                                    artist: lrcJson.artistName || trackArtist,
-                                    syncedLyrics: lrcJson.syncedLyrics || null,
-                                    plainLyrics: lrcJson.plainLyrics || null,
-                                    instrumental: Boolean(lrcJson.instrumental),
-                                    parsedLines: lrcJson.syncedLyrics ? lyricsManager.parseLrc(lrcJson.syncedLyrics) : null
-                                };
-                            }
+                        if (json && json.success && json.lyrics) {
+                            data = json.lyrics;
+                        } else if (json && json.success === false) {
+                            confirmedMiss = true;
                         }
                     }
 
@@ -110,6 +95,9 @@
                         lyricsManager.cache.set(cacheKey, data);
                         lyricsManager.setIndicator(Boolean(data.syncedLyrics || data.plainLyrics));
                     } else {
+                        if (confirmedMiss) {
+                            lyricsManager.cache.set(cacheKey, null);
+                        }
                         lyricsManager.setIndicator(false);
                     }
                     lyricsManager.updateUI();

@@ -528,7 +528,7 @@ async function handleApi(req, res, url) {
         success: Boolean(result && (result.syncedLyrics || result.plainLyrics || result.instrumental))
       });
     } catch (err) {
-      return sendJson(res, 500, { error: err.message || 'Failed to fetch lyrics' });
+      return sendJson(res, err.status || 500, { error: err.message || 'Failed to fetch lyrics' });
     }
   }
 
