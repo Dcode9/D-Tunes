@@ -738,15 +738,24 @@ Requirements:
         };
     }
 
-    function getLocalYourMix() {
-        const mix = getFallbackPlaylists()[0] || {};
+    function getLocalYourMix(explicitDisliked) {
+        const fallbackPlaylists = getFallbackPlaylists();
+        const mix = fallbackPlaylists[0] || {};
+        const dislikedSignals = collectDislikedSignals(explicitDisliked);
+        const targetSize = Array.isArray(mix.songs) && mix.songs.length > 0 ? mix.songs.length : 5;
+        let songs = filterLocalVibeSongs(mix.songs || [], dislikedSignals);
+        if (songs.length < 2) {
+            const extraPool = fallbackPlaylists.slice(1).flatMap(pl => (pl && Array.isArray(pl.songs)) ? pl.songs : []);
+            songs = filterLocalVibeSongs([...songs, ...extraPool], dislikedSignals).slice(0, targetSize);
+        }
         return {
             key: 'your-mix',
             categoryTitle: 'Your Mix',
             title: mix.title || 'Your Mix',
             description: mix.description || '',
             styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : 0,
-            songs: mix.songs || []
+            songs,
+            isFallback: true
         };
     }
 
