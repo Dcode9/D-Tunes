@@ -167,12 +167,21 @@ test('getArtistTopSongs reuses songCount bucket cache and skips /search/artists 
 
 test('getArtistTopSongs does not cache transient /search/artists errors or empty artist IDs', async () => {
   saavn.clearCache();
+  saavn.resetCircuitBreaker();
+  let failArtistSearch = true;
+  let emptyArtistSearch = false;
   let artistSearchAttempts = 0;
   const mock = mockFetch(async (url) => {
     if (url.includes('/search/artists')) {
       artistSearchAttempts += 1;
-      if (artistSearchAttempts === 1) {
+      if (failArtistSearch) {
         throw new Error('Transient network error');
+      }
+      if (emptyArtistSearch) {
+        return jsonResponse({
+          success: true,
+          data: { results: [] },
+        });
       }
       return jsonResponse({
         success: true,
@@ -195,19 +204,30 @@ test('getArtistTopSongs does not cache transient /search/artists errors or empty
   });
 
   try {
-    // First call hits transient error on /search/artists -> falls back to /search/songs, does NOT cache artist-id
+    // First call hits transient errors across all mirrors on /search/artists -> falls back to /search/songs, does NOT cache artist-id
     const fallbackResult = await saavn.getArtistTopSongs('Pritam', 10);
     assert.equal(fallbackResult.length, 10);
-    assert.equal(artistSearchAttempts, 1);
+    assert.ok(fallbackResult[0].saavn_id.startsWith('fallback-pritam-'));
+    const attemptsAfterError = artistSearchAttempts;
+    assert.ok(attemptsAfterError >= 1);
 
-    // Calling with limit 120 uses songCount=120 bucket; since artist-id was not cached, /search/artists is retried
+    // Second call returns empty results for /search/artists -> still falls back and does NOT cache artist-id
+    failArtistSearch = false;
+    emptyArtistSearch = true;
+    const emptyResult = await saavn.getArtistTopSongs('Pritam', 110);
+    assert.equal(emptyResult.length, 15);
+    assert.equal(artistSearchAttempts, attemptsAfterError + 1);
+
+    // Calling with limit 120 uses songCount=120 bucket; since artist-id was not cached, /search/artists is retried and succeeds
+    emptyArtistSearch = false;
     const recoveredResult = await saavn.getArtistTopSongs('Pritam', 120);
     assert.equal(recoveredResult.length, 120);
-    assert.equal(artistSearchAttempts, 2);
+    assert.equal(artistSearchAttempts, attemptsAfterError + 2);
     assert.ok(recoveredResult[0].saavn_id.startsWith('pritam-top-'));
   } finally {
     mock.restore();
     saavn.clearCache();
+    saavn.resetCircuitBreaker();
   }
 });
 
