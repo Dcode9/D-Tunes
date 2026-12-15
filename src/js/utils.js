@@ -358,6 +358,17 @@
             });
         }) : null;
 
+        const isReducedMotionActive = () => {
+            if (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-reduced-motion') === 'true') {
+                return true;
+            }
+            try {
+                return !!(typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+            } catch (_) {
+                return false;
+            }
+        };
+
         let marqueeUpdateScheduled = false;
         let _pendingMarqueeAll = false;
         const _pendingMarqueeRoots = new Set();
@@ -387,6 +398,19 @@
                     if (!root || typeof root.querySelectorAll !== 'function') continue;
                     const found = root.querySelectorAll('.marquee-container');
                     for (let i = 0; i < found.length; i++) containerSet.add(found[i]);
+                }
+
+                if (isReducedMotionActive()) {
+                    containerSet.forEach((container) => {
+                        container.classList.remove('is-overflowing');
+                        delete container.dataset.clientWidth;
+                        const text = container.querySelector('.marquee-text');
+                        if (text) {
+                            text.classList.remove('is-overflowing');
+                            delete text.dataset.scrollWidth;
+                        }
+                    });
+                    return;
                 }
 
                 const updates = [];
@@ -430,3 +454,15 @@
                 }
             });
         };
+
+        try {
+            if (typeof window !== 'undefined' && window.matchMedia) {
+                const reducedMotionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+                const onReducedMotionChange = () => updateMarquees(document);
+                if (typeof reducedMotionMql.addEventListener === 'function') {
+                    reducedMotionMql.addEventListener('change', onReducedMotionChange);
+                } else if (typeof reducedMotionMql.addListener === 'function') {
+                    reducedMotionMql.addListener(onReducedMotionChange);
+                }
+            }
+        } catch (_) {}

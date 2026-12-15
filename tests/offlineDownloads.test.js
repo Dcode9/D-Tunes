@@ -237,7 +237,7 @@ test('Offline downloads: v2 schema defines artwork/lyrics stores and playback re
     assert.match(offline, /createObjectStore\(ARTWORK_STORE,\s*\{\s*keyPath:\s*'id'\s*\}\)/, 'artwork store must use keyPath id');
     assert.match(offline, /createObjectStore\(LYRICS_STORE,\s*\{\s*keyPath:\s*'id'\s*\}\)/, 'lyrics store must use keyPath id');
     assert.ok(player.includes('offlineStore.getArtworkUrl'), 'player.js must resolve offline artwork URLs');
-    assert.ok(desktop.includes('offlineStore.getArtworkUrl'), 'desktop.js must resolve offline artwork URLs');
+    assert.ok(desktop.includes('originalPlayDirect.call(window.player'), 'desktop.js must delegate offlineStore playback (and artwork resolution) to player.playDirect');
 });
 
 test('Offline downloads: artwork blob storage, 5 MB cap, list() resolution, and revocation on remove/clear', async () => {
