@@ -162,7 +162,7 @@ function createRuntime() {
         getElementById: (id) => ensureEl(id),
         querySelectorAll: () => [],
         createElement: () => ({ innerHTML: '', value: '' }),
-        documentElement: { style: { setProperty: () => {} } },
+        documentElement: { style: { setProperty: () => {} }, getAttribute: () => null },
         body: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false } }
     };
 
