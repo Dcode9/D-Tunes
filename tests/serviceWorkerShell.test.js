@@ -4,43 +4,75 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function loadServiceWorker({ cachedResponse = null, previousShells = [], clients = [] } = {}) {
+function loadServiceWorker({
+    cachedResponse = null,
+    cacheEntries = null,
+    previousShells = [],
+    clients = [],
+    fetchImpl = null,
+    online = true
+} = {}) {
     const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
     const puts = [];
     const deleted = [];
+    const store = new Map();
+    if (cacheEntries) {
+        for (const [key, value] of Object.entries(cacheEntries)) {
+            store.set(key, value);
+        }
+    }
     const cache = {
         match: async (request, options) => {
+            const key = typeof request === 'string' ? request : request.url;
+            if (store.has(key)) return store.get(key).clone();
             if (options && options.ignoreSearch) return cachedResponse;
             return null;
         },
         put: async (key, response) => {
-            puts.push(typeof key === 'string' ? key : key.url);
+            const normalizedKey = typeof key === 'string' ? key : key.url;
+            puts.push(normalizedKey);
+            if (response && typeof response.clone === 'function') {
+                store.set(normalizedKey, response.clone());
+            }
             return response;
         }
     };
     let fetchHandler = null;
     let activateHandler = null;
+    let installHandler = null;
+    let messageHandler = null;
+    let skipWaitingCalls = 0;
+    let claimCalls = 0;
     const self = {
         location: { origin: 'https://app.example.com' },
         addEventListener: (type, handler) => {
             if (type === 'fetch') fetchHandler = handler;
             if (type === 'activate') activateHandler = handler;
+            if (type === 'install') installHandler = handler;
+            if (type === 'message') messageHandler = handler;
         },
-        skipWaiting: async () => {},
+        skipWaiting: async () => { skipWaitingCalls += 1; },
         clients: {
-            claim: async () => {},
+            claim: async () => { claimCalls += 1; },
             matchAll: async () => clients
         }
     };
+    const navigatorState = { onLine: online };
+    const existingKeys = previousShells.length > 0
+        ? [...previousShells, 'unrelated-cache']
+        : ['unrelated-cache'];
     const context = vm.createContext({
         self,
+        navigator: navigatorState,
         caches: {
             open: async () => cache,
-            keys: async () => ['dtunes-shell-v1.1.1', 'unrelated-cache'].filter(key =>
-                key !== 'dtunes-shell-v1.1.1' || previousShells.length > 0),
+            keys: async () => existingKeys,
             delete: async (key) => { deleted.push(key); return true; }
         },
-        fetch: async () => new Response('fresh', { status: 200 }),
+        fetch: async (request) => {
+            if (fetchImpl) return fetchImpl(request);
+            return new Response('fresh', { status: 200 });
+        },
         Response,
         Request,
         URL,
@@ -51,11 +83,33 @@ function loadServiceWorker({ cachedResponse = null, previousShells = [], clients
     });
     vm.runInContext(source, context, { filename: 'sw.js' });
 
-    const dispatch = async (url) => {
-        const request = new Request(url);
+    const dispatch = async (url, { mode = null } = {}) => {
+        const request = mode
+            ? { url, method: 'GET', mode, destination: mode === 'navigate' ? 'document' : '' }
+            : new Request(url);
         let result = null;
-        fetchHandler({ request, respondWith: (promise) => { result = promise; } });
+        let responded = false;
+        fetchHandler({
+            request,
+            respondWith: (promise) => {
+                responded = true;
+                result = promise;
+            }
+        });
+        if (!responded) return null;
         return result;
+    };
+
+    const install = async () => {
+        let waited = null;
+        installHandler({ waitUntil: (promise) => { waited = promise; } });
+        return waited;
+    };
+
+    const postMessage = async (data) => {
+        let waited = null;
+        messageHandler({ data, waitUntil: (promise) => { waited = promise; } });
+        return waited;
     };
 
     const activate = async () => {
@@ -64,7 +118,18 @@ function loadServiceWorker({ cachedResponse = null, previousShells = [], clients
         return waited;
     };
 
-    return { dispatch, puts, deleted, activate };
+    return {
+        dispatch,
+        puts,
+        deleted,
+        install,
+        postMessage,
+        activate,
+        store,
+        navigatorState,
+        getSkipWaitingCalls: () => skipWaitingCalls,
+        getClaimCalls: () => claimCalls
+    };
 }
 
 test('Service worker: cached shell still answers while a fresh version is written', async () => {
@@ -86,22 +151,44 @@ test('Service worker: versioned requests also refresh the unversioned shell key'
         'The precached unversioned key must be refreshed so deploys are not shadowed');
 });
 
-test('Service worker: replacing a shell reloads open tabs into the new build', async () => {
+test('Service worker: install precaches without forcing skipWaiting', async () => {
+    const { install, puts, getSkipWaitingCalls } = loadServiceWorker();
+
+    await install();
+
+    assert.ok(puts.length > 0, 'Install must precache shell assets');
+    assert.equal(getSkipWaitingCalls(), 0,
+        'Install must leave the new worker waiting instead of calling skipWaiting immediately');
+});
+
+test('Service worker: SKIP_WAITING message triggers skipWaiting while other messages are ignored', async () => {
+    const { postMessage, getSkipWaitingCalls } = loadServiceWorker();
+
+    await postMessage(null);
+    await postMessage({ type: 'PING' });
+    assert.equal(getSkipWaitingCalls(), 0, 'Unrelated messages must not call skipWaiting');
+
+    await postMessage({ type: 'SKIP_WAITING' });
+    assert.equal(getSkipWaitingCalls(), 1, 'SKIP_WAITING message must call self.skipWaiting()');
+});
+
+test('Service worker: replacing a shell deletes old cache and claims clients without forcing navigation', async () => {
     const navigations = [];
     const client = {
         url: 'https://app.example.com/',
         navigate: async (url) => { navigations.push(url); return null; }
     };
-    const { activate, deleted } = loadServiceWorker({
+    const { activate, deleted, getClaimCalls } = loadServiceWorker({
         previousShells: ['dtunes-shell-v1.1.1'],
         clients: [client]
     });
 
     await activate();
 
-    assert.deepEqual(navigations, ['https://app.example.com/'],
-        'Open tabs must be reloaded so they stop running the previous JS');
+    assert.deepEqual(navigations, [],
+        'Activate must not call client.navigate() and interrupt active playback');
     assert.ok(deleted.includes('dtunes-shell-v1.1.1'), 'Previous shell cache must be removed');
+    assert.equal(getClaimCalls(), 1, 'Activate must still claim clients');
 });
 
 test('Service worker: a first install does not reload open tabs', async () => {
@@ -115,4 +202,410 @@ test('Service worker: a first install does not reload open tabs', async () => {
     await activate();
 
     assert.deepEqual(navigations, [], 'First install must not force a reload');
+});
+
+function htmlResponse(body, status = 200) {
+    return new Response(body, {
+        status,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' }
+    });
+}
+
+test('Service worker: online navigation to player shell routes refreshes /index.html only for HTTP 200 HTML', async () => {
+    const { dispatch, puts, store } = loadServiceWorker({
+        cacheEntries: {
+            '/index.html': htmlResponse('<html>old-player</html>')
+        },
+        fetchImpl: async (request) => {
+            const { pathname } = new URL(request.url);
+            if (pathname === '/' || pathname === '/index.html' || pathname === '/d-tunes/') {
+                return htmlResponse(`<html>fresh-player:${pathname}</html>`);
+            }
+            return new Response('{"error":true}', {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' }
+            });
+        }
+    });
+
+    const rootRes = await dispatch('https://app.example.com/', { mode: 'navigate' });
+    assert.equal(await rootRes.text(), '<html>fresh-player:/</html>');
+    assert.equal(puts.at(-1), '/index.html');
+    assert.equal(await store.get('/index.html').text(), '<html>fresh-player:/</html>');
+
+    const indexRes = await dispatch('https://app.example.com/index.html', { mode: 'navigate' });
+    assert.equal(await indexRes.text(), '<html>fresh-player:/index.html</html>');
+    assert.equal(puts.at(-1), '/index.html');
+
+    const subpathRes = await dispatch('https://app.example.com/d-tunes/', { mode: 'navigate' });
+    assert.equal(await subpathRes.text(), '<html>fresh-player:/d-tunes/</html>');
+    assert.equal(puts.at(-1), '/index.html');
+});
+
+test('Service worker: online navigation with non-HTML or non-200 response never overwrites /index.html', async () => {
+    const initialShell = htmlResponse('<html>player-shell</html>');
+    let nextResponse = new Response('{"ok":true}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+    });
+
+    const { dispatch, puts, store } = loadServiceWorker({
+        cacheEntries: { '/index.html': initialShell },
+        fetchImpl: async () => nextResponse
+    });
+
+    const jsonRes = await dispatch('https://app.example.com/', { mode: 'navigate' });
+    assert.equal(jsonRes.status, 200);
+    assert.equal(puts.length, 0, 'Non-HTML response must not write to shell cache');
+    assert.equal(await store.get('/index.html').clone().text(), '<html>player-shell</html>');
+
+    nextResponse = htmlResponse('<html>server-error</html>', 500);
+    const errRes = await dispatch('https://app.example.com/', { mode: 'navigate' });
+    assert.equal(errRes.status, 500);
+    assert.equal(puts.length, 0, 'Non-OK response must not write to shell cache');
+    assert.equal(await store.get('/index.html').clone().text(), '<html>player-shell</html>');
+});
+
+test('Service worker: online visits to /wrapped, /about, /download, and /auth never overwrite /index.html', async () => {
+    const responsesByPath = {
+        '/wrapped': htmlResponse('<html>wrapped-page</html>'),
+        '/wrapped/': htmlResponse('<html>wrapped-page-slash</html>'),
+        '/about': htmlResponse('<html>about-page</html>'),
+        '/download': htmlResponse('<html>downloads-page</html>'),
+        '/auth': htmlResponse('<html>auth-page</html>'),
+        '/auth.html': htmlResponse('<html>auth-html-page</html>'),
+        '/api/health': htmlResponse('<html>api-html</html>')
+    };
+
+    const { dispatch, puts, store, navigatorState } = loadServiceWorker({
+        cacheEntries: {
+            '/': htmlResponse('<html>player-root</html>'),
+            '/index.html': htmlResponse('<html>player-shell</html>'),
+            '/wrapped/index.html': htmlResponse('<html>precached-wrapped</html>')
+        },
+        fetchImpl: async (request) => {
+            if (!navigatorState.onLine) throw new TypeError('Failed to fetch');
+            const { pathname } = new URL(request.url);
+            return responsesByPath[pathname].clone();
+        }
+    });
+
+    await dispatch('https://app.example.com/wrapped', { mode: 'navigate' });
+    await dispatch('https://app.example.com/about', { mode: 'navigate' });
+    await dispatch('https://app.example.com/download', { mode: 'navigate' });
+    await dispatch('https://app.example.com/auth', { mode: 'navigate' });
+    await dispatch('https://app.example.com/auth.html', { mode: 'navigate' });
+    await dispatch('https://app.example.com/api/health', { mode: 'navigate' });
+
+    assert.ok(!puts.includes('/index.html'), 'Sub-page navigations must never write to /index.html');
+    assert.deepEqual(puts, ['/wrapped/index.html', '/about/index.html', '/downloads/index.html']);
+    assert.equal(await store.get('/index.html').clone().text(), '<html>player-shell</html>');
+    assert.equal(await store.get('/wrapped/index.html').clone().text(), '<html>wrapped-page</html>');
+    assert.equal(await store.get('/about/index.html').clone().text(), '<html>about-page</html>');
+    assert.equal(await store.get('/downloads/index.html').clone().text(), '<html>downloads-page</html>');
+
+    // Go offline and verify / still boots the player shell
+    navigatorState.onLine = false;
+    const offlinePlayer = await dispatch('https://app.example.com/', { mode: 'navigate' });
+    assert.equal(offlinePlayer.status, 200);
+    assert.equal(await offlinePlayer.text(), '<html>player-shell</html>');
+
+    const offlineAbout = await dispatch('https://app.example.com/about', { mode: 'navigate' });
+    assert.equal(offlineAbout.status, 200);
+    assert.equal(await offlineAbout.text(), '<html>about-page</html>');
+
+    const offlineDownload = await dispatch('https://app.example.com/download', { mode: 'navigate' });
+    assert.equal(offlineDownload.status, 200);
+    assert.equal(await offlineDownload.text(), '<html>downloads-page</html>');
+});
+
+test('Service worker: offline navigation to /wrapped and /wrapped/ serves precached /wrapped/index.html', async () => {
+    const { dispatch } = loadServiceWorker({
+        online: false,
+        cacheEntries: {
+            '/': htmlResponse('<html>player-root</html>'),
+            '/index.html': htmlResponse('<html>player-shell</html>'),
+            '/wrapped/index.html': htmlResponse('<html>precached-wrapped</html>')
+        },
+        fetchImpl: async () => {
+            throw new TypeError('Offline');
+        }
+    });
+
+    const wrappedRes = await dispatch('https://app.example.com/wrapped', { mode: 'navigate' });
+    assert.equal(wrappedRes.status, 200);
+    assert.equal(await wrappedRes.text(), '<html>precached-wrapped</html>');
+
+    const wrappedSlashRes = await dispatch('https://app.example.com/wrapped/', { mode: 'navigate' });
+    assert.equal(wrappedSlashRes.status, 200);
+    assert.equal(await wrappedSlashRes.text(), '<html>precached-wrapped</html>');
+});
+
+test('Service worker: offline navigation to /auth, uncached sub-pages, and unknown routes returns 503 Offline', async () => {
+    const { dispatch } = loadServiceWorker({
+        online: false,
+        cacheEntries: {
+            '/': htmlResponse('<html>player-root</html>'),
+            '/index.html': htmlResponse('<html>player-shell</html>')
+        },
+        fetchImpl: async () => {
+            throw new TypeError('Offline');
+        }
+    });
+
+    for (const route of ['/auth', '/auth.html', '/about', '/download', '/unknown-route', '/api/search']) {
+        const res = await dispatch(`https://app.example.com${route}`, { mode: 'navigate' });
+        assert.equal(res.status, 503, `${route} must return HTTP 503 when offline and uncached`);
+        assert.equal(await res.text(), 'Offline', `${route} must return Offline body rather than /index.html`);
+    }
+});
+
+test('Service worker: player shell routes fall back from /index.html to / when offline', async () => {
+    const { dispatch } = loadServiceWorker({
+        online: false,
+        cacheEntries: {
+            '/': htmlResponse('<html>player-root-fallback</html>')
+        },
+        fetchImpl: async () => {
+            throw new TypeError('Offline');
+        }
+    });
+
+    const res = await dispatch('https://app.example.com/d-tunes/index.html', { mode: 'navigate' });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), '<html>player-root-fallback</html>');
+});
+
+test('Service worker: cross-origin navigation requests are not intercepted', async () => {
+    const { dispatch, puts } = loadServiceWorker({
+        cacheEntries: {
+            '/index.html': htmlResponse('<html>player-shell</html>')
+        }
+    });
+
+    const res = await dispatch('https://accounts.google.com/o/oauth2/v2/auth', { mode: 'navigate' });
+    assert.equal(res, null, 'Cross-origin navigation must bypass respondWith');
+    assert.equal(puts.length, 0);
+});
+
+test('Service worker: activate purges previous poisoned dtunes-shell-v1.5.2-beta5 cache', async () => {
+    const { activate, deleted } = loadServiceWorker({
+        previousShells: ['dtunes-shell-v1.5.2-beta5'],
+        clients: []
+    });
+
+    await activate();
+
+    assert.ok(
+        deleted.includes('dtunes-shell-v1.5.2-beta5'),
+        'VERSION must be incremented so activate deletes dtunes-shell-v1.5.2-beta5'
+    );
+});
+
+function createClientSwHarness({ controller = {}, playing = false, audioPaused = true, audioEnded = false } = {}) {
+    const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'main.js'), 'utf8');
+    const startIdx = mainSrc.indexOf("if ('serviceWorker' in navigator)");
+    assert.ok(startIdx !== -1, 'main.js must contain service worker registration block');
+    // Extract the balanced if ('serviceWorker' in navigator) { ... } block
+    let depth = 0;
+    let endIdx = -1;
+    for (let i = mainSrc.indexOf('{', startIdx); i < mainSrc.length; i++) {
+        if (mainSrc[i] === '{') depth++;
+        else if (mainSrc[i] === '}') {
+            depth--;
+            if (depth === 0) {
+                endIdx = i + 1;
+                break;
+            }
+        }
+    }
+    assert.ok(endIdx > startIdx, 'Could not extract serviceWorker block from main.js');
+    const swBlock = mainSrc.slice(startIdx, endIdx);
+
+    const swListeners = {};
+    const regListeners = {};
+    const audioListeners = {};
+    let reloadCount = 0;
+    let promptOpts = null;
+    let promptHiddenCount = 0;
+
+    const audioEl = {
+        paused: audioPaused,
+        ended: audioEnded,
+        addEventListener: (evt, fn) => {
+            audioListeners[evt] = audioListeners[evt] || [];
+            audioListeners[evt].push(fn);
+        },
+        emit: (evt) => {
+            (audioListeners[evt] || []).forEach((fn) => fn());
+        }
+    };
+
+    const registration = {
+        waiting: null,
+        installing: null,
+        addEventListener: (evt, fn) => {
+            regListeners[evt] = regListeners[evt] || [];
+            regListeners[evt].push(fn);
+        },
+        emit: (evt) => {
+            (regListeners[evt] || []).forEach((fn) => fn());
+        }
+    };
+
+    const navigatorObj = {
+        serviceWorker: {
+            controller,
+            register: async () => registration,
+            addEventListener: (evt, fn) => {
+                swListeners[evt] = swListeners[evt] || [];
+                swListeners[evt].push(fn);
+            },
+            emit: (evt) => {
+                (swListeners[evt] || []).forEach((fn) => fn());
+            }
+        }
+    };
+
+    const stateObj = { playing };
+    const uiObj = {
+        showUpdatePrompt: (opts) => { promptOpts = opts; },
+        hideUpdatePrompt: () => { promptHiddenCount += 1; }
+    };
+    const windowObj = {
+        location: { pathname: '/', reload: () => { reloadCount += 1; } },
+        addEventListener: () => {},
+        ui: uiObj
+    };
+    const documentObj = {
+        readyState: 'complete',
+        getElementById: (id) => (id === 'audio-el' ? audioEl : null)
+    };
+
+    const context = vm.createContext({
+        navigator: navigatorObj,
+        window: windowObj,
+        document: documentObj,
+        state: stateObj,
+        ui: uiObj,
+        console,
+        setTimeout,
+        clearTimeout,
+        Promise
+    });
+
+    const createWorker = (initialState = 'installing') => {
+        const listeners = {};
+        const messages = [];
+        return {
+            state: initialState,
+            messages,
+            postMessage: (msg) => { messages.push(msg); },
+            addEventListener: (evt, fn) => {
+                listeners[evt] = listeners[evt] || [];
+                listeners[evt].push(fn);
+            },
+            setState: function (next) {
+                this.state = next;
+                (listeners.statechange || []).forEach((fn) => fn());
+            }
+        };
+    };
+
+    const run = async () => {
+        vm.runInContext(swBlock, context, { filename: 'main-sw-block.js' });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+
+    return {
+        run,
+        registration,
+        navigatorObj,
+        audioEl,
+        stateObj,
+        createWorker,
+        getReloadCount: () => reloadCount,
+        getPromptOpts: () => promptOpts,
+        getPromptHiddenCount: () => promptHiddenCount
+    };
+}
+
+test('Client SW coordinator: desktop.js no longer registers a duplicate service worker', () => {
+    const desktopSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'desktop.js'), 'utf8');
+    assert.ok(!desktopSrc.includes("serviceWorker.register"),
+        'desktop.js must not contain duplicate serviceWorker.register() calls');
+});
+
+test('Client SW coordinator: first install never posts SKIP_WAITING or reloads on controllerchange', async () => {
+    const h = createClientSwHarness({ controller: null, playing: false, audioPaused: true });
+    await h.run();
+
+    const worker = h.createWorker('installing');
+    h.registration.installing = worker;
+    h.registration.emit('updatefound');
+    worker.setState('installed');
+
+    // First install claims client and fires controllerchange
+    h.navigatorObj.serviceWorker.controller = worker;
+    h.navigatorObj.serviceWorker.emit('controllerchange');
+
+    assert.deepEqual(worker.messages, [], 'First install must not post SKIP_WAITING');
+    assert.equal(h.getReloadCount(), 0, 'First install controllerchange must not reload the page');
+});
+
+test('Client SW coordinator: idle playback activates waiting worker immediately and reloads once on controllerchange', async () => {
+    const h = createClientSwHarness({ controller: { state: 'activated' }, playing: false, audioPaused: true });
+    const waitingWorker = h.createWorker('installed');
+    h.registration.waiting = waitingWorker;
+
+    await h.run();
+
+    assert.deepEqual(waitingWorker.messages, [{ type: 'SKIP_WAITING' }],
+        'Idle playback must immediately post SKIP_WAITING');
+
+    h.navigatorObj.serviceWorker.emit('controllerchange');
+    h.navigatorObj.serviceWorker.emit('controllerchange');
+    assert.equal(h.getReloadCount(), 1, 'controllerchange must reload at most once');
+});
+
+test('Client SW coordinator: active playback defers SKIP_WAITING, prompts user, and activates on reload confirm', async () => {
+    const h = createClientSwHarness({ controller: { state: 'activated' }, playing: true, audioPaused: false });
+    await h.run();
+
+    const worker = h.createWorker('installing');
+    h.registration.installing = worker;
+    h.registration.emit('updatefound');
+    h.registration.waiting = worker;
+    worker.setState('installed');
+
+    assert.deepEqual(worker.messages, [], 'Active playback must not immediately post SKIP_WAITING');
+    assert.ok(h.getPromptOpts() && typeof h.getPromptOpts().onReload === 'function',
+        'Active playback must show a dismissible reload prompt');
+
+    h.getPromptOpts().onReload();
+    assert.deepEqual(worker.messages, [{ type: 'SKIP_WAITING' }],
+        'Confirming reload must post SKIP_WAITING');
+});
+
+test('Client SW coordinator: deferred update activates automatically once playback stops', async () => {
+    const h = createClientSwHarness({ controller: { state: 'activated' }, playing: true, audioPaused: false });
+    await h.run();
+
+    const worker = h.createWorker('installing');
+    h.registration.installing = worker;
+    h.registration.emit('updatefound');
+    h.registration.waiting = worker;
+    worker.setState('installed');
+
+    assert.deepEqual(worker.messages, [], 'Update must stay deferred while playing');
+
+    // Simulate user pausing playback
+    h.stateObj.playing = false;
+    h.audioEl.paused = true;
+    h.audioEl.emit('pause');
+    await new Promise((resolve) => setTimeout(resolve, 15));
+
+    assert.deepEqual(worker.messages, [{ type: 'SKIP_WAITING' }],
+        'Stopping playback must post SKIP_WAITING for the deferred worker');
+    assert.ok(h.getPromptHiddenCount() >= 1, 'Update prompt must be hidden when activating on idle');
 });

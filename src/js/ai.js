@@ -320,20 +320,98 @@ Return ONLY raw JSON: {"title": "Song Name", "artist": "Artist Name"}`;
         ];
     }
 
+    function normalizeLocalTitle(value) {
+        return String(value || '')
+            .toLowerCase()
+            .replace(/[\(\[][^\)\]]*[\)\]]/g, ' ')
+            .replace(/\s*-\s*.*$/, ' ')
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function collectDislikedSignals(explicitDisliked) {
+        const raw = Array.isArray(explicitDisliked)
+            ? explicitDisliked
+            : (typeof state !== 'undefined' && Array.isArray(state.dislikedSongs) ? state.dislikedSongs : []);
+        const ids = new Set();
+        const titles = new Set();
+        const negativeTitles = [];
+        const labels = [];
+        for (const item of raw) {
+            if (!item) continue;
+            if (typeof item === 'object') {
+                const id = item.saavn_id || item.saavnId || item.id;
+                if (id) ids.add(String(id).replace(/^jiosaavn:\/\//, ''));
+                const title = item.name || item.title || '';
+                const artist = item.artist || item.primary_artists || 'Artist';
+                if (title) {
+                    titles.add(normalizeLocalTitle(title));
+                    negativeTitles.push(title);
+                    labels.push(`"${title}" by ${artist}`);
+                }
+            } else {
+                const cleanedId = String(item).replace(/^jiosaavn:\/\//, '');
+                if (cleanedId) ids.add(cleanedId);
+                const stored = typeof window !== 'undefined' ? window.songStore?.get(item) : null;
+                if (stored && (stored.name || stored.title)) {
+                    const title = stored.name || stored.title;
+                    titles.add(normalizeLocalTitle(title));
+                    negativeTitles.push(title);
+                    labels.push(`"${title}" by ${stored.artist || 'Artist'}`);
+                } else {
+                    titles.add(normalizeLocalTitle(item));
+                    labels.push(String(item));
+                }
+            }
+        }
+        return {
+            ids,
+            titles,
+            dislikedSongIds: [...ids],
+            negativeTitles: [...new Set(negativeTitles)],
+            labels,
+        };
+    }
+
+    function filterLocalVibeSongs(songs, dislikedSignals) {
+        if (!Array.isArray(songs)) return [];
+        const seen = new Set();
+        const result = [];
+        for (const song of songs) {
+            if (!song || typeof song !== 'object') continue;
+            const id = song.saavn_id || song.saavnId || song.id;
+            const cleanedId = id ? String(id).replace(/^jiosaavn:\/\//, '') : '';
+            if (cleanedId && dislikedSignals.ids.has(cleanedId)) continue;
+            const title = song.name || song.title || '';
+            const normTitle = normalizeLocalTitle(title);
+            if (normTitle && dislikedSignals.titles.has(normTitle)) continue;
+            const key = cleanedId || `${normTitle}::${normalizeLocalTitle(song.artist || song.primary_artists || '')}`;
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            result.push(song);
+        }
+        return result;
+    }
+
     async function generateVibeMix(vibePrompt, options = {}) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (isOfflineNow()) {
             throw new Error('Offline: Vibe Mix requires an internet connection');
         }
         const { isTimeCapsule = false, infuseTaste = true } = options;
-        const disliked = (state.dislikedSongs || []).map(d => {
-            if (typeof d === 'object') return `"${d.name || d.title}" by ${d.artist || 'Artist'}`;
-            const s = window.songStore?.get(d);
-            return s ? `"${s.name || s.title}" by ${s.artist || 'Artist'}` : String(d);
-        });
 
-        // Gather taste context
+        // Primary path: curated, hydrated, filtered, and deduplicated on the backend
+        const serverMix = await fetchServerVibeMix(vibePrompt, options);
+        if (serverMix && Array.isArray(serverMix.songs) && serverMix.songs.length > 0) {
+            return serverMix;
+        }
+
+        const dislikedSignals = collectDislikedSignals(options.disliked || options.dislikedSongIds);
+        const disliked = dislikedSignals.labels;
+
+        // Gather taste context for local fallback when backend is unreachable
         let tasteContext = '';
-        if (infuseTaste) {
+        if (infuseTaste && typeof state !== 'undefined') {
             const topArtists = Object.entries(state.artistPlayCounts || {})
                 .sort((a, b) => b[1] - a[1])
                 .slice(0, 6)
@@ -392,31 +470,59 @@ Requirements:
 
         try {
             const parsed = await callLLM(userPrompt, systemInstruction);
-            if (parsed && Array.isArray(parsed.songs) && parsed.songs.length > 0) {
+            const filtered = filterLocalVibeSongs(parsed?.songs, dislikedSignals);
+            if (parsed && filtered.length > 0) {
                 return {
                     title: parsed.title || (isTimeCapsule ? "Time Capsule" : "Vibe Mix"),
                     description: parsed.description || "Curated for your moment.",
                     styleIndex: typeof parsed.styleIndex === 'number' ? parsed.styleIndex : Math.floor(Math.random() * 7),
-                    songs: parsed.songs
+                    songs: filtered
                 };
             }
         } catch (e) {
-            console.warn("[VibeMix] AI generation failed, using fallback:", e);
+            console.warn("[VibeMix] Local AI fallback failed:", e);
         }
 
-        // Fallback if network or LLM fails
+        // Filtered local fallback when both backend and local LLM are unreachable
+        const localPool = [];
+        if (typeof state !== 'undefined') {
+            const historySource = isTimeCapsule
+                ? [...(state.playHistory || []).slice(10, 40), ...(state.playHistory || []).slice(0, 10)]
+                : (state.playHistory || []);
+            for (const h of historySource) {
+                if (h && (h.name || h.title)) localPool.push(h);
+            }
+            for (const l of (state.likedIds || [])) {
+                const s = typeof l === 'object' ? l : window.songStore?.get(l);
+                if (s && (s.name || s.title)) localPool.push(s);
+            }
+        }
+        const filteredLocal = filterLocalVibeSongs(localPool, dislikedSignals).slice(0, 10);
+        if (filteredLocal.length > 0) {
+            return {
+                title: isTimeCapsule ? "Time Capsule Rewind" : (vibePrompt || "Vibe Mix"),
+                description: "Built from your local listening history while the server was unreachable.",
+                styleIndex: 1,
+                songs: filteredLocal
+            };
+        }
+
+        const emergencyFallback = filterLocalVibeSongs([
+            { title: "Blinding Lights", artist: "The Weeknd" },
+            { title: "Levitating", artist: "Dua Lipa" },
+            { title: "Get Lucky", artist: "Daft Punk" },
+            { title: "Cruel Summer", artist: "Taylor Swift" },
+            { title: "Midnight City", artist: "M83" },
+            { title: "Heat Waves", artist: "Glass Animals" },
+            { title: "As It Was", artist: "Harry Styles" },
+            { title: "Riptide", artist: "Vance Joy" }
+        ], dislikedSignals);
+
         return {
             title: isTimeCapsule ? "Time Capsule Rewind" : (vibePrompt || "Vibe Mix"),
             description: "Handcrafted collection curated for your mood.",
             styleIndex: 1,
-            songs: [
-                { title: "Blinding Lights", artist: "The Weeknd" },
-                { title: "Starboy", artist: "The Weeknd" },
-                { title: "Levitating", artist: "Dua Lipa" },
-                { title: "Get Lucky", artist: "Daft Punk" },
-                { title: "Cruel Summer", artist: "Taylor Swift" },
-                { title: "Midnight City", artist: "M83" }
-            ]
+            songs: emergencyFallback
         };
     }
 
@@ -499,12 +605,23 @@ Requirements:
                 controller = new AbortController();
                 timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
             }
-            const res = await fetch(path, {
+            const reqInit = {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(payload),
                 signal: controller ? controller.signal : undefined
-            });
+            };
+            const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
+            let res;
+            if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
+                res = await musicAuth.fetchWithAuth(path, reqInit);
+            } else {
+                const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
+                if (typeof token === 'string' && token.trim()) {
+                    reqInit.headers.Authorization = `Bearer ${token.trim()}`;
+                }
+                res = await fetch(path, reqInit);
+            }
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return await res.json();
         } catch (e) {
@@ -562,6 +679,71 @@ Requirements:
         return data.songs.map(normalizeApiSong).filter(Boolean);
     }
 
+    function buildClientVibeTaste(infuseTaste) {
+        if (!infuseTaste || typeof state === 'undefined') return null;
+        const artists = Object.entries(state.artistPlayCounts || {})
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 10)
+            .map(([name, count]) => ({ name, count: Number(count) || 0 }));
+        const liked = (state.likedIds || []).slice(0, 20).map(item => {
+            const s = typeof item === 'object' ? item : (window.songStore?.get(item) || state.playHistory?.find(h => h.id === item));
+            return s ? { title: s.name || s.title || '', artist: s.artist || s.primary_artists || '' } : null;
+        }).filter(s => s && s.title);
+        const history = (state.playHistory || []).slice(0, 45).map(h => ({
+            title: h.name || h.title || '',
+            artist: h.artist || h.primary_artists || '',
+            duration: Number(h.duration) || 0,
+            playedAt: h.playedAt || h.played_at || ''
+        })).filter(s => s.title);
+        if (!artists.length && !liked.length && !history.length) return null;
+        return { artists, liked, history };
+    }
+
+    async function fetchServerVibeMix(vibePrompt, options = {}) {
+        const isTimeCapsule = Boolean(options.isTimeCapsule);
+        const infuseTaste = options.infuseTaste !== false;
+        const dislikedSignals = collectDislikedSignals(options.disliked || options.dislikedSongIds);
+        const extraNegatives = Array.isArray(options.negativeTitles) ? options.negativeTitles : [];
+        const negativeTitles = [...new Set([...dislikedSignals.negativeTitles, ...extraNegatives])].filter(Boolean);
+
+        const payload = {
+            userId: options.userId || resolveApiUserId(),
+            prompt: typeof vibePrompt === 'string' ? vibePrompt.trim() : '',
+            isTimeCapsule,
+            infuseTaste,
+            limit: options.limit || 10,
+            currentQueueIds: toIdList(options.currentQueueIds || (typeof state !== 'undefined' ? state.queue : [])),
+            dislikedSongIds: toIdList(options.dislikedSongIds || options.disliked || dislikedSignals.dislikedSongIds),
+            excludedSongIds: toIdList(options.excludedSongIds),
+            negativeTitles
+        };
+        if (options.language) payload.language = options.language;
+        if (Array.isArray(options.sessionHistory) && options.sessionHistory.length) {
+            payload.sessionHistory = options.sessionHistory;
+        }
+        const taste = options.taste && typeof options.taste === 'object'
+            ? options.taste
+            : buildClientVibeTaste(infuseTaste);
+        if (taste) payload.taste = taste;
+
+        const data = await postMusicApi('/api/music/vibe-mix', payload);
+        if (!data || !Array.isArray(data.songs) || data.songs.length === 0) return null;
+
+        const songs = data.songs
+            .map(normalizeApiSong)
+            .filter(s => s && typeof s.url === 'string' && s.url.trim() && typeof s.img === 'string' && s.img.trim() && !s.img.includes('DTunes.svg'));
+
+        if (songs.length === 0) return null;
+
+        return {
+            title: data.title || (isTimeCapsule ? 'Time Capsule' : (payload.prompt || 'Vibe Mix')),
+            description: data.description || 'Personalized tracks curated for your vibe.',
+            styleIndex: Number.isFinite(Number(data.styleIndex)) ? Number(data.styleIndex) : (isTimeCapsule ? 2 : 0),
+            songs,
+            hydrated: true
+        };
+    }
+
     function getLocalYourMix() {
         const mix = getFallbackPlaylists()[0] || {};
         return {
@@ -582,6 +764,7 @@ Requirements:
         clearCache,
         fetchServerMixes,
         fetchServerAutoplay,
+        fetchServerVibeMix,
         getLocalYourMix
     };
 })();

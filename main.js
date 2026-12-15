@@ -9,10 +9,18 @@ const winVolume = require('./winVolume');
 const TARGET_URL = 'https://tunes.d-verse.in';
 const MODERN_CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const AUTH_PORT = 49200;
+const AUTH_FLOW_TIMEOUT_MS = 5 * 60 * 1000;
+const TRUSTED_AUTH_ORIGINS = new Set([
+  `http://127.0.0.1:${AUTH_PORT}`,
+  'https://tunes.d-verse.in',
+  'https://d-verse.in'
+]);
 
 let mainWindow = null;
 let isQuitting = false;
 let authServer = null;
+let authServerTimeout = null;
+let activeAuthNonce = null;
 let pendingAuthUrl = null;
 let lastHandledCode = null;
 let lastHandledToken = null;
@@ -315,17 +323,81 @@ function applySessionToWindow(sessionData) {
   bringWindowToFront();
 }
 
-function startAuthLoopbackServer() {
-  if (authServer) return;
+function isTrustedAuthOrigin(origin) {
+  return typeof origin === 'string' && TRUSTED_AUTH_ORIGINS.has(origin);
+}
+
+function isValidAuthNonce(candidate) {
+  if (typeof candidate !== 'string' || typeof activeAuthNonce !== 'string') return false;
+  if (!candidate || !activeAuthNonce) return false;
+  const expectedBuf = Buffer.from(activeAuthNonce, 'utf8');
+  const actualBuf = Buffer.from(candidate, 'utf8');
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
+
+function stopAuthLoopbackServer() {
+  if (authServerTimeout) {
+    clearTimeout(authServerTimeout);
+    authServerTimeout = null;
+  }
+  activeAuthNonce = null;
+  if (authServer) {
+    const serverToClose = authServer;
+    authServer = null;
+    try {
+      serverToClose.close();
+    } catch (err) {
+      console.warn('[Auth Server] Error closing server:', err.message);
+    }
+  }
+}
+
+function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
+  // Always rotate nonce so any previous login attempt is invalidated
+  activeAuthNonce = crypto.randomBytes(32).toString('hex');
+
+  // Reset inactivity timeout
+  if (authServerTimeout) {
+    clearTimeout(authServerTimeout);
+  }
+  authServerTimeout = setTimeout(() => {
+    console.log('[Auth Server] Inactivity timeout reached; closing loopback server');
+    stopAuthLoopbackServer();
+  }, timeoutMs);
+  if (typeof authServerTimeout.unref === 'function') {
+    authServerTimeout.unref();
+  }
+
+  if (authServer) {
+    return activeAuthNonce;
+  }
 
   authServer = http.createServer((req, res) => {
-    // CORS headers and Private Network Access headers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    const requestOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    const hasOrigin = requestOrigin.length > 0;
+    const trustedOrigin = hasOrigin && isTrustedAuthOrigin(requestOrigin);
+
+    if (hasOrigin && !trustedOrigin) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Untrusted origin' }));
+      return;
+    }
+
+    if (trustedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    }
 
     if (req.method === 'OPTIONS') {
+      if (!trustedOrigin) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Untrusted origin' }));
+        return;
+      }
       res.writeHead(204);
       res.end();
       return;
@@ -333,17 +405,43 @@ function startAuthLoopbackServer() {
 
     const parsedUrl = url.parse(req.url, true);
 
-    if (parsedUrl.pathname === '/callback') {
+    if (req.method === 'GET' && (parsedUrl.pathname === '/callback' || parsedUrl.pathname.startsWith('/callback/'))) {
+      let pathNonce = '';
+      if (parsedUrl.pathname.startsWith('/callback/')) {
+        try {
+          pathNonce = decodeURIComponent(parsedUrl.pathname.slice('/callback/'.length));
+        } catch (_) {
+          pathNonce = '';
+        }
+      }
+      const queryNonce = typeof parsedUrl.query?.nonce === 'string' ? parsedUrl.query.nonce : '';
+      const requestNonce = queryNonce || pathNonce;
+
+      if (!isValidAuthNonce(requestNonce)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden: invalid or missing auth nonce');
+        return;
+      }
+
       const queryCode = parsedUrl.query?.code;
       const queryAccessToken = parsedUrl.query?.access_token;
       const queryRefreshToken = parsedUrl.query?.refresh_token;
+      let handledDirectly = false;
 
       if (queryAccessToken && queryRefreshToken) {
         console.log('[Auth Server] Captured session tokens directly from /callback query');
         applySessionToWindow({ access_token: queryAccessToken, refresh_token: queryRefreshToken });
+        handledDirectly = true;
       } else if (queryCode) {
         console.log('[Auth Server] Captured auth code directly from /callback query');
         applyCodeToWindow(queryCode);
+        handledDirectly = true;
+      }
+
+      if (handledDirectly) {
+        res.on('finish', () => {
+          stopAuthLoopbackServer();
+        });
       }
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -415,14 +513,15 @@ function startAuthLoopbackServer() {
           </div>
           <script>
             const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-            const searchParams = new URLSearchParams(window.location.search.replace(/^\?/, ''));
+            const searchParams = new URLSearchParams(window.location.search.replace(/^\\?/, ''));
             
             const payload = {
               access_token: hashParams.get('access_token') || searchParams.get('access_token'),
               refresh_token: hashParams.get('refresh_token') || searchParams.get('refresh_token'),
               expires_in: hashParams.get('expires_in') || searchParams.get('expires_in'),
               token_type: hashParams.get('token_type') || searchParams.get('token_type'),
-              code: searchParams.get('code') || hashParams.get('code')
+              code: searchParams.get('code') || hashParams.get('code'),
+              nonce: ${JSON.stringify(requestNonce)}
             };
 
             const deepLinkUrl = 'dtunes://auth' + window.location.search + (window.location.hash || '');
@@ -451,28 +550,51 @@ function startAuthLoopbackServer() {
 
     if (parsedUrl.pathname === '/token' && req.method === 'POST') {
       let body = '';
-      req.on('data', chunk => { body += chunk; });
+      let bodyTooLarge = false;
+      req.on('data', chunk => {
+        if (bodyTooLarge) return;
+        body += chunk;
+        if (body.length > 65536) {
+          bodyTooLarge = true;
+        }
+      });
       req.on('end', async () => {
+        if (bodyTooLarge) {
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Payload too large' }));
+          return;
+        }
         try {
           const data = JSON.parse(body || '{}');
-          if (data.access_token && data.refresh_token) {
-            applySessionToWindow(data);
-          } else if (data.code) {
-            applyCodeToWindow(data.code);
+          const bodyNonce = typeof data?.nonce === 'string' ? data.nonce : '';
+          const queryNonce = typeof parsedUrl.query?.nonce === 'string' ? parsedUrl.query.nonce : '';
+          const requestNonce = bodyNonce || queryNonce;
+
+          if (!isValidAuthNonce(requestNonce)) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Invalid or missing auth nonce' }));
+            return;
           }
 
-          res.writeHead(200, {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Private-Network': 'true'
-          });
+          let handled = false;
+          if (data.access_token && data.refresh_token) {
+            applySessionToWindow(data);
+            handled = true;
+          } else if (data.code) {
+            applyCodeToWindow(data.code);
+            handled = true;
+          }
+
+          if (handled) {
+            res.on('finish', () => {
+              stopAuthLoopbackServer();
+            });
+          }
+
+          res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true }));
         } catch (err) {
-          res.writeHead(400, {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Private-Network': 'true'
-          });
+          res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err.message }));
         }
       });
@@ -490,10 +612,13 @@ function startAuthLoopbackServer() {
   authServer.on('error', (err) => {
     console.warn('[Auth Server] Error:', err.message);
   });
+
+  return activeAuthNonce;
 }
 
 function handleExternalGoogleAuth(customUrl) {
-  const loopbackCallback = `http://127.0.0.1:${AUTH_PORT}/callback`;
+  const nonce = startAuthLoopbackServer();
+  const loopbackCallback = `http://127.0.0.1:${AUTH_PORT}/callback?nonce=${encodeURIComponent(nonce)}`;
   let oauthUrl = customUrl;
   if (oauthUrl) {
     try {
@@ -523,86 +648,8 @@ const OFFLINE_INDEX = path.join(app.getPath('userData'), 'offline_index.json');
 const OFFLINE_KEY_FILE = path.join(app.getPath('userData'), 'offline.key');
 const OFFLINE_MAGIC = Buffer.from('DTUNE1');
 const OFFLINE_MASTER_SALT = Buffer.from('DTunes.Offline.MasterSecret.v1.4', 'utf8');
-let offlineKeyCache = null;
-
-function getMachineIdentity() {
-  let machineGuid = '';
-  try {
-    const { execSync } = require('child_process');
-    const out = execSync('reg query HKLM\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    const m = /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(out);
-    if (m && m[1]) machineGuid = m[1].trim();
-  } catch (_) {}
-  const username = process.env.USERNAME || process.env.USER || 'dtunes_user';
-  const hostname = process.env.COMPUTERNAME || 'dtunes_host';
-  return `${machineGuid || hostname}:${username}`;
-}
-
-function getOfflineKey() {
-  if (offlineKeyCache && offlineKeyCache.length === 32) return offlineKeyCache;
-
-  // 1. Try reading stored key with safeStorage if available
-  try {
-    if (fs.existsSync(OFFLINE_KEY_FILE)) {
-      const stored = fs.readFileSync(OFFLINE_KEY_FILE);
-      if (safeStorage.isEncryptionAvailable()) {
-        try {
-          const hex = safeStorage.decryptString(stored);
-          const buf = Buffer.from(hex, 'hex');
-          if (buf.length === 32) {
-            offlineKeyCache = buf;
-            return offlineKeyCache;
-          }
-        } catch (_) {
-          // safeStorage failed (e.g. Local State reset); fall through to persistent machine key
-        }
-      }
-    }
-  } catch (_) {}
-
-  // 2. Derive stable, machine-specific 256-bit AES key (bound to this PC and user account)
-  const identity = getMachineIdentity();
-  const derivedKey = crypto.pbkdf2Sync(identity, OFFLINE_MASTER_SALT, 100000, 32, 'sha256');
-
-  // Attempt to persist for safeStorage if possible, but key is always recoverable from machine identity
-  try {
-    if (safeStorage.isEncryptionAvailable()) {
-      const payload = safeStorage.encryptString(derivedKey.toString('hex'));
-      fs.mkdirSync(path.dirname(OFFLINE_KEY_FILE), { recursive: true });
-      fs.writeFileSync(OFFLINE_KEY_FILE, payload, { mode: 0o600 });
-    }
-  } catch (_) {}
-
-  offlineKeyCache = derivedKey;
-  return derivedKey;
-}
-
-function encryptBuffer(plain) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', getOfflineKey(), iv);
-  const enc = Buffer.concat([cipher.update(plain), cipher.final()]);
-  return Buffer.concat([OFFLINE_MAGIC, iv, cipher.getAuthTag(), enc]);
-}
-
-function decryptBuffer(payload) {
-  if (payload.length < 33 || !payload.subarray(0, 6).equals(OFFLINE_MAGIC)) {
-    throw new Error('Not a D-Tunes offline file');
-  }
-  const iv = payload.subarray(6, 18);
-  const tag = payload.subarray(18, 34);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', getOfflineKey(), iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(payload.subarray(34)), decipher.final()]);
-}
-
-function readOfflineIndex() {
-  try { return JSON.parse(fs.readFileSync(OFFLINE_INDEX, 'utf8')) || {}; } catch (err) { return {}; }
-}
-
-function writeOfflineIndex(index) {
-  fs.mkdirSync(path.dirname(OFFLINE_INDEX), { recursive: true });
-  fs.writeFileSync(OFFLINE_INDEX, JSON.stringify(index, null, 2));
-}
+const OFFLINE_TRACK_CACHE_MAX_BYTES = 32 * 1024 * 1024; // 32 MiB
+const OFFLINE_TRACK_CACHE_MAX_ITEMS = 3;
 
 function offlineFileName(id) {
   return `${String(id).replace(/[^a-zA-Z0-9_-]/g, '_')}.dtune`;
@@ -650,70 +697,429 @@ function detectImageMime(buf) {
   return 'image/jpeg';
 }
 
-async function handleDownloadTrack(data = {}) {
-  const trackId = String(data.id || data.trackId || '').trim();
-  const streamUrl = data.url || data.streamUrl || '';
-  if (!trackId) return { success: false, error: 'Missing track id' };
-  if (!streamUrl) return { success: false, error: 'Missing stream URL' };
-  try {
-    const response = await net.fetch(streamUrl, {
-      headers: {
-        'User-Agent': MODERN_CHROME_UA,
-        'Accept': '*/*',
-        'Referer': 'https://www.jiosaavn.com/'
-      }
-    });
-    if (!response.ok) return { success: false, error: `HTTP ${response.status}` };
-    const plain = Buffer.from(await response.arrayBuffer());
-    if (!plain.length) return { success: false, error: 'Empty audio data' };
+function createOfflineManager(options = {}) {
+  const offlineDir = options.offlineDir || OFFLINE_DIR;
+  const offlineIndexPath = options.offlineIndexPath || OFFLINE_INDEX;
+  const offlineKeyFile = options.offlineKeyFile || OFFLINE_KEY_FILE;
+  const maxCacheBytes = Number.isFinite(options.maxCacheBytes) ? options.maxCacheBytes : OFFLINE_TRACK_CACHE_MAX_BYTES;
+  const maxCacheItems = Number.isFinite(options.maxCacheItems) ? options.maxCacheItems : OFFLINE_TRACK_CACHE_MAX_ITEMS;
+  const fsMod = options.fs || fs;
+  const safeStorageMod = options.safeStorage || safeStorage;
+  const netMod = options.net || net;
+  const platform = options.platform || process.platform;
+  const execFileFn = options.execFile || require('child_process').execFile;
+  const fallbackCandidates = options.fallbackCandidates || [
+    path.join(__dirname, 'assets', 'icon.png'),
+    path.join(__dirname, 'assets', 'DTunes_logo.png'),
+    path.join(__dirname, 'DTunes.svg')
+  ];
 
-    fs.mkdirSync(OFFLINE_DIR, { recursive: true });
-    const file = offlineFileName(trackId);
-    fs.writeFileSync(path.join(OFFLINE_DIR, file), encryptBuffer(plain));
+  let offlineKeyCache = null;
+  let offlineKeyPromise = null;
 
-    let artFile = null;
-    const imgUrl = extractArtworkUrl(data);
-    if (imgUrl) {
-      try {
-        const artResp = await net.fetch(imgUrl, {
-          headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' }
-        });
-        if (artResp.ok) {
-          const artBuf = Buffer.from(await artResp.arrayBuffer());
-          if (artBuf.length > 0) {
-            artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
-            fs.writeFileSync(path.join(OFFLINE_DIR, artFile), artBuf);
-          }
-        }
-      } catch (artErr) {
-        console.warn('[Offline] Could not cache track artwork:', artErr.message);
+  let offlineIndexCache = null;
+  let offlineIndexLoadPromise = null;
+  let offlineIndexWriteQueue = Promise.resolve();
+
+  let fallbackArtCache = undefined;
+  let fallbackArtLoadPromise = null;
+
+  // Bounded LRU cache for decrypted tracks: id -> { buffer, mime, mtimeMs }
+  const decryptedTrackCache = new Map();
+  let decryptedTrackCacheBytes = 0;
+  const inFlightTrackDecrypts = new Map();
+  const trackCacheGenerations = new Map();
+
+  function getTrackGeneration(id) {
+    return trackCacheGenerations.get(id) || 0;
+  }
+
+  function bumpTrackGeneration(id) {
+    trackCacheGenerations.set(id, getTrackGeneration(id) + 1);
+  }
+
+  function evictCachedTrack(id) {
+    bumpTrackGeneration(id);
+    const existing = decryptedTrackCache.get(id);
+    if (existing) {
+      decryptedTrackCache.delete(id);
+      decryptedTrackCacheBytes = Math.max(0, decryptedTrackCacheBytes - existing.buffer.length);
+      existing.buffer.fill(0);
+    }
+  }
+
+  function clearDecryptedTrackCache() {
+    for (const [id, existing] of decryptedTrackCache.entries()) {
+      bumpTrackGeneration(id);
+      existing.buffer.fill(0);
+    }
+    decryptedTrackCache.clear();
+    decryptedTrackCacheBytes = 0;
+  }
+
+  function setCachedTrack(id, record) {
+    const size = record.buffer.length;
+    if (size > maxCacheBytes || maxCacheItems <= 0) {
+      return false;
+    }
+
+    const existing = decryptedTrackCache.get(id);
+    if (existing) {
+      decryptedTrackCache.delete(id);
+      decryptedTrackCacheBytes = Math.max(0, decryptedTrackCacheBytes - existing.buffer.length);
+      existing.buffer.fill(0);
+    }
+
+    while (
+      decryptedTrackCache.size > 0 &&
+      (decryptedTrackCache.size >= maxCacheItems || decryptedTrackCacheBytes + size > maxCacheBytes)
+    ) {
+      const oldestKey = decryptedTrackCache.keys().next().value;
+      const oldest = decryptedTrackCache.get(oldestKey);
+      decryptedTrackCache.delete(oldestKey);
+      if (oldest) {
+        decryptedTrackCacheBytes = Math.max(0, decryptedTrackCacheBytes - oldest.buffer.length);
+        oldest.buffer.fill(0);
       }
     }
 
-    const index = readOfflineIndex();
-    index[trackId] = {
-      id: trackId,
-      name: data.name || data.title || 'Unknown Track',
-      artist: data.artist || '',
-      album: data.album || '',
-      img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
-      artFile: artFile || undefined,
-      duration: Number(data.duration) || 0,
-      file,
-      size: plain.length,
-      downloadedAt: Date.now()
-    };
-    writeOfflineIndex(index);
-    console.log(`[Offline] Encrypted "${index[trackId].name}" (${(plain.length / 1048576).toFixed(2)} MB)`);
-    return { success: true, id: trackId, name: index[trackId].name, size: plain.length };
-  } catch (err) {
-    console.error('[Offline] Download failed:', err);
-    return { success: false, error: err.message };
+    decryptedTrackCache.set(id, record);
+    decryptedTrackCacheBytes += size;
+    return true;
   }
-}
 
-function registerOfflineProtocol() {
-  protocol.handle('dtunes-media', async (request) => {
+  async function getMachineIdentity() {
+    let machineGuid = '';
+    if (platform === 'win32') {
+      try {
+        const out = await new Promise((resolve, reject) => {
+          execFileFn(
+            'reg',
+            ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'],
+            { encoding: 'utf8', windowsHide: true },
+            (err, stdout) => (err ? reject(err) : resolve(stdout))
+          );
+        });
+        const m = /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(out);
+        if (m && m[1]) machineGuid = m[1].trim();
+      } catch (_) {}
+    }
+    const username = process.env.USERNAME || process.env.USER || 'dtunes_user';
+    const hostname = process.env.COMPUTERNAME || 'dtunes_host';
+    return `${machineGuid || hostname}:${username}`;
+  }
+
+  function getOfflineKey() {
+    if (offlineKeyCache && offlineKeyCache.length === 32) {
+      return Promise.resolve(offlineKeyCache);
+    }
+    if (offlineKeyPromise) return offlineKeyPromise;
+
+    offlineKeyPromise = (async () => {
+      // 1. Try reading stored key with safeStorage if available
+      try {
+        const stored = await fsMod.promises.readFile(offlineKeyFile);
+        if (safeStorageMod && safeStorageMod.isEncryptionAvailable()) {
+          try {
+            const hex = safeStorageMod.decryptString(stored);
+            const buf = Buffer.from(hex, 'hex');
+            if (buf.length === 32) {
+              offlineKeyCache = buf;
+              return offlineKeyCache;
+            }
+          } catch (_) {
+            // safeStorage failed (e.g. Local State reset); fall through to persistent machine key
+          }
+        }
+      } catch (_) {}
+
+      // 2. Derive stable, machine-specific 256-bit AES key (bound to this PC and user account)
+      const identity = await getMachineIdentity();
+      const derivedKey = await new Promise((resolve, reject) => {
+        crypto.pbkdf2(identity, OFFLINE_MASTER_SALT, 100000, 32, 'sha256', (err, key) => {
+          if (err) reject(err);
+          else resolve(key);
+        });
+      });
+
+      // Attempt to persist for safeStorage if possible, but key is always recoverable from machine identity
+      try {
+        if (safeStorageMod && safeStorageMod.isEncryptionAvailable()) {
+          const payload = safeStorageMod.encryptString(derivedKey.toString('hex'));
+          await fsMod.promises.mkdir(path.dirname(offlineKeyFile), { recursive: true });
+          await fsMod.promises.writeFile(offlineKeyFile, payload, { mode: 0o600 });
+        }
+      } catch (_) {}
+
+      offlineKeyCache = derivedKey;
+      return derivedKey;
+    })().finally(() => {
+      offlineKeyPromise = null;
+    });
+
+    return offlineKeyPromise;
+  }
+
+  async function encryptBuffer(plain) {
+    const iv = crypto.randomBytes(12);
+    const key = await getOfflineKey();
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const enc = Buffer.concat([cipher.update(plain), cipher.final()]);
+    return Buffer.concat([OFFLINE_MAGIC, iv, cipher.getAuthTag(), enc]);
+  }
+
+  async function decryptBuffer(payload) {
+    if (payload.length < 33 || !payload.subarray(0, 6).equals(OFFLINE_MAGIC)) {
+      throw new Error('Not a D-Tunes offline file');
+    }
+    const iv = payload.subarray(6, 18);
+    const tag = payload.subarray(18, 34);
+    const key = await getOfflineKey();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(payload.subarray(34)), decipher.final()]);
+  }
+
+  function readOfflineIndex() {
+    if (offlineIndexCache !== null) {
+      return Promise.resolve(offlineIndexCache);
+    }
+    if (offlineIndexLoadPromise) return offlineIndexLoadPromise;
+
+    offlineIndexLoadPromise = (async () => {
+      try {
+        const raw = await fsMod.promises.readFile(offlineIndexPath, 'utf8');
+        const parsed = JSON.parse(raw);
+        offlineIndexCache = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+      } catch (_) {
+        offlineIndexCache = {};
+      } finally {
+        offlineIndexLoadPromise = null;
+      }
+      return offlineIndexCache;
+    })();
+
+    return offlineIndexLoadPromise;
+  }
+
+  async function persistOfflineIndex(index) {
+    await fsMod.promises.mkdir(path.dirname(offlineIndexPath), { recursive: true });
+    const tmpPath = `${offlineIndexPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    try {
+      await fsMod.promises.writeFile(tmpPath, JSON.stringify(index, null, 2), 'utf8');
+      await fsMod.promises.rename(tmpPath, offlineIndexPath);
+    } catch (err) {
+      try {
+        await fsMod.promises.unlink(tmpPath);
+      } catch (_) {}
+      throw err;
+    }
+  }
+
+  function enqueueOfflineIndexWrite(mutator) {
+    const run = offlineIndexWriteQueue.then(async () => {
+      const index = await readOfflineIndex();
+      const result = await mutator(index);
+      await persistOfflineIndex(index);
+      return result;
+    });
+    offlineIndexWriteQueue = run.catch(() => {});
+    return run;
+  }
+
+  function writeOfflineIndex(index) {
+    const run = offlineIndexWriteQueue.then(async () => {
+      offlineIndexCache = index || {};
+      await persistOfflineIndex(offlineIndexCache);
+      return offlineIndexCache;
+    });
+    offlineIndexWriteQueue = run.catch(() => {});
+    return run;
+  }
+
+  async function unlinkIfExists(filePath) {
+    try {
+      await fsMod.promises.unlink(filePath);
+    } catch (err) {
+      if (!err || err.code !== 'ENOENT') throw err;
+    }
+  }
+
+  async function getFallbackArt() {
+    if (fallbackArtCache !== undefined) return fallbackArtCache;
+    if (fallbackArtLoadPromise) return fallbackArtLoadPromise;
+
+    fallbackArtLoadPromise = (async () => {
+      for (const fb of fallbackCandidates) {
+        try {
+          const fbData = await fsMod.promises.readFile(fb);
+          const fbMime = fb.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+          fallbackArtCache = { buffer: fbData, mime: fbMime };
+          return fallbackArtCache;
+        } catch (_) {}
+      }
+      fallbackArtCache = null;
+      return null;
+    })().finally(() => {
+      fallbackArtLoadPromise = null;
+    });
+
+    return fallbackArtLoadPromise;
+  }
+
+  async function getDecryptedTrack(id, filePath, mtimeMs) {
+    const cached = decryptedTrackCache.get(id);
+    if (cached && cached.mtimeMs === mtimeMs) {
+      // Promote to most recently used
+      decryptedTrackCache.delete(id);
+      decryptedTrackCache.set(id, cached);
+      return cached;
+    }
+    if (cached && cached.mtimeMs !== mtimeMs) {
+      evictCachedTrack(id);
+    }
+
+    const existingInFlight = inFlightTrackDecrypts.get(id);
+    if (existingInFlight && existingInFlight.mtimeMs === mtimeMs) {
+      return existingInFlight.promise;
+    }
+
+    const startGen = getTrackGeneration(id);
+    const loadPromise = (async () => {
+      const encrypted = await fsMod.promises.readFile(filePath);
+      const buffer = await decryptBuffer(encrypted);
+      const mime = detectAudioMime(buffer);
+      const record = { buffer, mime, mtimeMs };
+      if (getTrackGeneration(id) === startGen) {
+        setCachedTrack(id, record);
+      }
+      return record;
+    })().finally(() => {
+      const current = inFlightTrackDecrypts.get(id);
+      if (current && current.promise === loadPromise) {
+        inFlightTrackDecrypts.delete(id);
+      }
+    });
+
+    inFlightTrackDecrypts.set(id, { mtimeMs, promise: loadPromise });
+    return loadPromise;
+  }
+
+  function buildTrackResponse(request, record) {
+    const audio = record.buffer;
+    const total = audio.length;
+    const headers = {
+      'Content-Type': record.mime,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*'
+    };
+
+    const rangeHeader = request.headers.get('range');
+    if (rangeHeader) {
+      const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
+      if (match) {
+        let start = match[1] ? parseInt(match[1], 10) : 0;
+        let end = match[2] ? parseInt(match[2], 10) : total - 1;
+        if (!Number.isFinite(start)) start = 0;
+        if (!Number.isFinite(end) || end >= total) end = total - 1;
+        if (start > end) { start = 0; end = total - 1; }
+        const slice = audio.subarray(start, end + 1);
+        headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+        headers['Content-Length'] = String(slice.length);
+        return new Response(slice, { status: 206, headers });
+      }
+    }
+
+    headers['Content-Length'] = String(total);
+    return new Response(audio, { status: 200, headers });
+  }
+
+  async function handleDownloadTrack(data = {}) {
+    const trackId = String(data.id || data.trackId || '').trim();
+    const streamUrl = data.url || data.streamUrl || '';
+    if (!trackId) return { success: false, error: 'Missing track id' };
+    if (!streamUrl) return { success: false, error: 'Missing stream URL' };
+    try {
+      const response = await netMod.fetch(streamUrl, {
+        headers: {
+          'User-Agent': MODERN_CHROME_UA,
+          'Accept': '*/*',
+          'Referer': 'https://www.jiosaavn.com/'
+        }
+      });
+      if (!response.ok) return { success: false, error: `HTTP ${response.status}` };
+      const plain = Buffer.from(await response.arrayBuffer());
+      if (!plain.length) return { success: false, error: 'Empty audio data' };
+
+      await fsMod.promises.mkdir(offlineDir, { recursive: true });
+      const file = offlineFileName(trackId);
+      const encrypted = await encryptBuffer(plain);
+      await fsMod.promises.writeFile(path.join(offlineDir, file), encrypted);
+      evictCachedTrack(trackId);
+
+      let artFile = null;
+      const imgUrl = extractArtworkUrl(data);
+      if (imgUrl) {
+        try {
+          const artResp = await netMod.fetch(imgUrl, {
+            headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' }
+          });
+          if (artResp.ok) {
+            const artBuf = Buffer.from(await artResp.arrayBuffer());
+            if (artBuf.length > 0) {
+              artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
+              await fsMod.promises.writeFile(path.join(offlineDir, artFile), artBuf);
+            }
+          }
+        } catch (artErr) {
+          console.warn('[Offline] Could not cache track artwork:', artErr.message);
+        }
+      }
+
+      const trackName = data.name || data.title || 'Unknown Track';
+      await enqueueOfflineIndexWrite((index) => {
+        index[trackId] = {
+          id: trackId,
+          name: trackName,
+          artist: data.artist || '',
+          album: data.album || '',
+          img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
+          artFile: artFile || undefined,
+          duration: Number(data.duration) || 0,
+          file,
+          size: plain.length,
+          downloadedAt: Date.now()
+        };
+      });
+
+      console.log(`[Offline] Encrypted "${trackName}" (${(plain.length / 1048576).toFixed(2)} MB)`);
+      return { success: true, id: trackId, name: trackName, size: plain.length };
+    } catch (err) {
+      console.error('[Offline] Download failed:', err);
+      return { success: false, error: err.message };
+    }
+  }
+
+  async function handleDeleteTrack(id) {
+    try {
+      evictCachedTrack(id);
+      await enqueueOfflineIndexWrite(async (index) => {
+        const entry = index[id];
+        if (!entry) return;
+        await unlinkIfExists(path.join(offlineDir, entry.file));
+        if (entry.artFile) {
+          await unlinkIfExists(path.join(offlineDir, entry.artFile));
+        }
+        delete index[id];
+      });
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  }
+
+  async function handleProtocolRequest(request) {
     try {
       const reqUrl = new URL(request.url);
       const isArt = reqUrl.hostname === 'art' || reqUrl.pathname.startsWith('/art/');
@@ -721,13 +1127,14 @@ function registerOfflineProtocol() {
         const trackId = reqUrl.hostname === 'art'
           ? decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''))
           : decodeURIComponent(reqUrl.pathname.replace(/^\/art\//, ''));
-        const entry = readOfflineIndex()[trackId];
+        const index = await readOfflineIndex();
+        const entry = index[trackId];
         if (entry && entry.artFile) {
-          const artPath = path.join(OFFLINE_DIR, entry.artFile);
-          if (fs.existsSync(artPath)) {
-            const artData = fs.readFileSync(artPath);
+          const artPath = path.join(offlineDir, entry.artFile);
+          try {
+            const artData = await fsMod.promises.readFile(artPath);
             const mime = detectImageMime(artData);
-            return new Response(new Uint8Array(artData), {
+            return new Response(artData, {
               status: 200,
               headers: {
                 'Content-Type': mime,
@@ -735,22 +1142,16 @@ function registerOfflineProtocol() {
                 'Access-Control-Allow-Origin': '*'
               }
             });
+          } catch (err) {
+            if (!err || err.code !== 'ENOENT') throw err;
           }
         }
-        const fallbackCandidates = [
-          path.join(__dirname, 'assets', 'icon.png'),
-          path.join(__dirname, 'assets', 'DTunes_logo.png'),
-          path.join(__dirname, 'DTunes.svg')
-        ];
-        for (const fb of fallbackCandidates) {
-          if (fs.existsSync(fb)) {
-            const fbData = fs.readFileSync(fb);
-            const fbMime = fb.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
-            return new Response(new Uint8Array(fbData), {
-              status: 200,
-              headers: { 'Content-Type': fbMime, 'Access-Control-Allow-Origin': '*' }
-            });
-          }
+        const fallback = await getFallbackArt();
+        if (fallback) {
+          return new Response(fallback.buffer, {
+            status: 200,
+            headers: { 'Content-Type': fallback.mime, 'Access-Control-Allow-Origin': '*' }
+          });
         }
         return new Response('Not found', { status: 404 });
       }
@@ -758,44 +1159,88 @@ function registerOfflineProtocol() {
       const id = reqUrl.hostname === 'track'
         ? decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''))
         : decodeURIComponent(reqUrl.pathname.replace(/^\/track\//, '')) || decodeURIComponent(reqUrl.hostname);
-      const entry = readOfflineIndex()[id];
+      const index = await readOfflineIndex();
+      const entry = index[id];
       if (!entry) return new Response('Not found', { status: 404 });
-      const filePath = path.join(OFFLINE_DIR, entry.file);
-      if (!fs.existsSync(filePath)) return new Response('Missing media', { status: 404 });
-
-      const audio = decryptBuffer(fs.readFileSync(filePath));
-      const total = audio.length;
-      const mime = detectAudioMime(audio);
-      const headers = {
-        'Content-Type': mime,
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-store',
-        'Access-Control-Allow-Origin': '*'
-      };
-
-      const rangeHeader = request.headers.get('range');
-      if (rangeHeader) {
-        const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
-        if (match) {
-          let start = match[1] ? parseInt(match[1], 10) : 0;
-          let end = match[2] ? parseInt(match[2], 10) : total - 1;
-          if (!Number.isFinite(start)) start = 0;
-          if (!Number.isFinite(end) || end >= total) end = total - 1;
-          if (start > end) { start = 0; end = total - 1; }
-          const slice = audio.subarray(start, end + 1);
-          headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
-          headers['Content-Length'] = String(slice.length);
-          return new Response(new Uint8Array(slice), { status: 206, headers });
+      const filePath = path.join(offlineDir, entry.file);
+      let stat;
+      try {
+        stat = await fsMod.promises.stat(filePath);
+      } catch (err) {
+        if (err && err.code === 'ENOENT') {
+          evictCachedTrack(id);
+          return new Response('Missing media', { status: 404 });
         }
+        throw err;
       }
 
-      headers['Content-Length'] = String(total);
-      return new Response(new Uint8Array(audio), { status: 200, headers });
+      const record = await getDecryptedTrack(id, filePath, stat.mtimeMs);
+      return buildTrackResponse(request, record);
     } catch (err) {
       console.error('[Offline] Protocol error:', err);
       return new Response('Error', { status: 500 });
     }
-  });
+  }
+
+  return {
+    getMachineIdentity,
+    getOfflineKey,
+    encryptBuffer,
+    decryptBuffer,
+    readOfflineIndex,
+    writeOfflineIndex,
+    enqueueOfflineIndexWrite,
+    handleDownloadTrack,
+    handleDeleteTrack,
+    handleProtocolRequest,
+    evictCachedTrack,
+    clearDecryptedTrackCache,
+    getCacheStats: () => ({
+      items: decryptedTrackCache.size,
+      bytes: decryptedTrackCacheBytes,
+      keys: Array.from(decryptedTrackCache.keys()),
+      maxBytes: maxCacheBytes,
+      maxItems: maxCacheItems
+    }),
+    _internals: {
+      decryptedTrackCache,
+      inFlightTrackDecrypts
+    }
+  };
+}
+
+const offlineManager = createOfflineManager();
+
+function getMachineIdentity() {
+  return offlineManager.getMachineIdentity();
+}
+
+function getOfflineKey() {
+  return offlineManager.getOfflineKey();
+}
+
+function encryptBuffer(plain) {
+  return offlineManager.encryptBuffer(plain);
+}
+
+function decryptBuffer(payload) {
+  return offlineManager.decryptBuffer(payload);
+}
+
+function readOfflineIndex() {
+  return offlineManager.readOfflineIndex();
+}
+
+function writeOfflineIndex(index) {
+  return offlineManager.writeOfflineIndex(index);
+}
+
+function handleDownloadTrack(data = {}) {
+  return offlineManager.handleDownloadTrack(data);
+}
+
+function registerOfflineProtocol() {
+  protocol.handle('dtunes-media', (request) => offlineManager.handleProtocolRequest(request));
 }
 
 function ensureWindowsAppIdentity() {
@@ -1205,6 +1650,10 @@ ipcMain.handle('app-start-google-login', (_event, customUrl) => {
 ipcMain.handle('app-open-external-url', async (_event, targetUrl) => {
   try {
     if (targetUrl) {
+      if (typeof targetUrl === 'string' && (targetUrl.includes('accounts.google.com') || targetUrl.includes('provider=google'))) {
+        handleExternalGoogleAuth(targetUrl);
+        return { ok: true };
+      }
       console.log('[Shell] Opening external URL:', targetUrl);
       await shell.openExternal(targetUrl);
     }
@@ -1270,26 +1719,8 @@ ipcMain.on('media-state-update', (_event, state = {}) => {
 });
 
 ipcMain.handle('download-track', (_event, data) => handleDownloadTrack(data));
-ipcMain.handle('offline-list', () => Object.values(readOfflineIndex()));
-ipcMain.handle('offline-delete', (_event, id) => {
-  try {
-    const index = readOfflineIndex();
-    const entry = index[id];
-    if (entry) {
-      const filePath = path.join(OFFLINE_DIR, entry.file);
-      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-      if (entry.artFile) {
-        const artPath = path.join(OFFLINE_DIR, entry.artFile);
-        if (fs.existsSync(artPath)) fs.unlinkSync(artPath);
-      }
-      delete index[id];
-      writeOfflineIndex(index);
-    }
-    return { success: true };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
-});
+ipcMain.handle('offline-list', async () => Object.values(await readOfflineIndex()));
+ipcMain.handle('offline-delete', (_event, id) => offlineManager.handleDeleteTrack(id));
 
 ipcMain.on('system-volume-set', (_event, value) => winVolume.setVolume(value));
 ipcMain.handle('system-volume-get', () => winVolume.getVolume());
@@ -1305,7 +1736,7 @@ winVolume.on('change', (vol) => {
 
 // Periodic background network reachability check to notify renderer
 let lastKnownNetState = net.isOnline();
-setInterval(() => {
+const netPollTimer = setInterval(() => {
   try {
     const cur = net.isOnline();
     if (cur !== lastKnownNetState) {
@@ -1316,10 +1747,10 @@ setInterval(() => {
     }
   } catch (_) {}
 }, 2500);
+if (typeof netPollTimer.unref === 'function') netPollTimer.unref();
 
 app.whenReady().then(() => {
   ensureWindowsAppIdentity();
-  startAuthLoopbackServer();
   registerOfflineProtocol();
   createWindow();
 
@@ -1329,10 +1760,9 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  offlineManager.clearDecryptedTrackCache();
   globalShortcut.unregisterAll();
-  if (authServer) {
-    authServer.close();
-  }
+  stopAuthLoopbackServer();
   winVolume.dispose();
 });
 
@@ -1340,3 +1770,32 @@ app.on('window-all-closed', () => {
   isQuitting = true;
   if (process.platform !== 'darwin') app.quit();
 });
+
+module.exports = {
+  AUTH_PORT,
+  TRUSTED_AUTH_ORIGINS,
+  isTrustedAuthOrigin,
+  isValidAuthNonce,
+  startAuthLoopbackServer,
+  stopAuthLoopbackServer,
+  handleExternalGoogleAuth,
+  _getAuthServerState: () => ({
+    authServer,
+    activeAuthNonce,
+    hasTimeout: Boolean(authServerTimeout)
+  }),
+  _setMainWindowForTest: (win) => {
+    mainWindow = win;
+    lastHandledCode = null;
+    lastHandledToken = null;
+  },
+  createOfflineManager,
+  detectAudioMime,
+  detectImageMime,
+  extractArtworkUrl,
+  offlineFileName,
+  OFFLINE_MAGIC,
+  OFFLINE_MASTER_SALT,
+  OFFLINE_TRACK_CACHE_MAX_BYTES,
+  OFFLINE_TRACK_CACHE_MAX_ITEMS
+};
