@@ -24,6 +24,7 @@ function makeElement(id = '') {
         attrs: new Map(),
         setAttribute(k, v) { this.attrs.set(k, String(v)); },
         getAttribute(k) { return this.attrs.get(k) || null; },
+        querySelector() { return null; },
         classList: {
             add: (...cs) => cs.forEach(c => classes.add(c)),
             remove: (...cs) => cs.forEach(c => classes.delete(c)),
@@ -515,5 +516,5 @@ test('Error path in online openArtist clears loading spinner cleanly', async () 
     await rt.ui.openArtist('art-fail', 'Broken Artist');
     const html = rt.elements.get('artist-top-songs-list').innerHTML;
     assert.equal(html.includes('animate-spin'), false);
-    assert.ok(html.includes('Error loading artist tracks'));
+    assert.ok(html.includes('data-inline-error="true"'));
 });
