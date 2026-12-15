@@ -146,7 +146,14 @@ function createBrowserSandbox(options = {}) {
         likeSong: () => {},
         addToLibrary: () => {},
         generateShuffledQueue: () => {},
-        playDirect: async (track) => { playedTracks.push(track); }
+        playDirect: async (track) => {
+            if (track && track.isOffline && !track.url && sandbox.offlineStore && typeof sandbox.offlineStore.getPlayUrl === 'function') {
+                const playUrl = await sandbox.offlineStore.getPlayUrl(track.id).catch(() => null);
+                playedTracks.push(Object.assign({}, track, { url: playUrl || track.url }));
+                return;
+            }
+            playedTracks.push(track);
+        }
     };
 
     const doc = {

@@ -3,7 +3,6 @@
  * Loaded as a classic script after main.js so window.player / state / ui exist.
  * Focused exclusively on Electron-only integrations:
  *   - Windows desktop identity flags
- *   - Service worker registration
  *   - Taskbar / SMTC media state
  *   - Bi-directional Windows system-level volume sync
  *   - Native Electron IPC network status events wired into offlineManager / dtunesNetwork
@@ -23,13 +22,34 @@
 
   function audioEl() { return document.getElementById('audio-el'); }
 
-  // ----- Service worker: offline app shell (web + desktop) -----
-  function registerServiceWorker() {
-    if (!('serviceWorker' in navigator)) return;
-    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
-    });
+  // ----- Offline-first playback routing fallback (delegates to offlineManager when present) -----
+  function patchPlayback() {
+    if (window.offlineManager && typeof window.offlineManager.patchPlayback === 'function') {
+      window.offlineManager.patchPlayback();
+      return;
+    }
+    if (!window.player || window.player.__dtunesOfflinePatched) return;
+    window.player.__dtunesOfflinePatched = true;
+
+    const originalPlayDirect = window.player.playDirect;
+    window.player.playDirect = function (track) {
+      if (track && track.id && window.offlineStore && offlineStore.isDownloaded(track.id)) {
+        return originalPlayDirect.call(window.player, Object.assign({}, track, {
+          isOffline: true
+        }));
+      }
+      return originalPlayDirect.call(window.player, track);
+    };
+
+    const japi = window.jiosaavnAPI;
+    if (japi && typeof japi.isStreamingUrl === 'function' && !japi.__dtunesOfflinePatched) {
+      japi.__dtunesOfflinePatched = true;
+      const originalIsStreaming = japi.isStreamingUrl.bind(japi);
+      japi.isStreamingUrl = function (candidate) {
+        if (typeof candidate === 'string' && candidate.startsWith('dtunes-media://')) return true;
+        return originalIsStreaming(candidate);
+      };
+    }
   }
 
   // ----- Taskbar / SMTC media state -----
@@ -217,10 +237,7 @@
   }
 
   function boot() {
-    registerServiceWorker();
-    if (window.offlineManager && typeof window.offlineManager.patchPlayback === 'function') {
-      window.offlineManager.patchPlayback();
-    }
+    patchPlayback();
     patchVolume();
     if (!isDesktop) return;
 

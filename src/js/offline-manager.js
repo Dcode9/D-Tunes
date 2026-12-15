@@ -692,13 +692,9 @@
         }
         const store = getStore();
         if (track && id && store && typeof store.isDownloaded === 'function' && store.isDownloaded(id)) {
-          return (async () => {
-            const playUrl = await store.getPlayUrl(id).catch(() => null);
-            return originalPlayDirect.call(window.player, Object.assign({}, track, {
-              url: playUrl || track.url,
-              isOffline: true
-            }));
-          })();
+          return originalPlayDirect.call(window.player, Object.assign({}, track, {
+            isOffline: true
+          }));
         }
         return originalPlayDirect.call(window.player, track);
       };
