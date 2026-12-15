@@ -550,7 +550,7 @@ test('ui.createCard wires playlist cards to playContext and window.playContext f
     vm.createContext(cardContext);
     vm.runInContext(utilsSrc, cardContext);
     // Extract createCard function body from src/js/ui.js
-    const createCardMatch = uiSrc.match(/createCard:\s*\(item\)\s*=>\s*\{[\s\S]*?^\s{12}\},/m);
+    const createCardMatch = uiSrc.match(/createCard:\s*\(item[^)]*\)\s*=>\s*\{[\s\S]*?^\s{12}\},/m);
     assert.ok(createCardMatch, 'createCard must exist in src/js/ui.js');
     const createCardFn = vm.runInContext(`({ ${createCardMatch[0]} }).createCard`, cardContext);
 
