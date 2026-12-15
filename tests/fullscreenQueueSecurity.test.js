@@ -176,8 +176,12 @@ test('Fullscreen Queue Like Button XSS & Delegation Security Suite', async (t) =
 
         ctx.ui.updateFullscreenQueue();
 
-        assert.equal(ctx.parsedButtons.length, 1);
-        const likeBtn = ctx.parsedButtons[0];
+        const likeButtons = ctx.parsedButtons.filter((b) => b.getAttribute('data-like-song-id') !== null);
+        assert.equal(likeButtons.length, 1);
+        for (const btn of ctx.parsedButtons) {
+            assert.equal(btn.getAttribute('onclick'), null, 'must not render inline onclick on fullscreen queue buttons');
+        }
+        const likeBtn = likeButtons[0];
         assert.equal(likeBtn.getAttribute('data-xss-marker'), null, 'must not inject data-xss-marker attribute');
         assert.equal(likeBtn.getAttribute('onclick'), null, 'must not render inline onclick on Like button');
         assert.equal(likeBtn.dataset.likeSongId, markerId, 'dataset.likeSongId must round-trip exact track ID');
@@ -200,11 +204,12 @@ test('Fullscreen Queue Like Button XSS & Delegation Security Suite', async (t) =
 
         ctx.ui.updateFullscreenQueue();
 
-        assert.equal(ctx.parsedButtons.length, 4);
-        assert.equal(ctx.parsedButtons[0].dataset.likeSongId, '');
-        assert.equal(ctx.parsedButtons[1].dataset.likeSongId, '');
-        assert.equal(ctx.parsedButtons[2].dataset.likeSongId, '0');
-        assert.equal(ctx.parsedButtons[3].dataset.likeSongId, '4299');
+        const likeButtons = ctx.parsedButtons.filter((b) => b.getAttribute('data-like-song-id') !== null);
+        assert.equal(likeButtons.length, 4);
+        assert.equal(likeButtons[0].dataset.likeSongId, '');
+        assert.equal(likeButtons[1].dataset.likeSongId, '');
+        assert.equal(likeButtons[2].dataset.likeSongId, '0');
+        assert.equal(likeButtons[3].dataset.likeSongId, '4299');
     });
 
     await t.test('clicking a queue row invokes playSongById and repeated renders do not bind duplicate listeners', () => {
