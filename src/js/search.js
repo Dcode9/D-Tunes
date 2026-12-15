@@ -362,7 +362,7 @@
 
                 if (history.length === 0) {
                     listEl.innerHTML = `
-                        <div class="py-8 text-center text-gray-500 text-sm">
+                        <div class="py-8 text-center text-faint text-sm">
                             No recent searches yet. Search for your favorite songs, artists, or albums.
                         </div>`;
                     return;
@@ -531,7 +531,7 @@
                         <div class="flex flex-col gap-1 py-2 border-b border-white/5">
                             <div class="flex items-center justify-between text-xs font-bold">
                                 <span class="text-white flex items-center gap-2 truncate">
-                                    <span class="w-5 text-gray-500 font-mono">#${index + 1}</span>
+                                    <span class="w-5 text-faint font-mono">#${index + 1}</span>
                                     <span class="truncate">${utils.escapeHtml(name)}</span>
                                 </span>
                                 <span class="text-gray-400 font-mono">${count} plays</span>
@@ -541,7 +541,7 @@
                             </div>
                         </div>`;
                     }).join('')
-                    : '<p class="text-sm text-gray-500 py-3">No artist data yet.</p>';
+                    : '<p class="text-sm text-faint py-3">No artist data yet.</p>';
 
                 // Top 5 Tracks ranking with artwork
                 let topTracksList = [];
@@ -588,7 +588,7 @@
                             </div>
                         </div>`;
                     }).join('')
-                    : '<p class="text-sm text-gray-500 py-3">Play more songs to build track stats.</p>';
+                    : '<p class="text-sm text-faint py-3">Play more songs to build track stats.</p>';
 
                 // 7-day / Daily Listening Activity
                 let dailyList = daily.length > 0 ? daily.slice(0, 7) : [];
@@ -610,7 +610,7 @@
                             <span class="text-gray-400 font-mono">${row.play_count || 0} plays · ${statsView.formatDuration(row.total_duration_ms || 0)}</span>
                         </div>
                     `).join('')
-                    : '<p class="text-sm text-gray-500 py-3">Listening activity will appear as you play songs.</p>';
+                    : '<p class="text-sm text-faint py-3">Listening activity will appear as you play songs.</p>';
 
                 container.innerHTML = `
                     <!-- 4 Metric Cards -->
@@ -772,6 +772,7 @@
                 const preferredLanguageSelect = document.getElementById('preferred-language-select');
                 if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
                 document.getElementById('setting-audio-quality').value = state.quality;
+                if (ui.syncReduceMotionToggle) ui.syncReduceMotionToggle();
                 ui.renderEqualizerSettings();
                 
                 ui.renderPlaylists(); ui.renderLibraryLists();
@@ -816,16 +817,8 @@
                 // Always render Trending so the homescreen has immediate, vibrant hits for both new and returning users
                 document.getElementById('section-trending').classList.remove('hidden');
                 const trendingGrid = document.getElementById('trending-grid');
-                if (trendingGrid && trendingGrid.children.length === 0) {
-                    trendingGrid.innerHTML = Array(16).fill('<div class="scroll-card h-[200px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
-                    jiosaavnAPI.getTrending().then(trendingSongs => {
-                        if (trendingSongs && trendingSongs.length) {
-                            trendingGrid.innerHTML = trendingSongs.slice(0, 16).map(song => ui.createCard(song)).join('');
-                            if (window.aiHome && window.aiHome.writeTrendingCache) window.aiHome.writeTrendingCache(trendingSongs);
-                            updateMarquees();
-                            if (window.setupShelfNavButtons) setupShelfNavButtons();
-                        }
-                    }).catch(() => {});
+                if (trendingGrid && (trendingGrid.children.length === 0 || trendingGrid.querySelector('[data-inline-error="true"]'))) {
+                    homeView.loadTrending();
                 }
 
                 if (!isNewUser) {
@@ -837,6 +830,33 @@
                 }
                 updateMarquees();
                 if (window.setupShelfNavButtons) setupShelfNavButtons();
+            },
+            loadTrending: () => {
+                const trendingGrid = document.getElementById('trending-grid');
+                if (!trendingGrid) return;
+                const renderTrendingError = () => {
+                    if (typeof ui !== 'undefined' && ui.renderInlineError) {
+                        ui.renderInlineError(trendingGrid, {
+                            title: "Couldn't load Trending right now.",
+                            message: 'Check your connection and try again.',
+                            onRetry: () => homeView.loadTrending()
+                        });
+                    }
+                    if (window.setupShelfNavButtons) setupShelfNavButtons();
+                };
+                trendingGrid.innerHTML = Array(16).fill('<div class="scroll-card h-[200px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
+                return jiosaavnAPI.getTrending().then(trendingSongs => {
+                    if (trendingSongs && trendingSongs.length) {
+                        trendingGrid.innerHTML = trendingSongs.slice(0, 16).map(song => ui.createCard(song)).join('');
+                        if (window.aiHome && window.aiHome.writeTrendingCache) window.aiHome.writeTrendingCache(trendingSongs);
+                        updateMarquees();
+                        if (window.setupShelfNavButtons) setupShelfNavButtons();
+                    } else {
+                        renderTrendingError();
+                    }
+                }).catch(() => {
+                    renderTrendingError();
+                });
             },
             renderDiscoverSection: async (forceRefresh = false) => {
                 const grid = document.getElementById('discover-grid');
@@ -974,15 +994,33 @@
                 if (deviceMode.isMobileUI()) ui.toggleMobilePlayer(true);
                 else if (!state.queueExpanded) ui.toggleQueue();
             },
-            autoplayNextIntelligentTracks: async () => {
+            autoplayNextIntelligentTracks: async (options = {}) => {
                 try {
                     const currentSong = state.currentTrack;
                     const seedId = currentSong?.id;
+                    const activePlayer = (typeof player !== 'undefined' && player) || (typeof window !== 'undefined' && window.player) || null;
+                    const expectedRequestId = (options && typeof options.requestId === 'number')
+                        ? options.requestId
+                        : (activePlayer && typeof activePlayer.getPlayRequestId === 'function' ? activePlayer.getPlayRequestId() : null);
+                    const isStale = () => expectedRequestId !== null
+                        && activePlayer
+                        && typeof activePlayer.getPlayRequestId === 'function'
+                        && activePlayer.getPlayRequestId() !== expectedRequestId;
+
                     const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
                     const newSongs = window.recommendationClient 
                         ? await window.recommendationClient.fetchPlaylist('similar', { seedSongId: seedId, limit: 10, language: preferredLanguage })
                         : [];
+                    if (isStale()) return false;
+
                     if (newSongs && newSongs.length > 0) {
+                        if (activePlayer && typeof activePlayer.appendAutoplayTracks === 'function') {
+                            const addedCount = activePlayer.appendAutoplayTracks(newSongs, {
+                                expectedRequestId,
+                                seedTrack: currentSong
+                            });
+                            return addedCount > 0;
+                        }
                         const filtered = newSongs.filter(s => {
                             if (!s || !s.id) return false;
                             if (currentSong && utils.areDuplicateTracks(s, currentSong)) return false;
@@ -1002,7 +1040,7 @@
             },
             renderRecentlyPlayed: () => {
                 const grid = document.getElementById('recent-grid'); if(!grid) return;
-                if(state.playHistory.length === 0) { grid.innerHTML = '<p class="text-gray-500 pl-8">Play some songs to see them here.</p>'; return; }
+                if(state.playHistory.length === 0) { grid.innerHTML = '<p class="text-faint pl-8">Play some songs to see them here.</p>'; return; }
                 const dedupedHistory = utils.deduplicateSongs(state.playHistory);
                 grid.innerHTML = dedupedHistory.slice(0, 8).map(song => ui.createCard(song)).join('');
                 updateMarquees();

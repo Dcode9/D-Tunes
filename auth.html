@@ -8,6 +8,15 @@
   <title>Signing in | D'Tunes</title>
   <link rel="icon" type="image/svg+xml" href="DTunes.svg">
   <link rel="stylesheet" href="src/css/brand.css">
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('reduceMotion') === 'true') {
+          document.documentElement.setAttribute('data-reduced-motion', 'true');
+        }
+      } catch (_) {}
+    })();
+  </script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="src/js/announcer.js"></script>
   <style>
@@ -66,6 +75,22 @@
     @keyframes pulse {
       0%, 100% { transform: scale(1); opacity: 0.75; }
       50% { transform: scale(1.14); opacity: 0.18; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pulse-ring,
+      .card {
+        animation: none !important;
+      }
+      .pulse-ring {
+        opacity: 0.45;
+      }
+    }
+    html[data-reduced-motion="true"] .pulse-ring,
+    html[data-reduced-motion="true"] .card {
+      animation: none !important;
+    }
+    html[data-reduced-motion="true"] .pulse-ring {
+      opacity: 0.45;
     }
     .icon-circle {
       width: 100%;
@@ -132,7 +157,7 @@
     .hint {
       margin-top: 1.15rem;
       font-size: 0.78rem;
-      color: #71717a;
+      color: var(--faint, #8b919d);
       line-height: 1.4;
     }
   </style>
@@ -165,11 +190,13 @@
       var hashParams = new URLSearchParams(hash.charAt(0) === '?' ? hash.slice(1) : hash);
 
       var desktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+      var desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
       var switchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
       var isAndroid = /Android/i.test(navigator.userAgent || '');
 
       var AUTH_START_URL = window.location.origin + '/auth.html?start=1'
         + (desktopAuth ? '&desktop_auth=1' : '')
+        + (desktopNonce ? '&nonce=' + encodeURIComponent(desktopNonce) : '')
         + (switchAccount ? '&switch_account=1' : '');
 
       function generateOAuthState() {
@@ -243,6 +270,7 @@
       searchParams.forEach(function (val, key) { allParams.set(key, val); });
       hashParams.forEach(function (val, key) { allParams.set(key, val); });
       allParams.delete('desktop_auth');
+      allParams.delete('nonce');
       allParams.delete('switch_account');
 
       var card = document.getElementById('card');
@@ -413,8 +441,9 @@
           return;
         }
 
-        // Desktop (Electron) listener; harmless no-op elsewhere.
-        if (!isAndroid) {
+        // Desktop (Electron) listener; only post when a desktop login nonce is present.
+        // Without an active desktop login nonce, rely on the dtunes:// deep link fallback.
+        if (!isAndroid && desktopNonce) {
           try {
             fetch('http://127.0.0.1:49200/token', {
               method: 'POST',
@@ -423,7 +452,8 @@
                 access_token: payload.access_token,
                 refresh_token: payload.refresh_token,
                 expires_in: payload.expires_in,
-                token_type: payload.token_type
+                token_type: payload.token_type,
+                nonce: desktopNonce
               })
             }).catch(function () {});
           } catch (_) {}
@@ -478,6 +508,7 @@
               var redirectParams = new URLSearchParams();
               redirectParams.set('state', oauthState);
               if (desktopAuth) redirectParams.set('desktop_auth', '1');
+              if (desktopAuth && desktopNonce) redirectParams.set('nonce', desktopNonce);
               supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
