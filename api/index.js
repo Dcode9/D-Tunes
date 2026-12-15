@@ -1,11 +1,5 @@
 const handler = require('../server');
-
-const API_CORS_HEADERS = {
-  'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET,POST,HEAD,OPTIONS',
-  'access-control-allow-headers': 'Content-Type, Authorization, X-Requested-With, Range',
-  'access-control-max-age': '86400',
-};
+const { buildCorsHeaders, mergeVaryHeader } = require('../lib/apiSecurity');
 
 const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/music/lyrics',
@@ -30,6 +24,32 @@ function isRefreshableCatalogSongPath(pathname) {
   return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
 }
 
+function resolveSearchParams(req, url) {
+  if (url && typeof url.get === 'function') return url;
+  if (url && url.searchParams && typeof url.searchParams.get === 'function') return url.searchParams;
+  if (req && typeof req.get === 'function') return req;
+  if (req && typeof req.url === 'string') {
+    try {
+      return new URL(req.url, 'http://localhost').searchParams;
+    } catch (_) {}
+  }
+  return null;
+}
+
+function isPersonalizedRequest(req, url) {
+  const auth = req && req.headers && (req.headers.authorization || req.headers.Authorization);
+  if (typeof auth === 'string' && auth.trim().length > 0) return true;
+  const searchParams = resolveSearchParams(req, url);
+  const rawUserId = searchParams && searchParams.get('userId');
+  if (typeof rawUserId === 'string') {
+    const trimmed = rawUserId.trim();
+    if (trimmed.length > 0 && trimmed.toLowerCase() !== 'anonymous') {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isRefreshRequested(searchParams) {
   if (!searchParams || typeof searchParams.get !== 'function') return false;
   const val = searchParams.get('refresh');
@@ -46,7 +66,8 @@ function isPublicCacheableCatalogPath(pathname, searchParams) {
   return false;
 }
 
-function resolveApiCacheControl(method, pathname, statusCode = 200, searchParams = null) {
+function resolveApiCacheControl(method, pathname, statusCode = 200, req = null, url = null) {
+  const searchParams = resolveSearchParams(req, url);
   if (
     method === 'GET' &&
     statusCode >= 200 &&
@@ -56,34 +77,41 @@ function resolveApiCacheControl(method, pathname, statusCode = 200, searchParams
     if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) {
       return PRIVATE_API_CACHE_CONTROL;
     }
+    if (pathname === '/api/music/artist-radio' && isPersonalizedRequest(req, url)) {
+      return PRIVATE_API_CACHE_CONTROL;
+    }
     return PUBLIC_API_CACHE_CONTROL;
   }
   return PRIVATE_API_CACHE_CONTROL;
 }
 
-function applyApiHeaders(res, pathname, method, statusCode = 200, searchParams = null) {
+function applyApiHeaders(res, pathname, method, statusCode = 200, req = null, url = null) {
   if (typeof res.setHeader !== 'function') return;
-  for (const [key, value] of Object.entries(API_CORS_HEADERS)) {
+  const existingVary = typeof res.getHeader === 'function' ? res.getHeader('vary') : undefined;
+  const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
+    preflight: method === 'OPTIONS',
+    existingVary: Array.isArray(existingVary) ? existingVary.join(', ') : existingVary,
+  });
+  for (const [key, value] of Object.entries(corsHeaders)) {
     try { res.setHeader(key, value); } catch (_) {}
   }
   if (pathname && pathname.startsWith('/api/')) {
-    try { res.setHeader('cache-control', resolveApiCacheControl(method, pathname, statusCode, searchParams)); } catch (_) {}
+    try { res.setHeader('cache-control', resolveApiCacheControl(method, pathname, statusCode, req, url)); } catch (_) {}
   }
 }
 
 module.exports = async (req, res) => {
-  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
-  const protocol = req.headers['x-forwarded-proto'] || 'https';
+  const host = (req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'localhost';
+  const protocol = (req.headers && req.headers['x-forwarded-proto']) || 'https';
   let pathname = '/';
-  let searchParams = null;
+  let parsedUrl = null;
   try {
-    const parsedUrl = new URL(req.url || '/', `${protocol}://${host}`);
+    parsedUrl = new URL(req.url || '/', `${protocol}://${host}`);
     pathname = parsedUrl.pathname;
-    searchParams = parsedUrl.searchParams;
   } catch (_) {}
 
   if (req.method === 'OPTIONS') {
-    applyApiHeaders(res, pathname, req.method, 204, searchParams);
+    applyApiHeaders(res, pathname, req.method, 204, req, parsedUrl);
     res.statusCode = 204;
     if (typeof res.end === 'function') return res.end();
     return;
@@ -99,11 +127,25 @@ module.exports = async (req, res) => {
         outStatusMessage = undefined;
       }
       const merged = { ...(outHeaders || {}) };
-      for (const [key, value] of Object.entries(API_CORS_HEADERS)) merged[key] = value;
+      let existingVary;
+      for (const key of Object.keys(merged)) {
+        const lower = key.toLowerCase();
+        if (lower === 'vary') {
+          existingVary = existingVary ? mergeVaryHeader(existingVary, String(merged[key])) : String(merged[key]);
+          delete merged[key];
+        } else if (lower === 'access-control-allow-origin') {
+          delete merged[key];
+        }
+      }
+      const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
+        preflight: req.method === 'OPTIONS',
+        existingVary,
+      });
+      for (const [key, value] of Object.entries(corsHeaders)) merged[key] = value;
       if (pathname && pathname.startsWith('/api/')) {
         const hasCacheControl = Object.keys(merged).some((k) => k.toLowerCase() === 'cache-control');
         if (!hasCacheControl) {
-          merged['cache-control'] = resolveApiCacheControl(req.method, pathname, statusCode, searchParams);
+          merged['cache-control'] = resolveApiCacheControl(req.method, pathname, statusCode, req, parsedUrl);
         }
       }
       return outStatusMessage !== undefined
@@ -111,7 +153,7 @@ module.exports = async (req, res) => {
         : originalWriteHead(statusCode, merged);
     };
   } else {
-    applyApiHeaders(res, pathname, req.method, 200, searchParams);
+    applyApiHeaders(res, pathname, req.method, 200, req, parsedUrl);
   }
 
   try {
@@ -120,3 +162,4 @@ module.exports = async (req, res) => {
     if (originalWriteHead) res.writeHead = originalWriteHead;
   }
 };
+module.exports.resolveApiCacheControl = resolveApiCacheControl;
