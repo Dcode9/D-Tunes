@@ -41,7 +41,10 @@ async function precache() {
   const entries = SHELL.concat(CDN_ASSETS);
   await Promise.all(entries.map(async (entry) => {
     try {
-      const response = await fetch(new Request(entry));
+      const requestUrl = /^https?:\/\//i.test(entry)
+        ? entry
+        : new URL(entry, self.location.origin).href;
+      const response = await fetch(new Request(requestUrl));
       if (response && (response.ok || response.type === 'opaque')) {
         await cache.put(entry, response);
       }
@@ -52,7 +55,16 @@ async function precache() {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(precache().then(() => self.skipWaiting()));
+  event.waitUntil(precache());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    const skipping = self.skipWaiting();
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(skipping);
+    }
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -61,17 +73,6 @@ self.addEventListener('activate', (event) => {
     const previousShells = keys.filter((key) => key.startsWith('dtunes-shell-') && key !== VERSION);
     await Promise.all(previousShells.map((key) => caches.delete(key)));
     await self.clients.claim();
-
-    if (previousShells.length > 0) {
-      const clients = await self.clients.matchAll({ type: 'window' });
-      await Promise.all(clients.map((client) => {
-        try {
-          return client.navigate(client.url).catch(() => null);
-        } catch (_) {
-          return null;
-        }
-      }));
-    }
   })());
 });
 

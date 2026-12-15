@@ -34,11 +34,12 @@ fs.writeFileSync(twUtilIn, '@tailwind components;\n@tailwind utilities;\n', 'utf
 execFileSync(twBin, ['-c', path.join(ROOT, 'tailwind.config.js'), '-i', twBaseIn, '-o', twBaseOut, '--minify'], { cwd: ROOT, stdio: 'inherit' });
 execFileSync(twBin, ['-c', path.join(ROOT, 'tailwind.config.js'), '-i', twUtilIn, '-o', twUtilOut, '--minify'], { cwd: ROOT, stdio: 'inherit' });
 
-// 2. Combine base -> styles.css -> components/utilities and minify via esbuild
+// 2. Combine base -> tokens.css -> styles.css -> components/utilities and minify via esbuild
 const twBaseCss = fs.readFileSync(twBaseOut, 'utf8');
+const tokensCss = fs.readFileSync(path.join(ROOT, 'src/css/tokens.css'), 'utf8');
 const stylesCss = fs.readFileSync(path.join(ROOT, 'src/css/styles.css'), 'utf8');
 const twUtilCss = fs.readFileSync(twUtilOut, 'utf8');
-const appCssRes = esbuild.transformSync(`${twBaseCss}\n${stylesCss}\n${twUtilCss}`, {
+const appCssRes = esbuild.transformSync(`${twBaseCss}\n${tokensCss}\n${stylesCss}\n${twUtilCss}`, {
   loader: 'css',
   minify: true,
   target: ['chrome100', 'safari15', 'firefox100'],
@@ -64,6 +65,7 @@ for (const [srcRel, dstName] of [
 const jsBundles = {
   'app-core.min.js': [
     'src/js/preload.js',
+    'src/js/streamHealthClient.js',
     'src/js/utils.js',
     'src/js/api.js',
     'src/js/state.js',
@@ -77,6 +79,7 @@ const jsBundles = {
     'src/js/dverseClient.js',
   ],
   'chunk-ai.min.js': [
+    'src/js/musicAuth.js',
     'src/js/ai.js',
     'src/js/recommendationClient.js',
     'src/js/ai-hub.js',
