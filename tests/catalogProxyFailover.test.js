@@ -493,7 +493,7 @@ test('/api/catalog/stream-proxy: rejects non-audio MIME types and sets defensive
     const payload = Buffer.from('audio-bytes-ok');
     const res = createMockRes();
     await streamProxy.handleStreamProxy(
-      { method: 'GET', headers: {} },
+      { method: 'GET', headers: { origin: 'https://tunes.d-verse.in' } },
       res,
       new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/track.mp4')),
       {
@@ -510,7 +510,7 @@ test('/api/catalog/stream-proxy: rejects non-audio MIME types and sets defensive
     assert.equal(res.headers['content-type'], expected);
     assert.equal(res.headers['x-content-type-options'], 'nosniff');
     assert.equal(res.headers['content-disposition'], 'inline');
-    assert.equal(res.headers['access-control-allow-origin'], '*');
+    assert.equal(res.headers['access-control-allow-origin'], 'https://tunes.d-verse.in');
     assert.equal(res.headers['accept-ranges'], 'bytes');
     assert.equal(res.bodyBuffer.toString('utf8'), 'audio-bytes-ok');
   }

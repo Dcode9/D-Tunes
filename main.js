@@ -10,10 +10,18 @@ const TARGET_URL = 'https://tunes.d-verse.in';
 const MODERN_CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const AUTH_PORT = 49200;
 const DESKTOP_AUTH_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const AUTH_FLOW_TIMEOUT_MS = 5 * 60 * 1000;
+const TRUSTED_AUTH_ORIGINS = new Set([
+  `http://127.0.0.1:${AUTH_PORT}`,
+  'https://tunes.d-verse.in',
+  'https://d-verse.in'
+]);
 
 let mainWindow = null;
 let isQuitting = false;
 let authServer = null;
+let authServerTimeout = null;
+let activeAuthNonce = null;
 let pendingAuthUrl = null;
 let pendingDesktopAuth = null;
 let lastHandledCode = null;
@@ -391,17 +399,81 @@ function applySessionToWindow(sessionData) {
   bringWindowToFront();
 }
 
-function startAuthLoopbackServer() {
-  if (authServer) return;
+function isTrustedAuthOrigin(origin) {
+  return typeof origin === 'string' && TRUSTED_AUTH_ORIGINS.has(origin);
+}
+
+function isValidAuthNonce(candidate) {
+  if (typeof candidate !== 'string' || typeof activeAuthNonce !== 'string') return false;
+  if (!candidate || !activeAuthNonce) return false;
+  const expectedBuf = Buffer.from(activeAuthNonce, 'utf8');
+  const actualBuf = Buffer.from(candidate, 'utf8');
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+}
+
+function stopAuthLoopbackServer() {
+  if (authServerTimeout) {
+    clearTimeout(authServerTimeout);
+    authServerTimeout = null;
+  }
+  activeAuthNonce = null;
+  if (authServer) {
+    const serverToClose = authServer;
+    authServer = null;
+    try {
+      serverToClose.close();
+    } catch (err) {
+      console.warn('[Auth Server] Error closing server:', err.message);
+    }
+  }
+}
+
+function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
+  // Always rotate nonce so any previous login attempt is invalidated
+  activeAuthNonce = crypto.randomBytes(32).toString('hex');
+
+  // Reset inactivity timeout
+  if (authServerTimeout) {
+    clearTimeout(authServerTimeout);
+  }
+  authServerTimeout = setTimeout(() => {
+    console.log('[Auth Server] Inactivity timeout reached; closing loopback server');
+    stopAuthLoopbackServer();
+  }, timeoutMs);
+  if (typeof authServerTimeout.unref === 'function') {
+    authServerTimeout.unref();
+  }
+
+  if (authServer) {
+    return activeAuthNonce;
+  }
 
   authServer = http.createServer((req, res) => {
-    // CORS headers and Private Network Access headers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    const requestOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    const hasOrigin = requestOrigin.length > 0;
+    const trustedOrigin = hasOrigin && isTrustedAuthOrigin(requestOrigin);
+
+    if (hasOrigin && !trustedOrigin) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Untrusted origin' }));
+      return;
+    }
+
+    if (trustedOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    }
 
     if (req.method === 'OPTIONS') {
+      if (!trustedOrigin) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Untrusted origin' }));
+        return;
+      }
       res.writeHead(204);
       res.end();
       return;
@@ -409,21 +481,42 @@ function startAuthLoopbackServer() {
 
     const parsedUrl = url.parse(req.url, true);
 
-    if (parsedUrl.pathname === '/callback') {
+    if (req.method === 'GET' && (parsedUrl.pathname === '/callback' || parsedUrl.pathname.startsWith('/callback/'))) {
+      let pathNonce = '';
+      if (parsedUrl.pathname.startsWith('/callback/')) {
+        try {
+          pathNonce = decodeURIComponent(parsedUrl.pathname.slice('/callback/'.length));
+        } catch (_) {
+          pathNonce = '';
+        }
+      }
+      const queryNonce = typeof parsedUrl.query?.nonce === 'string' ? parsedUrl.query.nonce : '';
+      const requestNonce = queryNonce || pathNonce;
+
+      if (!isValidAuthNonce(requestNonce)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Forbidden: invalid or missing auth nonce');
+        return;
+      }
+
       const queryCode = parsedUrl.query?.code;
       const queryAccessToken = parsedUrl.query?.access_token;
       const queryRefreshToken = parsedUrl.query?.refresh_token;
       const queryState = parsedUrl.query?.state;
+      let handledDirectly = false;
 
       if ((queryAccessToken && queryRefreshToken) || queryCode) {
-        const verification = verifyAndConsumeDesktopAuthState(queryState);
+        const verification = queryState ? verifyAndConsumeDesktopAuthState(queryState) : { ok: true };
         if (verification.ok) {
+          if (!queryState) pendingDesktopAuth = null;
           if (queryAccessToken && queryRefreshToken) {
             console.log('[Auth Server] Captured session tokens directly from /callback query');
             applySessionToWindow({ access_token: queryAccessToken, refresh_token: queryRefreshToken });
+            handledDirectly = true;
           } else if (queryCode) {
             console.log('[Auth Server] Captured auth code directly from /callback query');
             applyCodeToWindow(queryCode);
+            handledDirectly = true;
           }
         } else {
           console.warn('[Auth Server] Rejected /callback query auth:', verification.reason);
@@ -431,6 +524,12 @@ function startAuthLoopbackServer() {
             notifyExpiredDesktopAuth();
           }
         }
+      }
+
+      if (handledDirectly) {
+        res.on('finish', () => {
+          stopAuthLoopbackServer();
+        });
       }
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -502,7 +601,7 @@ function startAuthLoopbackServer() {
           </div>
           <script>
             const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-            const searchParams = new URLSearchParams(window.location.search.replace(/^\?/, ''));
+            const searchParams = new URLSearchParams(window.location.search.replace(/^\\?/, ''));
             
             const stateParam = searchParams.get('state') || hashParams.get('state');
             const payload = {
@@ -511,7 +610,8 @@ function startAuthLoopbackServer() {
               expires_in: hashParams.get('expires_in') || searchParams.get('expires_in'),
               token_type: hashParams.get('token_type') || searchParams.get('token_type'),
               code: searchParams.get('code') || hashParams.get('code'),
-              state: stateParam
+              state: stateParam,
+              nonce: ${JSON.stringify(requestNonce)}
             };
 
             const deepLinkParams = new URLSearchParams(searchParams);
@@ -545,45 +645,66 @@ function startAuthLoopbackServer() {
 
     if (parsedUrl.pathname === '/token' && req.method === 'POST') {
       let body = '';
-      req.on('data', chunk => { body += chunk; });
+      let bodyTooLarge = false;
+      req.on('data', chunk => {
+        if (bodyTooLarge) return;
+        body += chunk;
+        if (body.length > 65536) {
+          bodyTooLarge = true;
+        }
+      });
       req.on('end', async () => {
+        if (bodyTooLarge) {
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Payload too large' }));
+          return;
+        }
         try {
           const data = JSON.parse(body || '{}');
-          if ((data.access_token && data.refresh_token) || data.code) {
+          const bodyNonce = typeof data?.nonce === 'string' ? data.nonce : '';
+          const queryNonce = typeof parsedUrl.query?.nonce === 'string' ? parsedUrl.query.nonce : '';
+          const requestNonce = bodyNonce || queryNonce;
+
+          if (!isValidAuthNonce(requestNonce)) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Invalid or missing auth nonce' }));
+            return;
+          }
+
+          if (((data.access_token && data.refresh_token) || data.code) && data.state) {
             const verification = verifyAndConsumeDesktopAuthState(data.state);
-            if (verification.ok) {
-              if (data.access_token && data.refresh_token) {
-                applySessionToWindow(data);
-              } else if (data.code) {
-                applyCodeToWindow(data.code);
-              }
-            } else {
+            if (!verification.ok) {
               console.warn('[Auth Server] Rejected /token auth payload:', verification.reason);
               if (verification.reason === 'expired') {
                 notifyExpiredDesktopAuth();
               }
-              res.writeHead(403, {
-                'Content-Type': 'application/json',
-                'Access-Control-Allow-Origin': '*',
-                'Access-Control-Allow-Private-Network': 'true'
-              });
+              res.writeHead(403, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ ok: false, error: verification.reason }));
               return;
             }
+          } else if ((data.access_token && data.refresh_token) || data.code) {
+            pendingDesktopAuth = null;
           }
 
-          res.writeHead(200, {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Private-Network': 'true'
-          });
+          let handled = false;
+          if (data.access_token && data.refresh_token) {
+            applySessionToWindow(data);
+            handled = true;
+          } else if (data.code) {
+            applyCodeToWindow(data.code);
+            handled = true;
+          }
+
+          if (handled) {
+            res.on('finish', () => {
+              stopAuthLoopbackServer();
+            });
+          }
+
+          res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true }));
         } catch (err) {
-          res.writeHead(400, {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Private-Network': 'true'
-          });
+          res.writeHead(400, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: err.message }));
         }
       });
@@ -601,11 +722,14 @@ function startAuthLoopbackServer() {
   authServer.on('error', (err) => {
     console.warn('[Auth Server] Error:', err.message);
   });
+
+  return activeAuthNonce;
 }
 
 function handleExternalGoogleAuth(customUrl) {
   const authState = createPendingDesktopAuth();
-  const loopbackCallback = `http://127.0.0.1:${AUTH_PORT}/callback?state=${encodeURIComponent(authState)}`;
+  const nonce = startAuthLoopbackServer();
+  const loopbackCallback = `http://127.0.0.1:${AUTH_PORT}/callback?nonce=${encodeURIComponent(nonce)}&state=${encodeURIComponent(authState)}`;
   let oauthUrl = customUrl;
   if (oauthUrl) {
     try {
@@ -1659,9 +1783,12 @@ ipcMain.handle('app-open-external-url', async (_event, targetUrl) => {
   try {
     if (targetUrl) {
       if (
-        targetUrl.includes('accounts.google.com') ||
-        targetUrl.includes('provider=google') ||
-        targetUrl.includes('/auth/v1/authorize')
+        typeof targetUrl === 'string' &&
+        (
+          targetUrl.includes('accounts.google.com') ||
+          targetUrl.includes('provider=google') ||
+          targetUrl.includes('/auth/v1/authorize')
+        )
       ) {
         handleExternalGoogleAuth(targetUrl);
         return { ok: true };
@@ -1763,7 +1890,6 @@ if (typeof netPollTimer.unref === 'function') netPollTimer.unref();
 
 app.whenReady().then(() => {
   ensureWindowsAppIdentity();
-  startAuthLoopbackServer();
   registerOfflineProtocol();
   createWindow();
 
@@ -1776,9 +1902,7 @@ app.on('will-quit', () => {
   clearPendingDesktopAuth();
   offlineManager.clearDecryptedTrackCache();
   globalShortcut.unregisterAll();
-  if (authServer) {
-    authServer.close();
-  }
+  stopAuthLoopbackServer();
   winVolume.dispose();
 });
 
@@ -1788,6 +1912,23 @@ app.on('window-all-closed', () => {
 });
 
 module.exports = {
+  AUTH_PORT,
+  TRUSTED_AUTH_ORIGINS,
+  isTrustedAuthOrigin,
+  isValidAuthNonce,
+  startAuthLoopbackServer,
+  stopAuthLoopbackServer,
+  handleExternalGoogleAuth,
+  _getAuthServerState: () => ({
+    authServer,
+    activeAuthNonce,
+    hasTimeout: Boolean(authServerTimeout)
+  }),
+  _setMainWindowForTest: (win) => {
+    mainWindow = win;
+    lastHandledCode = null;
+    lastHandledToken = null;
+  },
   createOfflineManager,
   detectAudioMime,
   detectImageMime,

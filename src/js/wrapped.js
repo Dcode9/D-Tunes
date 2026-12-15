@@ -71,10 +71,35 @@
     return `<div class="art-monogram">${escapeHtml(initialsOf(fallbackText))}</div>`;
   }
 
+  function syncReducedMotionPreference() {
+    try {
+      if (localStorage.getItem('reduceMotion') === 'true') {
+        document.documentElement.setAttribute('data-reduced-motion', 'true');
+      } else {
+        document.documentElement.removeAttribute('data-reduced-motion');
+      }
+    } catch (_) {}
+  }
+
+  function isReducedMotionActive() {
+    if (document.documentElement && document.documentElement.getAttribute('data-reduced-motion') === 'true') {
+      return true;
+    }
+    try {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (_) {
+      return false;
+    }
+  }
+
   function animateCountUp(el, targetValue, durationMs = 950) {
     if (!el) return;
     if (appState.countRaf) cancelAnimationFrame(appState.countRaf);
     const target = Number(targetValue) || 0;
+    if (isReducedMotionActive()) {
+      el.textContent = formatNumber(target);
+      return;
+    }
     const start = performance.now();
     const step = (now) => {
       const t = Math.min(1, (now - start) / durationMs);
@@ -536,6 +561,8 @@
     const nextPaused = typeof forceState === 'boolean' ? forceState : !appState.paused;
     if (nextPaused === appState.paused) return;
     appState.paused = nextPaused;
+    const shell = $('story-shell');
+    if (shell) shell.classList.toggle('is-paused', appState.paused);
     const btn = $('btn-pause');
     if (btn) {
       btn.setAttribute('aria-label', appState.paused ? 'Resume story' : 'Pause story');
@@ -857,6 +884,7 @@
     appState.slides = buildSlides(wrappedData);
     appState.currentIndex = 0;
     appState.paused = false;
+    $('story-shell')?.classList.remove('is-paused');
 
     $('state-screen').classList.add('hidden');
     $('story-progress').classList.remove('hidden');
@@ -875,6 +903,8 @@
 
   function showGateScreen({ mode, localCount = 0 }) {
     stopProgressLoop();
+    appState.paused = false;
+    $('story-shell')?.classList.remove('is-paused');
     applyTheme('intro', '<div class="bg-ribbon r1"></div><div class="bg-ribbon r2"></div><div class="bg-watermark">2026</div>');
     $('story-progress').classList.add('hidden');
     $('story-viewport').classList.add('hidden');
@@ -984,6 +1014,7 @@
         return;
       }
       if (!$('state-screen').classList.contains('hidden')) return;
+      if (e.target.closest('button, a, [data-interactive="true"], .story-hud')) return;
       const dx = e.clientX - touchStartX;
       const dy = e.clientY - touchStartY;
       if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
@@ -1019,6 +1050,10 @@
   }
 
   async function init() {
+    syncReducedMotionPreference();
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'reduceMotion' || e.key === null) syncReducedMotionPreference();
+    });
     wireInteractions();
 
     const params = new URLSearchParams(window.location.search || '');

@@ -515,5 +515,5 @@ test('Error path in online openArtist clears loading spinner cleanly', async () 
     await rt.ui.openArtist('art-fail', 'Broken Artist');
     const html = rt.elements.get('artist-top-songs-list').innerHTML;
     assert.equal(html.includes('animate-spin'), false);
-    assert.ok(html.includes('Error loading artist tracks'));
+    assert.ok(html.includes('data-inline-error="true"') && html.includes('Broken Artist'));
 });
