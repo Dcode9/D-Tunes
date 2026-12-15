@@ -82,7 +82,7 @@
         } catch (_) {}
         try {
             if (_lastRenderedUserId) return _lastRenderedUserId;
-            const session = (window.cloudLibrary && cloudLibrary.session) || null;
+            const session = (window.cloudLibrary && window.cloudLibrary.session) || null;
             if (session && session.user && session.user.id) return session.user.id;
         } catch (_) {}
         try {
@@ -146,12 +146,20 @@
             const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
                 ? window.fetch.bind(window)
                 : (typeof fetch === 'function' ? fetch : null);
-            if (fetchFn) {
-                await fetchFn('/api/music/feedback', {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
+            const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
+            const reqInit = {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(payload)
+            };
+            if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
+                await musicAuth.fetchWithAuth('/api/music/feedback', reqInit, { fetch: fetchFn });
+            } else if (fetchFn) {
+                const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
+                if (typeof token === 'string' && token.trim()) {
+                    reqInit.headers.Authorization = `Bearer ${token.trim()}`;
+                }
+                await fetchFn('/api/music/feedback', reqInit);
             }
         } catch (_) {}
 
@@ -742,8 +750,12 @@
             }
 
             // Render native D-Tunes song cards with progressive unblur & fade-in animation
-            const songCardsHtml = validSongs.map(song => {
-                let cardHtml = ui.createCard(song);
+            const mixShelfId = `ai-mix:${playlistId}`;
+            if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+                shelfStore.set(mixShelfId, validSongs);
+            }
+            const songCardsHtml = validSongs.map((song, index) => {
+                let cardHtml = ui.createCard(song, { shelfId: mixShelfId, index });
                 cardHtml = cardHtml.replace(
                     'class="w-full h-full object-cover sc-art-img"',
                     'class="w-full h-full object-cover sc-art-img reveal-blur-img" onload="this.classList.add(\'revealed\'); const p=this.closest(\'.scroll-card\'); if(p) p.querySelectorAll(\'.reveal-text\').forEach(el=>el.classList.add(\'revealed\'));"'
@@ -754,6 +766,9 @@
                 );
                 return cardHtml;
             }).join('');
+
+            const savedPlaylistName = findSavedPlaylistNameForMix({ ...playlist, songs: validSongs });
+            const isSaved = Boolean(savedPlaylistName);
 
             sectionsHtml += `
                 <div class="mb-10 animate-fade-in" data-ai-mix="true">
@@ -777,8 +792,8 @@
                     <div class="relative group/track">
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                            <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
+                            <!-- 2x2 Collage Playlist Cover: click opens preview in #view-playlist -->
+                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-44 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
                                 <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
                                         <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
@@ -794,14 +809,21 @@
                                 </div>
                                 <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
                                     <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
-                                    ${offline ? '' : `<div class="flex items-center gap-1.5">
-                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
-                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                                            <span>Play</span>
-                                        </button>
-                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.addPlaylistToQueue('${playlistId}')" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
-                                            <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
-                                            <span>Queue</span>
+                                    ${offline ? '' : `<div class="flex flex-col gap-1.5">
+                                        <div class="flex items-center gap-1.5">
+                                            <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
+                                                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                                                <span>Play</span>
+                                            </button>
+                                            <button type="button" onclick="event.stopPropagation(); window.aiHome.addPlaylistToQueue('${playlistId}')" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
+                                                <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
+                                                <span>Queue</span>
+                                            </button>
+                                        </div>
+                                        <button type="button" data-daily-mix-save="${playlistId}" data-saved="${isSaved ? 'true' : 'false'}" onclick="event.stopPropagation(); window.aiHome.savePlaylistToLibrary('${playlistId}')" class="w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer ${isSaved ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35' : 'bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/15'}" title="${isSaved ? 'Saved to your Library' : 'Save mix to your Library'}" aria-label="${isSaved ? 'Saved to Library' : 'Save to Library'}">
+                                            ${isSaved
+                                                ? '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>'
+                                                : '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg><span>Save</span>'}
                                         </button>
                                     </div>`}
                                 </div>
@@ -885,7 +907,11 @@
     }
 
     function buildDownloadsShelf(downloads) {
-        const cards = downloads.map(song => ui.createCard(song)).join('');
+        const shelfId = 'home:downloads';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, downloads);
+        }
+        const cards = downloads.map((song, index) => ui.createCard(song, { shelfId, index })).join('');
         const content = downloads.length
             ? `<div class="relative group/track">
                     <div class="row-blur-left"></div>
@@ -931,7 +957,12 @@
 
         if (librarySongs.length === 0) return '';
 
-        const cards = librarySongs.slice(0, 16).map(song => ui.createCard(song)).join('');
+        const shelfSongs = librarySongs.slice(0, 16);
+        const shelfId = 'home:library';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, shelfSongs);
+        }
+        const cards = shelfSongs.map((song, index) => ui.createCard(song, { shelfId, index })).join('');
         return `
             <div class="mb-10 animate-fade-in">
                 <div class="flex items-center justify-between px-4 md:px-8 mb-4">
@@ -954,7 +985,11 @@
         if (history.length === 0) return '';
         const deduped = utils.deduplicateSongs(history).slice(0, 16);
         if (deduped.length === 0) return '';
-        const cards = deduped.map(song => ui.createCard(song)).join('');
+        const shelfId = 'home:offline-recent';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, deduped);
+        }
+        const cards = deduped.map((song, index) => ui.createCard(song, { shelfId, index })).join('');
         return `
             <div class="mb-10 animate-fade-in">
                 <div class="flex items-center justify-between px-4 md:px-8 mb-4">
@@ -975,7 +1010,12 @@
         function buildCachedTrendingShelf() {
         const cached = readTrendingCache();
         if (!cached || !Array.isArray(cached.songs) || cached.songs.length === 0) return "";
-        const cards = cached.songs.slice(0, 16).map(song => ui.createCard(song)).join("");
+        const shelfSongs = cached.songs.slice(0, 16);
+        const shelfId = 'home:cached-trending';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, shelfSongs);
+        }
+        const cards = shelfSongs.map((song, index) => ui.createCard(song, { shelfId, index })).join("");
         return `
             <div class="mb-10 animate-fade-in">
                 <div class="flex items-center justify-between px-4 md:px-8 mb-4">
@@ -1034,6 +1074,7 @@ async function renderOfflineHome(container) {
         document.getElementById("section-downloaded-songs")?.classList.add("hidden");
 
         const cached = readDailyMixCache();
+        if (!cached) container.innerHTML = '';
         const playlistSource = cached?.playlists || [];
 
         renderPlaylistView(container, playlistSource, {
@@ -1071,7 +1112,7 @@ async function renderOfflineHome(container) {
         }
 
         // 1. Session check: only work if signed in
-        const session = (window.cloudLibrary && cloudLibrary.session) ||
+        const session = (window.cloudLibrary && window.cloudLibrary.session) ||
                         (window.dverse && window.dverse.getSession ? await window.dverse.getSession() : null);
 
         if (!session || !session.user || !session.user.id) {
@@ -1154,7 +1195,7 @@ async function renderOfflineHome(container) {
 
                     const generated = await window.ai.generateCustomPlaylists(history, liked, lib, disliked, forceRefresh);
                     if (!generated || generated.length === 0) {
-                        container.innerHTML = '';
+                        renderDailyMixErrorState(container, "We couldn't generate your Daily Mixes right now. Tap Retry to try again.");
                         return;
                     }
 
@@ -1180,7 +1221,7 @@ async function renderOfflineHome(container) {
                 }
 
                 if (!playlists || playlists.length === 0) {
-                    container.innerHTML = '';
+                    renderDailyMixErrorState(container, "No Daily Mixes were returned right now. Tap Retry to refresh.");
                     return;
                 }
 
@@ -1201,7 +1242,7 @@ async function renderOfflineHome(container) {
             }
 
             if (!playlists || playlists.length === 0) {
-                container.innerHTML = '';
+                renderDailyMixErrorState(container, "No Daily Mixes were returned right now. Tap Retry to refresh.");
                 return;
             }
 
@@ -1228,9 +1269,140 @@ async function renderOfflineHome(container) {
             }
         } catch (err) {
             console.warn("[Daily Mixes] Render error:", err);
-            container.innerHTML = '';
+            renderDailyMixErrorState(container, "Couldn't load your Daily Mixes. Check your connection and try again.");
         } finally {
             _isRenderingAIHome = false;
+        }
+    }
+
+    function renderDailyMixErrorState(container, message) {
+        if (!container) return;
+        const text = message || "Couldn't load your Daily Mixes right now. Tap Retry to try again.";
+        container.innerHTML = `
+            <div class="pt-2 animate-fade-in">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                    <div class="min-w-0">
+                        <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
+                        <p class="text-xs md:text-sm text-neutral-400 mt-1">Playlists tailored to your taste and favorites, updated daily.</p>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
+                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        </button>
+                    </div>
+                </div>
+                <div class="px-4 md:px-8 mb-10">
+                    <div data-daily-mix-error="true" class="glass-panel rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold text-white">Daily Mixes unavailable</p>
+                            <p class="text-xs text-zinc-400 mt-1 leading-relaxed">${utils.escapeHtml(text)}</p>
+                        </div>
+                        <button type="button" data-daily-mix-retry="true" onclick="window.aiHome.renderAIHome(true)" class="px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-zinc-200 active:scale-95 transition shadow-md flex items-center justify-center gap-2 shrink-0 cursor-pointer">
+                            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                            <span>Retry</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function getMixTrackSignature(songs) {
+        if (!Array.isArray(songs) || songs.length === 0) return '';
+        return songs.map(s => String(s?.id || s?.saavn_id || s?.url || s?.name || s?.title || '').trim()).join('|');
+    }
+
+    function findSavedPlaylistNameForMix(item) {
+        const playlistsMap = state && state.playlists && typeof state.playlists === 'object' ? state.playlists : {};
+        if (!item) return null;
+        if (item._savedPlaylistName && Array.isArray(playlistsMap[item._savedPlaylistName])) {
+            return item._savedPlaylistName;
+        }
+        const sig = getMixTrackSignature(item.songs);
+        if (!sig) return null;
+        const baseName = String(item.title || item.categoryTitle || 'Saved Mix').trim() || 'Saved Mix';
+        if (Array.isArray(playlistsMap[baseName]) && getMixTrackSignature(playlistsMap[baseName]) === sig) {
+            return baseName;
+        }
+        for (const [plName, plSongs] of Object.entries(playlistsMap)) {
+            if (!Array.isArray(plSongs) || plSongs.length !== (item.songs || []).length) continue;
+            if (plName === baseName || plName.startsWith(`${baseName} (`)) {
+                if (getMixTrackSignature(plSongs) === sig) return plName;
+            }
+        }
+        return null;
+    }
+
+    function resolveUniquePlaylistName(baseTitle) {
+        const playlistsMap = state && state.playlists && typeof state.playlists === 'object' ? state.playlists : {};
+        const cleanBase = String(baseTitle || 'Saved Mix').trim() || 'Saved Mix';
+        if (!playlistsMap[cleanBase]) return cleanBase;
+        const dateSuffix = localDateKey();
+        const datedName = `${cleanBase} (${dateSuffix})`;
+        if (!playlistsMap[datedName]) return datedName;
+        let counter = 2;
+        while (playlistsMap[`${datedName} ${counter}`]) {
+            counter++;
+        }
+        return `${datedName} ${counter}`;
+    }
+
+    function updateSavedMixButtons(playlistId, isSaved) {
+        if (typeof document === 'undefined') return;
+        const cardBtn = document.querySelector(`[data-daily-mix-save="${playlistId}"]`);
+        if (cardBtn) {
+            cardBtn.setAttribute('data-saved', isSaved ? 'true' : 'false');
+            cardBtn.title = isSaved ? 'Saved to your Library' : 'Save mix to your Library';
+            cardBtn.setAttribute('aria-label', isSaved ? 'Saved to Library' : 'Save to Library');
+            if (isSaved) {
+                cardBtn.className = 'w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer bg-emerald-500/20 text-emerald-300 border border-emerald-400/35';
+                cardBtn.innerHTML = '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>';
+            } else {
+                cardBtn.className = 'w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/15';
+                cardBtn.innerHTML = '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg><span>Save</span>';
+            }
+        }
+        const previewSaveBtn = document.getElementById('playlist-save-library');
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+        if (previewSaveBtn && previewSaveBtn.getAttribute('data-playlist-id') === playlistId) {
+            if (activeUi && typeof activeUi.setPlaylistSaveButtonState === 'function') {
+                activeUi.setPlaylistSaveButtonState(isSaved);
+            } else {
+                previewSaveBtn.setAttribute('data-saved', isSaved ? 'true' : 'false');
+            }
+        }
+    }
+
+    function openDailyMixPreview(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0) return;
+
+        const collageArts = [];
+        for (let c = 0; c < 4; c++) {
+            const rawArt = item.songs[c % item.songs.length].img;
+            collageArts.push((typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(rawArt) : rawArt);
+        }
+
+        const isSaved = Boolean(findSavedPlaylistNameForMix(item));
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+        if (activeUi && typeof activeUi.openPlaylist === 'function') {
+            activeUi.openPlaylist({
+                isDailyMix: true,
+                isTransient: true,
+                playlistId,
+                title: item.title || item.categoryTitle || 'Daily Mix',
+                categoryTitle: item.categoryTitle || item.title || 'Daily Mix',
+                coverLabel: item.title || item.categoryTitle || 'Daily Mix',
+                description: item.description || '',
+                songs: [...item.songs],
+                collageArts,
+                sourceView: 'home',
+                isSaved,
+                onPlayAll: () => playEntirePlaylist(playlistId),
+                onShuffle: () => shufflePlayPlaylist(playlistId),
+                onAddQueue: () => addPlaylistToQueue(playlistId),
+                onSave: () => savePlaylistToLibrary(playlistId)
+            }, { backView: 'home' });
         }
     }
 
@@ -1238,40 +1410,95 @@ async function renderOfflineHome(container) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item || !item.songs || item.songs.length === 0) return;
 
-        const firstSong = item.songs[0];
-        const remaining = item.songs.slice(1);
-
-        player.playDirect(firstSong);
-
-        state.queue = [...remaining];
+        state.queue = [...item.songs];
+        state.userQueue = [];
         state.idx = 0;
         state.shuffledOrder = [];
         state.shufflePointer = 0;
 
-        if (window.ui && ui.renderQueue) ui.renderQueue();
-        if (window.ui?.showToast) ui.showToast(`Playing ${item.title}`);
+        player.playDirect(item.songs[0]);
+
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+        if (activeUi && activeUi.renderQueue) activeUi.renderQueue();
+        if (activeUi?.showToast) activeUi.showToast(`Playing ${item.title}`);
+    }
+
+    function shufflePlayPlaylist(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0) return;
+
+        const songs = [...item.songs];
+        const order = songs.map((_, i) => i);
+        for (let i = order.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            const tmp = order[i];
+            order[i] = order[j];
+            order[j] = tmp;
+        }
+
+        state.queue = songs;
+        state.userQueue = [];
+        state.shuffle = true;
+        try { localStorage.setItem('playShuffle', true); } catch (_) {}
+        state.shuffledOrder = order;
+        state.shufflePointer = 0;
+        state.idx = order[0];
+
+        player.playDirect(state.queue[state.idx]);
+
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+        if (activeUi && activeUi.updateShuffleBtn) activeUi.updateShuffleBtn();
+        if (activeUi && activeUi.renderQueue) activeUi.renderQueue();
+        if (typeof persist !== 'undefined' && persist.save) persist.save();
+        if (activeUi?.showToast) activeUi.showToast(`Shuffling ${item.title}`);
     }
 
     function addPlaylistToQueue(playlistId) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item || !item.songs || item.songs.length === 0) return;
 
+        if (!Array.isArray(state.queue)) state.queue = [];
         state.queue.push(...item.songs);
-        if (window.ui && ui.renderQueue) ui.renderQueue();
-        if (window.ui?.showToast) ui.showToast(`Added ${item.songs.length} songs to Queue`);
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+        if (activeUi && activeUi.renderQueue) activeUi.renderQueue();
+        if (activeUi?.showToast) activeUi.showToast(`Added ${item.songs.length} songs to Queue`);
     }
 
     function savePlaylistToLibrary(playlistId) {
         const item = aiPlaylistsStore.get(playlistId);
-        if (!item || !item.songs || item.songs.length === 0) return;
+        if (!item || !item.songs || item.songs.length === 0) return null;
 
-        const name = item.title || 'Saved Mix';
-        if (!state.playlists) state.playlists = {};
-        state.playlists[name] = [...item.songs];
+        if (!state.playlists || typeof state.playlists !== 'object') state.playlists = {};
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+
+        const existingSavedName = findSavedPlaylistNameForMix(item);
+        if (existingSavedName) {
+            item._savedPlaylistName = existingSavedName;
+            updateSavedMixButtons(playlistId, true);
+            if (activeUi?.showToast) activeUi.showToast(`Already saved as "${existingSavedName}" in your Library`);
+            return existingSavedName;
+        }
+
+        const baseName = String(item.title || item.categoryTitle || 'Saved Mix').trim() || 'Saved Mix';
+        const finalName = resolveUniquePlaylistName(baseName);
+
+        // Deep-clone track snapshots so saved playlists are immune to the 24-hour Daily Mix cache expiry
+        state.playlists[finalName] = item.songs.map(song => ({ ...song }));
+        item._savedPlaylistName = finalName;
 
         localStorage.setItem('playlists', JSON.stringify(state.playlists));
-        if (window.ui && ui.renderPlaylists) ui.renderPlaylists();
-        if (window.ui?.showToast) ui.showToast(`Saved "${name}" to your Library Playlists!`);
+
+        const cloudLib = (typeof window !== 'undefined' && window.cloudLibrary)
+            ? window.cloudLibrary
+            : (typeof cloudLibrary !== 'undefined' ? cloudLibrary : null);
+        if (cloudLib && typeof cloudLib.savePlaylist === 'function') {
+            cloudLib.savePlaylist(finalName);
+        }
+
+        if (activeUi && activeUi.renderPlaylists) activeUi.renderPlaylists();
+        updateSavedMixButtons(playlistId, true);
+        if (activeUi?.showToast) activeUi.showToast(`Saved "${finalName}" to your Library!`, 'success');
+        return finalName;
     }
 
     // Load Trending Hits
@@ -1281,7 +1508,11 @@ async function renderOfflineHome(container) {
         if (!grid) return;
 
         const paint = (songs) => {
-            grid.innerHTML = songs.map(s => ui.createCard(s)).join('');
+            const shelfId = 'home:trending';
+            if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+                shelfStore.set(shelfId, songs);
+            }
+            grid.innerHTML = songs.map((s, index) => ui.createCard(s, { shelfId, index })).join('');
             if (section) section.classList.remove('hidden');
             if (window.updateMarquees) updateMarquees();
             if (window.setupShelfNavButtons) setupShelfNavButtons();
@@ -1294,6 +1525,20 @@ async function renderOfflineHome(container) {
             if (section) section.classList.add('hidden');
             return;
         }
+
+        const renderTrendingError = () => {
+            if (typeof ui !== 'undefined' && ui.renderInlineError) {
+                ui.renderInlineError(grid, {
+                    title: "Couldn't load Trending right now.",
+                    message: 'Check your connection and try again.',
+                    onRetry: () => loadTrendingHits()
+                });
+            } else {
+                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+            }
+            if (section) section.classList.remove('hidden');
+            if (window.setupShelfNavButtons) setupShelfNavButtons();
+        };
 
         const cached = readTrendingCache();
         if (cached?.songs?.length) {
@@ -1316,19 +1561,24 @@ async function renderOfflineHome(container) {
                 writeTrendingCache(songs);
                 paint(songs);
             } else if (!cached?.songs?.length) {
-                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+                renderTrendingError();
             }
         } catch (e) {
             console.warn("[Trending] Error loading trending hits:", e);
             if (isOfflineMode()) return;
+            let recovered = false;
             if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                 try {
                     const fallback = await jiosaavnAPI.searchSongs('Top Hits', 16);
                     if (fallback && fallback.length) {
                         writeTrendingCache(fallback);
                         paint(fallback);
+                        recovered = true;
                     }
                 } catch (err) {}
+            }
+            if (!recovered && !cached?.songs?.length) {
+                renderTrendingError();
             }
         }
     }
@@ -1353,7 +1603,12 @@ async function renderOfflineHome(container) {
 
         section.classList.remove('hidden');
         const deduped = utils.deduplicateSongs(state.playHistory);
-        grid.innerHTML = deduped.slice(0, 16).map(s => ui.createCard(s)).join('');
+        const shelfSongs = deduped.slice(0, 16);
+        const shelfId = 'home:recent';
+        if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
+            shelfStore.set(shelfId, shelfSongs);
+        }
+        grid.innerHTML = shelfSongs.map((s, index) => ui.createCard(s, { shelfId, index })).join('');
         if (window.updateMarquees) updateMarquees();
         if (window.setupShelfNavButtons) setupShelfNavButtons();
     }
@@ -1363,7 +1618,9 @@ async function renderOfflineHome(container) {
         writeTrendingCache,
         readTrendingCache,
         renderOfflineHome,
+        openDailyMixPreview,
         playEntirePlaylist,
+        shufflePlayPlaylist,
         addPlaylistToQueue,
         savePlaylistToLibrary,
         loadTrendingHits,
@@ -1387,6 +1644,7 @@ async function renderOfflineHome(container) {
             if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
             const audioQualitySelect = document.getElementById('setting-audio-quality');
             if (audioQualitySelect) audioQualitySelect.value = state.quality || 'high';
+            if (ui.syncReduceMotionToggle) ui.syncReduceMotionToggle();
 
             if (ui.renderEqualizerSettings) ui.renderEqualizerSettings();
             if (ui.renderPlaylists) ui.renderPlaylists();
@@ -1413,6 +1671,15 @@ async function renderOfflineHome(container) {
             const trackTitle = currentTrack.name || currentTrack.title || '';
             const trackArtist = currentTrack.artist || currentTrack.primary_artists || '';
             if (!trackTitle) return false;
+
+            const activePlayer = (typeof player !== 'undefined' && player) || (typeof window !== 'undefined' && window.player) || null;
+            const expectedRequestId = (activePlayer && typeof activePlayer.getPlayRequestId === 'function')
+                ? activePlayer.getPlayRequestId()
+                : null;
+            const isStale = () => expectedRequestId !== null
+                && activePlayer
+                && typeof activePlayer.getPlayRequestId === 'function'
+                && activePlayer.getPlayRequestId() !== expectedRequestId;
 
             if (window.ui?.showToast) ui.showToast("Autoplay: Queuing next tracks...");
             
@@ -1441,15 +1708,21 @@ async function renderOfflineHome(container) {
                         negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
                         sessionHistory
                     }) || [];
+                    if (isStale()) return false;
                 }
 
                 if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                     songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
+                    if (isStale()) return false;
                 }
 
                 if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                     songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
+                    if (isStale()) return false;
                 }
+
+                const hydratedSongs = await hydrateApiSongs(songList);
+                if (isStale()) return false;
 
                 const cleanSongId = (val) => String(val || '').replace(/^jiosaavn:\/\//, '').trim();
                 const normTitle = (val) => String(val || '').trim().toLowerCase();
@@ -1478,7 +1751,7 @@ async function renderOfflineHome(container) {
                 const hydrated = [];
                 const seenIds = new Set();
                 const seenTitles = new Set();
-                for (const track of await hydrateApiSongs(songList)) {
+                for (const track of hydratedSongs) {
                     const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
                     const trackId = cleanSongId(appTrack?.id || appTrack?.saavn_id);
                     const normalizedTitle = normTitle(appTrack?.name || appTrack?.title);
@@ -1490,10 +1763,18 @@ async function renderOfflineHome(container) {
                 }
 
                 if (hydrated.length > 0) {
-                    state.queue.push(...hydrated);
-                    if (window.ui && ui.renderQueue) ui.renderQueue();
-                    if (window.ui?.showToast) ui.showToast(`Autoplay: Added ${hydrated.length} tracks to queue`);
-                    return true;
+                    let addedCount = 0;
+                    if (activePlayer && typeof activePlayer.appendAutoplayTracks === 'function') {
+                        addedCount = activePlayer.appendAutoplayTracks(hydrated, { expectedRequestId });
+                    } else if (!isStale()) {
+                        state.queue.push(...hydrated);
+                        if (window.ui && ui.renderQueue) ui.renderQueue();
+                        addedCount = hydrated.length;
+                    }
+                    if (addedCount > 0) {
+                        if (window.ui?.showToast) ui.showToast(`Autoplay: Added ${addedCount} tracks to queue`);
+                        return true;
+                    }
                 }
             } catch (e) {
                 console.warn("[Autoplay] Error:", e);
