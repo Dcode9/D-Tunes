@@ -6,7 +6,15 @@ const { promisify } = require('node:util');
 const { getRecommendations, PLAYLIST_TYPES } = require('./lib/recommendationEngine');
 const { deduplicateSongs } = require('./lib/deduplication');
 const store = require('./lib/jsonStore');
-const { verifySupabaseJwt, isAuthRequired, normalizeUserId } = require('./lib/apiSecurity');
+const {
+  verifySupabaseJwt,
+  isAuthRequired,
+  normalizeUserId,
+  buildCorsHeaders,
+  buildSecurityHeaders,
+  STREAM_HEALTH_MAX_BODY_BYTES,
+} = require('./lib/apiSecurity');
+const { ingestStreamHealthBatch } = require('./lib/streamHealthTelemetry');
 const lyricsService = require('./lib/lyricsService');
 const saavnClient = require('./lib/saavnClient');
 const { handleStreamProxy } = require('./lib/streamProxy');
@@ -151,14 +159,60 @@ function pickEncoding(req) {
   return null;
 }
 
-function apiCacheControl(req, pathname, status, body, searchParams) {
+function getAuthorizationHeader(req) {
+  if (!req || !req.headers) return null;
+  const header = req.headers.authorization || req.headers.Authorization;
+  return typeof header === 'string' && header.trim().length > 0 ? header : null;
+}
+
+function resolveSearchParams(req, urlOrSearchParams) {
+  if (urlOrSearchParams && typeof urlOrSearchParams.get === 'function') return urlOrSearchParams;
+  if (urlOrSearchParams && urlOrSearchParams.searchParams && typeof urlOrSearchParams.searchParams.get === 'function') {
+    return urlOrSearchParams.searchParams;
+  }
+  if (req && typeof req.url === 'string') {
+    try {
+      return new URL(req.url, 'http://localhost').searchParams;
+    } catch (_) {}
+  }
+  return null;
+}
+
+function isPersonalizedRequest(req, urlOrSearchParams) {
+  if (getAuthorizationHeader(req)) return true;
+  const searchParams = resolveSearchParams(req, urlOrSearchParams);
+  const rawUserId = searchParams && searchParams.get('userId');
+  if (typeof rawUserId === 'string') {
+    const trimmed = rawUserId.trim();
+    if (trimmed.length > 0 && trimmed.toLowerCase() !== 'anonymous') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function apiCacheControl(req, pathname, status, body, urlOrSearchParams) {
+  let responseBody = body;
+  let paramsSource = urlOrSearchParams;
+  if (
+    paramsSource === undefined &&
+    body &&
+    (typeof body.get === 'function' || (body.searchParams && typeof body.searchParams.get === 'function'))
+  ) {
+    paramsSource = body;
+    responseBody = undefined;
+  }
+  const searchParams = resolveSearchParams(req, paramsSource);
   if (req && req.method === 'GET' && status >= 200 && status < 300) {
     if (isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
     if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams)) {
       return PUBLIC_API_CACHE_CONTROL;
     }
     if (SHORT_LIVED_STREAM_API_PATHS.has(pathname)) {
-      if (body && Array.isArray(body.songs) && body.songs.length > 0) {
+      if (pathname === '/api/music/artist-radio' && isPersonalizedRequest(req, paramsSource)) {
+        return PRIVATE_API_CACHE_CONTROL;
+      }
+      if (responseBody === undefined || (responseBody && Array.isArray(responseBody.songs) && responseBody.songs.length > 0)) {
         return SHORT_STREAM_API_CACHE_CONTROL;
       }
       return PRIVATE_API_CACHE_CONTROL;
@@ -167,14 +221,17 @@ function apiCacheControl(req, pathname, status, body, searchParams) {
   return PRIVATE_API_CACHE_CONTROL;
 }
 
-function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesSearchParams) {
+function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesUrl || res._dtunesSearchParams) {
   const rawBuffer = Buffer.from(JSON.stringify(body), 'utf8');
   const encoding = rawBuffer.length > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
+  const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
+    existingVary: 'Accept-Encoding',
+  });
   const headers = {
     'content-type': 'application/json; charset=utf-8',
-    'access-control-allow-origin': '*',
     'cache-control': apiCacheControl(req, pathname, status, body, searchParams),
-    vary: 'Accept-Encoding',
+    'x-content-type-options': 'nosniff',
+    ...corsHeaders,
   };
 
   let payload = rawBuffer;
@@ -194,15 +251,15 @@ function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtune
 }
 
 function bearerToken(req) {
-  const header = req.headers && req.headers.authorization;
-  if (typeof header !== 'string') return null;
+  const header = getAuthorizationHeader(req);
+  if (!header) return null;
   const match = header.match(/^Bearer\s+(.+)$/i);
   return match ? match[1].trim() : null;
 }
 
 async function resolveUserId(req, supplied) {
   if (isAuthRequired()) {
-    return verifySupabaseJwt(req.headers && req.headers.authorization);
+    return verifySupabaseJwt(getAuthorizationHeader(req));
   }
   return normalizeUserId(supplied);
 }
@@ -213,23 +270,23 @@ function bodyTooLargeError() {
   return error;
 }
 
-function isBodyTooLarge(value) {
+function isBodyTooLarge(value, maxBytes = MAX_JSON_BODY_BYTES) {
   try {
-    return Buffer.byteLength(JSON.stringify(value), 'utf8') > MAX_JSON_BODY_BYTES;
+    return Buffer.byteLength(JSON.stringify(value), 'utf8') > maxBytes;
   } catch (error) {
     return false;
   }
 }
 
-function parseBody(req) {
+function parseBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   if (req.body !== undefined && req.body !== null) {
     if (typeof req.body === 'object') {
-      return isBodyTooLarge(req.body)
+      return isBodyTooLarge(req.body, maxBytes)
         ? Promise.reject(bodyTooLargeError())
         : Promise.resolve(req.body);
     }
     if (typeof req.body === 'string') {
-      if (Buffer.byteLength(req.body, 'utf8') > MAX_JSON_BODY_BYTES) return Promise.reject(bodyTooLargeError());
+      if (Buffer.byteLength(req.body, 'utf8') > maxBytes) return Promise.reject(bodyTooLargeError());
       try {
         const parsed = req.body ? JSON.parse(req.body) : {};
         return Promise.resolve(parsed && typeof parsed === 'object' ? parsed : {});
@@ -243,7 +300,7 @@ function parseBody(req) {
     req.on('data', (chunk) => {
       if (settled) return;
       bytes += typeof chunk === 'string' ? Buffer.byteLength(chunk, 'utf8') : chunk.length;
-      if (bytes > MAX_JSON_BODY_BYTES) {
+      if (bytes > maxBytes) {
         settled = true;
         reject(bodyTooLargeError());
         return;
@@ -279,14 +336,15 @@ function toIdArray(value) {
 async function handleApi(req, res, url) {
   res._dtunesReq = req;
   res._dtunesPathname = url.pathname;
+  res._dtunesUrl = url;
   res._dtunesSearchParams = url.searchParams;
 
   if (req.method === 'OPTIONS') {
-    const requestedHeaders = req.headers['access-control-request-headers'];
+    const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
+      preflight: true,
+    });
     res.writeHead(204, {
-      'access-control-allow-origin': '*',
-      'access-control-allow-methods': 'GET,POST,OPTIONS',
-      'access-control-allow-headers': requestedHeaders || 'content-type, authorization, x-requested-with',
+      ...corsHeaders,
       'cache-control': PRIVATE_API_CACHE_CONTROL,
     });
     return res.end();
@@ -298,6 +356,30 @@ async function handleApi(req, res, url) {
       if (typeof req.resume === 'function') req.resume();
       return sendJson(res, 413, { error: 'Request body too large' });
     }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/telemetry/stream-health') {
+    const declaredLength = Number(req.headers && req.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > STREAM_HEALTH_MAX_BODY_BYTES) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(res, 413, { error: 'Request body too large' });
+    }
+    let body;
+    try {
+      body = await parseBody(req, STREAM_HEALTH_MAX_BODY_BYTES);
+    } catch (error) {
+      if (error && error.status === 413) {
+        return sendJson(res, 413, { error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { error: 'Invalid JSON payload' });
+    }
+    const result = await ingestStreamHealthBatch(body, {
+      authorization: req.headers && req.headers.authorization,
+    });
+    if (!result.ok) {
+      return sendJson(res, result.status || 400, { error: result.error });
+    }
+    return sendJson(res, 202, { accepted: result.accepted, persisted: result.persisted });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/event') {
@@ -404,18 +486,26 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/music/artist-radio') {
     const seedArtist = url.searchParams.get('artist');
-    const userId = url.searchParams.get('userId') || 'anonymous';
+    const userId = await resolveUserId(req, url.searchParams.get('userId'));
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ seedArtist });
+    const deps = await recommendationDeps(
+      { seedArtist },
+      { userId, accessToken: bearerToken(req) }
+    );
     const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist }, deps);
     return sendJson(res, 200, { songs: deduplicateSongs(songs) });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/playlist') {
     const type = url.searchParams.get('type') || PLAYLIST_TYPES.LATE_NIGHT;
-    const userId = url.searchParams.get('userId') || 'anonymous';
+    const userId = await resolveUserId(req, url.searchParams.get('userId'));
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     const limit = Number(url.searchParams.get('limit') || 25);
-    const deps = await recommendationDeps({ language: url.searchParams.get('language') });
+    const deps = await recommendationDeps(
+      { language: url.searchParams.get('language') },
+      { userId, accessToken: bearerToken(req) }
+    );
     const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
     return sendJson(res, 200, { songs: deduplicateSongs(songs) });
   }
@@ -727,6 +817,7 @@ async function serveStatic(req, res, url) {
 
   if (etagMatches(req.headers && req.headers['if-none-match'], etag)) {
     const headers304 = {
+      ...buildSecurityHeaders(),
       etag,
       'cache-control': cacheControl,
     };
@@ -761,6 +852,7 @@ async function serveStatic(req, res, url) {
   }
 
   const headers = {
+    ...buildSecurityHeaders(),
     'content-type': contentType,
     'cache-control': cacheControl,
     etag,
@@ -773,8 +865,8 @@ async function serveStatic(req, res, url) {
   res.end(payload);
 }
 
-if (require.main === module) {
-  http.createServer(async (req, res) => {
+function createAppServer() {
+  return http.createServer(async (req, res) => {
     res._dtunesReq = req;
     try {
       const host = (req.headers && req.headers.host) || 'localhost';
@@ -789,12 +881,16 @@ if (require.main === module) {
       const status = error && error.status === 413 ? 413 : 500;
       return sendJson(res, status, { error: error.message });
     }
-  }).listen(PORT, '0.0.0.0', () => {
+  });
+}
+
+if (require.main === module) {
+  createAppServer().listen(PORT, '0.0.0.0', () => {
     console.log(`D'Tunes listening on http://0.0.0.0:${PORT}`);
   });
 }
 
-module.exports = async (req, res) => {
+const apiHandler = async (req, res) => {
   res._dtunesReq = req;
   try {
     const headers = req.headers || {};
@@ -802,6 +898,7 @@ module.exports = async (req, res) => {
     const protocol = headers['x-forwarded-proto'] || 'https';
     const url = new URL(req.url, `${protocol}://${host}`);
     res._dtunesPathname = url.pathname;
+    res._dtunesUrl = url;
     return await handleApi(req, res, url);
   } catch (error) {
     if (error && error.code === 'ERR_INVALID_URL') {
@@ -811,3 +908,6 @@ module.exports = async (req, res) => {
     return sendJson(res, status, { error: error.message });
   }
 };
+apiHandler.apiCacheControl = apiCacheControl;
+apiHandler.createAppServer = createAppServer;
+module.exports = apiHandler;
