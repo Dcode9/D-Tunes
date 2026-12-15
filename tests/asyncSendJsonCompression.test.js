@@ -102,7 +102,7 @@ test('sendJson returns a Promise and compresses br/gzip without calling sync zli
     assert.equal(resBr.status, 200);
     assert.equal(resBr.headers['content-encoding'], 'br');
     assert.equal(resBr.headers['content-length'], resBr.bodyBuffer.length);
-    assert.equal(resBr.headers.vary, 'Accept-Encoding');
+    assert.equal(resBr.headers.vary, 'Accept-Encoding, Origin');
     assert.equal(resBr.headers['cache-control'], 'public, s-maxage=86400, stale-while-revalidate=604800');
     assert.deepEqual(JSON.parse(zlib.brotliDecompressSync(resBr.bodyBuffer).toString('utf8')), payload);
 
@@ -115,7 +115,7 @@ test('sendJson returns a Promise and compresses br/gzip without calling sync zli
     assert.equal(resGzip.status, 200);
     assert.equal(resGzip.headers['content-encoding'], 'gzip');
     assert.equal(resGzip.headers['content-length'], resGzip.bodyBuffer.length);
-    assert.equal(resGzip.headers.vary, 'Accept-Encoding');
+    assert.equal(resGzip.headers.vary, 'Accept-Encoding, Origin');
     assert.equal(resGzip.headers['cache-control'], 'public, s-maxage=86400, stale-while-revalidate=604800');
     assert.deepEqual(JSON.parse(zlib.gunzipSync(resGzip.bodyBuffer).toString('utf8')), payload);
   });
@@ -130,7 +130,7 @@ test('sendJson leaves responses <= 1024 bytes or without Accept-Encoding uncompr
 
     assert.equal(resSmall.headers['content-encoding'], undefined);
     assert.equal(resSmall.headers['content-length'], resSmall.bodyBuffer.length);
-    assert.equal(resSmall.headers.vary, 'Accept-Encoding');
+    assert.equal(resSmall.headers.vary, 'Accept-Encoding, Origin');
     assert.equal(resSmall.headers['cache-control'], 'no-store, private');
     assert.deepEqual(JSON.parse(resSmall.bodyBuffer.toString('utf8')), smallBody);
 
@@ -141,7 +141,7 @@ test('sendJson leaves responses <= 1024 bytes or without Accept-Encoding uncompr
 
     assert.equal(resNoEnc.headers['content-encoding'], undefined);
     assert.equal(resNoEnc.headers['content-length'], resNoEnc.bodyBuffer.length);
-    assert.equal(resNoEnc.headers.vary, 'Accept-Encoding');
+    assert.equal(resNoEnc.headers.vary, 'Accept-Encoding, Origin');
     assert.deepEqual(JSON.parse(resNoEnc.bodyBuffer.toString('utf8')), largeBody);
   });
 });
@@ -159,15 +159,15 @@ test('server.js and api/index.js compress br, gzip, and uncompressed API respons
         // Brotli
         const resBr = createMockRes();
         await handler(
-          { method: 'GET', url: '/api/catalog/trending?limit=35', headers: { host: 'localhost', 'accept-encoding': 'br, gzip' } },
+          { method: 'GET', url: '/api/catalog/trending?limit=35', headers: { host: 'localhost', origin: 'https://tunes.d-verse.in', 'accept-encoding': 'br, gzip' } },
           resBr
         );
         assert.equal(resBr.status, 200, `${label} br status`);
         assert.equal(resBr.headers['content-encoding'], 'br', `${label} br encoding`);
         assert.equal(resBr.headers['content-length'], resBr.bodyBuffer.length, `${label} br length`);
-        assert.equal(resBr.headers.vary, 'Accept-Encoding', `${label} br vary`);
+        assert.equal(resBr.headers.vary, 'Accept-Encoding, Origin', `${label} br vary`);
         assert.equal(resBr.headers['cache-control'], 'public, s-maxage=86400, stale-while-revalidate=604800', `${label} br cache-control`);
-        assert.equal(resBr.headers['access-control-allow-origin'], '*', `${label} br cors`);
+        assert.equal(resBr.headers['access-control-allow-origin'], 'https://tunes.d-verse.in', `${label} br cors`);
         const parsedBr = JSON.parse(zlib.brotliDecompressSync(resBr.bodyBuffer).toString('utf8'));
         assert.equal(parsedBr.data.songs.length, 35, `${label} br body`);
 
@@ -180,7 +180,7 @@ test('server.js and api/index.js compress br, gzip, and uncompressed API respons
         assert.equal(resGzip.status, 200, `${label} gzip status`);
         assert.equal(resGzip.headers['content-encoding'], 'gzip', `${label} gzip encoding`);
         assert.equal(resGzip.headers['content-length'], resGzip.bodyBuffer.length, `${label} gzip length`);
-        assert.equal(resGzip.headers.vary, 'Accept-Encoding', `${label} gzip vary`);
+        assert.equal(resGzip.headers.vary, 'Accept-Encoding, Origin', `${label} gzip vary`);
         assert.equal(resGzip.headers['cache-control'], 'public, s-maxage=86400, stale-while-revalidate=604800', `${label} gzip cache-control`);
         const parsedGzip = JSON.parse(zlib.gunzipSync(resGzip.bodyBuffer).toString('utf8'));
         assert.equal(parsedGzip.data.songs.length, 35, `${label} gzip body`);
@@ -194,7 +194,7 @@ test('server.js and api/index.js compress br, gzip, and uncompressed API respons
         assert.equal(resPlain.status, 200, `${label} plain status`);
         assert.equal(resPlain.headers['content-encoding'], undefined, `${label} plain no encoding`);
         assert.equal(resPlain.headers['content-length'], resPlain.bodyBuffer.length, `${label} plain length`);
-        assert.equal(resPlain.headers.vary, 'Accept-Encoding', `${label} plain vary`);
+        assert.equal(resPlain.headers.vary, 'Accept-Encoding, Origin', `${label} plain vary`);
         const parsedPlain = JSON.parse(resPlain.bodyBuffer.toString('utf8'));
         assert.equal(parsedPlain.data.songs.length, 35, `${label} plain body`);
 
@@ -208,7 +208,7 @@ test('server.js and api/index.js compress br, gzip, and uncompressed API respons
         assert.equal(resSmall.status, 200, `${label} small status`);
         assert.equal(resSmall.headers['content-encoding'], undefined, `${label} small uncompressed`);
         assert.equal(resSmall.headers['content-length'], resSmall.bodyBuffer.length, `${label} small length`);
-        assert.equal(resSmall.headers.vary, 'Accept-Encoding', `${label} small vary`);
+        assert.equal(resSmall.headers.vary, 'Accept-Encoding, Origin', `${label} small vary`);
         assert.deepEqual(JSON.parse(resSmall.bodyBuffer.toString('utf8')), { success: true, data: { songs: smallSongs } });
       }
     });
@@ -318,13 +318,13 @@ test('handleStreamProxy awaits async writeJson before settling and preserves api
   // Through api/index.js wrapper: res.writeHead must not be restored before async sendJson finishes
   const resVercel = createMockRes();
   await vercelApiHandler(
-    { method: 'GET', url: '/api/catalog/stream-proxy?url=http://evil.example/a.mp3', headers: { host: 'localhost', 'accept-encoding': 'br' } },
+    { method: 'GET', url: '/api/catalog/stream-proxy?url=http://evil.example/a.mp3', headers: { host: 'localhost', origin: 'https://tunes.d-verse.in', 'accept-encoding': 'br' } },
     resVercel
   );
   assert.equal(resVercel.status, 403);
-  assert.equal(resVercel.headers['access-control-allow-origin'], '*');
+  assert.equal(resVercel.headers['access-control-allow-origin'], 'https://tunes.d-verse.in');
   assert.equal(resVercel.headers['cache-control'], 'no-store, private');
-  assert.equal(resVercel.headers['access-control-allow-methods'], 'GET,POST,HEAD,OPTIONS');
+  assert.equal(resVercel.headers.vary, 'Accept-Encoding, Origin');
 });
 
 test('concurrency regression: 20 concurrent compressed requests complete cleanly without sync zlib', async () => {
