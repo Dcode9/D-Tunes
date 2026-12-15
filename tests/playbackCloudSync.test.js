@@ -206,6 +206,22 @@ function createMockSupabase({ session, onRealtimeTrigger } = {}) {
             onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
             signOut: async () => ({ error: null })
         },
+        rpc: async (fnName, params) => {
+            if (fnName === 'upsert_playback_state_atomic') {
+                calls.playbackUpserts += 1;
+                const row = {
+                    user_id: session?.user?.id || null,
+                    track_id: params?.p_track?.id || null,
+                    playback_state: params?.p_playback_state || {},
+                    updated_at: params?.p_updated_at || new Date().toISOString()
+                };
+                if (typeof onRealtimeTrigger === 'function') {
+                    onRealtimeTrigger('dtunes_playback_state', { new: row });
+                }
+                return { data: row, error: null };
+            }
+            return { data: null, error: null };
+        },
         from: (table) => {
             if (table === 'dtunes_tracks') {
                 return {
