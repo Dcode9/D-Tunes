@@ -2,12 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex">
   <title>Signing in | D'Tunes</title>
   <link rel="icon" type="image/svg+xml" href="DTunes.svg">
   <link rel="stylesheet" href="src/css/brand.css">
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('reduceMotion') === 'true') {
+          document.documentElement.setAttribute('data-reduced-motion', 'true');
+        }
+      } catch (_) {}
+    })();
+  </script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * {
@@ -65,6 +74,22 @@
     @keyframes pulse {
       0%, 100% { transform: scale(1); opacity: 0.75; }
       50% { transform: scale(1.14); opacity: 0.18; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pulse-ring,
+      .card {
+        animation: none !important;
+      }
+      .pulse-ring {
+        opacity: 0.45;
+      }
+    }
+    html[data-reduced-motion="true"] .pulse-ring,
+    html[data-reduced-motion="true"] .card {
+      animation: none !important;
+    }
+    html[data-reduced-motion="true"] .pulse-ring {
+      opacity: 0.45;
     }
     .icon-circle {
       width: 100%;
@@ -131,7 +156,7 @@
     .hint {
       margin-top: 1.15rem;
       font-size: 0.78rem;
-      color: #71717a;
+      color: var(--faint, #8b919d);
       line-height: 1.4;
     }
   </style>
@@ -157,29 +182,38 @@
       var SUPABASE_URL = window.DVERSE_SUPABASE_URL || 'https://gmwieijbrrztukqpfwkg.supabase.co';
       var SUPABASE_ANON_KEY = window.DVERSE_SUPABASE_ANON_KEY || 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE';
       var DVERSE_TOKENS_COOKIE = 'dverse_auth_tokens';
+      var OAUTH_STATE_STORAGE_KEY = 'dverse_oauth_state';
 
       var searchParams = new URLSearchParams(window.location.search);
       var hash = window.location.hash ? window.location.hash.replace(/^#\/?/, '') : '';
       var hashParams = new URLSearchParams(hash.charAt(0) === '?' ? hash.slice(1) : hash);
 
       var desktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+      var desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
       var switchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
       var isAndroid = /Android/i.test(navigator.userAgent || '');
 
       var AUTH_START_URL = window.location.origin + '/auth.html?start=1'
         + (desktopAuth ? '&desktop_auth=1' : '')
+        + (desktopNonce ? '&nonce=' + encodeURIComponent(desktopNonce) : '')
         + (switchAccount ? '&switch_account=1' : '');
 
-      function base64UrlDecode(value) {
+      function generateOAuthState() {
         try {
-          var normalized = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
-          var padded = normalized + '==='.slice((normalized.length + 3) % 4);
-          var binary = atob(padded);
-          var bytes = Uint8Array.from(binary, function (c) { return c.charCodeAt(0); });
-          return JSON.parse(new TextDecoder().decode(bytes));
-        } catch (e) {
-          return null;
-        }
+          if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            return crypto.randomUUID();
+          }
+          if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+            var buf = new Uint8Array(16);
+            crypto.getRandomValues(buf);
+            var hex = '';
+            for (var i = 0; i < buf.length; i++) {
+              hex += ('0' + buf[i].toString(16)).slice(-2);
+            }
+            return hex;
+          }
+        } catch (_) {}
+        return String(Date.now()) + '-' + Math.random().toString(36).slice(2) + '-' + Math.random().toString(36).slice(2);
       }
 
       function base64UrlEncode(value) {
@@ -202,31 +236,25 @@
         }
       }
 
-      function setCrossSubdomainCookie(payload) {
+      function clearLegacyTokenCookie() {
         try {
-          var serialized = JSON.stringify({
-            access_token: payload.access_token || '',
-            refresh_token: payload.refresh_token,
-            expires_at: payload.expires_at || null,
-            user_id: payload.user_id || null,
-            email: payload.email || null
+          if (getCookie(DVERSE_TOKENS_COOKIE) === null) return;
+          var encoded = encodeURIComponent(DVERSE_TOKENS_COOKIE);
+          var host = (window.location && window.location.hostname) ? window.location.hostname : '';
+          var domains = [''];
+          if (host) domains.push('; domain=' + host);
+          if (host.endsWith('d-verse.in')) domains.push('; domain=.d-verse.in');
+          domains.forEach(function (d) {
+            document.cookie = encoded + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + d + '; SameSite=Lax';
+            document.cookie = encoded + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + d + '; SameSite=Lax; Secure';
+            document.cookie = encoded + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + d + '; SameSite=None; Secure';
           });
-          if (serialized.length > 3500) return;
-          var isSecure = window.location.protocol === 'https:';
-          var domainAttr = window.location.hostname.endsWith('d-verse.in') ? '; domain=.d-verse.in' : '';
-          document.cookie = DVERSE_TOKENS_COOKIE + '=' + encodeURIComponent(serialized)
-            + '; max-age=31536000; path=/' + domainAttr + '; SameSite=Lax' + (isSecure ? '; Secure' : '');
         } catch (_) {}
       }
 
+      clearLegacyTokenCookie();
+
       function readStoredBrowserTokens() {
-        try {
-          var rawCookie = getCookie(DVERSE_TOKENS_COOKIE);
-          if (rawCookie) {
-            var parsedCookie = JSON.parse(rawCookie);
-            if (parsedCookie && parsedCookie.refresh_token) return parsedCookie;
-          }
-        } catch (_) {}
         try {
           var rawLs = localStorage.getItem('dverse_session_cache') || localStorage.getItem(DVERSE_TOKENS_COOKIE);
           if (rawLs) {
@@ -241,6 +269,7 @@
       searchParams.forEach(function (val, key) { allParams.set(key, val); });
       hashParams.forEach(function (val, key) { allParams.set(key, val); });
       allParams.delete('desktop_auth');
+      allParams.delete('nonce');
       allParams.delete('switch_account');
 
       var card = document.getElementById('card');
@@ -331,7 +360,6 @@
           localStorage.setItem('dverse_auth_tokens', serialized);
           sessionStorage.setItem('dverse_session_cache', serialized);
         } catch (_) {}
-        setCrossSubdomainCookie(payload);
       }
 
       function completeHandoff(session, fromExistingBrowserSession) {
@@ -354,8 +382,8 @@
           expires_in: sessionExpiresIn,
           expires_at: session.expires_at || (now + sessionExpiresIn),
           token_type: session.token_type || 'bearer',
-          user_id: user.id || returnedUserId || null,
-          email: user.email || returnedEmail || null
+          user_id: user.id || null,
+          email: user.email || null
         };
         persistSession(payload);
 
@@ -390,8 +418,9 @@
           return;
         }
 
-        // Desktop (Electron) listener; harmless no-op elsewhere.
-        if (!isAndroid) {
+        // Desktop (Electron) listener; only post when a desktop login nonce is present.
+        // Without an active desktop login nonce, rely on the dtunes:// deep link fallback.
+        if (!isAndroid && desktopNonce) {
           try {
             fetch('http://127.0.0.1:49200/token', {
               method: 'POST',
@@ -400,7 +429,8 @@
                 access_token: payload.access_token,
                 refresh_token: payload.refresh_token,
                 expires_in: payload.expires_in,
-                token_type: payload.token_type
+                token_type: payload.token_type,
+                nonce: desktopNonce
               })
             }).catch(function () {});
           } catch (_) {}
@@ -445,11 +475,17 @@
             document.getElementById('desc').textContent = 'Opening the Google account picker so you can choose which account to use.';
             hintEl.textContent = 'Use the account picker to choose or switch Google accounts.';
             try {
+              var oauthState = generateOAuthState();
+              try { sessionStorage.setItem(OAUTH_STATE_STORAGE_KEY, oauthState); } catch (_) {}
+              var redirectParams = new URLSearchParams();
+              redirectParams.set('state', oauthState);
+              if (desktopAuth) redirectParams.set('desktop_auth', '1');
+              if (desktopAuth && desktopNonce) redirectParams.set('nonce', desktopNonce);
               supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
                   queryParams: { prompt: 'select_account', access_type: 'online' },
-                  redirectTo: window.location.origin + '/auth.html' + (desktopAuth ? '?desktop_auth=1' : ''),
+                  redirectTo: window.location.origin + '/auth.html?' + redirectParams.toString(),
                   skipBrowserRedirect: false
                 }
               }).then(function (result) {
@@ -492,65 +528,57 @@
         return;
       }
 
-      var dverseSession = allParams.get('dverse_session');
-      var decoded = dverseSession ? base64UrlDecode(dverseSession) : null;
       var code = allParams.get('code');
-      var accessToken = allParams.get('access_token') || (decoded && decoded.access_token) || null;
-      var refreshToken = allParams.get('refresh_token') || (decoded && decoded.refresh_token) || null;
-      var expiresIn = allParams.get('expires_in') || (decoded && decoded.expires_in) || null;
-      var tokenType = allParams.get('token_type') || (decoded && decoded.token_type) || 'bearer';
-      var returnedUserId = (decoded && decoded.user_id) || null;
-      var returnedEmail = (decoded && decoded.email) || null;
-      var hasReturnedAuth = Boolean(code || accessToken || decoded);
+      var returnedState = searchParams.get('state') || hashParams.get('state');
+      var hasUnsolicitedRawTokens = Boolean(
+        allParams.get('dverse_session') ||
+        allParams.get('access_token') ||
+        allParams.get('refresh_token')
+      );
 
-      if (searchParams.get('start') === '1' && !hasReturnedAuth) {
+      if (searchParams.get('start') === '1' && !code && !hasUnsolicitedRawTokens) {
         startGoogleSignIn();
         return;
       }
 
-      if (!hasReturnedAuth) {
-        showRetry('No session was returned from Google. Please sign in again.');
+      if (!code) {
+        showRetry('No valid sign-in code was returned from Google. Please sign in again.');
         return;
       }
 
-      if (accessToken && refreshToken) {
-        completeHandoff({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-          expires_in: Number(expiresIn) || null,
-          token_type: tokenType,
-          user: returnedUserId ? { id: returnedUserId, email: returnedEmail } : null
-        }, false);
+      var expectedState = null;
+      try {
+        expectedState = sessionStorage.getItem(OAUTH_STATE_STORAGE_KEY);
+        sessionStorage.removeItem(OAUTH_STATE_STORAGE_KEY);
+      } catch (_) {}
+
+      if (!expectedState || !returnedState || expectedState !== returnedState) {
+        showRetry('Sign-in state verification failed or expired. Please try again.');
         return;
       }
 
-      if (code) {
-        whenSupabaseReady(function () {
-          if (!window.supabase || typeof window.supabase.createClient !== 'function') {
-            showRetry('The sign-in service could not be loaded. Check your connection and try again.');
-            return;
-          }
-          document.getElementById('title').textContent = 'Finishing sign-in…';
-          document.getElementById('desc').textContent = 'Verifying your Google session…';
-          try {
-            var supabase = createSupabaseClient();
-            supabase.auth.exchangeCodeForSession(code).then(function (result) {
-              if (!result || result.error || !result.data || !result.data.session) {
-                showRetry('Google sign-in could not be completed in this browser. Please try again.');
-                return;
-              }
-              completeHandoff(result.data.session, false);
-            }).catch(function () {
+      whenSupabaseReady(function () {
+        if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+          showRetry('The sign-in service could not be loaded. Check your connection and try again.');
+          return;
+        }
+        document.getElementById('title').textContent = 'Finishing sign-in…';
+        document.getElementById('desc').textContent = 'Verifying your Google session…';
+        try {
+          var supabase = createSupabaseClient();
+          supabase.auth.exchangeCodeForSession(code).then(function (result) {
+            if (!result || result.error || !result.data || !result.data.session) {
               showRetry('Google sign-in could not be completed in this browser. Please try again.');
-            });
-          } catch (error) {
+              return;
+            }
+            completeHandoff(result.data.session, false);
+          }).catch(function () {
             showRetry('Google sign-in could not be completed in this browser. Please try again.');
-          }
-        });
-        return;
-      }
-
-      showRetry('No session was returned from Google. Please sign in again.');
+          });
+        } catch (error) {
+          showRetry('Google sign-in could not be completed in this browser. Please try again.');
+        }
+      });
     })();
   </script>
 </body>

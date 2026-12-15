@@ -2,8 +2,20 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
 
 const {
+  ALLOWED_CORS_HEADERS,
+  CONTENT_SECURITY_POLICY,
+  getAllowedOrigins,
+  resolveAllowedOrigin,
+  mergeVaryHeader,
+  buildCorsHeaders,
+  buildSecurityHeaders,
   normalizeUserId,
   sanitizeStringList,
   clampLimit,
@@ -14,6 +26,9 @@ const {
   isAuthRequired,
   verifySupabaseJwt,
 } = require('../lib/apiSecurity');
+
+const serverHandler = require('../server');
+const vercelApiHandler = require('../api/index');
 
 const {
   buildAutoplay,
@@ -294,4 +309,389 @@ test('verifySupabaseJwt returns null without SUPABASE_URL and never logs the tok
     if (previousUrl === undefined) delete process.env.SUPABASE_URL;
     else process.env.SUPABASE_URL = previousUrl;
   }
+});
+
+function sendHttpRequest(port, method, reqPath, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port,
+      method,
+      path: reqPath,
+      headers,
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        resolve({
+          statusCode: res.statusCode,
+          headers: res.headers,
+          body: Buffer.concat(chunks).toString('utf8'),
+        });
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('getAllowedOrigins and resolveAllowedOrigin enforce explicit allowlist and opt-in localhost dev origins', () => {
+  assert.deepEqual(getAllowedOrigins({}), ['https://tunes.d-verse.in']);
+  assert.deepEqual(getAllowedOrigins({ DTUNES_ALLOWED_ORIGINS: '  * , not-a-url  ' }), ['https://tunes.d-verse.in']);
+
+  assert.equal(resolveAllowedOrigin('https://tunes.d-verse.in', { env: {} }), 'https://tunes.d-verse.in');
+  assert.equal(resolveAllowedOrigin('https://untrusted.example', { env: {} }), null);
+  assert.equal(resolveAllowedOrigin('https://tunes.d-verse.in.evil.com', { env: {} }), null);
+  assert.equal(resolveAllowedOrigin('http://localhost:3000', { env: {} }), null);
+  assert.equal(resolveAllowedOrigin('http://127.0.0.1:3000', { env: {} }), null);
+  assert.equal(resolveAllowedOrigin('*', { env: {} }), null);
+
+  const devEnv = {
+    DTUNES_ALLOWED_ORIGINS: 'https://tunes.d-verse.in, http://localhost:*, http://127.0.0.1:*, *',
+  };
+  assert.equal(resolveAllowedOrigin('https://tunes.d-verse.in', { env: devEnv }), 'https://tunes.d-verse.in');
+  assert.equal(resolveAllowedOrigin('http://localhost:3000', { env: devEnv }), 'http://localhost:3000');
+  assert.equal(resolveAllowedOrigin('http://127.0.0.1:5173', { env: devEnv }), 'http://127.0.0.1:5173');
+  assert.equal(resolveAllowedOrigin('http://localhost.evil.com:3000', { env: devEnv }), null);
+  assert.equal(resolveAllowedOrigin('https://untrusted.example', { env: devEnv }), null);
+});
+
+test('buildCorsHeaders and mergeVaryHeader omit wildcard ACAO and never reflect requested headers', () => {
+  assert.equal(mergeVaryHeader('Accept-Encoding', 'Origin', 'accept-encoding'), 'Accept-Encoding, Origin');
+
+  const untrusted = buildCorsHeaders('https://untrusted.example', {
+    preflight: true,
+    env: {},
+  });
+  assert.equal(untrusted['access-control-allow-origin'], undefined);
+  assert.equal(untrusted['access-control-allow-headers'], ALLOWED_CORS_HEADERS);
+  assert.equal(untrusted['access-control-allow-methods'], 'GET,POST,OPTIONS');
+  assert.equal(untrusted.vary, 'Origin');
+
+  const trusted = buildCorsHeaders('https://tunes.d-verse.in', {
+    existingVary: 'Accept-Encoding',
+    env: {},
+  });
+  assert.equal(trusted['access-control-allow-origin'], 'https://tunes.d-verse.in');
+  assert.equal(trusted.vary, 'Accept-Encoding, Origin');
+
+  const secHeaders = buildSecurityHeaders();
+  assert.ok(secHeaders['content-security-policy'].includes("frame-ancestors 'none'"));
+  assert.equal(secHeaders['x-frame-options'], 'DENY');
+  assert.equal(secHeaders['x-content-type-options'], 'nosniff');
+  assert.equal(secHeaders['referrer-policy'], 'strict-origin-when-cross-origin');
+  assert.ok(secHeaders['strict-transport-security'].includes('max-age=31536000'));
+  assert.equal(secHeaders['cross-origin-opener-policy'], 'same-origin-allow-popups');
+});
+
+test('server.js enforces CORS allowlist on API routes and security headers on HTML routes', async (t) => {
+  const previousOrigins = process.env.DTUNES_ALLOWED_ORIGINS;
+  delete process.env.DTUNES_ALLOWED_ORIGINS;
+
+  const server = serverHandler.createAppServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  t.after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    if (previousOrigins === undefined) delete process.env.DTUNES_ALLOWED_ORIGINS;
+    else process.env.DTUNES_ALLOWED_ORIGINS = previousOrigins;
+  });
+
+  const optUntrusted = await sendHttpRequest(port, 'OPTIONS', '/api/music/recommendations', {
+    Origin: 'https://untrusted.example',
+    'Access-Control-Request-Method': 'POST',
+    'Access-Control-Request-Headers': 'X-Inert-Marker-Header',
+  });
+  assert.equal(optUntrusted.statusCode, 204);
+  assert.equal(optUntrusted.headers['access-control-allow-origin'], undefined);
+  assert.notEqual(optUntrusted.headers['access-control-allow-origin'], '*');
+  assert.equal(
+    String(optUntrusted.headers['access-control-allow-headers'] || '').includes('X-Inert-Marker-Header'),
+    false
+  );
+  assert.equal(optUntrusted.headers['access-control-allow-headers'], ALLOWED_CORS_HEADERS);
+  assert.match(String(optUntrusted.headers.vary || ''), /\bOrigin\b/i);
+
+  const optTrusted = await sendHttpRequest(port, 'OPTIONS', '/api/music/recommendations', {
+    Origin: 'https://tunes.d-verse.in',
+    'Access-Control-Request-Method': 'POST',
+    'Access-Control-Request-Headers': 'Content-Type, X-Inert-Marker-Header',
+  });
+  assert.equal(optTrusted.statusCode, 204);
+  assert.equal(optTrusted.headers['access-control-allow-origin'], 'https://tunes.d-verse.in');
+  assert.equal(optTrusted.headers['access-control-allow-headers'], ALLOWED_CORS_HEADERS);
+  assert.match(String(optTrusted.headers.vary || ''), /\bOrigin\b/i);
+
+  const lyricsUntrusted = await sendHttpRequest(port, 'GET', '/api/music/lyrics', {
+    Origin: 'https://untrusted.example',
+  });
+  assert.equal(lyricsUntrusted.statusCode, 400);
+  assert.equal(lyricsUntrusted.headers['access-control-allow-origin'], undefined);
+  assert.notEqual(lyricsUntrusted.headers['access-control-allow-origin'], '*');
+  assert.match(String(lyricsUntrusted.headers.vary || ''), /\bOrigin\b/i);
+
+  const lyricsTrusted = await sendHttpRequest(port, 'GET', '/api/music/lyrics', {
+    Origin: 'https://tunes.d-verse.in',
+  });
+  assert.equal(lyricsTrusted.statusCode, 400);
+  assert.equal(lyricsTrusted.headers['access-control-allow-origin'], 'https://tunes.d-verse.in');
+  assert.match(String(lyricsTrusted.headers.vary || ''), /\bOrigin\b/i);
+
+  for (const pagePath of ['/', '/auth.html']) {
+    const pageRes = await sendHttpRequest(port, 'GET', pagePath, {
+      Origin: 'https://untrusted.example',
+    });
+    assert.equal(pageRes.statusCode, 200);
+    assert.equal(pageRes.headers['access-control-allow-origin'], undefined);
+    assert.ok(String(pageRes.headers['content-security-policy'] || '').includes("frame-ancestors 'none'"));
+    assert.equal(pageRes.headers['x-frame-options'], 'DENY');
+    assert.equal(pageRes.headers['x-content-type-options'], 'nosniff');
+    assert.equal(pageRes.headers['referrer-policy'], 'strict-origin-when-cross-origin');
+    assert.ok(String(pageRes.headers['strict-transport-security'] || '').includes('max-age='));
+    assert.equal(pageRes.headers['cross-origin-opener-policy'], 'same-origin-allow-popups');
+    assert.ok(String(pageRes.headers['permissions-policy'] || '').includes('identity-credentials-get='));
+  }
+});
+
+test('api/index.js wrapper applies allowlist CORS headers without wildcards', async () => {
+  const previousOrigins = process.env.DTUNES_ALLOWED_ORIGINS;
+  delete process.env.DTUNES_ALLOWED_ORIGINS;
+
+  const createMockRes = () => {
+    const headers = {};
+    return {
+      statusCode: 200,
+      headers,
+      body: '',
+      setHeader(k, v) { headers[String(k).toLowerCase()] = v; },
+      getHeader(k) { return headers[String(k).toLowerCase()]; },
+      writeHead(code, hdrs) {
+        this.statusCode = code;
+        if (hdrs && typeof hdrs === 'object') {
+          for (const [k, v] of Object.entries(hdrs)) headers[String(k).toLowerCase()] = v;
+        }
+      },
+      end(chunk) { if (chunk) this.body += chunk.toString(); },
+    };
+  };
+
+  try {
+    const optRes = createMockRes();
+    await vercelApiHandler({
+      method: 'OPTIONS',
+      url: '/api/music/recommendations',
+      headers: {
+        host: 'tunes.d-verse.in',
+        origin: 'https://untrusted.example',
+        'access-control-request-headers': 'X-Inert-Marker-Header',
+      },
+    }, optRes);
+    assert.equal(optRes.statusCode, 204);
+    assert.equal(optRes.headers['access-control-allow-origin'], undefined);
+    assert.equal(optRes.headers['access-control-allow-headers'], ALLOWED_CORS_HEADERS);
+    assert.match(String(optRes.headers.vary || ''), /\bOrigin\b/i);
+
+    const trustedRes = createMockRes();
+    await vercelApiHandler({
+      method: 'GET',
+      url: '/api/music/lyrics',
+      headers: {
+        host: 'tunes.d-verse.in',
+        origin: 'https://tunes.d-verse.in',
+      },
+    }, trustedRes);
+    assert.equal(trustedRes.statusCode, 400);
+    assert.equal(trustedRes.headers['access-control-allow-origin'], 'https://tunes.d-verse.in');
+    assert.match(String(trustedRes.headers.vary || ''), /\bOrigin\b/i);
+
+    const untrustedRes = createMockRes();
+    await vercelApiHandler({
+      method: 'GET',
+      url: '/api/music/lyrics',
+      headers: {
+        host: 'tunes.d-verse.in',
+        origin: 'https://untrusted.example',
+      },
+    }, untrustedRes);
+    assert.equal(untrustedRes.statusCode, 400);
+    assert.equal(untrustedRes.headers['access-control-allow-origin'], undefined);
+    assert.match(String(untrustedRes.headers.vary || ''), /\bOrigin\b/i);
+  } finally {
+    if (previousOrigins === undefined) delete process.env.DTUNES_ALLOWED_ORIGINS;
+    else process.env.DTUNES_ALLOWED_ORIGINS = previousOrigins;
+  }
+});
+
+test('vercel.json omits wildcard Access-Control-Allow-Origin and enforces global security headers', () => {
+  const vercelConfig = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8')
+  );
+  const allHeaders = (vercelConfig.headers || []).flatMap((rule) => rule.headers || []);
+  const wildcardAcao = allHeaders.find(
+    (h) => String(h.key).toLowerCase() === 'access-control-allow-origin' && String(h.value).trim() === '*'
+  );
+  assert.equal(wildcardAcao, undefined);
+
+  const globalRule = (vercelConfig.headers || []).find((rule) => rule.source === '/(.*)');
+  assert.ok(globalRule, 'global /(.*) header rule must exist');
+  const globalMap = new Map(globalRule.headers.map((h) => [String(h.key).toLowerCase(), h.value]));
+
+  assert.equal(globalMap.get('access-control-allow-origin'), undefined);
+  assert.equal(globalMap.get('content-security-policy'), CONTENT_SECURITY_POLICY);
+  assert.ok(String(globalMap.get('content-security-policy')).includes("frame-ancestors 'none'"));
+  assert.equal(globalMap.get('x-frame-options'), 'DENY');
+  assert.equal(globalMap.get('x-content-type-options'), 'nosniff');
+  assert.equal(globalMap.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.ok(String(globalMap.get('strict-transport-security')).includes('max-age=31536000'));
+  assert.equal(globalMap.get('cross-origin-opener-policy'), 'same-origin-allow-popups');
+  assert.ok(String(globalMap.get('permissions-policy')).includes('identity-credentials-get='));
+});
+
+function getEphemeralPort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+function sendRawHttpRequest(port, rawRequest) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    const sock = net.connect(port, '127.0.0.1', () => {
+      sock.write(rawRequest);
+    });
+    sock.setTimeout(5000, () => {
+      sock.destroy(new Error('Raw HTTP request timed out'));
+    });
+    sock.on('data', (chunk) => chunks.push(chunk));
+    sock.on('error', reject);
+    sock.on('end', () => {
+      const responseText = Buffer.concat(chunks).toString('utf8');
+      const separatorIndex = responseText.indexOf('\r\n\r\n');
+      const headerBlock = separatorIndex === -1 ? responseText : responseText.slice(0, separatorIndex);
+      const body = separatorIndex === -1 ? '' : responseText.slice(separatorIndex + 4);
+      const statusLine = headerBlock.split('\r\n')[0] || '';
+      const statusMatch = statusLine.match(/^HTTP\/\d\.\d\s+(\d{3})/);
+      const statusCode = statusMatch ? Number(statusMatch[1]) : 0;
+      resolve({ statusCode, statusLine, headers: headerBlock, body });
+    });
+  });
+}
+
+function startStandaloneServer(port) {
+  return new Promise((resolve, reject) => {
+    const serverPath = path.join(__dirname, '..', 'server.js');
+    const child = spawn(process.execPath, [serverPath], {
+      env: { ...process.env, PORT: String(port) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill('SIGKILL');
+      reject(new Error(`Timed out waiting for standalone server to start. stderr: ${stderr}`));
+    }, 5000);
+
+    child.stdout.on('data', (chunk) => {
+      if (!settled && chunk.toString('utf8').includes('listening on')) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(child);
+      }
+    });
+
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.on('exit', (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error(`Standalone server exited early (code=${code}, signal=${signal}). stderr: ${stderr}`));
+    });
+  });
+}
+
+test('standalone server returns HTTP 400 on malformed Host or request URL without crashing', async () => {
+  const port = await getEphemeralPort();
+  const child = await startStandaloneServer(port);
+
+  try {
+    const badHostRes = await sendRawHttpRequest(
+      port,
+      'GET / HTTP/1.1\r\nHost: invalid:port:extra\r\nConnection: close\r\n\r\n'
+    );
+    assert.equal(badHostRes.statusCode, 400);
+    assert.deepEqual(JSON.parse(badHostRes.body), { error: 'Invalid request URL' });
+    assert.equal(child.exitCode, null);
+
+    const badTargetRes = await sendRawHttpRequest(
+      port,
+      'GET http://[::1 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'
+    );
+    assert.equal(badTargetRes.statusCode, 400);
+    assert.deepEqual(JSON.parse(badTargetRes.body), { error: 'Invalid request URL' });
+    assert.equal(child.exitCode, null);
+
+    const noHostRes = await sendRawHttpRequest(
+      port,
+      'GET / HTTP/1.0\r\n\r\n'
+    );
+    assert.equal(noHostRes.statusCode, 200);
+
+    const okRes = await sendRawHttpRequest(
+      port,
+      `GET / HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`
+    );
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(child.exitCode, null);
+  } finally {
+    if (child.exitCode === null) {
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      child.kill('SIGTERM');
+      await exited;
+    }
+  }
+});
+
+test('exported handler returns HTTP 400 on malformed Host header', async () => {
+  let statusCode = null;
+  let headers = null;
+  let body = null;
+  const req = {
+    method: 'GET',
+    url: '/api/music/recommendations',
+    headers: { host: 'invalid:port:extra' },
+  };
+  const res = {
+    writeHead(status, hdrs) {
+      statusCode = status;
+      headers = hdrs;
+    },
+    end(payload) {
+      body = Buffer.isBuffer(payload) ? payload.toString('utf8') : String(payload || '');
+    },
+  };
+
+  await serverHandler(req, res);
+  assert.equal(statusCode, 400);
+  assert.equal(headers['content-type'], 'application/json; charset=utf-8');
+  assert.deepEqual(JSON.parse(body), { error: 'Invalid request URL' });
 });
