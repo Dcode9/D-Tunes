@@ -334,6 +334,7 @@
     const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
 
     const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+    const desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
 
     const dverseSession = searchParams.get('dverse_session') || hashParams.get('dverse_session');
@@ -382,16 +383,17 @@
       try { window.location.href = deepLinkUrl; } catch (__) {}
     }
 
-    // 2. Post to loopback server on port 49200 (for desktop Electron app)
-    if (code || (accessToken && refreshToken)) {
+    // 2. Post to loopback server on port 49200 (only when an active desktop login nonce is present)
+    if (desktopNonce && (code || (accessToken && refreshToken))) {
       try {
         const payload = code
-          ? { code }
+          ? { code, nonce: desktopNonce }
           : {
               access_token: accessToken,
               refresh_token: refreshToken,
               expires_in: expiresIn,
-              token_type: tokenType
+              token_type: tokenType,
+              nonce: desktopNonce
             };
         fetch('http://127.0.0.1:49200/token', {
           method: 'POST',
@@ -722,14 +724,15 @@
   }
 
   
-  function notifyDesktopAppIfRunning(session) {
-    if (!session || typeof window === 'undefined' || window.electronAPI) return;
+  function notifyDesktopAppIfRunning(session, nonce) {
+    if (!session || !nonce || typeof window === 'undefined' || window.electronAPI) return;
     try {
       const payload = {
         access_token: session.access_token,
         refresh_token: session.refresh_token,
         expires_in: session.expires_in,
-        token_type: session.token_type
+        token_type: session.token_type,
+        nonce
       };
       fetch('http://127.0.0.1:49200/token', {
         method: 'POST',
@@ -746,6 +749,7 @@
     const hashText = window.location.hash ? window.location.hash.slice(1) : '';
     const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
     const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+    const desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
     if (!isDesktopAuth) return;
 
@@ -753,13 +757,14 @@
 
     try {
       searchParams.delete('desktop_auth');
+      searchParams.delete('nonce');
       const cleanSearch = searchParams.toString();
       const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
       window.history.replaceState({}, document.title, cleanUrl);
     } catch (_) {}
 
-    // 1. Notify desktop app via loopback server on port 49200
-    notifyDesktopAppIfRunning(session);
+    // 1. Notify desktop app via loopback server on port 49200 (when nonce is present)
+    notifyDesktopAppIfRunning(session, desktopNonce);
 
     // 2. Build deep link URLs
     const deepLinkUrl = `dtunes://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}`;
@@ -801,7 +806,7 @@
         </p>
         <div style="display:flex;flex-direction:column;gap:0.75rem;">
           <a id="dtunes-open-app-btn" href="${primaryUrl}" style="display:block;background:#22d3ee;color:#09090b;font-weight:700;font-size:0.95rem;padding:0.8rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 4px 20px rgba(34,211,238,0.35);cursor:pointer;">Open D'Tunes App</a>
-          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:#71717a;border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
+          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:var(--faint, #8b919d);border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
         </div>
       </div>
     `;
@@ -954,11 +959,11 @@
         if (error) throw error;
         if (data?.url) {
           console.log('[DVerse] Opening OAuth URL in system browser:', data.url);
-          if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
-            await window.electronAPI.openExternalUrl(data.url);
-            return;
-          } else if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
+          if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
             await window.electronAPI.startGoogleLogin(data.url);
+            return;
+          } else if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
+            await window.electronAPI.openExternalUrl(data.url);
             return;
           }
         }
@@ -1625,57 +1630,35 @@
     return data?.[0] || null;
   }
 
+  function dedupeSongsById(songs = []) {
+    const seen = new Set();
+    const result = [];
+    for (const song of (songs || [])) {
+      if (!song) continue;
+      const id = String(song.id ?? song.track_id ?? song.trackId ?? '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      result.push(song);
+    }
+    return result;
+  }
+
   async function savePlaylist(name, songs = [], style = null, options = null) {
     const session = currentSession || await getSession();
     if (!client || !session || !name) return null;
-    const hasExistingOption = Boolean(options && Object.prototype.hasOwnProperty.call(options, 'existing'));
-    const existing = hasExistingOption ? options.existing : await findPlaylistByName(name);
-    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
-    const playlistPatch = {
-      user_id: session.user.id,
-      name,
-      updated_at: new Date().toISOString()
+    const uniqueSongs = dedupeSongsById(songs);
+    const tracks = uniqueSongs.map(normalizeTrack).filter((t) => t && t.id);
+    const rpcParams = {
+      p_name: name,
+      p_tracks: tracks,
+      p_style: (style && typeof style === 'object') ? style : null
     };
-    if (style && typeof style === 'object') {
-      playlistPatch.style = style;
+    if (options?.existing?.id) {
+      rpcParams.p_playlist_id = options.existing.id;
     }
-    const { data: playlist, error: playlistError } = existing
-      ? await client.from('dtunes_playlists').update(playlistPatch).eq('id', existing.id).select().single()
-      : await client.from('dtunes_playlists').insert(playlistPatch).select().single();
-    if (playlistError) throw playlistError;
-
-    const seenSongIds = new Set();
-    const normalizedSongs = (songs || []).filter((song) => {
-      const id = song && song.id ? String(song.id) : '';
-      if (!id || seenSongIds.has(id)) return false;
-      seenSongIds.add(id);
-      return true;
-    });
-    if (!options?.skipTrackUpsert && normalizedSongs.length) {
-      await upsertTracksBatch(normalizedSongs, { chunkSize });
-    }
-
-    if (existing) {
-      const { error: deleteError } = await client
-        .from('dtunes_playlist_items')
-        .delete()
-        .eq('playlist_id', playlist.id);
-      if (deleteError) throw deleteError;
-    }
-
-    if (normalizedSongs.length) {
-      const itemRows = normalizedSongs.map((song, index) => ({
-        playlist_id: playlist.id,
-        track_id: String(song.id),
-        position: index
-      }));
-      for (const chunk of chunkArray(itemRows, chunkSize)) {
-        const { error: itemError } = await client.from('dtunes_playlist_items').insert(chunk);
-        if (itemError) throw itemError;
-      }
-    }
-
-    return playlist;
+    const { data, error } = await client.rpc('save_playlist_atomic', rpcParams);
+    if (error) throw error;
+    return data;
   }
 
   async function savePlaylistsBatch(playlists = [], options = {}) {
@@ -1806,52 +1789,139 @@
     };
   }
 
+  function utf8ByteLength(str) {
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(str).length;
+    }
+    return str.length * 2;
+  }
+
+  function compactSongForKeepalive(song) {
+    if (!song || typeof song !== 'object') return song;
+    const id = String(song.id ?? song.track_id ?? song.trackId ?? '').trim();
+    const title = song.title || song.name || 'Unknown Track';
+    const compact = {
+      id,
+      name: song.name || title,
+      title,
+      artist: song.artist || song.artists || '',
+      album: song.album || '',
+      img: song.img || song.artwork_url || '',
+      source: song.source || 'jiosaavn'
+    };
+    if (Number.isFinite(Number(song.duration))) compact.duration = Number(song.duration);
+    if (Number.isFinite(Number(song.duration_ms))) compact.duration_ms = Number(song.duration_ms);
+    if (typeof song.url === 'string' && song.url.startsWith('http')) compact.url = song.url;
+    return compact;
+  }
+
+  function buildKeepalivePlaybackBody(track, payload, updatedAt) {
+    const MAX_KEEPALIVE_BYTES = 56 * 1024;
+    const baseBody = {
+      p_track: track,
+      p_playback_state: payload,
+      p_updated_at: updatedAt
+    };
+    let serialized = JSON.stringify(baseBody);
+    if (utf8ByteLength(serialized) <= MAX_KEEPALIVE_BYTES) return serialized;
+
+    const compactTrack = {
+      ...track,
+      metadata: compactSongForKeepalive(track.metadata || payload.track)
+    };
+    const rawQueue = Array.isArray(payload.queue) ? payload.queue : (Array.isArray(payload.q) ? payload.q : []);
+    const rawUserQueue = Array.isArray(payload.userQueue) ? payload.userQueue : (Array.isArray(payload.uq) ? payload.uq : []);
+    const curIdx = Number.isFinite(Number(payload.idx ?? payload.index)) ? Number(payload.idx ?? payload.index) : 0;
+
+    const buildTrimmedState = (maxQueue, maxUserQueue) => {
+      let trimmedQueue = [];
+      let adjustedIdx = 0;
+      if (maxQueue > 0 && rawQueue.length > 0) {
+        const start = Math.max(0, Math.min(curIdx - Math.floor(maxQueue / 2), rawQueue.length - maxQueue));
+        trimmedQueue = rawQueue.slice(start, start + maxQueue).map(compactSongForKeepalive);
+        adjustedIdx = Math.max(0, Math.min(curIdx - start, trimmedQueue.length - 1));
+      }
+      const trimmedUserQueue = maxUserQueue > 0
+        ? rawUserQueue.slice(0, maxUserQueue).map(compactSongForKeepalive)
+        : [];
+      return {
+        ...payload,
+        track: compactSongForKeepalive(payload.track),
+        q: trimmedQueue,
+        queue: trimmedQueue,
+        uq: trimmedUserQueue,
+        userQueue: trimmedUserQueue,
+        idx: adjustedIdx,
+        index: adjustedIdx
+      };
+    };
+
+    for (const [maxQ, maxUQ] of [[25, 10], [10, 5], [3, 0], [0, 0]]) {
+      serialized = JSON.stringify({
+        p_track: compactTrack,
+        p_playback_state: buildTrimmedState(maxQ, maxUQ),
+        p_updated_at: updatedAt
+      });
+      if (utf8ByteLength(serialized) <= MAX_KEEPALIVE_BYTES) return serialized;
+    }
+
+    return JSON.stringify({
+      p_track: { ...compactTrack, metadata: {} },
+      p_playback_state: {
+        schema: payload.schema || 2,
+        track: compactSongForKeepalive(payload.track),
+        time: payload.time ?? 0,
+        positionMs: payload.positionMs ?? 0,
+        playing: Boolean(payload.playing ?? payload.isPlaying),
+        isPlaying: Boolean(payload.isPlaying ?? payload.playing),
+        repeatMode: payload.repeatMode ?? 0,
+        shuffle: Boolean(payload.shuffle),
+        updated_at: updatedAt,
+        updatedAt,
+        origin: payload.origin || 'dtunes-web'
+      },
+      p_updated_at: updatedAt
+    });
+  }
+
   async function savePlaybackState(playbackState = {}, options = null) {
     const session = currentSession || await getSession();
     if (!client || !session || !playbackState?.track?.id) return null;
-    const track = options?.skipTrackUpsert
-      ? normalizeTrack(playbackState.track)
-      : await upsertTrack(playbackState.track);
+    const updatedAt = playbackState.updated_at || new Date().toISOString();
     const payload = {
       ...playbackState,
-      updated_at: playbackState.updated_at || new Date().toISOString()
+      updated_at: updatedAt
     };
-    const { data, error } = await client
-      .from('dtunes_playback_state')
-      .upsert({
-        user_id: session.user.id,
-        track_id: track?.id || null,
-        playback_state: payload,
-        updated_at: payload.updated_at
-      }, { onConflict: 'user_id' })
-      .select()
-      .single();
+    const track = normalizeTrack(payload.track);
+    if (!track?.id) return null;
+    const { data, error } = await client.rpc('upsert_playback_state_atomic', {
+      p_track: track,
+      p_playback_state: payload,
+      p_updated_at: updatedAt
+    });
     if (error) throw error;
     return data;
   }
 
   function savePlaybackStateFast(playbackState = {}) {
     if (!client || !currentSession?.access_token || !playbackState?.track?.id) return false;
+    const updatedAt = playbackState.updated_at || new Date().toISOString();
     const payload = {
       ...playbackState,
-      updated_at: playbackState.updated_at || new Date().toISOString()
+      updated_at: updatedAt
     };
     const track = normalizeTrack(payload.track);
-    fetch(`${SUPABASE_URL}/rest/v1/dtunes_playback_state?on_conflict=user_id`, {
+    if (!track?.id) return false;
+    const body = buildKeepalivePlaybackBody(track, payload, updatedAt);
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/upsert_playback_state_atomic`, {
       method: 'POST',
       keepalive: true,
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${currentSession.access_token}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates'
+        'Content-Type': 'application/json'
       },
-      body: JSON.stringify([{
-        user_id: currentSession.user.id,
-        track_id: track?.id || null,
-        playback_state: payload,
-        updated_at: payload.updated_at
-      }])
+      body
     }).catch((error) => console.warn('[DVerse] Fast playback save failed:', error));
     return true;
   }
