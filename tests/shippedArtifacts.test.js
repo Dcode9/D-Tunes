@@ -541,18 +541,32 @@ test('Shipped Artifacts: api/index.js serverless handler enforces CORS, OPTIONS,
   const apiHandler = require('../api/index.js');
   const lyricsService = require('../lib/lyricsService');
   const jsonStore = require('../lib/jsonStore');
+  const allowedOrigin = 'https://tunes.d-verse.in';
 
-  // 1. OPTIONS preflight handling
+  // 1. OPTIONS preflight handling for allowed origin
   const optRes = await invokeServerlessHandler(apiHandler, {
     method: 'OPTIONS',
     url: '/api/music/recommendations',
+    headers: { origin: allowedOrigin },
   });
   assert.strictEqual(optRes.statusCode, 204);
-  assert.strictEqual(optRes.headers['access-control-allow-origin'], '*');
-  assert.strictEqual(optRes.headers['access-control-allow-methods'], 'GET,POST,HEAD,OPTIONS');
+  assert.strictEqual(optRes.headers['access-control-allow-origin'], allowedOrigin);
+  assert.strictEqual(optRes.headers['access-control-allow-methods'], 'GET,POST,OPTIONS');
   assert.ok(String(optRes.headers['access-control-allow-headers']).includes('Content-Type'));
   assert.strictEqual(optRes.headers['access-control-max-age'], '86400');
+  assert.ok(String(optRes.headers.vary).includes('Origin'));
   assert.strictEqual(optRes.headers['cache-control'], 'no-store, private');
+
+  // 1b. Disallowed origin must not receive access-control-allow-origin
+  const disallowedOptRes = await invokeServerlessHandler(apiHandler, {
+    method: 'OPTIONS',
+    url: '/api/music/recommendations',
+    headers: { origin: 'https://untrusted.example' },
+  });
+  assert.strictEqual(disallowedOptRes.statusCode, 204);
+  assert.strictEqual(disallowedOptRes.headers['access-control-allow-origin'], undefined);
+  assert.ok(String(disallowedOptRes.headers.vary).includes('Origin'));
+  assert.strictEqual(disallowedOptRes.headers['cache-control'], 'no-store, private');
 
   // 2. Public cacheable GET /api/music/lyrics (200 -> public cache-control)
   const originalFetchLyrics = lyricsService.fetchLyrics;
@@ -565,10 +579,11 @@ test('Shipped Artifacts: api/index.js serverless handler enforces CORS, OPTIONS,
     const publicOkRes = await invokeServerlessHandler(apiHandler, {
       method: 'GET',
       url: '/api/music/lyrics?track=Kesariya&artist=Arijit',
+      headers: { origin: allowedOrigin },
     });
     assert.strictEqual(publicOkRes.statusCode, 200);
-    assert.strictEqual(publicOkRes.headers['access-control-allow-origin'], '*');
-    assert.strictEqual(publicOkRes.headers['access-control-allow-methods'], 'GET,POST,HEAD,OPTIONS');
+    assert.strictEqual(publicOkRes.headers['access-control-allow-origin'], allowedOrigin);
+    assert.ok(String(publicOkRes.headers.vary).includes('Origin'));
     assert.strictEqual(
       publicOkRes.headers['cache-control'],
       'public, s-maxage=86400, stale-while-revalidate=604800'
@@ -581,9 +596,10 @@ test('Shipped Artifacts: api/index.js serverless handler enforces CORS, OPTIONS,
   const publicErrRes = await invokeServerlessHandler(apiHandler, {
     method: 'GET',
     url: '/api/music/lyrics',
+    headers: { origin: allowedOrigin },
   });
   assert.strictEqual(publicErrRes.statusCode, 400);
-  assert.strictEqual(publicErrRes.headers['access-control-allow-origin'], '*');
+  assert.strictEqual(publicErrRes.headers['access-control-allow-origin'], allowedOrigin);
   assert.strictEqual(publicErrRes.headers['cache-control'], 'no-store, private');
 
   // 4. Private /api/* path returning 200 must use no-store, private
@@ -593,11 +609,11 @@ test('Shipped Artifacts: api/index.js serverless handler enforces CORS, OPTIONS,
     const privateOkRes = await invokeServerlessHandler(apiHandler, {
       method: 'POST',
       url: '/api/music/recalculate-profile',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', origin: allowedOrigin },
       body: { userId: 'smoke_user' },
     });
     assert.strictEqual(privateOkRes.statusCode, 200);
-    assert.strictEqual(privateOkRes.headers['access-control-allow-origin'], '*');
+    assert.strictEqual(privateOkRes.headers['access-control-allow-origin'], allowedOrigin);
     assert.strictEqual(privateOkRes.headers['cache-control'], 'no-store, private');
   } finally {
     jsonStore.rebuildUserTasteProfile = originalRebuildProfile;
@@ -607,10 +623,10 @@ test('Shipped Artifacts: api/index.js serverless handler enforces CORS, OPTIONS,
   const privateErrRes = await invokeServerlessHandler(apiHandler, {
     method: 'POST',
     url: '/api/music/event',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', origin: allowedOrigin },
     body: {},
   });
   assert.strictEqual(privateErrRes.statusCode, 400);
-  assert.strictEqual(privateErrRes.headers['access-control-allow-origin'], '*');
+  assert.strictEqual(privateErrRes.headers['access-control-allow-origin'], allowedOrigin);
   assert.strictEqual(privateErrRes.headers['cache-control'], 'no-store, private');
 });
