@@ -889,6 +889,47 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
                     signOut: async () => ({ error: null })
                 },
                 from: (table) => makeQuery(table),
+                rpc: async (fnName, params) => {
+                    if (fnName === 'save_playlist_atomic') {
+                        await recordOp('dtunes_playlists', 'rpc', params);
+                        const tracks = Array.isArray(params?.p_tracks) ? params.p_tracks : [];
+                        tracks.forEach((tr) => {
+                            if (tr?.id && !db.tracks.has(tr.id)) db.tracks.set(tr.id, tr);
+                        });
+                        const existing = params?.p_playlist_id
+                            ? db.playlists.get(params.p_playlist_id)
+                            : Array.from(db.playlists.values()).find((p) => p.name === params?.p_name);
+                        const row = {
+                            id: existing?.id || `pl-uuid-${playlistIdSeq++}`,
+                            user_id: user.id,
+                            name: params?.p_name,
+                            style: params?.p_style || existing?.style || {},
+                            updated_at: new Date().toISOString()
+                        };
+                        db.playlists.set(row.id, row);
+                        db.playlistItems = db.playlistItems.filter((item) => item.playlist_id !== row.id);
+                        tracks.forEach((tr, idx) => {
+                            if (tr?.id) {
+                                db.playlistItems.push({ playlist_id: row.id, user_id: user.id, track_id: String(tr.id), position: idx });
+                            }
+                        });
+                        return { data: row, error: null };
+                    }
+                    if (fnName === 'upsert_playback_state_atomic') {
+                        await recordOp('dtunes_playback_state', 'rpc', params);
+                        const tr = params?.p_track;
+                        if (tr?.id && !db.tracks.has(tr.id)) db.tracks.set(tr.id, tr);
+                        const row = {
+                            user_id: user.id,
+                            track_id: tr?.id || null,
+                            playback_state: params?.p_playback_state || {},
+                            updated_at: params?.p_updated_at || new Date().toISOString()
+                        };
+                        db.playbackState = row;
+                        return { data: row, error: null };
+                    }
+                    return { data: null, error: new Error(`Unknown RPC: ${fnName}`) };
+                },
                 channel: () => ({ on() { return this; }, subscribe() {}, unsubscribe() {} })
             })
         };
