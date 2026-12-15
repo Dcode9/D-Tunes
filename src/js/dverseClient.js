@@ -16,9 +16,7 @@
     if (typeof value === 'string' && value.length > 3500) return;
     const expires = new Date(Date.now() + days * 864e5).toUTCString();
     const isSecure = typeof window !== 'undefined' && window.location.protocol === 'https:';
-    const isDverse = typeof window !== 'undefined' && window.location.hostname.endsWith('d-verse.in');
-    const domainAttr = isDverse ? '; domain=.d-verse.in' : '';
-    document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=/${domainAttr}; SameSite=Lax${isSecure ? '; Secure' : ''}`;
+    document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax${isSecure ? '; Secure' : ''}`;
   }
 
   function deleteCookie(name) {
@@ -86,6 +84,7 @@
 
   const DVERSE_TOKENS_COOKIE = 'dverse_auth_tokens';
   const DVERSE_SESSION_CACHE = 'dverse_session_cache';
+  const OAUTH_STATE_STORAGE_KEY = 'dverse_oauth_state';
   let isExplicitSignOut = false;
 
   function persistTokens(session) {
@@ -102,24 +101,13 @@
       try { localStorage.setItem(DVERSE_SESSION_CACHE, serialized); } catch (_) {}
       try { localStorage.setItem(DVERSE_TOKENS_COOKIE, serialized); } catch (_) {}
       try { sessionStorage.setItem(DVERSE_SESSION_CACHE, serialized); } catch (_) {}
-      // Persist across all *.d-verse.in subdomains for 365 days
-      setCookie(DVERSE_TOKENS_COOKIE, serialized, 365);
     } catch (e) {
       console.warn('[DVerse] Failed to persist auth tokens:', e);
     }
   }
 
   function readPersistedTokens() {
-    // 1. Try cross-subdomain memory cookie first (.d-verse.in)
-    try {
-      const rawCookie = getCookie(DVERSE_TOKENS_COOKIE);
-      if (rawCookie) {
-        const parsed = JSON.parse(rawCookie);
-        if (parsed?.refresh_token) return parsed;
-      }
-    } catch (_) {}
-
-    // 2. Try localStorage caches
+    // 1. Try single-origin localStorage caches
     try {
       const raw = localStorage.getItem(DVERSE_SESSION_CACHE) || localStorage.getItem(DVERSE_TOKENS_COOKIE);
       if (raw) {
@@ -128,7 +116,7 @@
       }
     } catch (_) {}
 
-    // 3. Try sessionStorage
+    // 2. Try sessionStorage
     try {
       const raw = sessionStorage.getItem(DVERSE_SESSION_CACHE);
       if (raw) {
@@ -137,7 +125,7 @@
       }
     } catch (_) {}
 
-    // 4. Fallback: check Supabase persisted auth token in storage
+    // 3. Fallback: check Supabase persisted auth token in single-origin localStorage
     try {
       const rawSb = localStorage.getItem('dverse_supabase_auth_token');
       if (rawSb) {
@@ -258,6 +246,46 @@
       return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
     });
   }
+
+  function deterministicUuid(seed) {
+    const input = String(seed || '');
+    const seeds = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+    const bytes = new Uint8Array(16);
+    for (let s = 0; s < 4; s++) {
+      let h = seeds[s] >>> 0;
+      for (let i = 0; i < input.length; i++) {
+        h ^= input.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+      }
+      // Final avalanche mix
+      h ^= h >>> 16;
+      h = Math.imul(h, 0x7feb352d) >>> 0;
+      h ^= h >>> 15;
+      h = Math.imul(h, 0x846ca68b) >>> 0;
+      h ^= h >>> 16;
+      bytes[s * 4] = (h >>> 24) & 0xff;
+      bytes[s * 4 + 1] = (h >>> 16) & 0xff;
+      bytes[s * 4 + 2] = (h >>> 8) & 0xff;
+      bytes[s * 4 + 3] = h & 0xff;
+    }
+    // RFC 4122 version 5 and variant 10xx
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  const DEFAULT_BATCH_CHUNK_SIZE = 100;
+
+  function chunkArray(items, chunkSize = DEFAULT_BATCH_CHUNK_SIZE) {
+    const size = Math.max(1, Number(chunkSize) || DEFAULT_BATCH_CHUNK_SIZE);
+    const list = Array.isArray(items) ? items : [];
+    const chunks = [];
+    for (let i = 0; i < list.length; i += size) {
+      chunks.push(list.slice(i, i + size));
+    }
+    return chunks;
+  }
   let portalSessionPromise = null;
   let currentSession = null;
   let checkedUrlHandoff = false;
@@ -267,12 +295,12 @@
     sessionStorage.removeItem('dverse_desktop_auth');
   } catch (_) {}
 
-  // Purge any bloated legacy auth/verifier cookies to keep headers lean and prevent HTTP 431/400 errors
+  // Purge any bloated legacy auth/verifier cookies and legacy cross-subdomain dverse_auth_tokens cookie
   try {
     if (typeof document !== 'undefined' && document.cookie) {
       document.cookie.split(';').forEach(c => {
         const name = c.split('=')[0].trim();
-        if (name && name !== DVERSE_TOKENS_COOKIE && (name.includes('code-verifier') || name.startsWith('sb-') || name.includes('supabase-auth-token'))) {
+        if (name && (name === DVERSE_TOKENS_COOKIE || name.includes('code-verifier') || name.startsWith('sb-') || name.includes('supabase-auth-token'))) {
           deleteCookie(name);
           try {
             document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax; Secure`;
@@ -306,6 +334,7 @@
     const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
 
     const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+    const desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
 
     const dverseSession = searchParams.get('dverse_session') || hashParams.get('dverse_session');
@@ -354,16 +383,17 @@
       try { window.location.href = deepLinkUrl; } catch (__) {}
     }
 
-    // 2. Post to loopback server on port 49200 (for desktop Electron app)
-    if (code || (accessToken && refreshToken)) {
+    // 2. Post to loopback server on port 49200 (only when an active desktop login nonce is present)
+    if (desktopNonce && (code || (accessToken && refreshToken))) {
       try {
         const payload = code
-          ? { code }
+          ? { code, nonce: desktopNonce }
           : {
               access_token: accessToken,
               refresh_token: refreshToken,
               expires_in: expiresIn,
-              token_type: tokenType
+              token_type: tokenType,
+              nonce: desktopNonce
             };
         fetch('http://127.0.0.1:49200/token', {
           method: 'POST',
@@ -382,102 +412,64 @@
   }
   checkImmediateDesktopAuthHandoff();
 
-  function takeSessionHandoffFromUrl() {
-    if (checkedUrlHandoff || typeof window === 'undefined') return null;
+  function stripUnsolicitedUrlAuthParams() {
+    if (checkedUrlHandoff || typeof window === 'undefined' || !window.location) return;
     checkedUrlHandoff = true;
 
     if (window.__STOP_DVERSE_WEB_APP__) {
-      return null;
+      return;
     }
 
-    // 1. Check for ?dverse_session=... in search query
-    const searchParams = new URLSearchParams(window.location.search);
-    let encodedSession = searchParams.get('dverse_session');
-    if (encodedSession) {
-      searchParams.delete('dverse_session');
-      const cleanSearch = searchParams.toString();
-      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
-      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
-      try {
-        return base64UrlDecode(encodedSession);
-      } catch (err) {
-        console.warn('[DVerse] Invalid dverse_session in search params:', err);
+    const forbiddenParams = [
+      'dverse_session',
+      'access_token',
+      'refresh_token',
+      'expires_in',
+      'token_type',
+      'provider_token',
+      'provider_refresh_token'
+    ];
+
+    let changed = false;
+    const searchParams = new URLSearchParams(window.location.search || '');
+    for (const key of forbiddenParams) {
+      if (searchParams.has(key)) {
+        searchParams.delete(key);
+        changed = true;
       }
     }
 
-    // 2. Check for #dverse_session=... in hash
-    const hashText = window.location.hash ? window.location.hash.slice(1) : '';
-    if (hashText && hashText.includes('dverse_session=')) {
-      const params = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-      encodedSession = params.get('dverse_session');
-      params.delete('dverse_session');
-
-      const cleanHash = params.toString();
-      const cleanUrl = `${window.location.pathname}${window.location.search}${cleanHash ? `#${cleanHash}` : ''}`;
-      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
-
-      if (encodedSession) {
-        try {
-          return base64UrlDecode(encodedSession);
-        } catch (error) {
-          console.warn('[DVerse] Ignored invalid session handoff:', error);
+    let nextHash = window.location.hash || '';
+    const hashText = nextHash ? nextHash.slice(1) : '';
+    if (hashText && forbiddenParams.some((key) => hashText.includes(`${key}=`))) {
+      const hashQuery = hashText.startsWith('?') ? hashText.slice(1) : hashText;
+      const hashParams = new URLSearchParams(hashQuery);
+      let hashChanged = false;
+      for (const key of forbiddenParams) {
+        if (hashParams.has(key)) {
+          hashParams.delete(key);
+          hashChanged = true;
         }
       }
-    }
-
-    // 3. Check for standard Supabase OAuth hash: #access_token=...&refresh_token=...
-    if (hashText && (hashText.includes('access_token=') || hashText.includes('refresh_token='))) {
-      const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-      const accessToken = hashParams.get('access_token');
-      const refreshToken = hashParams.get('refresh_token');
-      if (accessToken && refreshToken) {
-        return {
-          access_token: accessToken,
-          refresh_token: refreshToken
-        };
+      if (hashChanged) {
+        const cleanHash = hashParams.toString();
+        nextHash = cleanHash ? `#${cleanHash}` : '';
+        changed = true;
       }
     }
 
-    return null;
+    if (changed) {
+      const cleanSearch = searchParams.toString();
+      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${nextHash}`;
+      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
+    }
   }
 
   async function restoreSessionFromHandoff(sessionProbeCache = null) {
     if (!client) return null;
 
-    // 1. Check URL query / hash handoffs
-    const session = takeSessionHandoffFromUrl();
-    if (session?.access_token && session?.refresh_token) {
-      try {
-        const { data, error } = await client.auth.setSession({
-          access_token: session.access_token,
-          refresh_token: session.refresh_token
-        });
-        if (!error && data?.session) {
-          currentSession = data.session;
-          if (client?.rest?.headers && currentSession?.access_token) {
-            client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
-          }
-          persistTokens(currentSession);
-          try {
-            if (window.location.hash && (window.location.hash.includes('access_token=') || window.location.hash.includes('dverse_session='))) {
-              window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
-            }
-          } catch (_) {}
-          syncSessionToPortal(currentSession);
-          handleDesktopHandoffIfRequested(currentSession);
-          if (typeof window !== 'undefined' && window.cloudLibrary) {
-            window.cloudLibrary.session = currentSession;
-            window.cloudLibrary.updateUI();
-            if (typeof window.cloudLibrary.load === 'function') {
-              window.cloudLibrary.load().catch(() => {});
-            }
-          }
-          return currentSession;
-        }
-      } catch (err) {
-        console.warn('[DVerse] Failed to set session from handoff:', err);
-      }
-    }
+    // 1. Strip any unsolicited raw token parameters from URL without adopting them
+    stripUnsolicitedUrlAuthParams();
 
     // 2. Check if client already has an active valid session before doing any code exchange
     try {
@@ -496,7 +488,7 @@
           if (client?.rest?.headers && currentSession?.access_token) {
             client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
           }
-          // Clean URL if code/state parameters are present so we never re-exchange
+          // Clean URL if code/state parameters are present so we never re-exchange or overwrite an active session
           const searchParams = new URLSearchParams(window.location.search);
           if (searchParams.has('code') || searchParams.has('state')) {
             searchParams.delete('code');
@@ -526,7 +518,7 @@
       }
     } catch (_) {}
 
-    // 3. Check for PKCE authorization code exchange (?code=...)
+    // 3. Check for PKCE authorization code exchange (?code=...&state=...)
     const searchParams = new URLSearchParams(window.location.search);
     const code = searchParams.get('code');
     if (code && typeof client.auth.exchangeCodeForSession === 'function') {
@@ -535,15 +527,33 @@
         // Handled directly by checkImmediateDesktopAuthHandoff() and Electron mainWindow
         return null;
       }
+
+      const returnedState = searchParams.get('state');
+      let expectedState = null;
       try {
-        const { data, error } = await client.auth.exchangeCodeForSession(code);
-        // Always clean code and state from URL after exchange attempt to avoid infinite retry loops
+        expectedState = sessionStorage.getItem(OAUTH_STATE_STORAGE_KEY);
+        sessionStorage.removeItem(OAUTH_STATE_STORAGE_KEY);
+      } catch (_) {}
+
+      const cleanCodeParamsFromUrl = () => {
         searchParams.delete('code');
         searchParams.delete('state');
         const cleanSearch = searchParams.toString();
         try {
           window.history.replaceState({}, document.title, `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`);
         } catch (_) {}
+      };
+
+      if (!expectedState || !returnedState || expectedState !== returnedState) {
+        console.warn('[DVerse] Rejected PKCE callback with missing or mismatched state verifier.');
+        cleanCodeParamsFromUrl();
+        return null;
+      }
+
+      try {
+        const { data, error } = await client.auth.exchangeCodeForSession(code);
+        // Always clean code and state from URL after exchange attempt to avoid infinite retry loops
+        cleanCodeParamsFromUrl();
 
         if (!error && data?.session) {
           currentSession = data.session;
@@ -566,12 +576,7 @@
         }
       } catch (err) {
         console.warn('[DVerse] Exception during code exchange:', err);
-        try {
-          searchParams.delete('code');
-          searchParams.delete('state');
-          const cleanSearch = searchParams.toString();
-          window.history.replaceState({}, document.title, `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`);
-        } catch (_) {}
+        cleanCodeParamsFromUrl();
       }
     }
 
@@ -719,14 +724,15 @@
   }
 
   
-  function notifyDesktopAppIfRunning(session) {
-    if (!session || typeof window === 'undefined' || window.electronAPI) return;
+  function notifyDesktopAppIfRunning(session, nonce) {
+    if (!session || !nonce || typeof window === 'undefined' || window.electronAPI) return;
     try {
       const payload = {
         access_token: session.access_token,
         refresh_token: session.refresh_token,
         expires_in: session.expires_in,
-        token_type: session.token_type
+        token_type: session.token_type,
+        nonce
       };
       fetch('http://127.0.0.1:49200/token', {
         method: 'POST',
@@ -743,6 +749,7 @@
     const hashText = window.location.hash ? window.location.hash.slice(1) : '';
     const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
     const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+    const desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
     if (!isDesktopAuth) return;
 
@@ -750,13 +757,14 @@
 
     try {
       searchParams.delete('desktop_auth');
+      searchParams.delete('nonce');
       const cleanSearch = searchParams.toString();
       const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
       window.history.replaceState({}, document.title, cleanUrl);
     } catch (_) {}
 
-    // 1. Notify desktop app via loopback server on port 49200
-    notifyDesktopAppIfRunning(session);
+    // 1. Notify desktop app via loopback server on port 49200 (when nonce is present)
+    notifyDesktopAppIfRunning(session, desktopNonce);
 
     // 2. Build deep link URLs
     const deepLinkUrl = `dtunes://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}`;
@@ -798,7 +806,7 @@
         </p>
         <div style="display:flex;flex-direction:column;gap:0.75rem;">
           <a id="dtunes-open-app-btn" href="${primaryUrl}" style="display:block;background:#22d3ee;color:#09090b;font-weight:700;font-size:0.95rem;padding:0.8rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 4px 20px rgba(34,211,238,0.35);cursor:pointer;">Open D'Tunes App</a>
-          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:#71717a;border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
+          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:var(--faint, #8b919d);border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
         </div>
       </div>
     `;
@@ -951,11 +959,11 @@
         if (error) throw error;
         if (data?.url) {
           console.log('[DVerse] Opening OAuth URL in system browser:', data.url);
-          if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
-            await window.electronAPI.openExternalUrl(data.url);
-            return;
-          } else if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
+          if (window.electronAPI && typeof window.electronAPI.startGoogleLogin === 'function') {
             await window.electronAPI.startGoogleLogin(data.url);
+            return;
+          } else if (window.electronAPI && typeof window.electronAPI.openExternalUrl === 'function') {
+            await window.electronAPI.openExternalUrl(data.url);
             return;
           }
         }
@@ -976,7 +984,9 @@
     );
     if (isLocalhost) {
       try {
-        const redirectUrl = `${window.location.origin}${window.location.pathname}`;
+        const oauthState = newUuid();
+        try { sessionStorage.setItem(OAUTH_STATE_STORAGE_KEY, oauthState); } catch (_) {}
+        const redirectUrl = `${window.location.origin}${window.location.pathname}?state=${encodeURIComponent(oauthState)}`;
         const { data, error } = await client.auth.signInWithOAuth({
           provider: 'google',
           options: {
@@ -1087,6 +1097,7 @@
       };
     }
     return {
+      ...(t.metadata || {}),
       id: effectiveId,
       name: t.metadata?.name || t.metadata?.title || t.title || t.name || 'Unknown Track',
       title: t.metadata?.title || t.title || t.name || 'Unknown Track',
@@ -1094,8 +1105,7 @@
       album: t.metadata?.album || t.album || '',
       duration: t.metadata?.duration || (t.duration_ms ? Math.round(t.duration_ms / 1000) : (t.duration || undefined)),
       img: t.metadata?.img || t.artwork_url || t.img || 'DTunes.svg',
-      source: t.source || t.metadata?.source || 'jiosaavn',
-      ...(t.metadata || {})
+      source: t.source || t.metadata?.source || 'jiosaavn'
     };
   }
 
@@ -1110,6 +1120,142 @@
       if (error) console.warn('[DVerse] Track upsert warning:', error.message);
     } catch (_) {}
     return track;
+  }
+
+  async function upsertTracksBatch(songs = [], options = {}) {
+    if (!client || !Array.isArray(songs) || !songs.length) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    const byId = new Map();
+    for (const song of songs) {
+      if (!song) continue;
+      const track = normalizeTrack(song);
+      if (!track.id) continue;
+      const existing = byId.get(track.id);
+      if (!existing || (existing.title === 'Unknown Track' && track.title !== 'Unknown Track')) {
+        byId.set(track.id, track);
+      }
+    }
+    const tracks = Array.from(byId.values());
+    if (!tracks.length) return [];
+    for (const chunk of chunkArray(tracks, chunkSize)) {
+      try {
+        const { error } = await client
+          .from('dtunes_tracks')
+          .upsert(chunk, { onConflict: 'id', ignoreDuplicates: true });
+        if (error) console.warn('[DVerse] Batch track upsert warning:', error.message);
+      } catch (err) {
+        console.warn('[DVerse] Batch track upsert failed:', err);
+      }
+    }
+    return tracks;
+  }
+
+  async function recordPlaysBatch(entries = [], options = {}) {
+    if (!client || !Array.isArray(entries) || !entries.length) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    const normalizedEntries = entries
+      .map((entry) => {
+        if (entry && typeof entry === 'object' && Object.prototype.hasOwnProperty.call(entry, 'song')) {
+          return { song: entry.song, context: entry.context || {} };
+        }
+        return { song: entry, context: {} };
+      })
+      .filter((entry) => entry.song);
+    if (!normalizedEntries.length) return [];
+    if (!options?.skipTrackUpsert) {
+      await upsertTracksBatch(normalizedEntries.map((entry) => entry.song), { chunkSize });
+    }
+    const nowMs = Date.now();
+    const seenEventIds = new Set();
+    const rows = [];
+    normalizedEntries.forEach(({ song, context }, idx) => {
+      const track = normalizeTrack(song);
+      const trackId = track?.id || String(song?.id || song || '');
+      if (!trackId) return;
+      const fallbackIso = new Date(nowMs - (normalizedEntries.length - 1 - idx) * 1000).toISOString();
+      const endedAt = context.ended_at || context.played_at || song?.played_at || song?.playedAt || fallbackIso;
+      const durationMs = context.duration_ms ?? context.durationMs ?? null;
+      const startedAt = context.started_at || (durationMs
+        ? new Date(new Date(endedAt).getTime() - durationMs).toISOString()
+        : null);
+      const clientEventId = context.client_event_id || newUuid();
+      if (seenEventIds.has(clientEventId)) return;
+      seenEventIds.add(clientEventId);
+      rows.push({
+        user_id: session.user.id,
+        track_id: trackId,
+        played_at: endedAt,
+        duration_ms: durationMs,
+        started_at: startedAt,
+        ended_at: endedAt,
+        client: 'dtunes-web',
+        context: { source: 'dtunes-web', ...context },
+        client_event_id: clientEventId
+      });
+    });
+    for (const chunk of chunkArray(rows, chunkSize)) {
+      try {
+        const { error } = await client
+          .from('dtunes_history')
+          .upsert(chunk, { onConflict: 'client_event_id', ignoreDuplicates: true });
+        if (error) console.warn('[DVerse] recordPlaysBatch error:', error.message);
+      } catch (err) {
+        console.warn('[DVerse] recordPlaysBatch failed:', err);
+      }
+    }
+    return rows;
+  }
+
+  async function setLikedBatch(songs = [], options = {}) {
+    if (!client || !Array.isArray(songs) || !songs.length) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    if (!options?.skipTrackUpsert) {
+      await upsertTracksBatch(songs, { chunkSize });
+    }
+    const seen = new Set();
+    const rows = [];
+    for (const song of songs) {
+      const trackId = normalizeTrack(song)?.id;
+      if (!trackId || seen.has(trackId)) continue;
+      seen.add(trackId);
+      rows.push({ user_id: session.user.id, track_id: trackId });
+    }
+    for (const chunk of chunkArray(rows, chunkSize)) {
+      const { error } = await client
+        .from('dtunes_likes')
+        .upsert(chunk, { onConflict: 'user_id,track_id', ignoreDuplicates: true });
+      if (error) console.warn('[DVerse] setLikedBatch error:', error.message);
+    }
+    return rows;
+  }
+
+  async function setLibraryBatch(songs = [], options = {}) {
+    if (!client || !Array.isArray(songs) || !songs.length) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    if (!options?.skipTrackUpsert) {
+      await upsertTracksBatch(songs, { chunkSize });
+    }
+    const seen = new Set();
+    const rows = [];
+    for (const song of songs) {
+      const trackId = normalizeTrack(song)?.id;
+      if (!trackId || seen.has(trackId)) continue;
+      seen.add(trackId);
+      rows.push({ user_id: session.user.id, track_id: trackId });
+    }
+    for (const chunk of chunkArray(rows, chunkSize)) {
+      const { error } = await client
+        .from('dtunes_library')
+        .upsert(chunk, { onConflict: 'user_id,track_id', ignoreDuplicates: true });
+      if (error) console.warn('[DVerse] setLibraryBatch error:', error.message);
+    }
+    return rows;
   }
 
   async function recordPlay(song, context = {}) {
@@ -1484,52 +1630,139 @@
     return data?.[0] || null;
   }
 
-  async function savePlaylist(name, songs = [], style = null) {
+  function dedupeSongsById(songs = []) {
+    const seen = new Set();
+    const result = [];
+    for (const song of (songs || [])) {
+      if (!song) continue;
+      const id = String(song.id ?? song.track_id ?? song.trackId ?? '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      result.push(song);
+    }
+    return result;
+  }
+
+  async function savePlaylist(name, songs = [], style = null, options = null) {
     const session = currentSession || await getSession();
     if (!client || !session || !name) return null;
-    const existing = await findPlaylistByName(name);
-    const playlistPatch = {
-      user_id: session.user.id,
-      name,
-      updated_at: new Date().toISOString()
+    const uniqueSongs = dedupeSongsById(songs);
+    const tracks = uniqueSongs.map(normalizeTrack).filter((t) => t && t.id);
+    const rpcParams = {
+      p_name: name,
+      p_tracks: tracks,
+      p_style: (style && typeof style === 'object') ? style : null
     };
-    if (style && typeof style === 'object') {
-      playlistPatch.style = style;
+    if (options?.existing?.id) {
+      rpcParams.p_playlist_id = options.existing.id;
     }
-    const { data: playlist, error: playlistError } = existing
-      ? await client.from('dtunes_playlists').update(playlistPatch).eq('id', existing.id).select().single()
-      : await client.from('dtunes_playlists').insert(playlistPatch).select().single();
-    if (playlistError) throw playlistError;
+    const { data, error } = await client.rpc('save_playlist_atomic', rpcParams);
+    if (error) throw error;
+    return data;
+  }
 
-    const normalizedSongs = (songs || []).filter((song) => song && song.id);
-    const tracks = normalizedSongs.map(normalizeTrack).filter((t) => t && t.id);
-    if (tracks.length) {
-      try {
-        const { error: trackUpsertError } = await client
-          .from('dtunes_tracks')
-          .upsert(tracks, { onConflict: 'id', ignoreDuplicates: true });
-        if (trackUpsertError) console.warn('[DVerse] Batch track upsert warning:', trackUpsertError.message);
-      } catch (_) {}
+  async function savePlaylistsBatch(playlists = [], options = {}) {
+    const session = currentSession || await getSession();
+    if (!client || !session || !Array.isArray(playlists) || !playlists.length) return [];
+    const chunkSize = options?.chunkSize || DEFAULT_BATCH_CHUNK_SIZE;
+    const nowIso = new Date().toISOString();
+    const prepared = [];
+    for (const entry of playlists) {
+      if (!entry?.name) continue;
+      const hasExisting = Object.prototype.hasOwnProperty.call(entry, 'existing');
+      const existing = hasExisting ? entry.existing : await findPlaylistByName(entry.name);
+      const seenSongIds = new Set();
+      const normalizedSongs = (entry.songs || []).filter((song) => {
+        const id = song && song.id ? String(song.id) : '';
+        if (!id || seenSongIds.has(id)) return false;
+        seenSongIds.add(id);
+        return true;
+      });
+      const style = (entry.style && typeof entry.style === 'object')
+        ? entry.style
+        : (existing?.style && typeof existing.style === 'object' ? existing.style : {});
+      prepared.push({ name: entry.name, songs: normalizedSongs, style, existing: existing || null });
+    }
+    if (!prepared.length) return [];
+
+    if (!options?.skipTrackUpsert) {
+      const allSongs = prepared.flatMap((entry) => entry.songs);
+      if (allSongs.length) {
+        await upsertTracksBatch(allSongs, { chunkSize });
+      }
     }
 
-    const { error: deleteError } = await client
-      .from('dtunes_playlist_items')
-      .delete()
-      .eq('playlist_id', playlist.id);
-    if (deleteError) throw deleteError;
+    const newEntries = prepared.filter((entry) => !entry.existing?.id);
+    const existingEntries = prepared.filter((entry) => Boolean(entry.existing?.id));
+    const savedByName = new Map();
+    const playlistOps = [];
 
-    if (normalizedSongs.length) {
-      const { error: itemError } = await client.from('dtunes_playlist_items').insert(
-        normalizedSongs.map((song, index) => ({
-          playlist_id: playlist.id,
+    if (newEntries.length) {
+      playlistOps.push((async () => {
+        const newRows = newEntries.map((entry) => ({
+          user_id: session.user.id,
+          name: entry.name,
+          style: entry.style,
+          updated_at: nowIso
+        }));
+        const { data, error } = await client.from('dtunes_playlists').insert(newRows).select();
+        if (error) throw error;
+        (data || []).forEach((pl) => {
+          if (pl?.name) savedByName.set(pl.name, pl);
+        });
+      })());
+    }
+
+    if (existingEntries.length) {
+      playlistOps.push((async () => {
+        const existingRows = existingEntries.map((entry) => ({
+          id: entry.existing.id,
+          user_id: session.user.id,
+          name: entry.name,
+          style: entry.style,
+          updated_at: nowIso
+        }));
+        const { data, error } = await client
+          .from('dtunes_playlists')
+          .upsert(existingRows, { onConflict: 'id' })
+          .select();
+        if (error) throw error;
+        (data || []).forEach((pl) => {
+          if (pl?.name) savedByName.set(pl.name, pl);
+        });
+      })());
+
+      playlistOps.push((async () => {
+        const existingIds = existingEntries.map((entry) => entry.existing.id);
+        const { error } = await client
+          .from('dtunes_playlist_items')
+          .delete()
+          .in('playlist_id', existingIds);
+        if (error) throw error;
+      })());
+    }
+
+    await Promise.all(playlistOps);
+
+    const allItemRows = [];
+    for (const entry of prepared) {
+      const saved = savedByName.get(entry.name) || entry.existing;
+      if (!saved?.id) continue;
+      entry.songs.forEach((song, index) => {
+        allItemRows.push({
+          playlist_id: saved.id,
           track_id: String(song.id),
           position: index
-        }))
-      );
+        });
+      });
+    }
+
+    for (const chunk of chunkArray(allItemRows, chunkSize)) {
+      const { error: itemError } = await client.from('dtunes_playlist_items').insert(chunk);
       if (itemError) throw itemError;
     }
 
-    return playlist;
+    return prepared.map((entry) => savedByName.get(entry.name) || entry.existing).filter(Boolean);
   }
 
   async function deletePlaylist(name) {
@@ -1556,50 +1789,139 @@
     };
   }
 
-  async function savePlaybackState(playbackState = {}) {
+  function utf8ByteLength(str) {
+    if (typeof TextEncoder !== 'undefined') {
+      return new TextEncoder().encode(str).length;
+    }
+    return str.length * 2;
+  }
+
+  function compactSongForKeepalive(song) {
+    if (!song || typeof song !== 'object') return song;
+    const id = String(song.id ?? song.track_id ?? song.trackId ?? '').trim();
+    const title = song.title || song.name || 'Unknown Track';
+    const compact = {
+      id,
+      name: song.name || title,
+      title,
+      artist: song.artist || song.artists || '',
+      album: song.album || '',
+      img: song.img || song.artwork_url || '',
+      source: song.source || 'jiosaavn'
+    };
+    if (Number.isFinite(Number(song.duration))) compact.duration = Number(song.duration);
+    if (Number.isFinite(Number(song.duration_ms))) compact.duration_ms = Number(song.duration_ms);
+    if (typeof song.url === 'string' && song.url.startsWith('http')) compact.url = song.url;
+    return compact;
+  }
+
+  function buildKeepalivePlaybackBody(track, payload, updatedAt) {
+    const MAX_KEEPALIVE_BYTES = 56 * 1024;
+    const baseBody = {
+      p_track: track,
+      p_playback_state: payload,
+      p_updated_at: updatedAt
+    };
+    let serialized = JSON.stringify(baseBody);
+    if (utf8ByteLength(serialized) <= MAX_KEEPALIVE_BYTES) return serialized;
+
+    const compactTrack = {
+      ...track,
+      metadata: compactSongForKeepalive(track.metadata || payload.track)
+    };
+    const rawQueue = Array.isArray(payload.queue) ? payload.queue : (Array.isArray(payload.q) ? payload.q : []);
+    const rawUserQueue = Array.isArray(payload.userQueue) ? payload.userQueue : (Array.isArray(payload.uq) ? payload.uq : []);
+    const curIdx = Number.isFinite(Number(payload.idx ?? payload.index)) ? Number(payload.idx ?? payload.index) : 0;
+
+    const buildTrimmedState = (maxQueue, maxUserQueue) => {
+      let trimmedQueue = [];
+      let adjustedIdx = 0;
+      if (maxQueue > 0 && rawQueue.length > 0) {
+        const start = Math.max(0, Math.min(curIdx - Math.floor(maxQueue / 2), rawQueue.length - maxQueue));
+        trimmedQueue = rawQueue.slice(start, start + maxQueue).map(compactSongForKeepalive);
+        adjustedIdx = Math.max(0, Math.min(curIdx - start, trimmedQueue.length - 1));
+      }
+      const trimmedUserQueue = maxUserQueue > 0
+        ? rawUserQueue.slice(0, maxUserQueue).map(compactSongForKeepalive)
+        : [];
+      return {
+        ...payload,
+        track: compactSongForKeepalive(payload.track),
+        q: trimmedQueue,
+        queue: trimmedQueue,
+        uq: trimmedUserQueue,
+        userQueue: trimmedUserQueue,
+        idx: adjustedIdx,
+        index: adjustedIdx
+      };
+    };
+
+    for (const [maxQ, maxUQ] of [[25, 10], [10, 5], [3, 0], [0, 0]]) {
+      serialized = JSON.stringify({
+        p_track: compactTrack,
+        p_playback_state: buildTrimmedState(maxQ, maxUQ),
+        p_updated_at: updatedAt
+      });
+      if (utf8ByteLength(serialized) <= MAX_KEEPALIVE_BYTES) return serialized;
+    }
+
+    return JSON.stringify({
+      p_track: { ...compactTrack, metadata: {} },
+      p_playback_state: {
+        schema: payload.schema || 2,
+        track: compactSongForKeepalive(payload.track),
+        time: payload.time ?? 0,
+        positionMs: payload.positionMs ?? 0,
+        playing: Boolean(payload.playing ?? payload.isPlaying),
+        isPlaying: Boolean(payload.isPlaying ?? payload.playing),
+        repeatMode: payload.repeatMode ?? 0,
+        shuffle: Boolean(payload.shuffle),
+        updated_at: updatedAt,
+        updatedAt,
+        origin: payload.origin || 'dtunes-web'
+      },
+      p_updated_at: updatedAt
+    });
+  }
+
+  async function savePlaybackState(playbackState = {}, options = null) {
     const session = currentSession || await getSession();
     if (!client || !session || !playbackState?.track?.id) return null;
-    const track = await upsertTrack(playbackState.track);
+    const updatedAt = playbackState.updated_at || new Date().toISOString();
     const payload = {
       ...playbackState,
-      updated_at: playbackState.updated_at || new Date().toISOString()
+      updated_at: updatedAt
     };
-    const { data, error } = await client
-      .from('dtunes_playback_state')
-      .upsert({
-        user_id: session.user.id,
-        track_id: track?.id || null,
-        playback_state: payload,
-        updated_at: payload.updated_at
-      }, { onConflict: 'user_id' })
-      .select()
-      .single();
+    const track = normalizeTrack(payload.track);
+    if (!track?.id) return null;
+    const { data, error } = await client.rpc('upsert_playback_state_atomic', {
+      p_track: track,
+      p_playback_state: payload,
+      p_updated_at: updatedAt
+    });
     if (error) throw error;
     return data;
   }
 
   function savePlaybackStateFast(playbackState = {}) {
     if (!client || !currentSession?.access_token || !playbackState?.track?.id) return false;
+    const updatedAt = playbackState.updated_at || new Date().toISOString();
     const payload = {
       ...playbackState,
-      updated_at: playbackState.updated_at || new Date().toISOString()
+      updated_at: updatedAt
     };
     const track = normalizeTrack(payload.track);
-    fetch(`${SUPABASE_URL}/rest/v1/dtunes_playback_state?on_conflict=user_id`, {
+    if (!track?.id) return false;
+    const body = buildKeepalivePlaybackBody(track, payload, updatedAt);
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/upsert_playback_state_atomic`, {
       method: 'POST',
       keepalive: true,
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${currentSession.access_token}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates'
+        'Content-Type': 'application/json'
       },
-      body: JSON.stringify([{
-        user_id: currentSession.user.id,
-        track_id: track?.id || null,
-        playback_state: payload,
-        updated_at: payload.updated_at
-      }])
+      body
     }).catch((error) => console.warn('[DVerse] Fast playback save failed:', error));
     return true;
   }
@@ -1828,18 +2150,24 @@
       clearRecentSearches,
       subscribeToCloud,
       recordPlay,
+      recordPlaysBatch,
       listHistory,
       recordSearchHistory,
       listSearchHistory,
       clearSearchHistoryRemote,
       setLiked,
+      setLikedBatch,
       listLikes,
       setLibrary,
+      setLibraryBatch,
       listLibrary,
       listPlaylists,
       savePlaylist,
+      savePlaylistsBatch,
       deletePlaylist,
       upsertTrack,
+      upsertTracksBatch,
+      deterministicUuid,
       getPlaybackState,
       savePlaybackState,
       savePlaybackStateFast,
