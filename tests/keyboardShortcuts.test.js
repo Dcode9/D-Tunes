@@ -219,6 +219,7 @@ test('ui.clearAllData removes characterShortcutsEnabled and resets state and tog
         },
         ui: {
             setPlayerLoading() {},
+            syncReduceMotionToggle() {},
             updateProfileUI() {},
             renderEqualizerSettings() {},
             renderPlaylists() {},
