@@ -175,12 +175,25 @@
 
     if (isOffline()) return;
     try {
-      const response = await fetch('/api/music/event', {
+      const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
+      const reqInit = {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
         signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
-      });
+      };
+      let response;
+      if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
+        response = await musicAuth.fetchWithAuth('/api/music/event', reqInit, {
+          createSignal: () => makeTimeoutSignal(EVENT_TIMEOUT_MS),
+        });
+      } else {
+        const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
+        if (typeof token === 'string' && token.trim()) {
+          reqInit.headers.Authorization = `Bearer ${token.trim()}`;
+        }
+        response = await fetch('/api/music/event', reqInit);
+      }
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
@@ -284,7 +297,20 @@
           : `/api/music/playlist?${params.toString()}`;
 
       try {
-        const response = await fetch(endpoint, { signal: makeTimeoutSignal(API_TIMEOUT_MS) });
+        const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
+        const reqInit = { signal: makeTimeoutSignal(API_TIMEOUT_MS) };
+        let response;
+        if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
+          response = await musicAuth.fetchWithAuth(endpoint, reqInit, {
+            createSignal: () => makeTimeoutSignal(API_TIMEOUT_MS),
+          });
+        } else {
+          const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
+          if (typeof token === 'string' && token.trim()) {
+            reqInit.headers = { Authorization: `Bearer ${token.trim()}` };
+          }
+          response = await fetch(endpoint, reqInit);
+        }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json().catch(() => null);
         const songs = normalizeSongs(data && data.songs);
