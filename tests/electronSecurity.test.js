@@ -186,8 +186,9 @@ function loadMainWithElectronShim({ isOnline = true, fetchImpl = null } = {}) {
     return origLoad.apply(this, arguments);
   };
 
+  let mainExports;
   try {
-    require(mainPath);
+    mainExports = require(mainPath);
     readyResolve();
   } finally {
     Module._load = origLoad;
@@ -196,14 +197,18 @@ function loadMainWithElectronShim({ isOnline = true, fetchImpl = null } = {}) {
   return readyPromise
     .then(() => new Promise((r) => setImmediate(r)))
     .then(() => {
-      httpMod.createServer = origCreateServer;
       return {
+        mainExports,
         ipcHandlers,
         ipcListeners,
         webContentsEvents,
         windowOpenHandler,
         calls,
         cleanup: () => {
+          if (mainExports && typeof mainExports.stopAuthLoopbackServer === 'function') {
+            mainExports.stopAuthLoopbackServer();
+          }
+          httpMod.createServer = origCreateServer;
           delete require.cache[mainPath];
           fs.rmSync(userDataDir, { recursive: true, force: true });
         },
