@@ -910,6 +910,7 @@
                 const key = e.key.toLowerCase();
                 switch(key) {
                     case ' ':
+                        if (e.target && typeof e.target.closest === 'function' && e.target.closest('button, a, select, [role="switch"], [role="button"]')) return;
                         e.preventDefault();
                         player.togglePlay();
                         break;
@@ -1233,10 +1234,17 @@
                 const cur = state.currentTrack ? String(state.currentTrack.id) : '';
                 document.querySelectorAll('.sc-card[data-sc-id]').forEach((card) => {
                     const isCur = !!cur && card.dataset.scId === cur;
+                    const isPlaying = isCur && !!state.playing;
                     card.classList.toggle('is-current', isCur);
-                    card.classList.toggle('is-playing', isCur && !!state.playing);
+                    card.classList.toggle('is-playing', isPlaying);
+                    const songName = card.dataset.scName || card.querySelector('.sc-title')?.textContent?.trim() || 'song';
+                    const actionLabel = isPlaying ? `Pause ${songName}` : `Play ${songName}`;
+                    card.setAttribute('aria-label', actionLabel);
+                    const artEl = card.querySelector('.sc-art');
+                    if (artEl) artEl.setAttribute('aria-label', actionLabel);
                 });
             };
+            window.syncCardPlayState = syncCardPlayState;
             const cardAudio = document.getElementById('audio-el');
             if (cardAudio) {
                 ['play', 'pause', 'loadstart', 'emptied'].forEach((evt) =>
@@ -1273,7 +1281,7 @@
                 plSearchDebounce = setTimeout(async () => {
                     resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-400">Searching...</div>';
                     const songs = await jiosaavnAPI.searchSongs(query, 5);
-                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
+                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-faint">No results.</div>'; return; }
                     resultsBox.innerHTML = songs.map(song => {
                         const id = songStore.add(song);
                         return `<div class="flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" onclick="window.stageSongForPlaylist('${id}')">
@@ -1301,12 +1309,100 @@
             window.ui = ui;
             window.lyricsManager = lyricsManager;
 
-            // Delay Service Worker registration until window.load so startup bandwidth/CPU stay clear
+            // Delay Service Worker registration until window.load so startup bandwidth/CPU stay clear.
+            // Coordinate updates so new shells activate immediately when idle or defer until playback stops / user confirms.
             if ('serviceWorker' in navigator) {
+                let hadController = Boolean(navigator.serviceWorker.controller);
+                let refreshing = false;
+                let pendingWorker = null;
+                let activatedWorker = null;
+                let idleListenersBound = false;
+
+                const isPlaybackActive = () => {
+                    const audioEl = document.getElementById('audio-el');
+                    const audioPlaying = Boolean(audioEl && !audioEl.paused && !audioEl.ended);
+                    const statePlaying = Boolean(typeof state !== 'undefined' && state && state.playing);
+                    return statePlaying || audioPlaying;
+                };
+
+                const activateWaitingWorker = (worker) => {
+                    if (!worker || typeof worker.postMessage !== 'function') return;
+                    if (worker.state === 'redundant' || activatedWorker === worker) return;
+                    activatedWorker = worker;
+                    pendingWorker = null;
+                    if (window.ui && typeof ui.hideUpdatePrompt === 'function') {
+                        ui.hideUpdatePrompt();
+                    }
+                    worker.postMessage({ type: 'SKIP_WAITING' });
+                };
+
+                const checkIdleAndActivate = () => {
+                    if (!pendingWorker) return;
+                    setTimeout(() => {
+                        if (!pendingWorker || isPlaybackActive()) return;
+                        activateWaitingWorker(pendingWorker);
+                    }, 0);
+                };
+
+                const bindIdleListeners = () => {
+                    if (idleListenersBound) return;
+                    const audioEl = document.getElementById('audio-el');
+                    if (!audioEl) return;
+                    idleListenersBound = true;
+                    audioEl.addEventListener('pause', checkIdleAndActivate);
+                    audioEl.addEventListener('ended', checkIdleAndActivate);
+                };
+
+                const handleWaitingWorker = (worker) => {
+                    if (!worker || !navigator.serviceWorker.controller) return;
+                    if (isPlaybackActive()) {
+                        pendingWorker = worker;
+                        bindIdleListeners();
+                        if (window.ui && typeof ui.showUpdatePrompt === 'function') {
+                            ui.showUpdatePrompt({
+                                onReload: () => activateWaitingWorker(pendingWorker || worker),
+                                onDismiss: () => {}
+                            });
+                        }
+                    } else {
+                        activateWaitingWorker(worker);
+                    }
+                };
+
+                const trackInstallingWorker = (worker, registration) => {
+                    if (!worker) return;
+                    worker.addEventListener('statechange', () => {
+                        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                            handleWaitingWorker(registration.waiting || worker);
+                        }
+                    });
+                };
+
+                navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    if (!hadController) {
+                        hadController = true;
+                        return;
+                    }
+                    if (refreshing) return;
+                    refreshing = true;
+                    window.location.reload();
+                });
+
                 const registerSw = () => {
                     const swUrl = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/sw.js' : '/sw.js';
                     const swScope = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/' : '/';
-                    navigator.serviceWorker.register(swUrl, { scope: swScope }).catch((e) => {
+                    navigator.serviceWorker.register(swUrl, { scope: swScope }).then((registration) => {
+                        if (!registration) return;
+                        if (registration.waiting && navigator.serviceWorker.controller) {
+                            handleWaitingWorker(registration.waiting);
+                        }
+                        if (registration.installing) {
+                            trackInstallingWorker(registration.installing, registration);
+                        }
+                        registration.addEventListener('updatefound', () => {
+                            trackInstallingWorker(registration.installing, registration);
+                        });
+                    }).catch((e) => {
                         console.warn('[DTunes] Service worker registration failed:', e && e.message);
                     });
                 };
