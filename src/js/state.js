@@ -166,6 +166,7 @@
             username: safeStorage.get('username', 'Guest User'),
             avatarUrl: safeStorage.get('avatarUrl', ''),
             quality: safeStorage.get('audioQuality', 'high'),
+            reduceMotion: safeStorage.get('reduceMotion', 'false') === 'true',
             equalizer: normalizeEqualizerSettings(safeStorage.getJSON('equalizerSettings', {})),
             forYouSongs: [],
             quickPicks: [],
@@ -345,6 +346,37 @@
             }
         };
         if (typeof window !== 'undefined') window.songStore = songStore;
+
+        const SHELF_STORE_MAX_ENTRIES = 60;
+        const shelfStore = {
+            shelves: new Map(),
+            set: (shelfId, songs) => {
+                if (!shelfId || !Array.isArray(songs)) return '';
+                const key = String(shelfId);
+                if (shelfStore.shelves.has(key)) {
+                    shelfStore.shelves.delete(key);
+                }
+                shelfStore.shelves.set(key, songs.filter(Boolean));
+                while (shelfStore.shelves.size > SHELF_STORE_MAX_ENTRIES) {
+                    const oldestKey = shelfStore.shelves.keys().next().value;
+                    if (oldestKey === undefined) break;
+                    shelfStore.shelves.delete(oldestKey);
+                }
+                return key;
+            },
+            get: (shelfId) => {
+                if (shelfId === undefined || shelfId === null) return undefined;
+                return shelfStore.shelves.get(String(shelfId));
+            },
+            delete: (shelfId) => {
+                if (shelfId === undefined || shelfId === null) return false;
+                return shelfStore.shelves.delete(String(shelfId));
+            },
+            clear: () => {
+                shelfStore.shelves.clear();
+            }
+        };
+        if (typeof window !== 'undefined') window.shelfStore = shelfStore;
 
         // Cross-client song shape. The web player and the Android app share the
         // `dtunes_playback_state` / `dtunes_history` rows but name their fields
@@ -1294,7 +1326,7 @@
                     'likedIds', 'libraryIds', 'likedArtists', 'playlists', 'playlistStyles',
                     'playHistory', 'artistPlayCounts', 'recentSearches', 'searchHistory', 'username', 'avatarUrl',
                     'songStore', 'dtunes_tester_streak', 'savedQueue', 'savedUserQueue', 'lastActiveTrack', 'lastTrackIndex',
-                    'playbackState', 'equalizerSettings', 'audioQuality', 'preferredLanguage',
+                    'playbackState', 'equalizerSettings', 'audioQuality', 'reduceMotion', 'preferredLanguage',
                     'dverse_session_cache', 'dverse_tokens_cookie', 'dverse_auth_tokens',
                     'dverse_supabase_auth_token', 'sb-supabase-auth-token', 'dislikedSongs',
                     'dtunes_ai_playlists_cache_v2', 'dverse_auth_return_to', 'dverse.auth.returnTo',
@@ -1313,6 +1345,8 @@
                     });
                     sessionStorage.clear();
                 } catch (_) {}
+                state.reduceMotion = false;
+                try { document.documentElement.removeAttribute('data-reduced-motion'); } catch (_) {}
 
                 // Explicit D'Verse client sign out
                 try {
@@ -1821,16 +1855,47 @@
                     cloudLibrary.setStatus('Could not sync liked songs.');
                 });
             },
+            _playlistSaveSeq: {},
+            playlistSaveRetryDelaysMs: [400, 1200],
+            _isTransientSyncError: (error) => {
+                if (!error) return false;
+                const status = Number(error.status ?? error.statusCode ?? 0);
+                if (status >= 400 && status < 500 && status !== 408 && status !== 429) return false;
+                const code = String(error.code || '');
+                if (code === '42501' || code === '22P02' || code === '22023' || code === '23503' || code === '23505') return false;
+                return true;
+            },
             savePlaylist: (name) => {
-                if (!cloudLibrary.session || !name || !state.playlists[name]) return;
-                window.dverse.dtunes.savePlaylist(
-                    name,
-                    state.playlists[name],
-                    state.playlistStyles[name] || null
-                ).catch((error) => {
-                    console.error('[DVerse] Failed to sync playlist:', error);
-                    cloudLibrary.setStatus('Could not sync playlist changes.');
-                });
+                if (!cloudLibrary.session || !name || !state.playlists[name]) return Promise.resolve(null);
+                const seq = (cloudLibrary._playlistSaveSeq[name] || 0) + 1;
+                cloudLibrary._playlistSaveSeq[name] = seq;
+                const delays = Array.isArray(cloudLibrary.playlistSaveRetryDelaysMs)
+                    ? cloudLibrary.playlistSaveRetryDelaysMs
+                    : [400, 1200];
+
+                const attemptSave = async (attempt) => {
+                    if (!cloudLibrary.session || !state.playlists[name]) return null;
+                    if (cloudLibrary._playlistSaveSeq[name] !== seq) return null;
+                    try {
+                        return await window.dverse.dtunes.savePlaylist(
+                            name,
+                            state.playlists[name],
+                            state.playlistStyles[name] || null
+                        );
+                    } catch (error) {
+                        if (cloudLibrary._playlistSaveSeq[name] !== seq) return null;
+                        if (attempt < delays.length && cloudLibrary._isTransientSyncError(error)) {
+                            const waitMs = Math.max(0, Number(delays[attempt]) || 0);
+                            await new Promise((resolve) => setTimeout(resolve, waitMs));
+                            return attemptSave(attempt + 1);
+                        }
+                        console.error('[DVerse] Failed to sync playlist:', error);
+                        cloudLibrary.setStatus('Could not sync playlist changes.');
+                        return null;
+                    }
+                };
+
+                return attemptSave(0);
             },
             deletePlaylist: (name) => {
                 if (!cloudLibrary.session || !name) return;
