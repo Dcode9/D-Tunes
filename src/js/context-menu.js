@@ -2,7 +2,7 @@
         // CONTEXT MENU LOGIC
         // ============================================
         const ctxMenu = {
-            activeStoreId: null, activePlaylistName: null, activeSongPlaylist: null,
+            activeStoreId: null, activePlaylistName: null, activeSongPlaylist: null, activeIsAiMixSong: false,
             init: () => {
                 const menu = document.getElementById('context-menu');
                 const closeMenu = () => {
@@ -89,11 +89,13 @@
                 if (cmReportAi) {
                     cmReportAi.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
+                        const isAiMix = Boolean(ctxMenu.activeIsAiMixSong);
                         menu.classList.add('hidden');
                         if (window.aiReportManager) {
                             window.aiReportManager.openReportModal({
-                                feature: 'Song Recommendation / Track Output',
+                                feature: isAiMix ? 'Song Recommendation / Track Output' : 'Audio Playback / Broken Stream',
                                 contentSummary: s ? `Track: "${s.name || s.title}" by ${s.artist || 'Unknown'}` : 'Track output',
+                                defaultIssueType: isAiMix ? undefined : 'Broken Audio / Poor Quality',
                                 context: s || {}
                             });
                         }
@@ -174,12 +176,15 @@
                     (triggerEl && typeof triggerEl.closest === 'function' && triggerEl.closest('[data-ai-mix="true"]'))
                     || (song && song._fromAiMix)
                 );
+                ctxMenu.activeIsAiMixSong = isAiMixSong;
                 const recDivider = document.getElementById('cm-rec-divider');
                 const dislikeBtn = document.getElementById('cm-dislike-song');
                 const reportAiBtn = document.getElementById('cm-report-ai');
-                if (recDivider) { recDivider.classList.toggle('hidden', !isAiMixSong); recDivider.style.display = isAiMixSong ? '' : 'none'; }
+                const reportAiLabel = document.getElementById('cm-report-ai-label');
+                if (recDivider) { recDivider.classList.remove('hidden'); recDivider.style.display = ''; }
                 if (dislikeBtn) { dislikeBtn.classList.toggle('hidden', !isAiMixSong); dislikeBtn.style.display = isAiMixSong ? '' : 'none'; }
-                if (reportAiBtn) { reportAiBtn.classList.toggle('hidden', !isAiMixSong); reportAiBtn.style.display = isAiMixSong ? '' : 'none'; }
+                if (reportAiBtn) { reportAiBtn.classList.remove('hidden'); reportAiBtn.style.display = ''; }
+                if (reportAiLabel) { reportAiLabel.textContent = isAiMixSong ? 'Report AI output' : 'Report broken stream'; }
                 const dislikeLabel = document.getElementById('cm-dislike-song-label');
                 if (dislikeLabel && song) {
                     dislikeLabel.textContent = (player.isDisliked && player.isDisliked(song.id)) ? 'Remove from hidden' : "Don't recommend this";
