@@ -80,7 +80,14 @@
                     };
 
                     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => worker()));
-                    const jioSongs = matchedResults.filter(Boolean);
+                    const seenIds = new Set();
+                    const jioSongs = matchedResults.filter((song) => {
+                        if (!song || !song.id) return false;
+                        const id = String(song.id);
+                        if (seenIds.has(id)) return false;
+                        seenIds.add(id);
+                        return true;
+                    });
                     
                     // Ensure unique name if conflict exists
                     let baseName = playlistName;
@@ -516,9 +523,19 @@
             },
 
             syncMatchedSongs: () => {
-                spotifyImporterWeb.matchedSongs = spotifyImporterWeb.trackEntries
-                    .map((entry) => (entry.selectedIndex >= 0 ? entry.candidates[entry.selectedIndex] : null))
-                    .filter(Boolean);
+                const sourceSongs = spotifyImporterWeb.trackEntries.length > 0
+                    ? spotifyImporterWeb.trackEntries
+                        .map((entry) => (entry.selectedIndex >= 0 ? entry.candidates[entry.selectedIndex] : null))
+                        .filter(Boolean)
+                    : (Array.isArray(spotifyImporterWeb.matchedSongs) ? spotifyImporterWeb.matchedSongs : []);
+                const seenWebIds = new Set();
+                spotifyImporterWeb.matchedSongs = sourceSongs.filter((song) => {
+                    if (!song || !song.id) return false;
+                    const id = String(song.id);
+                    if (seenWebIds.has(id)) return false;
+                    seenWebIds.add(id);
+                    return true;
+                });
                 const saveBtn = document.getElementById('btn-sp-save-playlist');
                 const playBtn = document.getElementById('btn-sp-play-now');
                 const hasMatches = spotifyImporterWeb.matchedSongs.length > 0;
@@ -611,7 +628,7 @@
                 if (entry.editingQuery) {
                     editQueryMarkup = `
                         <div class="mt-2.5 flex items-center gap-1.5">
-                            <input type="text" id="sp-edit-query-${idx}" value="${utils.escapeHtml(entry.query)}" class="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-white/[0.06] border border-white/15 text-xs text-zinc-100 focus:outline-none focus:border-[#1DB954]" onkeydown="if(event.key==='Enter'){event.preventDefault();spotifyImporterWeb.submitEditedQuery(${idx});}">
+                            <input type="text" id="sp-edit-query-${idx}" value="${utils.escapeHtml(entry.query)}" class="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-white/[0.06] border border-white/15 text-xs text-zinc-100 focus:border-[#1DB954]" onkeydown="if(event.key==='Enter'){event.preventDefault();spotifyImporterWeb.submitEditedQuery(${idx});}">
                             <button type="button" onclick="spotifyImporterWeb.submitEditedQuery(${idx})" class="h-8 px-2.5 rounded-md bg-[#1DB954] hover:bg-[#1ed760] text-[11px] font-semibold text-black shrink-0">Search</button>
                             <button type="button" onclick="spotifyImporterWeb.toggleEditQuery(${idx})" class="h-8 px-2 rounded-md bg-zinc-800 hover:bg-zinc-700 text-[11px] font-medium text-zinc-300 border border-white/10 shrink-0">Cancel</button>
                         </div>
@@ -938,11 +955,21 @@
             saveAsPlaylist: async () => {
                 spotifyImporterWeb.syncMatchedSongs();
                 if (spotifyImporterWeb.matchedSongs.length === 0) return;
+                const seenSaveIds = new Set();
+                const uniqueSongs = spotifyImporterWeb.matchedSongs.filter((song) => {
+                    if (!song || !song.id) return false;
+                    const id = String(song.id);
+                    if (seenSaveIds.has(id)) return false;
+                    seenSaveIds.add(id);
+                    return true;
+                });
+                if (uniqueSongs.length === 0) return;
+
                 const nameInput = document.getElementById('sp-playlist-name-input');
                 const desiredName = (nameInput && nameInput.value.trim()) || spotifyImporterWeb.playlistTitle || 'Spotify Import';
                 const uniqueName = spotifyImporterWeb.getUniquePlaylistName(desiredName);
 
-                state.playlists[uniqueName] = [...spotifyImporterWeb.matchedSongs];
+                state.playlists[uniqueName] = uniqueSongs;
                 localStorage.setItem('playlists', JSON.stringify(state.playlists));
                 if (window.cloudLibrary && cloudLibrary.savePlaylist) {
                     cloudLibrary.savePlaylist(uniqueName);
