@@ -459,9 +459,13 @@ test('GET /api/music/recommendations uses responseCache and shared tasteCache on
   const originalRemoteFlag = process.env.DTUNES_REMOTE_TASTE;
   const postgrestCalls = [];
 
+  const testToken = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMTExMTExMS0yMjIyLTQzMzMtODQ0NC01NTU1NTU1NTU1NTUifQ.sig-cache-test';
   process.env.DTUNES_REMOTE_TASTE = '1';
   globalThis.fetch = async (url, options = {}) => {
     const href = String(url);
+    if (href.includes('/auth/v1/user')) {
+      return jsonResponse({ id: USER_ID });
+    }
     if (href.includes('/rest/v1/dtunes_history')) {
       postgrestCalls.push(href);
       return jsonResponse([HISTORY_ROW]);
@@ -480,7 +484,11 @@ test('GET /api/music/recommendations uses responseCache and shared tasteCache on
 
   function invokeGet(urlPath) {
     return new Promise((resolve, reject) => {
-      const req = { method: 'GET', url: urlPath, headers: { host: 'localhost' } };
+      const req = {
+        method: 'GET',
+        url: urlPath,
+        headers: { host: 'localhost', authorization: `Bearer ${testToken}` },
+      };
       let statusCode = 200;
       let bodyText = '';
       const res = {

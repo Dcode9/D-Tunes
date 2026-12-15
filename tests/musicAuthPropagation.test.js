@@ -561,6 +561,10 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
 
     // With valid Bearer token -> all 7 return 200 or 201
     for (const ep of endpoints) {
+      if (ep.url.startsWith('/api/music/playlist') || ep.url.startsWith('/api/music/artist-radio')) {
+        // Clear the shared per-user tasteCache so each endpoint exercises cold remote hydration.
+        store.clearTasteCache();
+      }
       const beforeCalls = postgrestCalls.length;
       const res = await invokeHandler(serverHandler, {
         method: ep.method,
@@ -581,6 +585,7 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
       }
     }
   } finally {
+    store.clearTasteCache();
     globalThis.fetch = origFetch;
     if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
