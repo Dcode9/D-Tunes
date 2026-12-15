@@ -907,6 +907,7 @@
                 const key = e.key.toLowerCase();
                 switch(key) {
                     case ' ':
+                        if (e.target && typeof e.target.closest === 'function' && e.target.closest('button, a, select, [role="switch"], [role="button"]')) return;
                         e.preventDefault();
                         player.togglePlay();
                         break;
@@ -1203,10 +1204,17 @@
                 const cur = state.currentTrack ? String(state.currentTrack.id) : '';
                 document.querySelectorAll('.sc-card[data-sc-id]').forEach((card) => {
                     const isCur = !!cur && card.dataset.scId === cur;
+                    const isPlaying = isCur && !!state.playing;
                     card.classList.toggle('is-current', isCur);
-                    card.classList.toggle('is-playing', isCur && !!state.playing);
+                    card.classList.toggle('is-playing', isPlaying);
+                    const songName = card.dataset.scName || card.querySelector('.sc-title')?.textContent?.trim() || 'song';
+                    const actionLabel = isPlaying ? `Pause ${songName}` : `Play ${songName}`;
+                    card.setAttribute('aria-label', actionLabel);
+                    const artEl = card.querySelector('.sc-art');
+                    if (artEl) artEl.setAttribute('aria-label', actionLabel);
                 });
             };
+            window.syncCardPlayState = syncCardPlayState;
             const cardAudio = document.getElementById('audio-el');
             if (cardAudio) {
                 ['play', 'pause', 'loadstart', 'emptied'].forEach((evt) =>
@@ -1243,7 +1251,7 @@
                 plSearchDebounce = setTimeout(async () => {
                     resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-400">Searching...</div>';
                     const songs = await jiosaavnAPI.searchSongs(query, 5);
-                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
+                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-faint">No results.</div>'; return; }
                     resultsBox.innerHTML = songs.map(song => {
                         const id = songStore.add(song);
                         return `<div class="flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" onclick="window.stageSongForPlaylist('${id}')">

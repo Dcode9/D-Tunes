@@ -605,17 +605,23 @@ Requirements:
                 controller = new AbortController();
                 timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
             }
-            const headers = { 'content-type': 'application/json' };
-            try {
-                const token = typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token;
-                if (token) headers.authorization = `Bearer ${token}`;
-            } catch (_) {}
-            const res = await fetch(path, {
+            const reqInit = {
                 method: 'POST',
-                headers,
+                headers: { 'content-type': 'application/json' },
                 body: JSON.stringify(payload),
                 signal: controller ? controller.signal : undefined
-            });
+            };
+            const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
+            let res;
+            if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
+                res = await musicAuth.fetchWithAuth(path, reqInit);
+            } else {
+                const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
+                if (typeof token === 'string' && token.trim()) {
+                    reqInit.headers.Authorization = `Bearer ${token.trim()}`;
+                }
+                res = await fetch(path, reqInit);
+            }
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return await res.json();
         } catch (e) {
