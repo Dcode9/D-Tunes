@@ -51,6 +51,7 @@
     var hashParams = new URLSearchParams(rawHash.charAt(0) === '?' ? rawHash.slice(1) : rawHash);
 
     var isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
+    var desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
     var isSwitchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
 
     var dverseSession = searchParams.get('dverse_session') || hashParams.get('dverse_session') || null;
@@ -74,6 +75,8 @@
       searchParams: searchParams,
       hashParams: hashParams,
       isDesktopAuth: isDesktopAuth,
+      desktopNonce: desktopNonce,
+      nonce: desktopNonce,
       isSwitchAccount: isSwitchAccount,
       dverseSession: dverseSession,
       decodedSession: decodedSession,
@@ -129,8 +132,12 @@
     };
   }
 
-  function postTokensToLoopback(payload) {
+  function postTokensToLoopback(payload, nonce) {
     if (!payload || typeof fetch !== 'function') return false;
+    var desktopNonce = (typeof nonce === 'string' && nonce)
+      ? nonce
+      : (payload.nonce || payload.desktopNonce || '');
+    if (!desktopNonce) return false;
     var code = payload.code || null;
     var accessToken = payload.accessToken || payload.access_token || null;
     var refreshToken = payload.refreshToken || payload.refresh_token || null;
@@ -140,12 +147,13 @@
     if (!code && !(accessToken && refreshToken)) return false;
 
     var body = code
-      ? { code: code }
+      ? { code: code, nonce: desktopNonce }
       : {
           access_token: accessToken,
           refresh_token: refreshToken,
           expires_in: expiresIn,
-          token_type: tokenType
+          token_type: tokenType,
+          nonce: desktopNonce
         };
 
     try {
@@ -218,8 +226,8 @@
 
       var btnId = hideWebApp ? 'dtunes-early-open-btn' : 'dtunes-open-app-btn';
       var dismissHtml = dismissible
-        ? '<button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:#71717a;border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>'
-        : '<div style="margin-top:1.25rem;font-size:0.78rem;color:#71717a;">Tap anywhere on screen if the app doesn\'t open automatically.</div>';
+        ? '<button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:var(--faint, #8b919d);border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>'
+        : '<div style="margin-top:1.25rem;font-size:0.78rem;color:#8b919d;">Tap anywhere on screen if the app doesn\'t open automatically.</div>';
 
       overlay.innerHTML = '<div style="background:rgba(24,24,30,0.96);border:1px solid rgba(255,255,255,0.14);border-radius:1.75rem;padding:2.5rem 2rem;max-width:420px;width:100%;text-align:center;box-shadow:0 25px 50px -12px rgba(0,0,0,0.85);cursor:default;">'
         + '<div style="width:64px;height:64px;border-radius:50%;background:rgba(34,211,238,0.15);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;font-size:30px;margin-bottom:1.5rem;border:1px solid rgba(34,211,238,0.35);">✓</div>'
@@ -326,6 +334,7 @@
 
     try {
       parsed.searchParams.delete('desktop_auth');
+      parsed.searchParams.delete('nonce');
       var cleanSearch = parsed.searchParams.toString();
       var cleanUrl = window.location.pathname + (cleanSearch ? '?' + cleanSearch : '') + (window.location.hash || '');
       if (window.history && typeof window.history.replaceState === 'function') {
@@ -333,7 +342,7 @@
       }
     } catch (_) {}
 
-    postTokensToLoopback(session);
+    postTokensToLoopback(session, parsed.desktopNonce);
 
     var isAndroid = isAndroidUserAgent();
     var links = buildDeepLinks({

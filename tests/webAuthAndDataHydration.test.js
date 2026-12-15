@@ -889,6 +889,47 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
                     signOut: async () => ({ error: null })
                 },
                 from: (table) => makeQuery(table),
+                rpc: async (fnName, params) => {
+                    if (fnName === 'save_playlist_atomic') {
+                        await recordOp('dtunes_playlists', 'rpc', params);
+                        const tracks = Array.isArray(params?.p_tracks) ? params.p_tracks : [];
+                        tracks.forEach((tr) => {
+                            if (tr?.id && !db.tracks.has(tr.id)) db.tracks.set(tr.id, tr);
+                        });
+                        const existing = params?.p_playlist_id
+                            ? db.playlists.get(params.p_playlist_id)
+                            : Array.from(db.playlists.values()).find((p) => p.name === params?.p_name);
+                        const row = {
+                            id: existing?.id || `pl-uuid-${playlistIdSeq++}`,
+                            user_id: user.id,
+                            name: params?.p_name,
+                            style: params?.p_style || existing?.style || {},
+                            updated_at: new Date().toISOString()
+                        };
+                        db.playlists.set(row.id, row);
+                        db.playlistItems = db.playlistItems.filter((item) => item.playlist_id !== row.id);
+                        tracks.forEach((tr, idx) => {
+                            if (tr?.id) {
+                                db.playlistItems.push({ playlist_id: row.id, user_id: user.id, track_id: String(tr.id), position: idx });
+                            }
+                        });
+                        return { data: row, error: null };
+                    }
+                    if (fnName === 'upsert_playback_state_atomic') {
+                        await recordOp('dtunes_playback_state', 'rpc', params);
+                        const tr = params?.p_track;
+                        if (tr?.id && !db.tracks.has(tr.id)) db.tracks.set(tr.id, tr);
+                        const row = {
+                            user_id: user.id,
+                            track_id: tr?.id || null,
+                            playback_state: params?.p_playback_state || {},
+                            updated_at: params?.p_updated_at || new Date().toISOString()
+                        };
+                        db.playbackState = row;
+                        return { data: row, error: null };
+                    }
+                    return { data: null, error: new Error(`Unknown RPC: ${fnName}`) };
+                },
                 channel: () => ({ on() { return this; }, subscribe() {}, unsubscribe() {} })
             })
         };
@@ -1245,7 +1286,7 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
     await t.test('Tier 12: desktop_auth=1 triggers native handoff, loopback POST, and overlay without double-running', () => {
         const handoffBundle = fs.readFileSync(path.join(__dirname, '../dist/auth-handoff.min.js'), 'utf8');
 
-        // 12a. Desktop with ?desktop_auth=1&code=...
+        // 12a. Desktop with ?desktop_auth=1&code=...&nonce=...
         {
             const env = createTestEnvironment();
             setupSandbox(env);
@@ -1259,9 +1300,9 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
             env.window.location = {
                 origin: 'https://tunes.d-verse.in',
                 pathname: '/',
-                search: '?desktop_auth=1&code=desktop_code_abc',
+                search: '?desktop_auth=1&code=desktop_code_abc&nonce=desktop_nonce_xyz',
                 hash: '',
-                href: 'https://tunes.d-verse.in/?desktop_auth=1&code=desktop_code_abc',
+                href: 'https://tunes.d-verse.in/?desktop_auth=1&code=desktop_code_abc&nonce=desktop_nonce_xyz',
                 replace: (u) => { replacedUrl = u; }
             };
 
@@ -1276,11 +1317,11 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
             assert.ok(replacedUrl.includes('code=desktop_code_abc'));
             assert.strictEqual(fetchCalls.length, 1, 'Loopback POST fires once without duplication');
             assert.strictEqual(fetchCalls[0].url, 'http://127.0.0.1:49200/token');
-            assert.deepStrictEqual(JSON.parse(fetchCalls[0].opts.body), { code: 'desktop_code_abc' });
+            assert.deepStrictEqual(JSON.parse(fetchCalls[0].opts.body), { code: 'desktop_code_abc', nonce: 'desktop_nonce_xyz' });
             assert.ok(env.document.getElementById('dtunes-app-handoff-screen'), 'Handoff overlay mounted');
         }
 
-        // 12b. Android with ?desktop_auth=1&access_token=...&refresh_token=...
+        // 12b. Android with ?desktop_auth=1&access_token=...&refresh_token=... (no nonce -> deep link only, no loopback POST)
         {
             const env = createTestEnvironment();
             setupSandbox(env);
@@ -1309,8 +1350,7 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
             assert.ok(replacedUrl.includes('package=com.dcode9.dtunes'));
             assert.ok(replacedUrl.includes('access_token=at_123'));
             assert.ok(replacedUrl.includes('refresh_token=rt_456'));
-            assert.strictEqual(fetchCalls.length, 1);
-            assert.strictEqual(fetchCalls[0].url, 'http://127.0.0.1:49200/token');
+            assert.strictEqual(fetchCalls.length, 0, 'Loopback POST must be skipped when no desktop login nonce is present');
         }
     });
 
