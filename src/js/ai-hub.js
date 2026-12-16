@@ -13,8 +13,11 @@
 
     let _lastRenderedUserId = null;
     let _lastRenderedDateKey = null;
+    let _lastRenderedLanguage = null;
     let _isRenderingAIHome = false;
     let _cachedDailyPlaylists = null;
+    let _cachedDailyPlaylistsDegraded = false;
+    let _cachedDailyPlaylistsExpiresAt = 0;
     var state = (typeof window !== "undefined" && window.state) ? window.state : ((typeof globalThis !== "undefined" && globalThis.state) ? globalThis.state : {});
     var jiosaavnAPI = (typeof window !== "undefined" && window.jiosaavnAPI) ? window.jiosaavnAPI : ((typeof globalThis !== "undefined" && globalThis.jiosaavnAPI) ? globalThis.jiosaavnAPI : {});
     var songStore = (typeof window !== "undefined" && window.songStore) ? window.songStore : ((typeof globalThis !== "undefined" && globalThis.songStore) ? globalThis.songStore : {});
@@ -28,6 +31,7 @@
     function writeLocalDailyCache(uid, pl) { const r = writeDailyMixCache(uid, pl); if (r) { try { localStorage.setItem(LOCAL_MADE_FOR_YOU_CACHE_KEY, JSON.stringify(r)); } catch (_) {} } return r; }
 
     const DAILY_MIXES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+    const DEGRADED_DAILY_MIXES_CACHE_TTL_MS = 15 * 60 * 1000;
     const TRENDING_CACHE_KEY = 'dtunes_trending_cache_v1';
     const TRENDING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
     const HOME_FILTER_STORAGE_KEY = 'dtunes_home_filter';
@@ -272,17 +276,28 @@
         }
     }
 
-    function writeDailyMixCache(userId, playlists) {
+    function writeDailyMixCache(userId, playlists, languageOrOptions = {}) {
         try {
             if (!Array.isArray(playlists) || playlists.length === 0) return null;
+            const opts = typeof languageOrOptions === 'string'
+                ? { language: languageOrOptions }
+                : (languageOrOptions && typeof languageOrOptions === 'object' ? languageOrOptions : {});
+            const language = opts.language !== undefined ? opts.language : getPreferredLanguage();
             const now = new Date();
+            const isDegraded = Boolean(opts.degraded || playlists.degraded || playlists.source === 'fallback');
+            const ttlMs = isDegraded ? DEGRADED_DAILY_MIXES_CACHE_TTL_MS : DAILY_MIXES_CACHE_TTL_MS;
             const payload = {
                 userId: userId || null,
                 dateKey: localDateKey(now),
+                language: normalizeLanguage(language),
                 generatedAt: now.toISOString(),
-                expiresAt: new Date(now.getTime() + DAILY_MIXES_CACHE_TTL_MS).toISOString(),
+                expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
                 playlists
             };
+            if (isDegraded) {
+                payload.degraded = true;
+                payload.source = opts.source || playlists.source || 'fallback';
+            }
             localStorage.setItem(DAILY_MIXES_CACHE_KEY, JSON.stringify(payload));
             return payload;
         } catch (e) {
@@ -421,7 +436,10 @@
         };
 
         await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, () => worker()));
-        return results.filter(Boolean);
+        const valid = results.filter(Boolean);
+        return (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+            ? utils.deduplicateSongs(valid, { deprioritizeCompilations: true })
+            : valid;
     }
 
     function resolveTasteSong(item) {
@@ -495,32 +513,43 @@
         }
     }
 
+    function normalizeLanguage(val) {
+        return typeof val === 'string' ? val.trim().toLowerCase() : '';
+    }
+
     function getPreferredLanguage() {
         try {
             const el = typeof document !== 'undefined' ? document.getElementById('preferred-language-select') : null;
-            const fromDom = el && typeof el.value === 'string' ? el.value.trim() : '';
+            const fromDom = el && typeof el.value === 'string' ? normalizeLanguage(el.value) : '';
             if (fromDom) return fromDom;
         } catch (_) {}
         try {
             const fromStorage = typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '';
-            return typeof fromStorage === 'string' ? fromStorage.trim() : '';
+            return normalizeLanguage(fromStorage);
         } catch (_) {
             return '';
         }
     }
 
+    function buildMixExclusionSignals() {
+        const disliked = Array.isArray(state.dislikedSongs) ? state.dislikedSongs : [];
+        return {
+            sessionHistory: (Array.isArray(state.playHistory) ? state.playHistory : []).slice(0, 10),
+            dislikedSongIds: disliked.map(d => (d && typeof d === 'object') ? (d.id || d.saavn_id || d.saavnId) : d).filter(Boolean),
+            negativeTitles: disliked.map(d => (d && typeof d === 'object') ? (d.name || d.title) : '').filter(Boolean)
+        };
+    }
+
     async function fetchDailyMixesFromApi(userId) {
         if (!window.ai || typeof window.ai.fetchServerMixes !== 'function') return null;
-        const disliked = state.dislikedSongs || [];
         const taste = await buildDailyMixTastePayload();
         const language = getPreferredLanguage();
+        const exclusions = buildMixExclusionSignals();
         const requestOptions = {
             userId,
             limit: 20,
             currentQueueIds: state.queue || [],
-            sessionHistory: (state.playHistory || []).slice(0, 10),
-            dislikedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
-            negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : '').filter(Boolean),
+            ...exclusions,
             taste: taste || undefined
         };
         if (language) requestOptions.language = language;
@@ -537,29 +566,50 @@
                 title: mix.title || mix.categoryTitle || 'Mix',
                 description: mix.description || '',
                 styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : i,
-                songs
+                songs,
+                ...(mix.degraded || mixes.degraded ? { degraded: true, degradationReason: mix.degradationReason || mixes.degradationReason || null } : {})
             });
         }
-        return playlists.length > 0 ? playlists : null;
+        if (playlists.length === 0) return null;
+        const degraded = Boolean(mixes.degraded || mixes.source === 'fallback');
+        playlists.source = typeof mixes.source === 'string' && mixes.source
+            ? mixes.source
+            : (degraded ? 'fallback' : 'ai');
+        playlists.degraded = degraded;
+        if (degraded) {
+            if (mixes.fallbackReason) playlists.fallbackReason = mixes.fallbackReason;
+            if (mixes.degradationReason !== undefined) playlists.degradationReason = mixes.degradationReason || null;
+        }
+        return playlists;
     }
 
     async function loadYourMix(userId) {
         try {
             let mix = null;
+            let isFallback = false;
+            let degraded = false;
+            let degradationReason = null;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
                 const language = getPreferredLanguage();
+                const exclusions = buildMixExclusionSignals();
                 const requestOptions = {
                     userId,
                     type: 'your-mix',
                     limit: 20,
-                    currentQueueIds: state.queue || []
+                    currentQueueIds: state.queue || [],
+                    ...exclusions
                 };
                 if (language) requestOptions.language = language;
                 const serverMixes = await window.ai.fetchServerMixes(requestOptions);
-                if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
+                if (serverMixes && serverMixes.length > 0) {
+                    mix = serverMixes[0];
+                    degraded = Boolean(mix.degraded || serverMixes.degraded);
+                    degradationReason = mix.degradationReason || serverMixes.degradationReason || null;
+                }
             }
             if (!mix && window.ai && typeof window.ai.getLocalYourMix === 'function') {
                 mix = window.ai.getLocalYourMix();
+                isFallback = true;
             }
             if (!mix) return null;
             const songs = await hydrateApiSongs(mix.songs);
@@ -571,7 +621,9 @@
                 title: mix.title || 'Your Mix',
                 description: mix.description || '',
                 styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : 6,
-                songs
+                songs,
+                isFallback: Boolean(mix.isFallback || isFallback),
+                ...(degraded ? { degraded: true, degradationReason } : {})
             };
         } catch (e) {
             return null;
@@ -580,7 +632,7 @@
 
     async function renderDailyPlaylists(container, playlists, options = {}) {
         const basePlaylists = Array.isArray(playlists) ? playlists : [];
-        const alreadyHasYourMix = basePlaylists.some((p) => p && (p.key === 'your-mix' || p.mixKey === 'your-mix'));
+        const alreadyHasYourMix = basePlaylists.some((p) => p && (p.key === 'your-mix' || p.mixKey === 'your-mix') && !p.isFallback);
 
         // Paint immediately without blocking on Your Mix network fetch
         renderPlaylistView(container, basePlaylists, options);
@@ -588,12 +640,22 @@
         if (!options.offline && options.userId && !alreadyHasYourMix) {
             const expectedUserId = options.userId;
             const expectedDateKey = options.todayKey || localDateKey();
+            const expectedLanguage = normalizeLanguage(options.language !== undefined ? options.language : getPreferredLanguage());
             loadYourMix(expectedUserId).then((yourMix) => {
                 if (!yourMix) return;
-                if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey) return;
-                const combined = [...basePlaylists, yourMix];
-                writeDailyMixCache(expectedUserId, combined);
-                renderPlaylistView(container, combined, options);
+                if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey || _lastRenderedLanguage !== expectedLanguage) return;
+                const baseWithoutFallbackYourMix = basePlaylists.filter(
+                    (p) => !(p && (p.key === 'your-mix' || p.mixKey === 'your-mix') && p.isFallback)
+                );
+                const combined = [...baseWithoutFallbackYourMix, yourMix];
+                if (!yourMix.isFallback && !yourMix.degraded && !playlists?.degraded) {
+                    writeDailyMixCache(expectedUserId, combined, {
+                        language: expectedLanguage,
+                        degraded: Boolean(options.degraded),
+                        source: options.source
+                    });
+                }
+                renderPlaylistView(container, combined, { ...options, language: expectedLanguage });
             }).catch(() => {});
         }
     }
@@ -607,7 +669,10 @@
         try { localStorage.removeItem(LOCAL_MADE_FOR_YOU_CACHE_KEY); } catch (_) {}
         _lastRenderedUserId = null;
         _lastRenderedDateKey = null;
+        _lastRenderedLanguage = null;
         _cachedDailyPlaylists = null;
+        _cachedDailyPlaylistsDegraded = false;
+        _cachedDailyPlaylistsExpiresAt = 0;
     }
 
     async function refreshDailyMixesFromCloud() {
@@ -676,12 +741,31 @@
         { title: 'Midnights', query: 'Anti-Hero Taylor Swift', img: 'https://c.saavncdn.com/739/Midnights-3am-Edition-English-2022-20221021123048-150x150.jpg' }
     ];
 
-    // Render compact single-row strip when user is not signed in
+    function syncHomeSectionOrder(isSignedIn) {
+        const homeEl = document.getElementById('view-home');
+        const aiSection = document.getElementById('section-ai-hub');
+        const trendingSection = document.getElementById('section-trending');
+        if (!homeEl || !aiSection || !trendingSection) return;
+        if (typeof homeEl.insertBefore !== 'function') return;
+        if (aiSection.parentNode !== homeEl || trendingSection.parentNode !== homeEl) return;
+        if (isSignedIn) {
+            if (aiSection.nextElementSibling !== trendingSection) {
+                homeEl.insertBefore(aiSection, trendingSection);
+            }
+        } else {
+            if (trendingSection.nextElementSibling !== aiSection) {
+                homeEl.insertBefore(trendingSection, aiSection);
+            }
+        }
+    }
+
+    // Render compact single-row Daily Mixes sign-in strip when user is not signed in
     function renderSignedOutState(container) {
+        syncHomeSectionOrder(false);
         renderPlaylistView(container, [], {
             prependHtml: `
                 <div class="mx-4 md:mx-8 animate-fade-in">
-                    <div class="px-3.5 sm:px-4 py-2 rounded-xl bg-[#121212]/90 border border-white/10 mezzotint-surface flex items-center justify-between gap-2.5">
+                    <div data-daily-mixes-signin-strip="true" class="px-3.5 sm:px-4 py-2 rounded-xl bg-[#121212]/90 border border-white/10 mezzotint-surface flex items-center justify-between gap-2.5">
                         <div class="flex items-center gap-2.5 min-w-0">
                             <span class="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/10 text-zinc-200 text-[11px] font-bold tracking-wide shrink-0">Daily Mixes</span>
                             <span class="hidden sm:inline text-xs sm:text-sm text-neutral-300 font-medium truncate">Sign in to unlock personalized daily mixes tuned to your taste.</span>
@@ -882,6 +966,7 @@
         _cachedDailyPlaylists = playlists;
         _lastRenderedUserId = userId;
         _lastRenderedDateKey = todayKey;
+        _lastRenderedLanguage = normalizeLanguage(options.language !== undefined ? options.language : getPreferredLanguage());
 
         if (window.updateMarquees) updateMarquees();
         if (window.setupShelfNavButtons) setupShelfNavButtons();
@@ -1116,30 +1201,42 @@ async function renderOfflineHome(container) {
 
         if (!session || !session.user || !session.user.id) {
             _lastRenderedUserId = null;
+            _lastRenderedDateKey = null;
+            _lastRenderedLanguage = null;
             _cachedDailyPlaylists = null;
             renderSignedOutState(container);
             return;
         }
 
+        syncHomeSectionOrder(true);
         const userId = session.user.id;
         const todayKey = localDateKey();
+        const activeLanguage = getPreferredLanguage();
 
-        // If recommendations are already rendered for today and same user, and forceRefresh is false, do NOT reload!
+        // If recommendations are already rendered for today, same user, and same language, and forceRefresh is false, do NOT reload!
+        const hasFallbackMix = Array.isArray(_cachedDailyPlaylists) && _cachedDailyPlaylists.some((p) => p && p.isFallback);
         const hasExistingCards = Boolean(container.querySelector('.scroll-card, .daily-mix-shelf, h2'));
-        if (!forceRefresh && _lastRenderedUserId === userId && _lastRenderedDateKey === todayKey && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards) {
+        const inMemoryFresh = !_cachedDailyPlaylistsDegraded || Date.now() < _cachedDailyPlaylistsExpiresAt;
+        if (!forceRefresh && _lastRenderedUserId === userId && _lastRenderedDateKey === todayKey && _lastRenderedLanguage === activeLanguage && inMemoryFresh && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards && !hasFallbackMix) {
             return;
         }
 
-        // Cached mixes generated today: paint them immediately and skip both the
-        // Supabase read and the AI generation. A cache from a previous day is
-        // ignored online (so mixes still refresh daily) but kept for offline use.
+        // Cached mixes generated today for the active language: paint them immediately and skip both the
+        // Supabase read and the AI generation. A cache from a previous day or different language is
+        // ignored online (so mixes still refresh daily or on language switch) but kept for offline use.
         const localCache = readDailyMixCache();
         const cacheIsFromToday = localCache?.dateKey === todayKey;
-        if (!forceRefresh && cacheIsFromToday && localCache.playlists?.length && (!localCache.userId || localCache.userId === userId)) {
+        const cacheMatchesLanguage = normalizeLanguage(localCache?.language) === activeLanguage;
+        if (!forceRefresh && cacheIsFromToday && cacheMatchesLanguage && localCache.playlists?.length && (!localCache.userId || localCache.userId === userId)) {
+            _cachedDailyPlaylistsDegraded = Boolean(localCache.degraded);
+            _cachedDailyPlaylistsExpiresAt = Date.parse(localCache.expiresAt) || 0;
             await renderDailyPlaylists(container, localCache.playlists, {
                 userId,
                 todayKey: localCache.dateKey || todayKey,
-                expiresAt: localCache.expiresAt
+                language: activeLanguage,
+                expiresAt: localCache.expiresAt,
+                degraded: Boolean(localCache.degraded),
+                source: localCache.source
             });
             return;
         }
@@ -1152,18 +1249,21 @@ async function renderOfflineHome(container) {
 
         try {
             let playlists = null;
+            let isDegraded = false;
+            let mixSource = 'ai';
             const supabase = window.dverse?.supabase;
 
-            // 3. First check Supabase for today's saved mixes
+            // 3. First check Supabase for today's saved mixes matching active language
             if (!forceRefresh && supabase) {
                 try {
                     const { data, error } = await supabase
                         .from('dtunes_daily_mixes')
-                        .select('date_key, playlists')
+                        .select('date_key, playlists, language')
                         .eq('user_id', userId)
                         .maybeSingle();
 
-                    if (!error && data && data.date_key === todayKey && Array.isArray(data.playlists) && data.playlists.length > 0) {
+                    const rowLanguage = normalizeLanguage(data?.language);
+                    if (!error && data && data.date_key === todayKey && rowLanguage === activeLanguage && Array.isArray(data.playlists) && data.playlists.length > 0) {
                         playlists = data.playlists;
                     }
                 } catch (e) {
@@ -1174,6 +1274,10 @@ async function renderOfflineHome(container) {
             // 4. If not generated for today, generate and hydrate
             if (!playlists || playlists.length === 0) {
                 playlists = await fetchDailyMixesFromApi(userId);
+                if (playlists && playlists.length > 0) {
+                    isDegraded = Boolean(playlists.degraded || playlists.source === 'fallback');
+                    mixSource = playlists.source || (isDegraded ? 'fallback' : 'ai');
+                }
 
                 if (!playlists || playlists.length === 0) {
                     const history = state.playHistory || [];
@@ -1186,6 +1290,9 @@ async function renderOfflineHome(container) {
                         renderDailyMixErrorState(container, "We couldn't generate your Daily Mixes right now. Tap Retry to try again.");
                         return;
                     }
+
+                    isDegraded = Boolean(generated.degraded || generated.source === 'fallback');
+                    mixSource = generated.source || (isDegraded ? 'fallback' : 'ai');
 
                     const hydratedPlaylists = [];
                     for (let i = 0; i < generated.length; i++) {
@@ -1210,12 +1317,13 @@ async function renderOfflineHome(container) {
                     return;
                 }
 
-                // 5. Update user's single row in Supabase for today
-                if (supabase && playlists.length > 0) {
+                // 5. Update user's single row in Supabase for today (never persist degraded fallback mixes)
+                if (supabase && playlists.length > 0 && !isDegraded) {
                     try {
                         await supabase.from('dtunes_daily_mixes').upsert({
                             user_id: userId,
                             date_key: todayKey,
+                            language: activeLanguage || null,
                             playlists: playlists.map(({ key, mixKey, ...rest }) => rest),
                             updated_at: new Date().toISOString()
                         }, { onConflict: 'user_id' });
@@ -1232,12 +1340,21 @@ async function renderOfflineHome(container) {
             }
 
             // 6. Save today's mixes locally before painting so an offline reload can
-            // show them without Supabase or the AI endpoint.
-            const cachePayload = writeDailyMixCache(userId, playlists);
+            // show them without Supabase or the AI endpoint. Degraded mixes use a short 15-minute TTL.
+            const cachePayload = writeDailyMixCache(userId, playlists, {
+                language: activeLanguage,
+                degraded: isDegraded,
+                source: mixSource
+            });
+            _cachedDailyPlaylistsDegraded = isDegraded;
+            _cachedDailyPlaylistsExpiresAt = cachePayload?.expiresAt ? (Date.parse(cachePayload.expiresAt) || 0) : 0;
             await renderDailyPlaylists(container, playlists, {
                 userId,
                 todayKey,
-                expiresAt: cachePayload?.expiresAt || null
+                language: activeLanguage,
+                expiresAt: cachePayload?.expiresAt || null,
+                degraded: isDegraded,
+                source: mixSource
             });
 
             // Cache diagnostics are developer-only; regular listeners never see them.
@@ -1724,7 +1841,10 @@ async function renderOfflineHome(container) {
 
         const cached = readTrendingCache(activeFilter);
         if (cached?.songs?.length) {
-            paint(cached.songs);
+            const cachedSongs = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                ? utils.deduplicateSongs(cached.songs, { deprioritizeCompilations: true })
+                : cached.songs;
+            paint(cachedSongs);
             return;
         }
         grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
@@ -1742,6 +1862,9 @@ async function renderOfflineHome(container) {
             }
             if (reqSeq !== _trendingRequestSeq) return;
             if (songs && songs.length > 0) {
+                if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    songs = utils.deduplicateSongs(songs, { deprioritizeCompilations: true });
+                }
                 writeTrendingCache(songs, activeFilter);
                 paint(songs);
             } else if (!cached?.songs?.length) {
@@ -1823,7 +1946,8 @@ async function renderOfflineHome(container) {
         submitMixFeedback,
         getMixRating,
         refreshDailyMixesFromCloud,
-        invalidateDailyMixCache
+        invalidateDailyMixCache,
+        syncHomeSectionOrder
     };
 
     // Override homeView cleanly
@@ -1898,8 +2022,10 @@ async function renderOfflineHome(container) {
                 })).filter(h => h.id || h.title);
 
                 let songList = [];
+                let serverTimedOut = false;
+                let serverRespondedWithTracks = false;
                 if (window.ai && window.ai.fetchServerAutoplay) {
-                    songList = await window.ai.fetchServerAutoplay({
+                    const serverSongs = await window.ai.fetchServerAutoplay({
                         seedSongId: currentTrack.saavn_id || currentTrack.id,
                         seedTitle: trackTitle,
                         seedArtist: trackArtist,
@@ -1909,16 +2035,23 @@ async function renderOfflineHome(container) {
                         excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
                         negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean),
                         sessionHistory
-                    }) || [];
+                    });
                     if (isStale()) return false;
+                    if (Array.isArray(serverSongs) && serverSongs.length > 0) {
+                        songList = serverSongs;
+                        serverRespondedWithTracks = true;
+                    }
+                    if (songList.length === 0 && typeof window.ai.didServerRequestTimeout === 'function') {
+                        serverTimedOut = Boolean(window.ai.didServerRequestTimeout('/api/music/autoplay'));
+                    }
                 }
 
-                if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
+                if (!serverRespondedWithTracks && songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                     songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
                     if (isStale()) return false;
                 }
 
-                if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
+                if (!serverTimedOut && !serverRespondedWithTracks && songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
                     songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
                     if (isStale()) return false;
                 }
@@ -1946,22 +2079,40 @@ async function renderOfflineHome(container) {
                         if (title) excludedTitles.add(title);
                     }
                 };
+                const excludedTracks = [
+                    ...(disliked || []),
+                    ...(state.playHistory || []),
+                    ...(state.queue || []),
+                    ...(state.userQueue || [])
+                ].filter(item => item && typeof item === 'object');
                 for (const item of disliked) addExcludedEntry(item);
                 for (const item of (state.playHistory || [])) addExcludedEntry(item);
                 for (const item of (state.queue || [])) addExcludedEntry(item);
+                for (const item of (state.userQueue || [])) addExcludedEntry(item);
 
-                const hydrated = [];
+                let hydrated = [];
                 const seenIds = new Set();
                 const seenTitles = new Set();
                 for (const track of hydratedSongs) {
-                    const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
+                    const rawAppTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
+                    const appTrack = (rawAppTrack && typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                        ? utils.applyCanonicalArtwork(rawAppTrack)
+                        : rawAppTrack;
                     const trackId = cleanSongId(appTrack?.id || appTrack?.saavn_id);
                     const normalizedTitle = normTitle(appTrack?.name || appTrack?.title);
                     if (trackId && (excludedIds.has(trackId) || seenIds.has(trackId))) continue;
                     if (normalizedTitle && (excludedTitles.has(normalizedTitle) || seenTitles.has(normalizedTitle))) continue;
+                    if (appTrack && typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        if (excludedTracks.some(existing => utils.areDuplicateTracks(appTrack, existing))) continue;
+                        if (hydrated.some(existing => utils.areDuplicateTracks(appTrack, existing))) continue;
+                    }
                     if (trackId) seenIds.add(trackId);
                     if (normalizedTitle) seenTitles.add(normalizedTitle);
                     hydrated.push(appTrack);
+                }
+
+                if (hydrated.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                    hydrated = utils.deduplicateSongs(hydrated, { deprioritizeCompilations: true });
                 }
 
                 if (hydrated.length > 0) {
@@ -2015,6 +2166,8 @@ async function renderOfflineHome(container) {
             const currentUid = session?.user?.id || null;
             if (event === 'SIGNED_OUT' || !currentUid) {
                 _lastRenderedUserId = null;
+                _lastRenderedDateKey = null;
+                _lastRenderedLanguage = null;
                 _cachedDailyPlaylists = null;
                 clearDailyMixCache();
                 const container = document.getElementById('ai-hub-container');
