@@ -150,6 +150,7 @@
             idx: -1, playing: false, loading: false, loaded: false,
             shuffle: safeStorage.get('playShuffle') === 'true',
             repeat: parseInt(safeStorage.get('playRepeat', '0'), 10) || 0,
+            showRemainingTime: safeStorage.get('dtunes_show_remaining_time', '0') === '1',
             volume: parseStoredVolume('audioVolume', 1),
             lastNonZeroVolume: parseStoredVolume('lastNonZeroVolume', 0.8, { allowZero: false }),
             shuffledOrder: [], shufflePointer: 0, _audioRetryCount: 0,

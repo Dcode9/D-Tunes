@@ -190,10 +190,20 @@
                 seekBarEl.value = 0;
                 seekBarEl.max = track?.duration ? track.duration : 100;
             }
-            const currTimeEl = document.getElementById('seek-current-time');
-            const durTimeEl = document.getElementById('seek-duration-time');
-            if (currTimeEl) currTimeEl.textContent = '0:00';
-            if (durTimeEl) durTimeEl.textContent = track?.duration ? utils.formatTime(track.duration) : '0:00';
+            const fsSeekBarEl = document.getElementById('fs-seek-bar');
+            if (fsSeekBarEl) {
+                fsSeekBarEl.value = 0;
+                fsSeekBarEl.max = track?.duration ? track.duration : 100;
+            }
+            const trackDur = track?.duration ? Number(track.duration) : 0;
+            if (typeof window !== 'undefined' && typeof window.updateTimeReadouts === 'function') {
+                window.updateTimeReadouts(0, trackDur);
+            } else {
+                const currTimeEl = document.getElementById('seek-current-time');
+                const durTimeEl = document.getElementById('seek-duration-time');
+                if (currTimeEl) currTimeEl.textContent = '0:00';
+                if (durTimeEl) durTimeEl.textContent = track?.duration ? utils.formatTime(track.duration) : '0:00';
+            }
             const tooltipEl = document.getElementById('seek-tooltip');
             if (tooltipEl) tooltipEl.textContent = '0:00';
             const vizTrackEl = document.getElementById('seek-bar-track');
@@ -921,7 +931,7 @@
 
                     state.loaded = true;
                     ui.enableControls();
-                    audio.loop = (state.repeat === 2);
+                    audio.loop = false;
 
                     try {
                         await audio.play();
@@ -1130,6 +1140,11 @@
                 currentProgress = audio.duration ? targetTime / audio.duration : 0;
                 const sb = document.getElementById('seek-bar');
                 if (sb) sb.value = targetTime;
+                const fsSb = document.getElementById('fs-seek-bar');
+                if (fsSb) fsSb.value = targetTime;
+                if (typeof window !== 'undefined' && typeof window.updateTimeReadouts === 'function') {
+                    window.updateTimeReadouts(targetTime, audio.duration);
+                }
                 if (typeof lyricsManager !== 'undefined') lyricsManager.syncTime(targetTime, true);
                 if (typeof viz !== 'undefined') viz.start();
                 updateMediaPosition();
@@ -1423,7 +1438,7 @@
                     player.setVolume(fallbackVol);
                 }
                 if (typeof document !== 'undefined' && typeof syncToggleButton === 'function') {
-                    const muteBtn = document.getElementById('btn-mute') || (typeof document.querySelector === 'function' ? document.querySelector('#volume-control-wrapper button') : null);
+                    const muteBtn = document.getElementById('btn-volume-mute') || document.getElementById('btn-mute') || (typeof document.querySelector === 'function' ? document.querySelector('#volume-control-wrapper button') : null);
                     if (muteBtn) {
                         const isMuted = nextVol <= 0;
                         const muteSvg = isMuted

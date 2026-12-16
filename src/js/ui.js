@@ -3595,7 +3595,7 @@
                 updateMarquees();
             },
             enableControls: () => {
-                ['seek-bar-container', 'seek-bar', 'btn-play', 'btn-prev', 'btn-next', 'p-like-btn', 'btn-shuffle', 'btn-repeat'].forEach(id => {
+                ['seek-bar-container', 'seek-bar', 'fs-seek-bar', 'btn-play', 'btn-prev', 'btn-next', 'p-like-btn', 'btn-shuffle', 'btn-repeat'].forEach(id => {
                     const el = document.getElementById(id); if(el) { el.classList.remove('disabled'); el.disabled = false; }
                 });
             },
@@ -3641,14 +3641,22 @@
                             html: makeRepeatSvg(size)
                         });
                     } else {
-                        el.classList.toggle('active-state', isPressed);
+                        if (isPressed) {
+                            el.classList.add('active-state');
+                        } else {
+                            el.classList.remove('active-state');
+                        }
                         el.innerHTML = makeRepeatSvg(size);
                         el.title = title;
-                        el.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
-                        el.setAttribute('aria-label', label);
+                        if (typeof el.setAttribute === 'function') {
+                            el.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+                            el.setAttribute('aria-label', label);
+                        }
                     }
                 });
-                audio.loop = (mode === 2);
+                if (typeof audio !== 'undefined' && audio) {
+                    audio.loop = false;
+                }
             },
             updateShuffleBtn: () => {
                 const isPressed = Boolean(state.shuffle);
@@ -3662,10 +3670,16 @@
                             title
                         });
                     } else {
-                        btn.classList.toggle('active-state', isPressed);
+                        if (isPressed) {
+                            btn.classList.add('active-state');
+                        } else {
+                            btn.classList.remove('active-state');
+                        }
                         btn.title = title;
-                        btn.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
-                        btn.setAttribute('aria-label', 'Shuffle');
+                        if (typeof btn.setAttribute === 'function') {
+                            btn.setAttribute('aria-pressed', isPressed ? 'true' : 'false');
+                            btn.setAttribute('aria-label', 'Shuffle');
+                        }
                     }
                 });
             },
@@ -4819,25 +4833,22 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     pauseIcon.classList.toggle('hidden', !state.playing);
                 }
 
-                const fsShuffleBtn = document.getElementById('fs-btn-shuffle');
-                const fsRepeatBtn = document.getElementById('fs-btn-repeat');
-                const repeatMode = state.repeat === 2 ? 2 : (state.repeat === 1 ? 1 : 0);
-                const repeatLabel = repeatMode === 2 ? 'Repeat: One' : (repeatMode === 1 ? 'Repeat: All' : 'Repeat: Off');
-                const repeatTitle = repeatMode === 2 ? 'Repeat One' : (repeatMode === 1 ? 'Repeat All' : 'Repeat Off');
-                if (typeof syncToggleButton === 'function') {
-                    syncToggleButton(fsShuffleBtn, !!state.shuffle, {
-                        activeClass: 'active-state',
-                        label: 'Shuffle',
-                        title: state.shuffle ? 'Shuffle On' : 'Shuffle Off'
-                    });
-                    syncToggleButton(fsRepeatBtn, repeatMode > 0, {
-                        activeClass: 'active-state',
-                        label: repeatLabel,
-                        title: repeatTitle
-                    });
-                } else {
-                    fsShuffleBtn?.classList.toggle('active-state', !!state.shuffle);
-                    fsRepeatBtn?.classList.toggle('active-state', repeatMode > 0);
+                ui.updateShuffleBtn();
+                ui.updateRepeatBtn();
+                const dur = Number.isFinite(audio?.duration) && audio.duration > 0
+                    ? audio.duration
+                    : (Number(track.duration) || 0);
+                const curr = Number.isFinite(audio?.currentTime) ? audio.currentTime : 0;
+                const fsSeekBar = document.getElementById('fs-seek-bar');
+                if (fsSeekBar && dur > 0) {
+                    fsSeekBar.max = dur;
+                    fsSeekBar.value = curr;
+                }
+                if (typeof window !== 'undefined' && typeof window.updateTimeReadouts === 'function') {
+                    window.updateTimeReadouts(curr, dur);
+                }
+                if (typeof window !== 'undefined' && typeof window.paintPlayhead === 'function' && dur > 0) {
+                    window.paintPlayhead(curr / dur);
                 }
             },
             updateFullscreenQueue: () => {

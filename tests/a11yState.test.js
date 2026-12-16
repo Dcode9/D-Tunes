@@ -57,7 +57,7 @@ function createUiRuntime() {
     elements.set('m-icon-pause', mIconPause);
 
     // Volume / Mute controls
-    const btnMute = register(makeButton('btn-mute', { class: 'control-icon-btn', 'aria-label': 'Mute', 'aria-pressed': 'false' }));
+    const btnMute = register(makeButton('btn-volume-mute', { class: 'control-icon-btn', 'aria-label': 'Mute', 'aria-pressed': 'false' }));
     const volSlider = register(new MockElement('input', 'volume-slider'));
     const volFill = register(new MockElement('div', 'volume-fill'));
     const volEdge = register(new MockElement('div', 'volume-edge-marker'));
@@ -476,7 +476,7 @@ test('Static contracts: build pipeline, index.html initial ARIA attributes, and 
     assert.match(INDEX_HTML, /id="library-nav-tabs"[^>]*role="tablist"/);
     assert.match(INDEX_HTML, /id="fullscreen-mode-switcher"[^>]*role="tablist"/);
     assert.match(INDEX_HTML, /id="btn-mobile-play"[^>]*aria-label="Play"/);
-    assert.match(INDEX_HTML, /id="btn-mute"[^>]*onclick="player\.toggleMute\(\)"[^>]*aria-pressed="false"/);
+    assert.match(INDEX_HTML, /id="btn-volume-mute"[^>]*onclick="player\.toggleMute\(\)"[^>]*aria-pressed="false"/);
     assert.match(INDEX_HTML, /id="p-like-btn"[^>]*aria-pressed="false"/);
 
     // ARIA-driven CSS rules
