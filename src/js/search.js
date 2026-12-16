@@ -325,8 +325,10 @@
                 localStorage.setItem('searchHistory', JSON.stringify(state.searchHistory));
                 localStorage.setItem('recentSearches', JSON.stringify(state.searchHistory));
                 if (window.cloudLibrary?.session && typeof window.dverse?.deleteRecentSearch === 'function') {
-                    const cloudId = removed?.cloudId || removed?.trackId || songId;
-                    window.dverse.deleteRecentSearch(cloudId).catch(err => console.warn('[DVerse] Failed to delete recent search:', err));
+                    window.dverse.deleteRecentSearch({
+                        cloudId: removed?.cloudId || null,
+                        trackId: removed?.trackId || removed?.id || songId
+                    }).catch(err => console.warn('[DVerse] Failed to delete recent search:', err));
                 }
                 searchManager.renderSearchHistory();
             },
@@ -579,7 +581,8 @@
                 if (dailyList.length === 0 && state.playHistory.length > 0) {
                     const dayMap = {};
                     state.playHistory.forEach(s => {
-                        const d = s.playedAt ? new Date(s.playedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Recent';
+                        const playedDate = (s.playedAt || s.played_at) ? utils.parseDateInput(s.playedAt || s.played_at) : null;
+                        const d = playedDate ? playedDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Recent';
                         if (!dayMap[d]) dayMap[d] = { day: d, play_count: 0, total_duration_ms: 0 };
                         dayMap[d].play_count++;
                         dayMap[d].total_duration_ms += (parseInt(s.duration || 0) * 1000 || 180000);

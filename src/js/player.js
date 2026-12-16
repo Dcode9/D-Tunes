@@ -973,7 +973,8 @@
                     if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
                     if (typeof viz !== 'undefined') viz.start();
                     
-                    const trackWithTime = { ...state.currentTrack, playedAt: new Date().toISOString() };
+                    const nowPlayedIso = new Date().toISOString();
+                    const trackWithTime = { ...state.currentTrack, playedAt: nowPlayedIso, played_at: nowPlayedIso };
                     state.playHistory = state.playHistory.filter(t => {
                         if (!t) return false;
                         if (t.id === track.id) return false;
