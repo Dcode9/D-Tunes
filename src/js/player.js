@@ -1286,21 +1286,23 @@
                     songId = state.currentTrack.id; 
                     songToLike = state.currentTrack;
                 } else {
-                    songToLike = state.currentTrack?.id === songId ? state.currentTrack : 
-                                 state.queue.find(s => s.id === songId) || 
-                                 state.userQueue.find(s => s.id === songId) || 
-                                 state.playHistory.find(s => s.id === songId);
+                    const targetStr = String(songId);
+                    songToLike = String(state.currentTrack?.id) === targetStr ? state.currentTrack : 
+                                 state.queue.find(s => String(s?.id) === targetStr) || 
+                                 state.userQueue.find(s => String(s?.id) === targetStr) || 
+                                 state.playHistory.find(s => String(s?.id) === targetStr);
                     if (!songToLike && songStore.getByTrackId) {
                         songToLike = songStore.getByTrackId(songId) || null;
                     }
                     if (!songToLike) {
                         for (let s of songStore.songs.values()) {
-                            if (s.id === songId) { songToLike = s; break; }
+                            if (String(s?.id) === targetStr) { songToLike = s; break; }
                         }
                     }
                 }
 
-                const idx = state.likedIds.findIndex(item => (typeof item === 'string' ? item === songId : item.id === songId));
+                const targetIdStr = String(songId);
+                const idx = state.likedIds.findIndex(item => String(typeof item === 'object' && item !== null ? item.id : item) === targetIdStr);
                 const nextLiked = idx === -1;
                 if(idx === -1) { 
                     state.likedIds.push(songToLike || songId); 
@@ -1319,12 +1321,24 @@
                     cloudLibrary.setLibrary(songToLike || { id: songId }, true);
                     ui.renderLibraryLists();
                 }
-                if(state.currentTrack && state.currentTrack.id === songId) ui.updateMetadata(state.currentTrack); 
+                if(state.currentTrack && String(state.currentTrack.id) === targetIdStr) ui.updateMetadata(state.currentTrack); 
+                if(typeof ui !== 'undefined' && typeof ui.syncLikeButtons === 'function') {
+                    ui.syncLikeButtons(songId, { animate: nextLiked });
+                }
+                if(typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                    ui.showToast(nextLiked ? 'Added to Liked Songs' : 'Removed from Liked Songs', nextLiked ? 'like' : 'info', 2200);
+                }
                 ui.renderPlaylists(); 
-                if (!document.getElementById('view-playlist').classList.contains('hidden') && document.getElementById('playlist-view-title').textContent === 'Liked Songs') { ui.openPlaylist('Liked Songs'); }
+                const playlistView = document.getElementById('view-playlist');
+                const playlistTitle = document.getElementById('playlist-view-title');
+                if (playlistView && !playlistView.classList.contains('hidden') && playlistTitle && playlistTitle.textContent === 'Liked Songs') { ui.openPlaylist('Liked Songs'); }
             },
             toggleLike: (songId = null) => { player.likeSong(songId); },
-            isLiked: (songId) => state.likedIds.some(item => (typeof item === 'object' ? item.id : item) === songId),
+            isLiked: (songId) => {
+                if (songId === undefined || songId === null || songId === '') return false;
+                const target = String(songId);
+                return state.likedIds.some(item => String(typeof item === 'object' && item !== null ? item.id : item) === target);
+            },
             isDisliked: (songId) => {
                 if (!state.dislikedSongs) return false;
                 return state.dislikedSongs.some(item => (typeof item === 'object' ? item.id : item) === songId);
