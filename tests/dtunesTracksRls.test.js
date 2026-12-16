@@ -8,9 +8,9 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const MIGRATION_005 = path.join(ROOT, 'db', 'migrations', '005_cloud_sync_schema.sql');
 const MIGRATION_008 = path.join(ROOT, 'db', 'migrations', '008_harden_dtunes_tracks_rls.sql');
-const MIGRATION_009 = path.join(ROOT, 'db', 'migrations', '010_restrict_dtunes_tracks_inserts.sql');
+const MIGRATION_009 = path.join(ROOT, 'db', 'migrations', '013_restrict_dtunes_tracks_inserts.sql');
 const SQL_TEST_008 = path.join(ROOT, 'db', 'tests', '008_harden_dtunes_tracks_rls.test.sql');
-const SQL_TEST_009 = path.join(ROOT, 'db', 'tests', '010_restrict_dtunes_tracks_inserts.test.sql');
+const SQL_TEST_009 = path.join(ROOT, 'db', 'tests', '013_restrict_dtunes_tracks_inserts.test.sql');
 
 const RESTRICTED_TABLES = [
   'dtunes_history',
@@ -35,7 +35,7 @@ test('008_harden_dtunes_tracks_rls.sql drops FOR ALL policy, splits SELECT/INSER
   }
 });
 
-test('010_restrict_dtunes_tracks_inserts.sql drops open INSERT policy and revokes INSERT from authenticated and anon', () => {
+test('013_restrict_dtunes_tracks_inserts.sql drops open INSERT policy and revokes INSERT from authenticated and anon', () => {
   const sql = fs.readFileSync(MIGRATION_009, 'utf8');
 
   assert.match(sql, /alter table public\.dtunes_tracks enable row level security;/i);
@@ -88,7 +88,7 @@ test('SQL policy verification script 009 asserts direct authenticated INSERT fai
 
   assert.match(sql, /\\i db\/migrations\/005_cloud_sync_schema\.sql/);
   assert.match(sql, /\\i db\/migrations\/008_harden_dtunes_tracks_rls\.sql/);
-  assert.match(sql, /\\i db\/migrations\/010_restrict_dtunes_tracks_inserts\.sql/);
+  assert.match(sql, /\\i db\/migrations\/013_restrict_dtunes_tracks_inserts\.sql/);
   assert.match(sql, /set local role service_role/i);
   assert.match(sql, /set local role authenticated/i);
   assert.match(sql, /insert into public\.dtunes_tracks \(id, title\)\s*values \('test-id', 'test'\)/i);

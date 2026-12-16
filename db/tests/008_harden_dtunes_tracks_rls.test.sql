@@ -55,13 +55,15 @@ alter default privileges in schema public
 alter default privileges in schema public
   grant usage, select on sequences to anon, authenticated, service_role;
 
--- 2. Apply migrations 005 through 010 in sequential order.
+-- 2. Apply migrations 005 through 012 in sequential order (013 is verified after 008-era INSERT checks).
 \i db/migrations/005_cloud_sync_schema.sql
 \i db/migrations/006_api_persistence.sql
 \i db/migrations/007_mix_feedback.sql
 \i db/migrations/008_harden_dtunes_tracks_rls.sql
 \i db/migrations/009_cloud_sync_hardening.sql
 \i db/migrations/010_stream_health_telemetry.sql
+\i db/migrations/011_harden_stream_health_prune_rpc.sql
+\i db/migrations/012_user_preferences_and_mix_language.sql
 
 -- 3. Simulate a legacy pre-008 state (FOR ALL policy + UPDATE/DELETE grants + ON DELETE CASCADE FKs)
 --    and verify migration 008 cleanly upgrades it.
@@ -94,7 +96,7 @@ end $$;
 
 \i db/migrations/008_harden_dtunes_tracks_rls.sql
 
--- 4. Verify full-chain idempotency: re-running migrations 005 through 010 a second time
+-- 4. Verify full-chain idempotency: re-running migrations 005 through 012 a second time
 --    must succeed without errors and must not recreate the legacy policy.
 \i db/migrations/005_cloud_sync_schema.sql
 \i db/migrations/006_api_persistence.sql
@@ -102,6 +104,8 @@ end $$;
 \i db/migrations/008_harden_dtunes_tracks_rls.sql
 \i db/migrations/009_cloud_sync_hardening.sql
 \i db/migrations/010_stream_health_telemetry.sql
+\i db/migrations/011_harden_stream_health_prune_rpc.sql
+\i db/migrations/012_user_preferences_and_mix_language.sql
 
 -- 5. Verify catalog policy metadata and foreign key delete actions.
 do $$
@@ -580,3 +584,7 @@ begin;
     end if;
   end $$;
 commit;
+
+-- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
+\i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+\i db/migrations/013_restrict_dtunes_tracks_inserts.sql

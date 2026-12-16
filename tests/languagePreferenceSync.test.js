@@ -72,9 +72,9 @@ function createMockReqRes({ method = 'GET', url = '/', headers = {}, body = unde
   return { req, res: response };
 }
 
-test('Migration 009 idempotently creates dtunes_user_preferences with RLS & realtime and adds language to dtunes_daily_mixes', () => {
+test('Migration 012 idempotently creates dtunes_user_preferences with RLS & realtime and adds language to dtunes_daily_mixes', () => {
   const sql = fs.readFileSync(
-    path.join(ROOT, 'db', 'migrations', '009_user_preferences_and_mix_language.sql'),
+    path.join(ROOT, 'db', 'migrations', '012_user_preferences_and_mix_language.sql'),
     'utf8'
   );
 

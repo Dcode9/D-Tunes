@@ -669,11 +669,45 @@ test('player.js instrumentation queues media_error, retry_attempt, forced_skip, 
   assert.equal(telemetry.getQueueLength(), 0);
 });
 
-test('Supabase migration 010_stream_health_telemetry.sql defines table, indexes, RLS, and retention pruning', () => {
+test('Supabase migration 010_stream_health_telemetry.sql defines table, indexes, RLS, and hardened retention pruning', () => {
   assert.match(migrationSource, /create table if not exists public\.dtunes_stream_health_events/i);
   assert.match(migrationSource, /dtunes_stream_health_created_idx/i);
   assert.match(migrationSource, /dtunes_stream_health_event_type_created_idx/i);
   assert.match(migrationSource, /dtunes_stream_health_error_code_created_idx/i);
   assert.match(migrationSource, /enable row level security/i);
   assert.match(migrationSource, /prune_dtunes_stream_health_events/i);
+  assert.match(
+    migrationSource,
+    /create or replace function public\.prune_dtunes_stream_health_events\([^)]*\)[\s\S]*?security definer\s+set search_path = public,\s*pg_temp/i,
+  );
+  const fnEndMatch = /create or replace function public\.prune_dtunes_stream_health_events[\s\S]*?\$\$;/i.exec(migrationSource);
+  assert.ok(fnEndMatch, 'Expected prune_dtunes_stream_health_events function definition');
+  const afterFn = migrationSource.slice(fnEndMatch.index + fnEndMatch[0].length);
+  assert.match(
+    afterFn,
+    /revoke all on function public\.prune_dtunes_stream_health_events\(integer\) from public,\s*anon,\s*authenticated;/i,
+  );
+  assert.match(
+    afterFn,
+    /grant execute on function public\.prune_dtunes_stream_health_events\(integer\) to service_role;/i,
+  );
+});
+
+test('Supabase forward migration 011_harden_stream_health_prune_rpc.sql pins search_path and restricts execute privileges', () => {
+  const hardenMigrationSource = fs.readFileSync(
+    path.join(ROOT, 'db', 'migrations', '011_harden_stream_health_prune_rpc.sql'),
+    'utf8',
+  );
+  assert.match(
+    hardenMigrationSource,
+    /alter function public\.prune_dtunes_stream_health_events\(integer\)\s+set search_path = public,\s*pg_temp;/i,
+  );
+  assert.match(
+    hardenMigrationSource,
+    /revoke all on function public\.prune_dtunes_stream_health_events\(integer\) from public,\s*anon,\s*authenticated;/i,
+  );
+  assert.match(
+    hardenMigrationSource,
+    /grant execute on function public\.prune_dtunes_stream_health_events\(integer\) to service_role;/i,
+  );
 });

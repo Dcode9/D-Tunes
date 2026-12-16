@@ -6,7 +6,7 @@
 --   - Migration 009 cleanly upgrades pre-009 schemas and is idempotent on re-run.
 --
 -- Usage (from repo root):
---   psql -v ON_ERROR_STOP=1 -f db/tests/010_restrict_dtunes_tracks_inserts.test.sql
+--   psql -v ON_ERROR_STOP=1 -f db/tests/013_restrict_dtunes_tracks_inserts.test.sql
 
 \set ON_ERROR_STOP on
 
@@ -54,7 +54,7 @@ alter default privileges in schema public
 \i db/migrations/006_api_persistence.sql
 \i db/migrations/007_mix_feedback.sql
 \i db/migrations/008_harden_dtunes_tracks_rls.sql
-\i db/migrations/010_restrict_dtunes_tracks_inserts.sql
+\i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 
 -- 3. Simulate a pre-009 state (open INSERT policy + INSERT grant) and verify migration 009 revokes it.
 do $$
@@ -71,10 +71,10 @@ begin
   grant insert on table public.dtunes_tracks to authenticated, anon;
 end $$;
 
-\i db/migrations/010_restrict_dtunes_tracks_inserts.sql
+\i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 
--- 4. Verify idempotency: re-running 009 and 005 must succeed and not recreate the INSERT policy.
-\i db/migrations/010_restrict_dtunes_tracks_inserts.sql
+-- 4. Verify idempotency: re-running 013 and 005 must succeed and not recreate the INSERT policy.
+\i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/005_cloud_sync_schema.sql
 
 -- 5. Verify policy metadata on public.dtunes_tracks.
