@@ -163,7 +163,7 @@
             artistPlayCounts: safeStorage.getJSON('artistPlayCounts', {}),
             playlists: safeStorage.getJSON('playlists', {}),
             playlistStyles: safeStorage.getJSON('playlistStyles', {}),
-            username: safeStorage.get('username', 'Guest User'),
+            username: safeStorage.get('dtunes_guest_username', '') || safeStorage.get('username', 'Guest User'),
             avatarUrl: safeStorage.get('avatarUrl', ''),
             quality: safeStorage.get('audioQuality', 'high'),
             reduceMotion: safeStorage.get('reduceMotion', 'false') === 'true',
@@ -1028,13 +1028,17 @@
                 const meta = user?.user_metadata || user?.raw_user_meta_data || {};
                 const identityMeta = user?.identities?.[0]?.identity_data || {};
                 const profile = cloudLibrary.profile || {};
-                const displayName = profile.display_name || meta.full_name || meta.name || identityMeta.full_name || identityMeta.name || (email ? email.split('@')[0] : '') || state.username || "D'Verse User";
+                const savedGuestName = (safeStorage.get('dtunes_guest_username', '') || '').trim();
+                const nonGuestLocalName = (state.username && state.username !== 'Guest User' && state.username !== savedGuestName) ? state.username : '';
+                const displayName = profile.display_name || meta.full_name || meta.name || identityMeta.full_name || identityMeta.name || (email ? email.split('@')[0] : '') || nonGuestLocalName || "D'Verse User";
                 const avatarUrl = profile.avatar_url || meta.avatar_url || meta.picture || identityMeta.avatar_url || identityMeta.picture || meta.avatar || identityMeta.avatar || state.avatarUrl || '';
 
                 const label = document.getElementById('dverse-account-label');
                 const authButton = document.getElementById('dverse-auth-button');
                 const headerAuthButton = document.getElementById('dverse-header-auth-button');
                 const settingsButton = document.getElementById('dverse-settings-auth-button');
+                const signOutButton = document.getElementById('dd-signout-button');
+                const signOutDivider = document.getElementById('dd-signout-divider');
 
                 if (label) label.textContent = signedIn ? (email || displayName) : "D'Verse Cloud";
                 
@@ -1042,6 +1046,13 @@
                 if (headerAuthButton) {
                     headerAuthButton.classList.toggle('hidden', signedIn);
                     headerAuthButton.style.display = signedIn ? 'none' : '';
+                }
+                // Only show destructive Switch / Sign Out action when signed in
+                if (signOutButton) {
+                    signOutButton.classList.toggle('hidden', !signedIn);
+                }
+                if (signOutDivider) {
+                    signOutDivider.classList.toggle('hidden', !signedIn);
                 }
                 // In the profile dropdown, provide a clear Sign Out action when signed in
                 if (authButton) {
@@ -1138,7 +1149,7 @@
                                         }
                                         metaUpdated = true;
                                     }
-                                    if (fetchedName && (state.username === 'Guest User' || !state.username)) {
+                                    if (fetchedName && (state.username === 'Guest User' || state.username === savedGuestName || !state.username)) {
                                         state.username = fetchedName;
                                         try { localStorage.setItem('username', fetchedName); } catch (_) {}
                                         metaUpdated = true;
@@ -1156,11 +1167,58 @@
                     }
                 } else {
                     state.avatarUrl = '';
-                    state.username = 'Guest User';
+                    state.username = savedGuestName || 'Guest User';
                     try { localStorage.removeItem('avatarUrl'); } catch (_) {}
-                    try { localStorage.removeItem('username'); } catch (_) {}
+                    if (savedGuestName) {
+                        try { localStorage.setItem('username', savedGuestName); } catch (_) {}
+                    } else {
+                        try { localStorage.removeItem('username'); } catch (_) {}
+                    }
                     ui.updateProfileUI();
                     cloudLibrary.setStatus('Sign in to sync history, library, likes, and playlists.');
+                }
+                if (window.aiHome && typeof window.aiHome.syncHomeSectionOrder === 'function') {
+                    window.aiHome.syncHomeSectionOrder(signedIn);
+                }
+                cloudLibrary.updateWrappedBannerVisibility();
+            },
+            updateWrappedBannerVisibility: (nowOverride = null) => {
+                try {
+                    const banner = document.getElementById('wrapped-2026-banner');
+                    if (!banner) return false;
+
+                    const dismissBtn = document.getElementById('wrapped-2026-dismiss');
+                    if (dismissBtn && (!dismissBtn.dataset || dismissBtn.dataset.wrappedBound !== '1')) {
+                        if (dismissBtn.dataset) dismissBtn.dataset.wrappedBound = '1';
+                        dismissBtn.addEventListener('click', () => {
+                            banner.classList.add('hidden');
+                            safeStorage.set('dtunes_wrapped_2026_dismissed', 'true');
+                        });
+                    }
+
+                    const now = nowOverride instanceof Date ? nowOverride : new Date();
+                    const searchStr = (typeof window !== 'undefined' && window.location && window.location.search) ? window.location.search : '';
+                    const params = typeof URLSearchParams !== 'undefined' ? new URLSearchParams(searchStr) : null;
+                    const forceShow = Boolean(
+                        (params && params.get('wrapped') === '1') ||
+                        safeStorage.get('dtunes_force_wrapped', '') === 'true'
+                    );
+                    const dismissed = safeStorage.get('dtunes_wrapped_2026_dismissed', '') === 'true';
+                    const inSeason = now >= new Date('2026-12-01T00:00:00+05:30') && now < new Date('2027-01-16T00:00:00+05:30');
+                    const isSignedIn = Boolean(cloudLibrary.session && cloudLibrary.session.user);
+                    const hasEligibleHistory = Array.isArray(state.playHistory) && state.playHistory.some((item) => {
+                        if (!item) return false;
+                        const ts = item.played_at || item.playedAt || item.timestamp;
+                        if (!ts) return true;
+                        const d = new Date(ts);
+                        return Number.isNaN(d.getTime()) ? true : d.getFullYear() === 2026;
+                    });
+
+                    const shouldShow = forceShow || (inSeason && !dismissed && isSignedIn && hasEligibleHistory);
+                    banner.classList.toggle('hidden', !shouldShow);
+                    return shouldShow;
+                } catch (_) {
+                    return false;
                 }
             },
             toggleAuth: async () => {
@@ -1172,7 +1230,13 @@
                     cloudLibrary.setStatus(error?.message || 'D\'Verse sign-in failed.');
                 }
             },
-            signOutAndPurgeAll: async () => {
+            signOutAndPurgeAll: async (options = {}) => {
+                const skipConfirm = Boolean(options && options.skipConfirm);
+                if (!skipConfirm && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+                    const confirmed = window.confirm("Sign out and clear all local D'Tunes data from this device? This will stop playback and cannot be undone.");
+                    if (!confirmed) return false;
+                }
+
                 cloudLibrary._isSigningOut = true;
                 cloudLibrary.disconnectRealtime();
 
@@ -1313,25 +1377,30 @@
                 const recentGrid = document.getElementById('recent-grid');
                 if (recentGrid) recentGrid.innerHTML = '';
 
-                const aiContainer = document.getElementById('ai-hub-container');
-                if (aiContainer) {
-                    aiContainer.innerHTML = `
-                        <div class="pt-2 animate-fade-in px-4 md:px-8">
-                            <div class="p-6 md:p-8 rounded-2xl glass-panel border border-white/10 flex flex-col md:flex-row items-center justify-between gap-6 bg-gradient-to-r from-purple-900/30 via-black/40 to-emerald-900/30">
-                                <div class="max-w-xl">
-                                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white text-xs font-semibold mb-3">
-                                        <span>Daily Mixes</span>
+                if (window.aiHome && typeof window.aiHome.renderAIHome === 'function') {
+                    window.aiHome.renderAIHome();
+                } else {
+                    const aiContainer = document.getElementById('ai-hub-container');
+                    if (aiContainer) {
+                        aiContainer.innerHTML = `
+                            <div class="animate-fade-in px-4 md:px-8">
+                                <div data-daily-mixes-signin-strip="true" class="flex flex-col items-start justify-between gap-3.5 rounded-2xl border border-white/10 bg-[#121212]/95 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4 md:px-6 md:py-4">
+                                    <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+                                        <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-300 shrink-0">DAILY MIXES</span>
+                                        <p class="text-xs sm:text-sm text-neutral-300 leading-snug">
+                                            <span class="font-semibold text-white">Your Music, Tailored For You</span>
+                                            <span class="mx-1.5 text-neutral-500">&mdash;</span>
+                                            <span class="text-neutral-400">Sign in to unlock personalized daily mixes and cloud sync.</span>
+                                        </p>
                                     </div>
-                                    <h2 class="text-2xl md:text-3xl font-black text-white tracking-tight">Your Music, Tailored For You</h2>
-                                    <p class="text-sm text-neutral-300 mt-2 leading-relaxed">Sign in to unlock personalized daily mixes based on your listening history, favorite tracks, and custom playlists.</p>
+                                    <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="inline-flex w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] hover:bg-neutral-200 active:scale-[0.98] cursor-pointer">
+                                        <span>Sign In to D'Tunes</span>
+                                        <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 24 24"><line x1="5" x2="19" y1="12" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                                    </button>
                                 </div>
-                                <button onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="px-6 py-3 rounded-full bg-[var(--accent-color)] text-black font-bold text-sm hover:scale-105 active:scale-95 transition shadow-lg flex-shrink-0 cursor-pointer flex items-center gap-2">
-                                    <span>Sign In to D-Tunes</span>
-                                    <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-                                </button>
                             </div>
-                        </div>
-                    `;
+                        `;
+                    }
                 }
 
                 state.discoverMixes = {};
@@ -1430,13 +1499,15 @@
                     const identityMeta = user?.identities?.[0]?.identity_data || {};
                     const email = user?.email || '';
 
+                    const savedGuestName = (safeStorage.get('dtunes_guest_username', '') || '').trim();
+                    const nonGuestLocalName = (state.username && state.username !== 'Guest User' && state.username !== savedGuestName) ? state.username : '';
                     const effectiveName = profile?.display_name 
                         || meta.full_name 
                         || meta.name 
                         || identityMeta.full_name 
                         || identityMeta.name 
                         || (email ? email.split('@')[0] : '') 
-                        || state.username 
+                        || nonGuestLocalName 
                         || "D'Verse User";
 
                     const effectiveAvatar = profile?.avatar_url 
