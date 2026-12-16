@@ -66,7 +66,7 @@ function extractUiMethod(methodName) {
 
 function createKeydownHarness(initialEnabled = true) {
     const startMarker = '// Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)';
-    const endMarker = '// Android Hardware Back Button / Swipe-Back Navigation (popstate)';
+    const endMarker = '// Android Hardware Back Button / Swipe-Back Navigation';
     const startIdx = MAIN_SRC.indexOf(startMarker);
     const endIdx = MAIN_SRC.indexOf(endMarker);
     assert.ok(startIdx !== -1 && endIdx !== -1, 'Could not locate global keydown listener in src/js/main.js');
