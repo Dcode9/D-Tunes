@@ -1169,16 +1169,27 @@
                 }
             },
             saveProfile: () => {
-                const name = document.getElementById('edit-username-input').value.trim() || 'Guest User';
+                const rawName = document.getElementById('edit-username-input').value.trim();
+                const name = rawName || 'Guest User';
                 state.username = name;
-                localStorage.setItem('username', name);
-                if (window.cloudLibrary?.session && window.dverse?.dtunes?.updateProfile) {
-                    window.dverse.dtunes.updateProfile({ display_name: name }).then((updated) => {
-                        if (updated) {
-                            window.cloudLibrary.profile = { ...(window.cloudLibrary.profile || {}), ...updated };
-                            window.cloudLibrary.updateUI();
+                try { localStorage.setItem('username', name); } catch (_) {}
+                if (window.cloudLibrary?.session) {
+                    if (window.dverse?.dtunes?.updateProfile) {
+                        window.dverse.dtunes.updateProfile({ display_name: name }).then((updated) => {
+                            if (updated) {
+                                window.cloudLibrary.profile = { ...(window.cloudLibrary.profile || {}), ...updated };
+                                window.cloudLibrary.updateUI();
+                            }
+                        }).catch(() => {});
+                    }
+                } else {
+                    try {
+                        if (rawName && rawName !== 'Guest User') {
+                            localStorage.setItem('dtunes_guest_username', name);
+                        } else {
+                            localStorage.removeItem('dtunes_guest_username');
                         }
-                    }).catch(() => {});
+                    } catch (_) {}
                 }
                 ui.updateProfileUI();
                 ui.toggleProfileModal(false);
@@ -1188,8 +1199,11 @@
                 return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" rx="50" fill="#172329"/><text x="50" y="66" text-anchor="middle" font-family="sans-serif" font-size="45" fill="#a5c8cd">${initial.replace(/[<>&"']/g, '')}</text></svg>`);
             },
             updateProfileUI: () => {
+                const displayName = state.username || 'Guest User';
                 const usernameEl = document.getElementById('dd-username');
-                if (usernameEl) usernameEl.textContent = state.username || 'Guest User';
+                if (usernameEl) usernameEl.textContent = displayName;
+                const avatarLetterEl = document.getElementById('dd-avatar-letter');
+                if (avatarLetterEl) avatarLetterEl.textContent = displayName.charAt(0).toUpperCase() || 'G';
                 const avatar = state.avatarUrl || (ui.avatarFallback ? ui.avatarFallback() : 'https://placehold.co/100x100/111/fff?text=U');
                 const headerAvatar = document.getElementById('header-avatar');
                 const mobileAvatar = document.getElementById('mobile-nav-avatar');
@@ -1398,7 +1412,7 @@
                 audio.load();
                 Object.keys(localStorage).forEach((key) => {
                     if ([
-                        'likedIds', 'libraryIds', 'likedArtists', 'playHistory', 'artistPlayCounts', 'playlists', 'username',
+                        'likedIds', 'libraryIds', 'likedArtists', 'playHistory', 'artistPlayCounts', 'playlists', 'username', 'dtunes_guest_username',
                         'audioQuality', 'reduceMotion', 'equalizerSettings', 'playbackState', 'preferredLanguage'
                     ].includes(key) || key.startsWith('recommendation')) {
                         localStorage.removeItem(key);
