@@ -111,9 +111,9 @@ function loadDverseClientWithMock({
 }
 
 test('Cloud Sync Hardening Suite', async (t) => {
-    await t.test('Migration 008_cloud_sync_hardening.sql satisfies idempotency, schema, trigger, and RPC contracts', () => {
-        const sqlPath = path.join(ROOT, 'db/migrations/008_cloud_sync_hardening.sql');
-        assert.ok(fs.existsSync(sqlPath), '008_cloud_sync_hardening.sql must exist');
+    await t.test('Migration 009_cloud_sync_hardening.sql satisfies idempotency, schema, trigger, and RPC contracts', () => {
+        const sqlPath = path.join(ROOT, 'db/migrations/009_cloud_sync_hardening.sql');
+        assert.ok(fs.existsSync(sqlPath), '009_cloud_sync_hardening.sql must exist');
         const sql = fs.readFileSync(sqlPath, 'utf8');
 
         // Idempotent user_id column + backfill + not null + legacy-client trigger
