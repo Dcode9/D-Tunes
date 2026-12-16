@@ -26,11 +26,11 @@ function makeRawSong(id = 's1') {
       { quality: '500x500', url: `https://img.example.com/${id}-500.jpg` },
     ],
     downloadUrl: [
-      { quality: '12kbps', url: `https://cdn.example.com/${id}_12.mp4` },
-      { quality: '48kbps', url: `https://cdn.example.com/${id}_48.mp4` },
-      { quality: '96kbps', url: `https://cdn.example.com/${id}_96.mp4` },
-      { quality: '160kbps', url: `https://cdn.example.com/${id}_160.mp4` },
-      { quality: '320kbps', url: `https://cdn.example.com/${id}_320.mp4` },
+      { quality: '12kbps', url: `https://aac.saavncdn.com/${id}_12.mp4` },
+      { quality: '48kbps', url: `https://aac.saavncdn.com/${id}_48.mp4` },
+      { quality: '96kbps', url: `https://aac.saavncdn.com/${id}_96.mp4` },
+      { quality: '160kbps', url: `https://aac.saavncdn.com/${id}_160.mp4` },
+      { quality: '320kbps', url: `https://aac.saavncdn.com/${id}_320.mp4` },
     ],
   };
 }
@@ -249,12 +249,12 @@ test('Requirement 1 & 2: Client and server normalizeSong preserve streamUrls (lo
   // Server normalization (lib/saavnClient.js)
   const serverNorm = saavnClient.normalizeSong(raw);
   assert.deepEqual(serverNorm.streamUrls, {
-    low: 'https://cdn.example.com/track-multi_96.mp4',
-    medium: 'https://cdn.example.com/track-multi_160.mp4',
-    high: 'https://cdn.example.com/track-multi_320.mp4',
+    low: 'https://aac.saavncdn.com/track-multi_96.mp4',
+    medium: 'https://aac.saavncdn.com/track-multi_160.mp4',
+    high: 'https://aac.saavncdn.com/track-multi_320.mp4',
   });
-  assert.equal(serverNorm.url, 'https://cdn.example.com/track-multi_320.mp4');
-  assert.equal(serverNorm.play_url, 'https://cdn.example.com/track-multi_320.mp4');
+  assert.equal(serverNorm.url, 'https://aac.saavncdn.com/track-multi_320.mp4');
+  assert.equal(serverNorm.play_url, 'https://aac.saavncdn.com/track-multi_320.mp4');
 
   // withDualAliases passthrough (lib/recommendationHelpers.js)
   const aliased = withDualAliases(serverNorm);
@@ -264,13 +264,13 @@ test('Requirement 1 & 2: Client and server normalizeSong preserve streamUrls (lo
   const { sandbox } = createClientSandbox({ savedQuality: 'medium' });
   const clientNorm = sandbox.jiosaavnAPI.normalizeSong(raw);
   assert.deepEqual({ ...clientNorm.streamUrls }, {
-    low: 'https://cdn.example.com/track-multi_96.mp4',
-    medium: 'https://cdn.example.com/track-multi_160.mp4',
-    high: 'https://cdn.example.com/track-multi_320.mp4',
+    low: 'https://aac.saavncdn.com/track-multi_96.mp4',
+    medium: 'https://aac.saavncdn.com/track-multi_160.mp4',
+    high: 'https://aac.saavncdn.com/track-multi_320.mp4',
   });
-  assert.equal(clientNorm.url, 'https://cdn.example.com/track-multi_160.mp4');
-  assert.equal(sandbox.jiosaavnAPI.resolveStreamUrl(clientNorm, 'low'), 'https://cdn.example.com/track-multi_96.mp4');
-  assert.equal(sandbox.jiosaavnAPI.resolveStreamUrl(clientNorm, 'high'), 'https://cdn.example.com/track-multi_320.mp4');
+  assert.equal(clientNorm.url, 'https://aac.saavncdn.com/track-multi_160.mp4');
+  assert.equal(sandbox.jiosaavnAPI.resolveStreamUrl(clientNorm, 'low'), 'https://aac.saavncdn.com/track-multi_96.mp4');
+  assert.equal(sandbox.jiosaavnAPI.resolveStreamUrl(clientNorm, 'high'), 'https://aac.saavncdn.com/track-multi_320.mp4');
 });
 
 test('Requirement 3: Client API cache keys are quality-agnostic and avoid redundant fetches when quality changes', async () => {
@@ -297,7 +297,7 @@ test('Requirement 3: Client API cache keys are quality-agnostic and avoid redund
   sandbox.state.quality = 'low';
   const s2 = await sandbox.jiosaavnAPI.getSong('cache-1');
   assert.equal(fetchCount, 1);
-  assert.equal(s2.streamUrls.low, 'https://cdn.example.com/cache-1_96.mp4');
+  assert.equal(s2.streamUrls.low, 'https://aac.saavncdn.com/cache-1_96.mp4');
 
   // Same for albums and suggestions
   await sandbox.jiosaavnAPI.getAlbum('alb-1');
@@ -347,7 +347,7 @@ test('Requirement 5a: Prolonged stalled event steps down 320 -> 160 -> 96 kbps a
   sandbox.player.next = () => { nextCalled = true; };
 
   await sandbox.player.playDirect(track);
-  assert.equal(audio.src, 'https://cdn.example.com/stall-track_320.mp4');
+  assert.equal(audio.src, 'https://aac.saavncdn.com/stall-track_320.mp4');
   assert.equal(sandbox.state.playing, true);
 
   // Advance playback to 42.5s and trigger prolonged stall #1
@@ -356,7 +356,7 @@ test('Requirement 5a: Prolonged stalled event steps down 320 -> 160 -> 96 kbps a
   flushTimersByMinMs(3500);
   for (let i = 0; i < 6; i++) await Promise.resolve();
 
-  assert.equal(audio.src, 'https://cdn.example.com/stall-track_160.mp4');
+  assert.equal(audio.src, 'https://aac.saavncdn.com/stall-track_160.mp4');
   assert.equal(audio.currentTime, 42.5);
   assert.equal(sandbox.state._activeStreamTier, 'medium');
   assert.equal(sandbox.state.quality, 'high');
@@ -369,7 +369,7 @@ test('Requirement 5a: Prolonged stalled event steps down 320 -> 160 -> 96 kbps a
   flushTimersByMinMs(3500);
   for (let i = 0; i < 6; i++) await Promise.resolve();
 
-  assert.equal(audio.src, 'https://cdn.example.com/stall-track_96.mp4');
+  assert.equal(audio.src, 'https://aac.saavncdn.com/stall-track_96.mp4');
   assert.equal(audio.currentTime, 43.0);
   assert.equal(sandbox.state._activeStreamTier, 'low');
   assert.equal(sandbox.state.quality, 'high');
@@ -401,7 +401,7 @@ test('Requirement 5b: Media error steps down 320 -> 160 -> 96 kbps before API re
   audio.dispatchEvent('error');
   await new Promise((r) => setTimeout(r, 10));
 
-  assert.equal(audio.src, 'https://cdn.example.com/err-track_160.mp4');
+  assert.equal(audio.src, 'https://aac.saavncdn.com/err-track_160.mp4');
   assert.equal(audio.currentTime, 65.2);
   assert.equal(getSongCalls, baselineGetSong, 'Should not call API when stepping down via streamUrls');
   assert.equal(nextCalled, false);
@@ -413,7 +413,7 @@ test('Requirement 5b: Media error steps down 320 -> 160 -> 96 kbps before API re
   audio.dispatchEvent('error');
   await new Promise((r) => setTimeout(r, 10));
 
-  assert.equal(audio.src, 'https://cdn.example.com/err-track_96.mp4');
+  assert.equal(audio.src, 'https://aac.saavncdn.com/err-track_96.mp4');
   assert.equal(audio.currentTime, 65.2);
   assert.equal(nextCalled, false);
 
@@ -426,18 +426,18 @@ test('Requirement 5b: Media error steps down 320 -> 160 -> 96 kbps before API re
       id,
       name: 'Legacy Song',
       artist: 'Artist',
-      url: 'https://cdn.example.com/legacy-1_320.mp4',
+      url: 'https://aac.saavncdn.com/legacy-1_320.mp4',
       streamUrls: {
-        low: 'https://cdn.example.com/legacy-1_96.mp4',
-        medium: 'https://cdn.example.com/legacy-1_160.mp4',
-        high: 'https://cdn.example.com/legacy-1_320.mp4',
+        low: 'https://aac.saavncdn.com/legacy-1_96.mp4',
+        medium: 'https://aac.saavncdn.com/legacy-1_160.mp4',
+        high: 'https://aac.saavncdn.com/legacy-1_320.mp4',
       },
     };
   };
-  legacySandbox.state.currentTrack = { id: 'legacy-1', name: 'Legacy Song', url: 'https://cdn.example.com/legacy-old.mp4' };
+  legacySandbox.state.currentTrack = { id: 'legacy-1', name: 'Legacy Song', url: 'https://aac.saavncdn.com/legacy-old.mp4' };
   legacySandbox.state.playing = true;
   legacySandbox.state._audioRetryCount = 2;
-  legacyAudio.src = 'https://cdn.example.com/legacy-old.mp4';
+  legacyAudio.src = 'https://aac.saavncdn.com/legacy-old.mp4';
   legacyAudio.paused = false;
   legacyAudio.currentTime = 18.5;
   legacyAudio.error = { code: 2 };
@@ -445,7 +445,7 @@ test('Requirement 5b: Media error steps down 320 -> 160 -> 96 kbps before API re
   legacyAudio.dispatchEvent('error');
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(legacyApiCalls, 1);
-  assert.equal(legacyAudio.src, 'https://cdn.example.com/legacy-1_320.mp4');
+  assert.equal(legacyAudio.src, 'https://aac.saavncdn.com/legacy-1_320.mp4');
   assert.equal(legacyAudio.currentTime, 18.5);
 });
 
@@ -469,8 +469,8 @@ test('Requirement 6: Manual quality change hot-swaps active stream at currentTim
   await new Promise((r) => setTimeout(r, 10));
   const baselineCalls = apiCalls;
 
-  assert.equal(audio.src, 'https://cdn.example.com/q1_320.mp4');
-  assert.equal(preloadAudio.src, 'https://cdn.example.com/uq1_320.mp4');
+  assert.equal(audio.src, 'https://aac.saavncdn.com/q1_320.mp4');
+  assert.equal(preloadAudio.src, 'https://aac.saavncdn.com/uq1_320.mp4');
 
   // Active playback -> switch to low
   audio.currentTime = 77.4;
@@ -478,13 +478,13 @@ test('Requirement 6: Manual quality change hot-swaps active stream at currentTim
   await new Promise((r) => setTimeout(r, 10));
 
   assert.equal(apiCalls, baselineCalls, 'Manual quality switch must make zero extra API calls when streamUrls exist');
-  assert.equal(audio.src, 'https://cdn.example.com/q1_96.mp4');
+  assert.equal(audio.src, 'https://aac.saavncdn.com/q1_96.mp4');
   assert.equal(audio.currentTime, 77.4);
   assert.equal(sandbox.state.playing, true);
   assert.equal(audio.paused, false);
-  assert.equal(sandbox.state.queue[1].url, 'https://cdn.example.com/q2_96.mp4');
-  assert.equal(sandbox.state.userQueue[0].url, 'https://cdn.example.com/uq1_96.mp4');
-  assert.equal(preloadAudio.src, 'https://cdn.example.com/uq1_96.mp4');
+  assert.equal(sandbox.state.queue[1].url, 'https://aac.saavncdn.com/q2_96.mp4');
+  assert.equal(sandbox.state.userQueue[0].url, 'https://aac.saavncdn.com/uq1_96.mp4');
+  assert.equal(preloadAudio.src, 'https://aac.saavncdn.com/uq1_96.mp4');
 
   // Paused playback -> switch to medium preserves paused state
   sandbox.player.togglePlay(); // pause
@@ -496,7 +496,7 @@ test('Requirement 6: Manual quality change hot-swaps active stream at currentTim
   await sandbox.ui.updateSettings('quality', 'medium');
   await new Promise((r) => setTimeout(r, 10));
 
-  assert.equal(audio.src, 'https://cdn.example.com/q1_160.mp4');
+  assert.equal(audio.src, 'https://aac.saavncdn.com/q1_160.mp4');
   assert.equal(audio.currentTime, 80.1);
   assert.equal(sandbox.state.playing, false);
   assert.equal(audio.paused, true);
@@ -531,8 +531,8 @@ test('Constraint 1 & Acceptance Criterion 5: Offline downloaded track is never i
 
   assert.equal(audio.src, 'blob:https://tunes.d-verse.in/offline-blob-1');
   assert.equal(audio.loadCalls, loadCallsBefore, 'Offline active audio must not reload');
-  assert.equal(sandbox.state.queue[1].url, 'https://cdn.example.com/on-2_96.mp4');
-  assert.equal(preloadAudio.src, 'https://cdn.example.com/on-2_96.mp4');
+  assert.equal(sandbox.state.queue[1].url, 'https://aac.saavncdn.com/on-2_96.mp4');
+  assert.equal(preloadAudio.src, 'https://aac.saavncdn.com/on-2_96.mp4');
 
   // Simulated stall on offline track must never step down to network URL
   audio.dispatchEvent('stalled');
