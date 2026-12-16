@@ -1941,6 +1941,8 @@
                     </svg>
                 </button>
 
+                <span id="seek-current-time" class="seek-time-readout seek-time-current" aria-live="off">0:00</span>
+
                 <!-- Custom Waveform Seekbar Slider -->
                 <div id="seek-bar-container" class="custom-slider-container flex-1 h-[42px] disabled relative flex items-center cursor-pointer group">
                     <div id="seek-tooltip">0:00</div>
@@ -1949,6 +1951,8 @@
                     <div id="seek-edge-marker" class="slider-rounded-edge" style="left: 0%;"></div>
                     <input type="range" id="seek-bar" value="0" step="any" disabled class="custom-slider-input" aria-label="Seek track">
                 </div>
+
+                <span id="seek-duration-time" class="seek-time-readout seek-time-duration" role="button" tabindex="0" title="Show remaining time" aria-label="Show remaining time">0:00</span>
 
                 <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" onclick="player.triggerUpNextHandoff ? player.triggerUpNextHandoff() : player.next()" id="btn-next" disabled title="Next Track (L)" aria-label="Next">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
@@ -1990,10 +1994,11 @@
 
                 <!-- Custom Volume Rocker Slider (Identical shape/materials to seekbar) -->
                 <div class="hidden md:flex items-center gap-1.5 ml-1" id="volume-control-wrapper">
-                    <button class="control-icon-btn p-1.5 text-gray-400 hover:text-white" onclick="player.toggleMute()" aria-label="Volume Mute Toggle" title="Volume">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                    <button id="btn-volume-mute" class="control-icon-btn p-1.5 text-gray-400 hover:text-white" onclick="player.toggleMute()" aria-label="Volume Mute Toggle" aria-pressed="false" title="Mute (M)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>
                             <path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>
+                            <path d="M18.36 5.64a1 1 0 0 1 1.41 0 9 9 0 0 1 0 12.72 1 1 0 1 1-1.41-1.41 7 7 0 0 0 0-9.9 1 1 0 0 1 0-1.41z"/>
                         </svg>
                     </button>
                     <div id="volume-slider-container" class="custom-slider-container w-20 relative flex items-center h-[32px] cursor-pointer group">
@@ -2310,14 +2315,15 @@
             <!-- Footer Player Bar in Fullscreen -->
             <div class="fullscreen-footer w-full flex flex-col items-center gap-3.5 flex-shrink-0 z-10">
                 <div class="w-full max-w-4xl flex items-center gap-4">
-                    <span id="fs-curr-time" class="text-xs font-mono text-zinc-400 w-10 text-right">0:00</span>
-                    <div id="fs-seek-bar-container" class="custom-slider-container flex-1 h-[36px] relative flex items-center cursor-pointer group" onclick="ui.handleFullscreenSeek(event)" onmousemove="ui.handleFullscreenSeekHover(event)" onmouseleave="ui.handleFullscreenSeekLeave()">
+                    <span id="fs-curr-time" class="seek-time-readout fs-time-readout text-xs font-mono text-zinc-400 text-right">0:00</span>
+                    <div id="fs-seek-bar-container" class="custom-slider-container flex-1 h-[36px] relative flex items-center cursor-pointer group" onmousemove="ui.handleFullscreenSeekHover(event)" onmouseleave="ui.handleFullscreenSeekLeave()">
                         <div id="fs-seek-tooltip" class="custom-seek-tooltip">0:00</div>
                         <div id="fs-seek-bar-track" class="slider-track-bg"></div>
                         <canvas id="fs-visualizer-canvas"></canvas>
                         <div id="fs-seek-edge-marker" class="slider-rounded-edge" style="left: 0%;"></div>
+                        <input type="range" id="fs-seek-bar" min="0" max="100" value="0" step="any" disabled class="custom-slider-input" aria-label="Seek track">
                     </div>
-                    <span id="fs-dur-time" class="text-xs font-mono text-zinc-400 w-10">0:00</span>
+                    <span id="fs-dur-time" class="seek-time-readout fs-time-readout seek-time-duration text-xs font-mono text-zinc-400" role="button" tabindex="0" title="Show remaining time" aria-label="Show remaining time">0:00</span>
                 </div>
 
                 <div class="flex items-center justify-center gap-7">

@@ -2688,7 +2688,7 @@
                 updateMarquees();
             },
             enableControls: () => {
-                ['seek-bar-container', 'seek-bar', 'btn-play', 'btn-prev', 'btn-next', 'p-like-btn', 'btn-shuffle', 'btn-repeat'].forEach(id => {
+                ['seek-bar-container', 'seek-bar', 'fs-seek-bar', 'btn-play', 'btn-prev', 'btn-next', 'p-like-btn', 'btn-shuffle', 'btn-repeat'].forEach(id => {
                     const el = document.getElementById(id); if(el) { el.classList.remove('disabled'); el.disabled = false; }
                 });
             },
@@ -2713,33 +2713,52 @@
                 updateMarquees();
             },
             updateRepeatBtn: () => {
-                const btn = document.getElementById('btn-repeat');
-                if (!btn) return;
-                if (state.repeat === 0) {
-                    btn.classList.remove('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-                    btn.title = "Repeat Off";
-                } else if (state.repeat === 1) {
-                    btn.classList.add('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-                    btn.title = "Repeat All";
-                } else {
-                    btn.classList.add('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><text x="12" y="15" font-size="8" font-weight="bold" fill="currentColor" stroke="none" text-anchor="middle">1</text></svg>`;
-                    btn.title = "Repeat One";
+                const repeatTargets = [
+                    { id: 'btn-repeat', size: 18 },
+                    { id: 'fs-btn-repeat', size: 20 }
+                ];
+                const isRepeatOne = state.repeat === 2;
+                const isActive = state.repeat === 1 || isRepeatOne;
+                const label = state.repeat === 0 ? 'Repeat Off' : (state.repeat === 1 ? 'Repeat All' : 'Repeat One');
+                repeatTargets.forEach(({ id, size }) => {
+                    const btn = document.getElementById(id);
+                    if (!btn) return;
+                    if (isActive) {
+                        btn.classList.add('active-state');
+                    } else {
+                        btn.classList.remove('active-state');
+                    }
+                    const badgeSvg = isRepeatOne
+                        ? `<text x="12" y="15" font-size="8" font-weight="bold" fill="currentColor" stroke="none" text-anchor="middle">1</text>`
+                        : '';
+                    btn.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>${badgeSvg}</svg>`;
+                    btn.title = label;
+                    if (typeof btn.setAttribute === 'function') {
+                        btn.setAttribute('aria-label', label);
+                        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+                    }
+                });
+                if (typeof audio !== 'undefined' && audio) {
+                    audio.loop = false;
                 }
-                audio.loop = (state.repeat === 2);
             },
             updateShuffleBtn: () => {
-                const btn = document.getElementById('btn-shuffle');
-                if (!btn) return;
-                if (state.shuffle) {
-                    btn.classList.add('active-state');
-                    btn.title = "Shuffle On";
-                } else {
-                    btn.classList.remove('active-state');
-                    btn.title = "Shuffle Off";
-                }
+                const isShuffle = !!state.shuffle;
+                const label = isShuffle ? 'Shuffle On' : 'Shuffle Off';
+                ['btn-shuffle', 'fs-btn-shuffle'].forEach((id) => {
+                    const btn = document.getElementById(id);
+                    if (!btn) return;
+                    if (isShuffle) {
+                        btn.classList.add('active-state');
+                    } else {
+                        btn.classList.remove('active-state');
+                    }
+                    btn.title = label;
+                    if (typeof btn.setAttribute === 'function') {
+                        btn.setAttribute('aria-label', label);
+                        btn.setAttribute('aria-pressed', isShuffle ? 'true' : 'false');
+                    }
+                });
             },
             updateMetadata: (track, options = {}) => {
                 if (!track) return;
@@ -3821,8 +3840,23 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     pauseIcon.classList.toggle('hidden', !state.playing);
                 }
 
-                document.getElementById('fs-btn-shuffle')?.classList.toggle('active-state', !!state.shuffle);
-                document.getElementById('fs-btn-repeat')?.classList.toggle('active-state', !!state.repeat);
+                ui.updateShuffleBtn();
+                ui.updateRepeatBtn();
+                const dur = Number.isFinite(audio?.duration) && audio.duration > 0
+                    ? audio.duration
+                    : (Number(track.duration) || 0);
+                const curr = Number.isFinite(audio?.currentTime) ? audio.currentTime : 0;
+                const fsSeekBar = document.getElementById('fs-seek-bar');
+                if (fsSeekBar && dur > 0) {
+                    fsSeekBar.max = dur;
+                    fsSeekBar.value = curr;
+                }
+                if (typeof window !== 'undefined' && typeof window.updateTimeReadouts === 'function') {
+                    window.updateTimeReadouts(curr, dur);
+                }
+                if (typeof window !== 'undefined' && typeof window.paintPlayhead === 'function' && dur > 0) {
+                    window.paintPlayhead(curr / dur);
+                }
             },
             updateFullscreenQueue: () => {
                 const queueCont = document.getElementById('fullscreen-queue-list');

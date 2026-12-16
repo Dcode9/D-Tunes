@@ -3016,6 +3016,51 @@ button, input[type="range"], a, .scroll-card, .song-pill {
             background: transparent;
         }
 
+        /* Inline player bar & fullscreen time readouts */
+        .seek-time-readout {
+            font-variant-numeric: tabular-nums;
+            font-size: 11px;
+            line-height: 1;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+            color: rgba(255, 255, 255, 0.58);
+            min-width: 40px;
+            flex-shrink: 0;
+            user-select: none;
+            white-space: nowrap;
+        }
+
+        .seek-time-current {
+            text-align: right;
+        }
+
+        .seek-time-duration {
+            text-align: left;
+            cursor: pointer;
+            border-radius: 4px;
+            padding: 3px 2px;
+            transition: color 0.15s ease;
+        }
+
+        .seek-time-duration:hover {
+            color: rgba(255, 255, 255, 0.94);
+        }
+
+        .seek-time-duration:focus-visible {
+            outline: 2px solid rgba(255, 255, 255, 0.72);
+            outline-offset: 2px;
+            color: #ffffff;
+        }
+
+        .fs-time-readout {
+            font-size: 12px;
+            min-width: 46px;
+        }
+
+        #btn-volume-mute.is-muted {
+            color: rgba(255, 255, 255, 0.45);
+        }
+
         /* Clean seekbar overrides */
         #seek-bar-container {
             height: 42px !important;
@@ -3755,12 +3800,16 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border-radius: 9999px;
     background: rgba(255, 255, 255, 0.07);
     border: 1px solid rgba(255, 255, 255, 0.12);
-    overflow: hidden;
+    overflow: visible;
     position: relative;
 }
 #fs-seek-bar-track {
     position: absolute;
-    inset: 0;
+    left: 0;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 3px;
     border-radius: 9999px;
     pointer-events: none;
 }
@@ -4589,8 +4638,8 @@ html[data-ui-mode="mobile"] body.mobile-player-open #info-island.details-expande
 html[data-ui-mode="mobile"] body.mobile-player-open #player-card {
     display: grid !important;
     grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-    grid-template-rows: auto auto !important;
-    row-gap: 14px !important;
+    grid-template-rows: auto auto auto !important;
+    row-gap: 10px !important;
     column-gap: 4px !important;
     align-items: center !important;
     justify-items: center !important;
@@ -4632,10 +4681,31 @@ html[data-ui-mode="mobile"] body.mobile-player-open #seek-bar-container {
     margin: 0 !important;
 }
 
-/* Row 2: Canonical 5-button Transport Deck: [Shuffle] [Prev] [PLAY] [Next] [Repeat] */
+/* Row 2: Elapsed and Total/Remaining Time Readouts beneath Seekbar */
+html[data-ui-mode="mobile"] body.mobile-player-open #seek-current-time {
+    grid-column: 1 / 3 !important;
+    grid-row: 2 !important;
+    justify-self: start !important;
+    text-align: left !important;
+    padding-left: 4px !important;
+    margin-top: -4px !important;
+    font-size: 11px !important;
+}
+
+html[data-ui-mode="mobile"] body.mobile-player-open #seek-duration-time {
+    grid-column: 4 / 6 !important;
+    grid-row: 2 !important;
+    justify-self: end !important;
+    text-align: right !important;
+    padding-right: 4px !important;
+    margin-top: -4px !important;
+    font-size: 11px !important;
+}
+
+/* Row 3: Canonical 5-button Transport Deck: [Shuffle] [Prev] [PLAY] [Next] [Repeat] */
 html[data-ui-mode="mobile"] body.mobile-player-open #btn-shuffle {
     grid-column: 1 !important;
-    grid-row: 2 !important;
+    grid-row: 3 !important;
     width: 44px !important;
     height: 44px !important;
     display: inline-flex !important;
@@ -4647,7 +4717,7 @@ html[data-ui-mode="mobile"] body.mobile-player-open #btn-shuffle {
 
 html[data-ui-mode="mobile"] body.mobile-player-open #btn-prev {
     grid-column: 2 !important;
-    grid-row: 2 !important;
+    grid-row: 3 !important;
     width: 48px !important;
     height: 48px !important;
     display: inline-flex !important;
@@ -4665,7 +4735,7 @@ html[data-ui-mode="mobile"] body.mobile-player-open #btn-next svg {
 
 html[data-ui-mode="mobile"] body.mobile-player-open #btn-play {
     grid-column: 3 !important;
-    grid-row: 2 !important;
+    grid-row: 3 !important;
     width: 66px !important;
     height: 66px !important;
     border-radius: 9999px !important;
@@ -4687,7 +4757,7 @@ html[data-ui-mode="mobile"] body.mobile-player-open #btn-play .pp-glyph {
 
 html[data-ui-mode="mobile"] body.mobile-player-open #btn-next {
     grid-column: 4 !important;
-    grid-row: 2 !important;
+    grid-row: 3 !important;
     width: 48px !important;
     height: 48px !important;
     display: inline-flex !important;
@@ -4699,7 +4769,7 @@ html[data-ui-mode="mobile"] body.mobile-player-open #btn-next {
 
 html[data-ui-mode="mobile"] body.mobile-player-open #btn-repeat {
     grid-column: 5 !important;
-    grid-row: 2 !important;
+    grid-row: 3 !important;
     width: 44px !important;
     height: 44px !important;
     display: inline-flex !important;
