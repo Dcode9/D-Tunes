@@ -10,6 +10,9 @@ module.exports = {
   ],
   theme: {
     extend: {
+      borderColor: {
+        control: 'var(--control-border)',
+      },
       colors: {
         muted: 'var(--muted, #9ca0a8)',
         soft: 'var(--soft, #8a92a3)',
