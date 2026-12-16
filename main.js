@@ -10,6 +10,7 @@ const winVolume = require('./winVolume');
 const TARGET_URL = 'https://tunes.d-verse.in';
 const MODERN_CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const AUTH_PORT = 49200;
+const DESKTOP_AUTH_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const AUTH_FLOW_TIMEOUT_MS = 5 * 60 * 1000;
 const TRUSTED_AUTH_ORIGINS = new Set([
   `http://127.0.0.1:${AUTH_PORT}`,
@@ -103,8 +104,7 @@ function isGoogleOAuthNavigationUrl(rawUrl) {
   if (host === 'accounts.google.com') return true;
   return (
     host === 'gmwieijbrrztukqpfwkg.supabase.co' &&
-    parsed.pathname.startsWith('/auth/v1/authorize') &&
-    parsed.searchParams.get('provider') === 'google'
+    parsed.pathname.startsWith('/auth/v1/authorize')
   );
 }
 
@@ -226,6 +226,7 @@ let authServer = null;
 let authServerTimeout = null;
 let activeAuthNonce = null;
 let pendingAuthUrl = null;
+let pendingDesktopAuth = null;
 let lastHandledCode = null;
 let lastHandledToken = null;
 
@@ -263,10 +264,11 @@ if (process.defaultApp) {
   }
 }
 
-// Check if launched via deep-link argument
+// Reject deep-link auth arguments on cold start: no desktop login flow
+// could have been initiated prior to app launch.
 const initialDeepLink = process.argv && process.argv.find(arg => arg && arg.includes('dtunes://'));
 if (initialDeepLink) {
-  pendingAuthUrl = initialDeepLink.replace(/["']/g, '');
+  console.warn('[DeepLink] Ignoring unsolicited cold-start deep link from process.argv');
 }
 
 // Hardware media keys & autoplay
@@ -318,44 +320,117 @@ function bringWindowToFront() {
   }
 }
 
+function createPendingDesktopAuth(now = Date.now()) {
+  const state = crypto.randomBytes(32).toString('hex');
+  pendingDesktopAuth = {
+    state,
+    createdAt: now,
+    expiresAt: now + DESKTOP_AUTH_TTL_MS
+  };
+  return state;
+}
+
+function clearPendingDesktopAuth() {
+  pendingDesktopAuth = null;
+}
+
+function getPendingDesktopAuth() {
+  return pendingDesktopAuth ? { ...pendingDesktopAuth } : null;
+}
+
+function verifyAndConsumeDesktopAuthState(providedState, now = Date.now()) {
+  if (!pendingDesktopAuth) {
+    return { ok: false, reason: 'inactive' };
+  }
+
+  if (now > pendingDesktopAuth.expiresAt) {
+    pendingDesktopAuth = null;
+    return { ok: false, reason: 'expired' };
+  }
+
+  if (typeof providedState !== 'string' || providedState.length === 0) {
+    return { ok: false, reason: 'mismatch' };
+  }
+
+  const expectedBuf = Buffer.from(pendingDesktopAuth.state, 'utf8');
+  const providedBuf = Buffer.from(providedState, 'utf8');
+  if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+    return { ok: false, reason: 'mismatch' };
+  }
+
+  pendingDesktopAuth = null;
+  return { ok: true };
+}
+
+function notifyExpiredDesktopAuth() {
+  bringWindowToFront();
+  if (!mainWindow || (typeof mainWindow.isDestroyed === 'function' && mainWindow.isDestroyed()) || !mainWindow.webContents) {
+    return;
+  }
+  try {
+    mainWindow.webContents.executeJavaScript(`
+      try {
+        if (window.ui && typeof window.ui.showToast === 'function') {
+          window.ui.showToast('Sign-in link expired. Please try signing in again.', 'warning');
+        }
+      } catch (_) {}
+    `);
+  } catch (err) {
+    console.warn('[Auth] Failed to show expired login prompt:', err);
+  }
+}
+
 function handleDeepLinkAuth(deepLinkUrl) {
   try {
-    console.log('[DeepLink] Processing deep link URL:', deepLinkUrl);
-    const raw = deepLinkUrl.replace('dtunes://', '');
-    const [pathPart, queryOrHash] = raw.split(/[?#]/);
-    const fallbackParams = new URLSearchParams(queryOrHash || pathPart);
-
-    const questionIndex = raw.indexOf('?');
-    const hashIndex = raw.indexOf('#');
-    let queryParams = new URLSearchParams();
-    let hashParams = new URLSearchParams();
-
-    if (questionIndex !== -1) {
-      const qStr = hashIndex !== -1 && hashIndex > questionIndex
-        ? raw.substring(questionIndex + 1, hashIndex)
-        : raw.substring(questionIndex + 1);
-      queryParams = new URLSearchParams(qStr);
-    }
-    if (hashIndex !== -1) {
-      const hStr = questionIndex !== -1 && questionIndex > hashIndex
-        ? raw.substring(hashIndex + 1, questionIndex)
-        : raw.substring(hashIndex + 1);
-      hashParams = new URLSearchParams(hStr);
+    console.log('[DeepLink] Processing deep link URL');
+    const parsed = new URL(deepLinkUrl);
+    if (parsed.protocol !== 'dtunes:') {
+      console.warn('[DeepLink] Rejected deep link with unexpected protocol:', parsed.protocol);
+      return false;
     }
 
-    const accessToken = hashParams.get('access_token') || queryParams.get('access_token') || fallbackParams.get('access_token');
-    const refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token') || fallbackParams.get('refresh_token');
-    const code = queryParams.get('code') || hashParams.get('code') || fallbackParams.get('code');
+    if (parsed.hostname.toLowerCase() !== 'auth') {
+      bringWindowToFront();
+      return false;
+    }
+
+    const queryParams = parsed.searchParams;
+    const rawHash = parsed.hash ? parsed.hash.replace(/^#\/?/, '').replace(/^\?/, '') : '';
+    const hashParams = new URLSearchParams(rawHash);
+
+    const accessToken = hashParams.get('access_token') || queryParams.get('access_token');
+    const refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
+    const code = queryParams.get('code') || hashParams.get('code');
+    const state = queryParams.get('state') || hashParams.get('state');
+
+    if (!(accessToken && refreshToken) && !code) {
+      bringWindowToFront();
+      return false;
+    }
+
+    const verification = verifyAndConsumeDesktopAuthState(state);
+    if (!verification.ok) {
+      console.warn('[DeepLink] Rejected auth deep link:', verification.reason);
+      if (verification.reason === 'expired') {
+        notifyExpiredDesktopAuth();
+      }
+      return false;
+    }
 
     if (accessToken && refreshToken) {
       applySessionToWindow({ access_token: accessToken, refresh_token: refreshToken });
-    } else if (code) {
-      applyCodeToWindow(code);
-    } else {
-      bringWindowToFront();
+      return true;
     }
+
+    if (code) {
+      applyCodeToWindow(code);
+      return true;
+    }
+
+    return false;
   } catch (err) {
     console.warn('[DeepLink] Failed to parse deep link:', err);
+    return false;
   }
 }
 
@@ -630,16 +705,28 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
       const queryCode = parsedUrl.query?.code;
       const queryAccessToken = parsedUrl.query?.access_token;
       const queryRefreshToken = parsedUrl.query?.refresh_token;
+      const queryState = parsedUrl.query?.state;
       let handledDirectly = false;
 
-      if (queryAccessToken && queryRefreshToken) {
-        console.log('[Auth Server] Captured session tokens directly from /callback query');
-        applySessionToWindow({ access_token: queryAccessToken, refresh_token: queryRefreshToken });
-        handledDirectly = true;
-      } else if (queryCode) {
-        console.log('[Auth Server] Captured auth code directly from /callback query');
-        applyCodeToWindow(queryCode);
-        handledDirectly = true;
+      if ((queryAccessToken && queryRefreshToken) || queryCode) {
+        const verification = queryState ? verifyAndConsumeDesktopAuthState(queryState) : { ok: true };
+        if (verification.ok) {
+          if (!queryState) pendingDesktopAuth = null;
+          if (queryAccessToken && queryRefreshToken) {
+            console.log('[Auth Server] Captured session tokens directly from /callback query');
+            applySessionToWindow({ access_token: queryAccessToken, refresh_token: queryRefreshToken });
+            handledDirectly = true;
+          } else if (queryCode) {
+            console.log('[Auth Server] Captured auth code directly from /callback query');
+            applyCodeToWindow(queryCode);
+            handledDirectly = true;
+          }
+        } else {
+          console.warn('[Auth Server] Rejected /callback query auth:', verification.reason);
+          if (verification.reason === 'expired') {
+            notifyExpiredDesktopAuth();
+          }
+        }
       }
 
       if (handledDirectly) {
@@ -719,16 +806,23 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
             const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
             const searchParams = new URLSearchParams(window.location.search.replace(/^\\?/, ''));
             
+            const stateParam = searchParams.get('state') || hashParams.get('state');
             const payload = {
               access_token: hashParams.get('access_token') || searchParams.get('access_token'),
               refresh_token: hashParams.get('refresh_token') || searchParams.get('refresh_token'),
               expires_in: hashParams.get('expires_in') || searchParams.get('expires_in'),
               token_type: hashParams.get('token_type') || searchParams.get('token_type'),
               code: searchParams.get('code') || hashParams.get('code'),
+              state: stateParam,
               nonce: ${JSON.stringify(requestNonce)}
             };
 
-            const deepLinkUrl = 'dtunes://auth' + window.location.search + (window.location.hash || '');
+            const deepLinkParams = new URLSearchParams(searchParams);
+            if (stateParam && !deepLinkParams.has('state')) {
+              deepLinkParams.set('state', stateParam);
+            }
+            const deepLinkQuery = deepLinkParams.toString();
+            const deepLinkUrl = 'dtunes://auth' + (deepLinkQuery ? '?' + deepLinkQuery : '') + (window.location.hash || '');
             const openBtn = document.getElementById('btn-open-app');
             if (openBtn) openBtn.href = deepLinkUrl;
 
@@ -780,6 +874,21 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
             return;
           }
 
+          if (((data.access_token && data.refresh_token) || data.code) && data.state) {
+            const verification = verifyAndConsumeDesktopAuthState(data.state);
+            if (!verification.ok) {
+              console.warn('[Auth Server] Rejected /token auth payload:', verification.reason);
+              if (verification.reason === 'expired') {
+                notifyExpiredDesktopAuth();
+              }
+              res.writeHead(403, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ ok: false, error: verification.reason }));
+              return;
+            }
+          } else if ((data.access_token && data.refresh_token) || data.code) {
+            pendingDesktopAuth = null;
+          }
+
           let handled = false;
           if (data.access_token && data.refresh_token) {
             applySessionToWindow(data);
@@ -826,19 +935,26 @@ function handleExternalGoogleAuth(customUrl) {
     parsedCustomUrl = parseUrl(customUrl);
     if (!isAllowedGoogleOAuthUrl(parsedCustomUrl)) {
       console.warn('[Auth] Rejected disallowed Google OAuth URL:', customUrl);
-      return { ok: false, error: 'Disallowed Google OAuth URL' };
+      return null;
     }
   }
 
+  const authState = createPendingDesktopAuth();
   const nonce = startAuthLoopbackServer();
-  const loopbackCallback = `http://127.0.0.1:${AUTH_PORT}/callback?nonce=${encodeURIComponent(nonce)}`;
+  const loopbackCallback = `http://127.0.0.1:${AUTH_PORT}/callback?nonce=${encodeURIComponent(nonce)}&state=${encodeURIComponent(authState)}`;
   let oauthUrl;
   if (parsedCustomUrl) {
+    let attached = false;
     if (parsedCustomUrl.searchParams.has('redirect_to')) {
       parsedCustomUrl.searchParams.set('redirect_to', loopbackCallback);
+      attached = true;
     }
     if (parsedCustomUrl.searchParams.has('redirect_url')) {
       parsedCustomUrl.searchParams.set('redirect_url', loopbackCallback);
+      attached = true;
+    }
+    if (!attached && !parsedCustomUrl.searchParams.has('state')) {
+      parsedCustomUrl.searchParams.set('state', authState);
     }
     oauthUrl = parsedCustomUrl.toString();
   } else {
@@ -846,7 +962,7 @@ function handleExternalGoogleAuth(customUrl) {
   }
   console.log('[Auth] Opening native system browser for secure Google OAuth:', oauthUrl);
   shell.openExternal(oauthUrl);
-  return { ok: true };
+  return authState;
 }
 
 // ============================================================
@@ -1293,12 +1409,26 @@ function createOfflineManager(options = {}) {
       }
 
       const trackName = data.name || data.title || 'Unknown Track';
+      const normalizedAlbum = (data.album && typeof data.album === 'object')
+        ? String(data.album.name || data.album.title || '')
+        : String(data.album || '');
+      const normalizedAlbumId = String(
+        (data.album && typeof data.album === 'object' ? data.album.id : '') ||
+        data.albumId || data.album_id || ''
+      ).trim();
+      const normalizedArtistIds = Array.isArray(data.artistIds)
+        ? data.artistIds.map((v) => String(v || '').trim()).filter(Boolean)
+        : (data.artistId ? [String(data.artistId).trim()].filter(Boolean) : []);
+      const normalizedArtistId = String(data.artistId || normalizedArtistIds[0] || '').trim();
       await enqueueOfflineIndexWrite((index) => {
         index[trackId] = {
           id: trackId,
           name: trackName,
           artist: data.artist || '',
-          album: data.album || '',
+          album: normalizedAlbum,
+          albumId: normalizedAlbumId,
+          artistId: normalizedArtistId,
+          artistIds: normalizedArtistIds,
           img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
           artFile: artFile || undefined,
           duration: Number(data.duration) || 0,
@@ -1886,7 +2016,11 @@ ipcMain.handle('app-start-google-login', (event, customUrl) => {
     console.warn('[IPC Guard] Rejected app-start-google-login from untrusted sender');
     return { ok: false, error: 'Untrusted IPC sender' };
   }
-  return handleExternalGoogleAuth(customUrl);
+  const authState = handleExternalGoogleAuth(customUrl);
+  if (!authState) {
+    return { ok: false, error: 'Disallowed Google OAuth URL' };
+  }
+  return { ok: true };
 });
 
 ipcMain.handle('app-open-external-url', async (event, targetUrl) => {
@@ -1901,7 +2035,11 @@ ipcMain.handle('app-open-external-url', async (event, targetUrl) => {
   }
   try {
     if (isGoogleOAuthNavigationUrl(parsed)) {
-      return handleExternalGoogleAuth(parsed.href);
+      const authState = handleExternalGoogleAuth(parsed.href);
+      if (!authState) {
+        return { ok: false, error: 'Disallowed Google OAuth URL' };
+      }
+      return { ok: true };
     }
     console.log('[Shell] Opening external URL:', parsed.href);
     await shell.openExternal(parsed.href);
@@ -2049,6 +2187,7 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  clearPendingDesktopAuth();
   offlineManager.clearDecryptedTrackCache();
   globalShortcut.unregisterAll();
   stopAuthLoopbackServer();
@@ -2083,6 +2222,12 @@ module.exports = {
   detectImageMime,
   extractArtworkUrl,
   offlineFileName,
+  handleDeepLinkAuth,
+  createPendingDesktopAuth,
+  clearPendingDesktopAuth,
+  getPendingDesktopAuth,
+  verifyAndConsumeDesktopAuthState,
+  DESKTOP_AUTH_TTL_MS,
   OFFLINE_MAGIC,
   OFFLINE_MASTER_SALT,
   OFFLINE_TRACK_CACHE_MAX_BYTES,
