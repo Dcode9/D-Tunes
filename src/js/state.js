@@ -154,6 +154,7 @@
             volume: parseStoredVolume('audioVolume', 1),
             lastNonZeroVolume: parseStoredVolume('lastNonZeroVolume', 0.8, { allowZero: false }),
             shuffledOrder: [], shufflePointer: 0, _audioRetryCount: 0,
+            pendingResumeTime: null,
             currentTrack: null,
             likedIds: safeStorage.getJSON('likedIds', []),
             dislikedSongs: safeStorage.getJSON('dislikedSongs', []),
@@ -457,11 +458,16 @@
 
         const persist = {
             snapshot: () => {
-                const timeSec = Number.isFinite(audio?.currentTime) ? audio.currentTime : 0;
+                const rawAudioTime = Number.isFinite(audio?.currentTime) ? audio.currentTime : 0;
+                const timeSec = rawAudioTime > 0
+                    ? rawAudioTime
+                    : (Number.isFinite(state.pendingResumeTime) && state.pendingResumeTime > 0 ? state.pendingResumeTime : 0);
                 const durationSec = Number.isFinite(audio?.duration) ? audio.duration : null;
                 const index = Number.isFinite(state.idx) ? state.idx : 0;
                 const updatedAt = new Date().toISOString();
                 const queue = (state.queue || []).map(normalizeSongShape);
+                const shuffledOrder = Array.isArray(state.shuffledOrder) ? [...state.shuffledOrder] : [];
+                const shufflePointer = Number.isFinite(state.shufflePointer) ? state.shufflePointer : 0;
                 return {
                     schema: 2,
                     track: state.currentTrack ? normalizeSongShape(state.currentTrack) : null,
@@ -483,12 +489,23 @@
                     repeat_mode: Number.isFinite(state.repeat) ? state.repeat : 0,
                     shuffle: Boolean(state.shuffle),
                     shuffleEnabled: Boolean(state.shuffle),
+                    shuffledOrder,
+                    shufflePointer,
                     updated_at: updatedAt,
                     updatedAt,
                     savedAt: updatedAt,
                     saved_at: updatedAt,
                     origin: 'dtunes-web'
                 };
+            },
+            _hydrateToken: 0,
+            _onMetaLoad: null,
+            cancelHydration: () => {
+                persist._hydrateToken = (persist._hydrateToken || 0) + 1;
+                if (persist._onMetaLoad && typeof audio !== 'undefined' && audio) {
+                    audio.removeEventListener('loadedmetadata', persist._onMetaLoad);
+                    persist._onMetaLoad = null;
+                }
             },
             apply: (data) => {
                 if(!data) return false;
@@ -502,8 +519,6 @@
                 if (userQueue) state.userQueue = userQueue.map(normalizeSongShape);
                 const idx = Number(data.idx ?? data.index ?? data.currentIndex ?? data.current_index ?? data.currentMediaIndex);
                 if (Number.isFinite(idx)) state.idx = idx;
-                const playing = data.playing ?? data.isPlaying ?? data.is_playing ?? data.playWhenReady ?? data.play_when_ready;
-                if (typeof playing === 'boolean') state.playing = playing;
                 const repeatMode = data.repeatMode ?? data.repeat_mode ?? data.repeat;
                 if (Number.isFinite(Number(repeatMode))) {
                     state.repeat = Math.max(0, Math.min(2, Number(repeatMode)));
@@ -515,6 +530,108 @@
                     try { localStorage.setItem('playShuffle', String(state.shuffle)); } catch (_) {}
                 }
 
+                // Restore validated shuffle order or reset so legacy/Android snapshots regenerate cleanly
+                const rawOrder = data.shuffledOrder ?? data.shuffled_order;
+                const queueLen = Array.isArray(state.queue) ? state.queue.length : 0;
+                if (Array.isArray(rawOrder) && queueLen > 0 && rawOrder.length === queueLen) {
+                    const parsedOrder = rawOrder.map(Number);
+                    const seen = new Set();
+                    let validOrder = true;
+                    for (let i = 0; i < parsedOrder.length; i++) {
+                        const val = parsedOrder[i];
+                        if (!Number.isInteger(val) || val < 0 || val >= queueLen || seen.has(val)) {
+                            validOrder = false;
+                            break;
+                        }
+                        seen.add(val);
+                    }
+                    if (validOrder) {
+                        state.shuffledOrder = parsedOrder;
+                        const rawPtr = Number(data.shufflePointer ?? data.shuffle_pointer);
+                        state.shufflePointer = (Number.isInteger(rawPtr) && rawPtr >= 0 && rawPtr < parsedOrder.length)
+                            ? rawPtr
+                            : Math.max(0, parsedOrder.indexOf(state.idx));
+                    } else {
+                        state.shuffledOrder = [];
+                        state.shufflePointer = 0;
+                    }
+                } else {
+                    state.shuffledOrder = [];
+                    state.shufflePointer = 0;
+                }
+
+                const fmtHydratedTime = (sec) => {
+                    if (typeof utils !== 'undefined' && typeof utils.formatTime === 'function') {
+                        return utils.formatTime(sec);
+                    }
+                    const s = Math.max(0, Math.floor(Number(sec) || 0));
+                    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+                };
+
+                const applyHydratedSeekbar = (targetTime, fallbackDuration, preferAudioDuration = false) => {
+                    const audioDur = (typeof audio !== 'undefined' && audio && Number.isFinite(audio.duration) && audio.duration > 0)
+                        ? audio.duration
+                        : 0;
+                    const trackDur = Number.isFinite(Number(fallbackDuration)) && Number(fallbackDuration) > 0
+                        ? Number(fallbackDuration)
+                        : 0;
+                    const duration = preferAudioDuration ? (audioDur || trackDur) : (trackDur || audioDur);
+                    const safeTarget = Number.isFinite(targetTime) && targetTime > 0 ? targetTime : 0;
+                    const clampedTime = duration > 0 ? Math.max(0, Math.min(safeTarget, duration)) : safeTarget;
+                    const sb = document.getElementById('seek-bar');
+                    if (sb) {
+                        if (duration > 0) {
+                            sb.max = duration;
+                        } else if (clampedTime > (Number(sb.max) || 0)) {
+                            sb.max = clampedTime;
+                        }
+                        sb.value = clampedTime;
+                    }
+                    const progress = duration > 0 ? clampedTime / duration : 0;
+                    if (typeof currentProgress !== 'undefined') {
+                        currentProgress = progress;
+                    }
+                    if (typeof paintPlayhead === 'function') {
+                        paintPlayhead(progress);
+                    }
+                    const currTimeEl = document.getElementById('seek-current-time');
+                    const durTimeEl = document.getElementById('seek-duration-time');
+                    const fsCurrEl = document.getElementById('fs-curr-time');
+                    const fsDurEl = document.getElementById('fs-dur-time');
+                    const formattedCurr = fmtHydratedTime(clampedTime);
+                    if (currTimeEl) currTimeEl.textContent = formattedCurr;
+                    if (fsCurrEl) fsCurrEl.textContent = formattedCurr;
+                    if (duration > 0) {
+                        const formattedDur = fmtHydratedTime(duration);
+                        if (durTimeEl) durTimeEl.textContent = formattedDur;
+                        if (fsDurEl) fsDurEl.textContent = formattedDur;
+                    }
+                    return clampedTime;
+                };
+
+                const attachHydratedAudio = (url, expectedTrackId, fallbackDuration) => {
+                    if (typeof audio === 'undefined' || !audio) return;
+                    if (persist._onMetaLoad) {
+                        audio.removeEventListener('loadedmetadata', persist._onMetaLoad);
+                        persist._onMetaLoad = null;
+                    }
+                    audio.src = url;
+                    const onMetaLoad = () => {
+                        audio.removeEventListener('loadedmetadata', onMetaLoad);
+                        if (persist._onMetaLoad === onMetaLoad) persist._onMetaLoad = null;
+                        if (String(state.currentTrack?.id || '') !== String(expectedTrackId)) return;
+                        const resumeTarget = Number.isFinite(state.pendingResumeTime)
+                            ? state.pendingResumeTime
+                            : timeSec;
+                        const clamped = applyHydratedSeekbar(resumeTarget, fallbackDuration, true);
+                        try { audio.currentTime = clamped; } catch (_) {}
+                        state.pendingResumeTime = clamped > 0 ? clamped : null;
+                    };
+                    persist._onMetaLoad = onMetaLoad;
+                    audio.addEventListener('loadedmetadata', onMetaLoad);
+                };
+
+                const hydrateToken = ++persist._hydrateToken;
                 if (rawTrack && (rawTrack.id || rawTrack.track_id)) {
                     const track = normalizeSongShape(rawTrack);
                     state.currentTrack = track;
@@ -523,36 +640,50 @@
                     ui.enableControls();
                     ui.updateMetadata(state.currentTrack);
 
+                    const savedDuration = Number(track.duration)
+                        || Number(data.duration)
+                        || (Number(data.durationMs) ? Number(data.durationMs) / 1000 : 0)
+                        || 0;
+                    const clampedInitial = applyHydratedSeekbar(timeSec, savedDuration, false);
+                    state.pendingResumeTime = clampedInitial > 0 ? clampedInitial : null;
+
+                    const expectedTrackId = String(track.id);
                     const streamUrl = (track.url && track.url.startsWith('http')) ? track.url : null;
                     if (streamUrl) {
-                        audio.src = streamUrl;
-                        audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                            audio.currentTime = timeSec;
-                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                            document.getElementById('seek-bar').value = timeSec;
-                            audio.removeEventListener('loadedmetadata', onMetaLoad);
-                        });
-                    } else if (track.id) {
-                        const rawId = String(track.id).replace('jiosaavn://', '');
-                        if (window.saavnClient?.getSongDetails) {
-                            window.saavnClient.getSongDetails(rawId).then(details => {
-                                const dl = details?.downloadUrl?.[details.downloadUrl.length - 1]?.url || details?.url;
-                                if (dl) {
-                                    state.currentTrack.url = dl;
-                                    audio.src = dl;
-                                    audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                                        audio.currentTime = timeSec;
-                                        currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                                        document.getElementById('seek-bar').value = timeSec;
-                                        audio.removeEventListener('loadedmetadata', onMetaLoad);
-                                    });
-                                }
-                            }).catch(() => {});
-                        }
+                        attachHydratedAudio(streamUrl, expectedTrackId, savedDuration);
+                    } else if (track.id && typeof jiosaavnAPI !== 'undefined' && typeof jiosaavnAPI.getSong === 'function') {
+                        const rawId = expectedTrackId.replace(/^jiosaavn:\/\//, '');
+                        jiosaavnAPI.getSong(rawId).then(details => {
+                            if (hydrateToken !== persist._hydrateToken) return;
+                            if (String(state.currentTrack?.id || '') !== expectedTrackId) return;
+                            if (typeof audio !== 'undefined' && audio && !audio.paused && !audio.ended) return;
+                            if (typeof audio !== 'undefined' && audio && audio.src && (audio.src.startsWith('http') || audio.src.startsWith('blob:'))) return;
+                            const dl = details?.url || details?.downloadUrl?.[details.downloadUrl.length - 1]?.url;
+                            if (dl) {
+                                const mergedDuration = Number(details?.duration) || savedDuration;
+                                state.currentTrack = { ...state.currentTrack, ...details, url: dl };
+                                const updatedClamped = applyHydratedSeekbar(
+                                    Number.isFinite(state.pendingResumeTime) ? state.pendingResumeTime : clampedInitial,
+                                    mergedDuration,
+                                    false
+                                );
+                                state.pendingResumeTime = updatedClamped > 0 ? updatedClamped : null;
+                                attachHydratedAudio(dl, expectedTrackId, mergedDuration);
+                            }
+                        }).catch(() => {});
                     }
+                } else {
+                    state.pendingResumeTime = null;
                 }
+
+                // Always derive state.playing from actual audio playback so paused audio never shows as playing
+                state.playing = Boolean(typeof audio !== 'undefined' && audio && !audio.paused && !audio.ended);
+
                 ui.renderQueue();
                 ui.renderHistory();
+                ui?.updatePlayBtn?.();
+                ui?.updateRepeatBtn?.();
+                ui?.updateShuffleBtn?.();
                 return true;
             },
             _lastQueueSig: null,
@@ -623,8 +754,10 @@
                 }
                 const queueSig = persist._queueSignature(state.queue);
                 const userQueueSig = persist._queueSignature(state.userQueue);
+                const shuffleOrderSig = Array.isArray(state.shuffledOrder) ? state.shuffledOrder.join(',') : '';
+                const shufflePtr = Number.isFinite(state.shufflePointer) ? state.shufflePointer : 0;
                 const timeSec = Number.isFinite(audio?.currentTime) ? Math.floor(audio.currentTime) : 0;
-                const playbackSig = `${state.currentTrack?.id || ''}|${state.idx}|${state.playing ? 1 : 0}|${state.repeat}|${state.shuffle ? 1 : 0}|${timeSec}|${queueSig}|${userQueueSig}`;
+                const playbackSig = `${state.currentTrack?.id || ''}|${state.idx}|${state.playing ? 1 : 0}|${state.repeat}|${state.shuffle ? 1 : 0}|${shufflePtr}|${shuffleOrderSig}|${timeSec}|${queueSig}|${userQueueSig}`;
 
                 if (playbackSig === persist._lastPlaybackSig && persist._lastSavedData) {
                     return persist._lastSavedData;

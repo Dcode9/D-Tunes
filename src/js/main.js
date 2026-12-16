@@ -375,6 +375,7 @@
                     if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                     const nextTime = Math.max(0, Math.min(parseFloat(inputEl.value), audio.duration));
                     if (!Number.isFinite(nextTime)) return;
+                    state.pendingResumeTime = null;
                     const progress = nextTime / audio.duration;
                     paintPlayhead(progress);
                     if (seekBar && seekBar !== inputEl) seekBar.value = nextTime;
