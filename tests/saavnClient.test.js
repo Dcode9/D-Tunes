@@ -75,7 +75,7 @@ test('searchSongs reuses cache across differing limits sharing fetchCount and re
     assert.equal(fourth.length, 25);
     assert.equal(mock.calls.length, 1);
 
-    // Small limits (1 and 2) share fetchCount = 5
+    // Small limits (1 and 2) share fetchCount = 10
     const small1 = await saavn.searchSongs('small query', 1);
     const small2 = await saavn.searchSongs('small query', 2);
     assert.equal(small1.length, 1);
@@ -131,10 +131,9 @@ test('getArtistTopSongs reuses songCount bucket cache and skips /search/artists 
       });
     }
     if (url.includes('/artists?id=artist-42')) {
-      const count = Number(new URL(url).searchParams.get('songCount')) || 100;
       return jsonResponse({
         success: true,
-        data: { topSongs: makeRawSongs(`arijit-${count}`, count, 'Arijit Singh') },
+        data: { topSongs: makeRawSongs('arijit-top', 120, 'Arijit Singh') },
       });
     }
     throw new Error(`Unexpected URL: ${url}`);
@@ -145,19 +144,19 @@ test('getArtistTopSongs reuses songCount bucket cache and skips /search/artists 
     const top40 = await saavn.getArtistTopSongs('arijit singh', 40);
     const top100 = await saavn.getArtistTopSongs('Arijit Singh', 100);
 
-    // Cold call: 1 /search/artists + 1 /artists?id=artist-42&songCount=100; warm calls: 0 extra fetches
+    // Cold call: 1 /search/artists + 1 /artists?id=artist-42&songCount=50 (v2 adapter caps songCount at 50); warm calls: 0 extra fetches
     assert.equal(mock.calls.length, 2);
     assert.equal(top20.length, 20);
     assert.equal(top40.length, 40);
     assert.equal(top100.length, 100);
     assert.ok(mock.calls[0].includes('/search/artists'));
-    assert.ok(mock.calls[1].includes('/artists?id=artist-42&songCount=100'));
+    assert.ok(mock.calls[1].includes('/artists?id=artist-42&songCount=50'));
 
     // Larger limit (>100) misses artist:arijit singh:120 but hits warm artist-id:arijit singh cache
     const top120 = await saavn.getArtistTopSongs('Arijit Singh', 120);
     assert.equal(top120.length, 120);
     assert.equal(mock.calls.length, 3);
-    assert.ok(mock.calls[2].includes('/artists?id=artist-42&songCount=120'));
+    assert.ok(mock.calls[2].includes('/artists?id=artist-42&songCount=50'));
     assert.equal(mock.calls.filter((u) => u.includes('/search/artists')).length, 1);
   } finally {
     mock.restore();

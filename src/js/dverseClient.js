@@ -370,6 +370,8 @@
     if (expiresIn) allParams.set('expires_in', expiresIn);
     const tokenType = hashParams.get('token_type') || searchParams.get('token_type');
     if (tokenType) allParams.set('token_type', tokenType);
+    const stateParam = searchParams.get('state') || hashParams.get('state');
+    if (stateParam) allParams.set('state', stateParam);
 
     const qs = allParams.toString();
     const deepLinkUrl = 'dtunes://auth?' + qs;
@@ -395,6 +397,7 @@
               token_type: tokenType,
               nonce: desktopNonce
             };
+        if (stateParam) payload.state = stateParam;
         fetch('http://127.0.0.1:49200/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -724,7 +727,7 @@
   }
 
   
-  function notifyDesktopAppIfRunning(session, nonce) {
+  function notifyDesktopAppIfRunning(session, nonce, stateParam) {
     if (!session || !nonce || typeof window === 'undefined' || window.electronAPI) return;
     try {
       const payload = {
@@ -734,6 +737,7 @@
         token_type: session.token_type,
         nonce
       };
+      if (stateParam) payload.state = stateParam;
       fetch('http://127.0.0.1:49200/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -753,6 +757,8 @@
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
     if (!isDesktopAuth) return;
 
+    const stateParam = searchParams.get('state') || hashParams.get('state');
+
     try { sessionStorage.removeItem('dverse_desktop_auth'); } catch (_) {}
 
     try {
@@ -764,11 +770,16 @@
     } catch (_) {}
 
     // 1. Notify desktop app via loopback server on port 49200 (when nonce is present)
-    notifyDesktopAppIfRunning(session, desktopNonce);
+    notifyDesktopAppIfRunning(session, desktopNonce, stateParam);
 
     // 2. Build deep link URLs
-    const deepLinkUrl = `dtunes://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}`;
-    const intentUrl = `intent://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+    const deepLinkParams = new URLSearchParams();
+    deepLinkParams.set('access_token', session.access_token);
+    deepLinkParams.set('refresh_token', session.refresh_token);
+    if (stateParam) deepLinkParams.set('state', stateParam);
+    const qs = deepLinkParams.toString();
+    const deepLinkUrl = `dtunes://auth?${qs}`;
+    const intentUrl = `intent://auth?${qs}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
     const primaryUrl = isAndroid ? intentUrl : deepLinkUrl;
 
     // 3. Render desktop handoff UI in browser
@@ -1058,6 +1069,41 @@
     await bridgeRequest({ type: 'dverse-auth:sign-out' }, 1500);
   }
 
+  // Parses ISO-8601 UTC, Postgres timestamptz (e.g. "2026-12-16 14:30:00+00"),
+  // Date instances, or epoch ms/seconds into { iso, ms }.
+  function normalizeTimestamp(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (raw instanceof Date) {
+      const ms = raw.getTime();
+      return Number.isFinite(ms) && ms > 0 ? { iso: raw.toISOString(), ms } : null;
+    }
+    if (typeof raw === 'number') {
+      if (!Number.isFinite(raw) || raw <= 0) return null;
+      const ms = raw > 1e11 ? Math.round(raw) : Math.round(raw * 1000);
+      return { iso: new Date(ms).toISOString(), ms };
+    }
+    const str = String(raw).trim();
+    if (!str) return null;
+    if (/^\d+(?:\.\d+)?$/.test(str)) {
+      const num = Number(str);
+      if (!Number.isFinite(num) || num <= 0) return null;
+      const ms = num > 1e11 ? Math.round(num) : Math.round(num * 1000);
+      return { iso: new Date(ms).toISOString(), ms };
+    }
+    let normalized = str;
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(normalized)) {
+      normalized = normalized.replace(' ', 'T');
+    }
+    if (/[+-]\d{2}$/.test(normalized)) {
+      normalized += ':00';
+    } else if (/[+-]\d{4}$/.test(normalized)) {
+      normalized = normalized.slice(0, -2) + ':' + normalized.slice(-2);
+    }
+    const ms = Date.parse(normalized);
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    return { iso: new Date(ms).toISOString(), ms };
+  }
+
   // Normalizes a song coming from either client (web player item or Android
   // `dtunes_tracks` row) before it is written to the shared D'Verse tables.
   function normalizeTrack(song) {
@@ -1096,29 +1142,79 @@
         source: 'jiosaavn'
       };
     }
-    return {
-      ...(t.metadata || {}),
+    const meta = (t.metadata && typeof t.metadata === 'object' && !Array.isArray(t.metadata))
+      ? t.metadata
+      : {};
+    const safeAlbum = typeof meta.album === 'string' ? meta.album : '';
+    const safeLanguage = typeof meta.language === 'string' ? meta.language : '';
+    const rawYear = meta.year;
+    const yearNum = (rawYear !== undefined && rawYear !== null && rawYear !== '') ? Number(rawYear) : NaN;
+    const safeYear = Number.isFinite(yearNum) && yearNum > 0 ? Math.trunc(yearNum) : undefined;
+    const rawMetaDuration = Number(meta.duration);
+    const safeMetaDuration = Number.isFinite(rawMetaDuration) && rawMetaDuration > 0 ? rawMetaDuration : undefined;
+    const duration = (t.duration_ms ? Math.round(t.duration_ms / 1000) : undefined)
+      ?? safeMetaDuration
+      ?? (t.duration || undefined);
+
+    const song = {
       id: effectiveId,
-      name: t.metadata?.name || t.metadata?.title || t.title || t.name || 'Unknown Track',
-      title: t.metadata?.title || t.title || t.name || 'Unknown Track',
-      artist: t.metadata?.artist || t.artist || t.artists || '',
-      album: t.metadata?.album || t.album || '',
-      duration: t.metadata?.duration || (t.duration_ms ? Math.round(t.duration_ms / 1000) : (t.duration || undefined)),
-      img: t.metadata?.img || t.artwork_url || t.img || 'DTunes.svg',
-      source: t.source || t.metadata?.source || 'jiosaavn'
+      name: t.title || t.name || 'Unknown Track',
+      title: t.title || t.name || 'Unknown Track',
+      artist: t.artist || t.artists || '',
+      album: t.album || safeAlbum || '',
+      duration,
+      img: t.artwork_url || t.img || 'DTunes.svg',
+      source: t.source || 'jiosaavn'
     };
+    if (safeLanguage) song.language = safeLanguage;
+    if (safeYear !== undefined) song.year = safeYear;
+    return song;
+  }
+
+  const TRACK_REGISTER_ENDPOINT = (typeof window !== 'undefined' && window.DVERSE_TRACK_REGISTER_ENDPOINT)
+    || '/api/catalog/tracks/register';
+
+  async function registerCatalogTracks(trackIds = []) {
+    if (!Array.isArray(trackIds) || !trackIds.length) return { ok: true, registeredIds: [] };
+    if (typeof fetch !== 'function') return { ok: false, error: 'fetch unavailable' };
+    let accessToken = currentSession?.access_token || null;
+    if (!accessToken && client?.auth?.getSession) {
+      try {
+        const { data } = await client.auth.getSession();
+        accessToken = data?.session?.access_token || null;
+      } catch (_) {}
+    }
+    if (!accessToken) {
+      console.warn('[DVerse] Skipping catalog track registration: missing access token');
+      return { ok: false, error: 'Unauthorized' };
+    }
+    try {
+      const response = await fetch(TRACK_REGISTER_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ trackIds })
+      });
+      if (!response || !response.ok) {
+        const status = response ? response.status : 'network';
+        console.warn('[DVerse] Catalog track registration warning:', `HTTP ${status}`);
+        return { ok: false, status };
+      }
+      const data = await response.json().catch(() => ({ ok: true }));
+      return data || { ok: true };
+    } catch (err) {
+      console.warn('[DVerse] Catalog track registration failed:', err);
+      return { ok: false, error: err?.message || 'Registration failed' };
+    }
   }
 
   async function upsertTrack(song) {
     if (!client || !song) return null;
     const track = normalizeTrack(song);
     if (!track.id) return null;
-    try {
-      const { error } = await client
-        .from('dtunes_tracks')
-        .upsert(track, { onConflict: 'id', ignoreDuplicates: true });
-      if (error) console.warn('[DVerse] Track upsert warning:', error.message);
-    } catch (_) {}
+    await registerCatalogTracks([track.id]);
     return track;
   }
 
@@ -1138,14 +1234,7 @@
     const tracks = Array.from(byId.values());
     if (!tracks.length) return [];
     for (const chunk of chunkArray(tracks, chunkSize)) {
-      try {
-        const { error } = await client
-          .from('dtunes_tracks')
-          .upsert(chunk, { onConflict: 'id', ignoreDuplicates: true });
-        if (error) console.warn('[DVerse] Batch track upsert warning:', error.message);
-      } catch (err) {
-        console.warn('[DVerse] Batch track upsert failed:', err);
-      }
+      await registerCatalogTracks(chunk.map((t) => t.id));
     }
     return tracks;
   }
@@ -1174,12 +1263,16 @@
       const track = normalizeTrack(song);
       const trackId = track?.id || String(song?.id || song || '');
       if (!trackId) return;
-      const fallbackIso = new Date(nowMs - (normalizedEntries.length - 1 - idx) * 1000).toISOString();
-      const endedAt = context.ended_at || context.played_at || song?.played_at || song?.playedAt || fallbackIso;
-      const durationMs = context.duration_ms ?? context.durationMs ?? null;
-      const startedAt = context.started_at || (durationMs
-        ? new Date(new Date(endedAt).getTime() - durationMs).toISOString()
-        : null);
+      const fallbackMs = nowMs - (normalizedEntries.length - 1 - idx) * 1000;
+      const parsedEnd = normalizeTimestamp(context.ended_at || context.played_at || song?.played_at || song?.playedAt)
+        || { iso: new Date(fallbackMs).toISOString(), ms: fallbackMs };
+      const endedAt = parsedEnd.iso;
+      const rawDur = context.duration_ms ?? context.durationMs ?? song?.listenedDurationMs ?? null;
+      const durationMs = Number.isFinite(Number(rawDur)) && Number(rawDur) >= 0 ? Math.round(Number(rawDur)) : null;
+      const parsedStart = normalizeTimestamp(context.started_at);
+      const startedAt = parsedStart
+        ? parsedStart.iso
+        : (durationMs ? new Date(Math.max(0, parsedEnd.ms - durationMs)).toISOString() : null);
       const clientEventId = context.client_event_id || newUuid();
       if (seenEventIds.has(clientEventId)) return;
       seenEventIds.add(clientEventId);
@@ -1263,11 +1356,15 @@
     const session = currentSession || await getSession();
     if (!session?.user?.id) return;
     const track = await upsertTrack(song);
-    const endedAt = context.ended_at || context.played_at || new Date().toISOString();
-    const durationMs = context.duration_ms ?? context.durationMs ?? null;
-    const startedAt = context.started_at || (durationMs
-      ? new Date(new Date(endedAt).getTime() - durationMs).toISOString()
-      : null);
+    const parsedEnd = normalizeTimestamp(context.ended_at || context.played_at || song?.played_at || song?.playedAt)
+      || { iso: new Date().toISOString(), ms: Date.now() };
+    const endedAt = parsedEnd.iso;
+    const rawDur = context.duration_ms ?? context.durationMs ?? null;
+    const durationMs = Number.isFinite(Number(rawDur)) && Number(rawDur) >= 0 ? Math.round(Number(rawDur)) : null;
+    const parsedStart = normalizeTimestamp(context.started_at);
+    const startedAt = parsedStart
+      ? parsedStart.iso
+      : (durationMs ? new Date(Math.max(0, parsedEnd.ms - durationMs)).toISOString() : null);
     try {
       const { error } = await client.from('dtunes_history').upsert({
         user_id: session.user.id,
@@ -1286,17 +1383,23 @@
     }
   }
 
-  async function listHistory(limit = 100, since = null) {
+  async function listHistory(limit = 100, since = null, options = null) {
     if (!client) return [];
     const session = currentSession || await getSession();
     if (!session?.user?.id) return [];
     try {
+      const safeLimit = Math.max(1, Number(limit) || 100);
+      const offset = Number.isInteger(options?.offset) && options.offset >= 0 ? options.offset : null;
       let query = client
         .from('dtunes_history')
-        .select('played_at, track_id, context, dtunes_tracks(*)')
+        .select('played_at, started_at, ended_at, duration_ms, track_id, context, dtunes_tracks(*)')
         .eq('user_id', session.user.id)
-        .order('played_at', { ascending: false })
-        .limit(limit);
+        .order('played_at', { ascending: false });
+      if (offset !== null && typeof query.range === 'function') {
+        query = query.range(offset, offset + safeLimit - 1);
+      } else {
+        query = query.limit(safeLimit);
+      }
       if (since) query = query.gte('played_at', since);
       const { data, error } = await query;
       if (error) {
@@ -1305,7 +1408,16 @@
       }
       return (data || []).map((row) => {
         const song = songFromTrack(row.dtunes_tracks, row.track_id);
-        if (song && row.played_at) song.played_at = row.played_at;
+        if (!song) return null;
+        const ts = normalizeTimestamp(row.played_at || row.ended_at || row.started_at);
+        if (ts) {
+          song.playedAt = ts.iso;
+          song.played_at = ts.iso;
+          song.playedAtMs = ts.ms;
+        }
+        if (Number.isFinite(Number(row.duration_ms)) && Number(row.duration_ms) >= 0) {
+          song.listenedDurationMs = Math.round(Number(row.duration_ms));
+        }
         return song;
       }).filter(Boolean);
     } catch (err) {
@@ -1500,7 +1612,9 @@
       const track = await upsertTrack(songOrQuery);
       trackId = track?.id || String(songOrQuery.id || songOrQuery.track_id || '') || null;
     }
-    const now = new Date().toISOString();
+    const ts = normalizeTimestamp(isSong ? (songOrQuery.searched_at || songOrQuery.searchedAt) : null)
+      || { iso: new Date().toISOString(), ms: Date.now() };
+    const now = ts.iso;
     try {
       if (trackId) {
         try {
@@ -1552,13 +1666,14 @@
         if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
         if (idKey) seenIds.add(idKey);
         if (metaKey) seenMeta.add(metaKey);
+        const ts = normalizeTimestamp(row.searched_at || row.created_at);
         deduped.push({
           id: row.id,
           cloudId: row.id,
           query: row.query || '',
           track_id: row.track_id || null,
-          searched_at: row.searched_at || null,
-          searchedAt: row.searched_at ? Date.parse(row.searched_at) : null,
+          searched_at: ts ? ts.iso : (row.searched_at || null),
+          searchedAt: ts ? ts.ms : null,
           song
         });
         if (deduped.length >= limit) break;
@@ -1570,15 +1685,36 @@
     }
   }
 
-  async function deleteRecentSearch(id) {
-    if (!client || !id) return;
+  async function deleteRecentSearch(idOrTarget) {
+    if (!client || !idOrTarget) return;
     const session = currentSession || await getSession();
     if (!session?.user?.id) return;
     try {
+      if (typeof idOrTarget === 'object') {
+        const trackId = idOrTarget.trackId || idOrTarget.track_id || null;
+        const cloudId = idOrTarget.cloudId || idOrTarget.id || null;
+        if (trackId) {
+          const { error } = await client
+            .from('dtunes_search_history')
+            .delete()
+            .eq('user_id', session.user.id)
+            .eq('track_id', String(trackId));
+          if (error) console.warn('[DVerse] deleteRecentSearch(track_id) error:', error.message);
+        }
+        if (cloudId && /^\d+$/.test(String(cloudId))) {
+          const { error } = await client
+            .from('dtunes_search_history')
+            .delete()
+            .eq('user_id', session.user.id)
+            .eq('id', cloudId);
+          if (error) console.warn('[DVerse] deleteRecentSearch(id) error:', error.message);
+        }
+        return;
+      }
       let query = client.from('dtunes_search_history').delete().eq('user_id', session.user.id);
-      query = /^\d+$/.test(String(id))
-        ? query.eq('id', id)
-        : query.eq('track_id', String(id));
+      query = /^\d+$/.test(String(idOrTarget))
+        ? query.eq('id', idOrTarget)
+        : query.eq('track_id', String(idOrTarget));
       const { error } = await query;
       if (error) console.warn('[DVerse] deleteRecentSearch error:', error.message);
     } catch (err) {
@@ -2074,6 +2210,129 @@
     }
   }
 
+  let _lastLocalPrefWriteAt = 0;
+  let _lastLocalPrefLanguage = null;
+  let _lastLocalPrefUpdatedAt = null;
+
+  function normalizePreferredLanguage(val) {
+    return typeof val === 'string' ? val.trim().toLowerCase() : '';
+  }
+
+  function isRecentLocalPreferenceWrite(payload) {
+    if (!_lastLocalPrefWriteAt || (Date.now() - _lastLocalPrefWriteAt) >= 10000) return false;
+    const row = payload && payload.new ? payload.new : null;
+    if (!row) return true;
+    const incomingLang = normalizePreferredLanguage(row.preferred_language);
+    if (incomingLang === _lastLocalPrefLanguage) return true;
+    if (row.updated_at && _lastLocalPrefUpdatedAt && row.updated_at <= _lastLocalPrefUpdatedAt) return true;
+    return false;
+  }
+
+  function applyRemotePreferenceUpdate(payload) {
+    const row = payload && payload.new ? payload.new : null;
+    const nextLang = normalizePreferredLanguage(row ? row.preferred_language : '');
+    if (window.cloudLibrary && typeof window.cloudLibrary.applyPreferredLanguage === 'function') {
+      window.cloudLibrary.applyPreferredLanguage(nextLang, { refreshMixes: true });
+      return;
+    }
+    let prevLang = '';
+    try { prevLang = normalizePreferredLanguage(localStorage.getItem('preferredLanguage') || ''); } catch (_) {}
+    try {
+      if (nextLang) localStorage.setItem('preferredLanguage', nextLang);
+      else localStorage.removeItem('preferredLanguage');
+    } catch (_) {}
+    try {
+      const selectEl = typeof document !== 'undefined' ? document.getElementById('preferred-language-select') : null;
+      if (selectEl) selectEl.value = nextLang;
+    } catch (_) {}
+    if (nextLang !== prevLang) {
+      if (window.state) {
+        window.state.discoverMixes = {};
+        window.state.forYouSongs = [];
+      }
+      try { localStorage.removeItem('dtunes_daily_mixes_cache_v1'); } catch (_) {}
+      try { localStorage.removeItem('dtunes_made_for_you_cache'); } catch (_) {}
+      if (window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+        try { window.aiHome.invalidateDailyMixCache(); } catch (_) {}
+      }
+      if (window.aiHome && typeof window.aiHome.renderAIHome === 'function') {
+        try { Promise.resolve(window.aiHome.renderAIHome(false)).catch(() => {}); } catch (_) {}
+      }
+    }
+  }
+
+  async function getUserPreferences(userId = null) {
+    if (!client) return null;
+    const session = currentSession || await getSession();
+    const effectiveUserId = userId || session?.user?.id;
+    if (!effectiveUserId) return null;
+    try {
+      const { data, error } = await client
+        .from('dtunes_user_preferences')
+        .select('user_id, preferred_language, updated_at')
+        .eq('user_id', effectiveUserId)
+        .maybeSingle();
+      if (error) {
+        console.warn('[DVerse] getUserPreferences select error:', error.message);
+        return null;
+      }
+      return data || null;
+    } catch (err) {
+      console.warn('[DVerse] getUserPreferences exception:', err);
+      return null;
+    }
+  }
+
+  async function saveUserPreferences(prefs = {}) {
+    if (!client) return null;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return null;
+    const normalized = normalizePreferredLanguage(prefs.preferred_language ?? prefs.preferredLanguage ?? '');
+    const nowIso = new Date().toISOString();
+    _lastLocalPrefWriteAt = Date.now();
+    _lastLocalPrefLanguage = normalized;
+    _lastLocalPrefUpdatedAt = nowIso;
+    try {
+      const { data, error } = await client
+        .from('dtunes_user_preferences')
+        .upsert({
+          user_id: session.user.id,
+          preferred_language: normalized,
+          updated_at: nowIso
+        }, { onConflict: 'user_id' })
+        .select('user_id, preferred_language, updated_at')
+        .maybeSingle();
+      if (error) {
+        console.warn('[DVerse] saveUserPreferences error:', error.message);
+        return null;
+      }
+      return data || { user_id: session.user.id, preferred_language: normalized, updated_at: nowIso };
+    } catch (err) {
+      console.warn('[DVerse] saveUserPreferences exception:', err);
+      return null;
+    }
+  }
+
+  async function clearDailyMixes() {
+    if (!client) return false;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return false;
+    try {
+      const { error } = await client
+        .from('dtunes_daily_mixes')
+        .delete()
+        .eq('user_id', session.user.id);
+      if (error) {
+        console.warn('[DVerse] clearDailyMixes error:', error.message);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('[DVerse] clearDailyMixes exception:', err);
+      return false;
+    }
+  }
+
   function subscribeToCloud(handler) {
     if (!client || typeof handler !== 'function') return null;
     const userId = currentSession?.user?.id;
@@ -2086,7 +2345,8 @@
       'dtunes_playlists',
       'dtunes_playlist_items',
       'dtunes_history',
-      'dtunes_daily_mixes'
+      'dtunes_daily_mixes',
+      'dtunes_user_preferences'
     ];
     const channel = client.channel('dtunes-' + userId);
     tables.forEach((table) => {
@@ -2096,6 +2356,10 @@
         table,
         filter: 'user_id=eq.' + userId
       }, (payload) => {
+        if (table === 'dtunes_user_preferences') {
+          if (isRecentLocalPreferenceWrite(payload)) return;
+          try { applyRemotePreferenceUpdate(payload); } catch (err) { console.warn('[DVerse] Preference sync failed:', err); }
+        }
         try { handler(table, payload); } catch (err) { console.warn('[DVerse] Realtime handler error:', err); }
         if (table === 'dtunes_daily_mixes' && window.aiHome && typeof window.aiHome.refreshDailyMixesFromCloud === 'function') {
           try { window.aiHome.refreshDailyMixesFromCloud().catch(() => {}); } catch (err) { console.warn('[DVerse] Daily mixes refresh failed:', err); }
@@ -2175,7 +2439,10 @@
       fetchListeningDaily,
       fetchWrappedData,
       fetchProfile,
-      updateProfile
+      updateProfile,
+      getUserPreferences,
+      saveUserPreferences,
+      clearDailyMixes
     }
   };
   window.dispatchEvent(new CustomEvent('dverse:ready', { detail: { configured: ready } }));
