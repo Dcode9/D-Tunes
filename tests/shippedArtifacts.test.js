@@ -551,7 +551,7 @@ test('Shipped Artifacts: api/index.js serverless handler enforces CORS, OPTIONS,
   });
   assert.strictEqual(optRes.statusCode, 204);
   assert.strictEqual(optRes.headers['access-control-allow-origin'], allowedOrigin);
-  assert.strictEqual(optRes.headers['access-control-allow-methods'], 'GET,POST,OPTIONS');
+  assert.strictEqual(optRes.headers['access-control-allow-methods'], 'GET,POST,HEAD,OPTIONS');
   assert.ok(String(optRes.headers['access-control-allow-headers']).includes('Content-Type'));
   assert.strictEqual(optRes.headers['access-control-max-age'], '86400');
   assert.ok(String(optRes.headers.vary).includes('Origin'));
