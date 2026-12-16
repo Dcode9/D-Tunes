@@ -166,6 +166,7 @@ function sendRequest({ method = 'GET', reqPath = '/', headers = {}, body = null,
       port,
       path: reqPath,
       method,
+      agent: false,
       headers
     }, (res) => {
       let data = '';
