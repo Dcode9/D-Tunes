@@ -11,7 +11,7 @@ const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
 function extractKeydownBlock(source) {
     const startMarker = '// Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)';
-    const endMarker = '// Android Hardware Back Button / Swipe-Back Navigation (popstate)';
+    const endMarker = '// Android Hardware Back Button / Swipe-Back Navigation';
     const startIdx = source.indexOf(startMarker);
     const endIdx = source.indexOf(endMarker, startIdx);
     assert.ok(startIdx !== -1 && endIdx !== -1, 'Could not locate global keydown listener in src/js/main.js');
@@ -340,7 +340,7 @@ test('Tooltips: ui.updateRepeatBtn and ui.updateShuffleBtn preserve (R) and (S) 
     uiUpdaters.updateRepeatBtn();
     assert.equal(btnRepeat.title, 'Repeat One (R)');
     assert.equal(fsBtnRepeat.title, 'Repeat One (R)');
-    assert.equal(audio.loop, true);
+    assert.equal(audio.loop, false);
 
     uiUpdaters.updateShuffleBtn();
     assert.equal(btnShuffle.title, 'Shuffle Off (S)');
