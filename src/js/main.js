@@ -275,6 +275,7 @@
                 if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
+                state.pendingResumeTime = null;
                 paintPlayhead(nextTime / audio.duration);
                 audio.currentTime = nextTime;
                 updateMediaPosition();
@@ -288,6 +289,7 @@
                 if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
+                state.pendingResumeTime = null;
                 audio.currentTime = nextTime;
                 updateMediaPosition();
                 paintPlayhead(nextTime / audio.duration);

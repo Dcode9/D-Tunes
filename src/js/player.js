@@ -206,9 +206,19 @@
         const requestPlay = async () => {
             if (!state.loaded && !state.currentTrack) return;
             state.userPaused = false;
+            const pendingResume = Number.isFinite(state.pendingResumeTime) && state.pendingResumeTime > 0
+                ? state.pendingResumeTime
+                : 0;
             if (state.currentTrack && (!audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:')))) {
-                await player.playDirect(state.currentTrack);
+                await player.playDirect(state.currentTrack, pendingResume > 0 ? { startTime: pendingResume } : undefined);
                 return;
+            }
+            if (pendingResume > 0 && Number.isFinite(audio.duration) && audio.duration > 0) {
+                const clampedResume = Math.max(0, Math.min(pendingResume, audio.duration));
+                if (Math.abs((audio.currentTime || 0) - clampedResume) > 0.5) {
+                    try { audio.currentTime = clampedResume; } catch (_) {}
+                }
+                state.pendingResumeTime = null;
             }
             try {
                 if (!isAudioContextInitialized) setupAudioContext();
@@ -735,11 +745,16 @@
                 audio.currentTime = 0;
             },
 
-            playDirect: async (track) => {
+            playDirect: async (track, options = {}) => {
                 if (!track) return;
                 if (isOfflineBlockedTrack(track)) {
                     notifyOfflineBlockedTrack(track);
                     return;
+                }
+                const requestedStartTime = Number(options?.startTime);
+                const startTime = Number.isFinite(requestedStartTime) && requestedStartTime > 0 ? requestedStartTime : 0;
+                if (typeof persist !== 'undefined' && typeof persist.cancelHydration === 'function') {
+                    persist.cancelHydration();
                 }
                 const currentRequestId = ++playRequestId;
                 finalizeActiveStall('track_change');
@@ -754,7 +769,26 @@
                 state._audioRetryCount = 0;
                 state._usingStreamProxy = false;
                 state.currentTrack = { ...track };
-                resetSeekbarAndTimes(track);
+                if (startTime > 0) {
+                    const trackDur = Number.isFinite(Number(track.duration)) && Number(track.duration) > 0 ? Number(track.duration) : 0;
+                    const clampedInitial = trackDur > 0 ? Math.min(startTime, trackDur) : startTime;
+                    const seekBarEl = document.getElementById('seek-bar');
+                    if (seekBarEl) {
+                        if (trackDur > 0) seekBarEl.max = trackDur;
+                        else if (clampedInitial > (Number(seekBarEl.max) || 0)) seekBarEl.max = clampedInitial;
+                        seekBarEl.value = clampedInitial;
+                    }
+                    const currTimeEl = document.getElementById('seek-current-time');
+                    const durTimeEl = document.getElementById('seek-duration-time');
+                    if (currTimeEl) currTimeEl.textContent = utils.formatTime(clampedInitial);
+                    if (durTimeEl && trackDur > 0) durTimeEl.textContent = utils.formatTime(trackDur);
+                    if (typeof paintPlayhead === 'function' && trackDur > 0) {
+                        paintPlayhead(clampedInitial / trackDur);
+                    }
+                } else {
+                    state.pendingResumeTime = null;
+                    resetSeekbarAndTimes(track);
+                }
 
                 document.body.classList.add('has-active-track');
                 document.getElementById('queue-wrapper')?.classList.remove('preview-expanded', 'track-swap-out');
@@ -775,6 +809,44 @@
 
                 const setupAndStartPlayback = async (urlToPlay) => {
                     if (currentRequestId !== playRequestId) return false;
+                    let appliedStartTime = false;
+                    let onResumeMeta = null;
+                    const applyStartTime = () => {
+                        if (appliedStartTime || startTime <= 0 || currentRequestId !== playRequestId) return;
+                        const dur = (Number.isFinite(audio.duration) && audio.duration > 0)
+                            ? audio.duration
+                            : (Number.isFinite(Number(state.currentTrack?.duration)) && Number(state.currentTrack.duration) > 0
+                                ? Number(state.currentTrack.duration)
+                                : 0);
+                        const target = dur > 0 ? Math.max(0, Math.min(startTime, dur)) : startTime;
+                        try {
+                            audio.currentTime = target;
+                            appliedStartTime = true;
+                        } catch (_) {}
+                        state.pendingResumeTime = null;
+                        const sb = document.getElementById('seek-bar');
+                        if (sb) {
+                            if (dur > 0) sb.max = dur;
+                            else if (target > (Number(sb.max) || 0)) sb.max = target;
+                            sb.value = target;
+                        }
+                        const currTimeEl = document.getElementById('seek-current-time');
+                        const durTimeEl = document.getElementById('seek-duration-time');
+                        if (currTimeEl) currTimeEl.textContent = utils.formatTime(target);
+                        if (durTimeEl && dur > 0) durTimeEl.textContent = utils.formatTime(dur);
+                        if (typeof paintPlayhead === 'function' && dur > 0) {
+                            paintPlayhead(target / dur);
+                        }
+                    };
+                    if (startTime > 0) {
+                        onResumeMeta = () => {
+                            audio.removeEventListener('loadedmetadata', onResumeMeta);
+                            onResumeMeta = null;
+                            applyStartTime();
+                        };
+                        audio.addEventListener('loadedmetadata', onResumeMeta);
+                    }
+
                     audio.crossOrigin = 'anonymous';
                     audio.preload = 'auto';
                     audio.src = urlToPlay;
@@ -792,6 +864,7 @@
                             playErr?.name === 'AbortError' ||
                             playErr?.name === 'NotAllowedError';
                         if (isNonCorsPlayRejection) {
+                            if (onResumeMeta) audio.removeEventListener('loadedmetadata', onResumeMeta);
                             throw playErr;
                         }
                         const isWebAudioBound =
@@ -800,13 +873,26 @@
                         if (audio.crossOrigin && !isWebAudioBound) {
                             console.warn('[DTunes] Retrying audio play without crossOrigin:', playErr);
                             audio.removeAttribute('crossorigin');
+                            appliedStartTime = false;
                             audio.load();
                             await audio.play();
                         } else {
+                            if (onResumeMeta) audio.removeEventListener('loadedmetadata', onResumeMeta);
                             throw playErr;
                         }
                     }
-                    if (currentRequestId !== playRequestId) return false;
+                    if (currentRequestId !== playRequestId) {
+                        if (onResumeMeta) audio.removeEventListener('loadedmetadata', onResumeMeta);
+                        return false;
+                    }
+                    if (startTime > 0 && !appliedStartTime && Number.isFinite(audio.duration) && audio.duration > 0) {
+                        if (onResumeMeta) {
+                            audio.removeEventListener('loadedmetadata', onResumeMeta);
+                            onResumeMeta = null;
+                        }
+                        applyStartTime();
+                    }
+                    state.pendingResumeTime = null;
 
                     state.playing = true;
                     state.loading = false;
@@ -963,11 +1049,12 @@
             togglePlay: () => {
                 if(!state.loaded) return;
                 if (typeof viz !== 'undefined') viz.start();
-                if(state.playing || !audio.paused) { requestPause(); } else { requestPlay(); }
+                if(state.playing && !audio.paused && !audio.ended) { requestPause(); } else { requestPlay(); }
             },
             pause: () => requestPause(),
             seek: (time) => {
                 if (!state.loaded || !Number.isFinite(time)) return;
+                state.pendingResumeTime = null;
                 const targetTime = Math.max(0, Math.min(time, audio.duration || time));
                 audio.currentTime = targetTime;
                 currentProgress = audio.duration ? targetTime / audio.duration : 0;
