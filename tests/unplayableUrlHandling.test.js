@@ -228,13 +228,13 @@ test('client jiosaavnAPI.normalizeSong falls back across downloadUrl entries and
     name: 'Fallback High',
     primaryArtists: 'Artist A',
     downloadUrl: [
-      { quality: '96kbps', url: 'https://cdn.example.com/s1-96.mp4' },
-      { quality: '160kbps', url: 'https://cdn.example.com/s1-160.mp4' },
+      { quality: '96kbps', url: 'https://aac.saavncdn.com/s1-96.mp4' },
+      { quality: '160kbps', url: 'https://aac.saavncdn.com/s1-160.mp4' },
       { quality: '320kbps', url: '' },
     ],
   });
   assert.ok(fallbackHigh);
-  assert.equal(fallbackHigh.url, 'https://cdn.example.com/s1-160.mp4');
+  assert.equal(fallbackHigh.url, 'https://aac.saavncdn.com/s1-160.mp4');
 
   // Low quality prefers first entry, falls back ascending when first is invalid
   ctx.state.quality = 'low';
@@ -244,12 +244,12 @@ test('client jiosaavnAPI.normalizeSong falls back across downloadUrl entries and
     primaryArtists: 'Artist B',
     downloadUrl: [
       { quality: '96kbps', url: 'invalid://bad' },
-      { quality: '160kbps', url: 'http://cdn.example.com/s2-160.mp4' },
-      { quality: '320kbps', url: 'https://cdn.example.com/s2-320.mp4' },
+      { quality: '160kbps', url: 'https://aac.saavncdn.com/s2-160.mp4' },
+      { quality: '320kbps', url: 'https://aac.saavncdn.com/s2-320.mp4' },
     ],
   });
   assert.ok(fallbackLow);
-  assert.equal(fallbackLow.url, 'http://cdn.example.com/s2-160.mp4');
+  assert.equal(fallbackLow.url, 'https://aac.saavncdn.com/s2-160.mp4');
 
   // Medium quality falls back when middle entry is missing/null
   ctx.state.quality = 'medium';
@@ -258,19 +258,23 @@ test('client jiosaavnAPI.normalizeSong falls back across downloadUrl entries and
     name: 'Fallback Med',
     primaryArtists: 'Artist C',
     downloadUrl: [
-      { quality: '96kbps', url: 'https://cdn.example.com/s3-96.mp4' },
+      { quality: '96kbps', url: 'https://aac.saavncdn.com/s3-96.mp4' },
       null,
       { quality: '320kbps', url: '' },
     ],
   });
   assert.ok(fallbackMed);
-  assert.equal(fallbackMed.url, 'https://cdn.example.com/s3-96.mp4');
+  assert.equal(fallbackMed.url, 'https://aac.saavncdn.com/s3-96.mp4');
 
-  // Returns null when no valid streaming URL exists
-  assert.equal(api.normalizeSong({ id: 'bad1', name: 'No URLs', downloadUrl: [] }), null);
-  assert.equal(api.normalizeSong({ id: 'bad2', name: 'Only Invalid', downloadUrl: [{ url: '' }, { url: 'ftp://nope' }] }), null);
+  // Sets url: null when no valid streaming URL exists
+  const bad1 = api.normalizeSong({ id: 'bad1', name: 'No URLs', downloadUrl: [] });
+  assert.ok(bad1);
+  assert.equal(bad1.url, null);
+  const bad2 = api.normalizeSong({ id: 'bad2', name: 'Only Invalid', downloadUrl: [{ url: '' }, { url: 'ftp://nope' }] });
+  assert.ok(bad2);
+  assert.equal(bad2.url, null);
 
-  // searchSongs filters out unplayable tracks via .filter(Boolean)
+  // searchSongs filters out unplayable tracks
   const { api: searchApi } = loadClientApi({
     fetchImpl: async () => ({
       ok: true,
@@ -279,7 +283,7 @@ test('client jiosaavnAPI.normalizeSong falls back across downloadUrl entries and
         data: {
           results: [
             { id: 'unplayable', name: 'Bad Track', downloadUrl: [{ url: null }] },
-            { id: 'playable', name: 'Good Track', downloadUrl: [{ url: 'https://cdn.example.com/good.mp4' }, { url: '' }] },
+            { id: 'playable', name: 'Good Track', downloadUrl: [{ url: 'https://aac.saavncdn.com/good.mp4' }, { url: '' }] },
           ],
         },
       }),
@@ -288,7 +292,7 @@ test('client jiosaavnAPI.normalizeSong falls back across downloadUrl entries and
   const results = await searchApi.searchSongs('test query', 10);
   assert.equal(results.length, 1);
   assert.equal(results[0].id, 'playable');
-  assert.equal(results[0].url, 'https://cdn.example.com/good.mp4');
+  assert.equal(results[0].url, 'https://aac.saavncdn.com/good.mp4');
 });
 
 test('server saavnClient scans downloadUrl highest-to-lowest and filters empty-URL tracks in list helpers', async () => {
