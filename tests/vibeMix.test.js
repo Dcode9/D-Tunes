@@ -526,3 +526,234 @@ test('submitVibeMix saves pre-hydrated server tracks directly with zero client J
   assert.ok(Array.isArray(savedPlaylists['Neon Highway']), 'playlist must be saved');
   assert.equal(savedPlaylists['Neon Highway'].length, 8);
 });
+
+test('buildVibeMix runs getMixFeedbackExclusions and recommendationDeps concurrently', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let tasteDataStarted = false;
+  let releaseFeedback = null;
+  const feedbackGate = new Promise((resolve) => { releaseFeedback = resolve; });
+
+  const result = await buildVibeMix(
+    { userId: 'u-parallel', prompt: 'Sunny drive', limit: 8 },
+    {
+      saavn: createFakeSaavn(),
+      callAI: async () => ({
+        title: 'Sunny Drive',
+        description: 'Bright upbeat tracks.',
+        styleIndex: 1,
+        songs: Array.from({ length: 8 }, (_, i) => ({ title: `Track ${i + 1}`, artist: `Artist ${i + 1}` })),
+      }),
+      getRecommendations: async () => CATALOG.slice(0, 16),
+      store: {
+        getMixFeedback: async () => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          // Wait until getRecommendationTasteData has started (proves concurrent invocation)
+          await Promise.race([feedbackGate, new Promise((r) => setTimeout(r, 150))]);
+          inFlight -= 1;
+          return [];
+        },
+        getRecommendationTasteData: async () => {
+          tasteDataStarted = true;
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          if (releaseFeedback) releaseFeedback();
+          await new Promise((r) => setTimeout(r, 20));
+          inFlight -= 1;
+          return {
+            profile: { artist_scores_json: { 'Artist 1': 5 }, language_scores_json: { English: 5 } },
+            recentEvents: [],
+            userSongScores: [],
+          };
+        },
+      },
+    }
+  );
+
+  assert.equal(tasteDataStarted, true);
+  assert.equal(maxInFlight, 2, `expected getMixFeedback and getRecommendationTasteData to overlap (maxInFlight=${maxInFlight})`);
+  assert.equal(result.songs.length, 8);
+});
+
+test('buildVibeMix passes per-route AI budget under 5000ms and completes fallback within 6000ms on stalled AI', async () => {
+  const { callAI } = require('../lib/aiClient');
+  let capturedOptions = null;
+  let fetchCalls = 0;
+  const origFetch = global.fetch;
+
+  global.fetch = async (_url, init) => {
+    fetchCalls += 1;
+    return new Promise((_resolve, reject) => {
+      const keepAlive = setTimeout(() => {}, 30000);
+      if (init && init.signal) {
+        init.signal.addEventListener('abort', () => {
+          clearTimeout(keepAlive);
+          const err = new Error('The operation was aborted due to timeout');
+          err.name = 'TimeoutError';
+          reject(err);
+        }, { once: true });
+      }
+    });
+  };
+
+  try {
+    const startedAt = Date.now();
+    const result = await buildVibeMix(
+      { userId: 'u-stalled', prompt: 'Late night chill', limit: 8 },
+      {
+        saavn: createFakeSaavn(),
+        callAI: (prompt, systemPrompt, options) => {
+          capturedOptions = options;
+          return callAI(prompt, systemPrompt, options);
+        },
+        getRecommendations: async () => CATALOG.slice(0, 16),
+        store: { getMixFeedback: async () => [] },
+      }
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.ok(capturedOptions && capturedOptions.timeoutMs > 0 && capturedOptions.timeoutMs < 5000,
+      `expected timeoutMs < 5000, got ${capturedOptions?.timeoutMs}`);
+    assert.equal(capturedOptions.retries, 0, 'expected retries: 0 for Vibe Mix route');
+    assert.equal(fetchCalls, 1, 'stalled AI must not be retried on Vibe Mix route');
+    assert.ok(elapsedMs < 6000, `expected degraded fallback under 6000ms, took ${elapsedMs}ms`);
+    assert.equal(result.songs.length, 8);
+  } finally {
+    global.fetch = origFetch;
+  }
+});
+
+test('client ai.js skips direct callLLM retries when /api/music/vibe-mix aborts on timeout', async () => {
+  const aiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai.js'), 'utf8');
+  const requestedUrls = [];
+  const sandboxWindow = {};
+  const ls = new Map();
+
+  const sandbox = {
+    window: sandboxWindow,
+    state: {
+      dislikedSongs: [{ id: 'd1', name: 'Blinding Lights', artist: 'The Weeknd' }],
+      playHistory: [makeSong(11), makeSong(12)],
+      likedIds: [],
+      artistPlayCounts: {},
+      queue: [],
+    },
+    localStorage: {
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+      setItem: (k, v) => ls.set(k, String(v)),
+      removeItem: (k) => ls.delete(k),
+    },
+    navigator: { onLine: true },
+    fetch: async (url) => {
+      requestedUrls.push(String(url));
+      const err = new Error('The operation was aborted.');
+      err.name = 'AbortError';
+      throw err;
+    },
+    console: { warn() {}, log() {}, error() {} },
+    crypto: { randomUUID: () => 'test-uuid' },
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    JSON,
+    Math,
+    Date,
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(aiSource, sandbox, { filename: 'src/js/ai.js' });
+
+  const startedAt = Date.now();
+  const mix = await sandboxWindow.ai.generateVibeMix('midnight focus');
+  const elapsedMs = Date.now() - startedAt;
+
+  assert.equal(sandboxWindow.ai.didServerRequestTimeout('/api/music/vibe-mix'), true);
+  assert.deepEqual(requestedUrls, ['/api/music/vibe-mix'], 'must not call https://ai.d-verse.in/api/chat after server timeout');
+  assert.ok(elapsedMs < 500, `must return immediately without 20.4s LLM retries, took ${elapsedMs}ms`);
+  assert.ok(mix.songs.length > 0, 'should fall back to local filtered tracks');
+  assert.ok(mix.songs.every((s) => !String(s.title || s.name).toLowerCase().includes('blinding lights')));
+});
+
+test('submitVibeMix fallback hydrates with bounded concurrency of 6 while preserving order, dedup, and dislike filtering', async () => {
+  const uiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui.js'), 'utf8');
+  const start = uiSource.indexOf('submitVibeMix: async () => {');
+  const end = uiSource.indexOf('initPlaylistCoverControls: () => {', start);
+  const snippet = uiSource.slice(start, end).trim().replace(/,\s*$/, '');
+
+  const unhydratedSongs = [
+    ...Array.from({ length: 10 }, (_, i) => ({ title: `Fallback ${i + 1}`, artist: `Artist ${i + 1}` })),
+    { title: 'Fallback 2', artist: 'Artist 2' }, // duplicate to test dedup
+    { title: 'Blocked Song', artist: 'Bad Artist' }, // disliked to test filtering
+  ];
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const elements = {
+    'vibe-input': { value: 'Rainy Afternoon' },
+    'vibe-infuse-taste': { checked: true },
+    'vibe-loading-status': { classList: { add() {}, remove() {} } },
+    'vibe-loading-text': { textContent: '' },
+    'btn-create-vibe-mix': { disabled: false, classList: { add() {}, remove() {} } },
+  };
+  const savedPlaylists = {};
+  const state = {
+    playlists: savedPlaylists,
+    playlistStyles: {},
+    dislikedSongs: [{ id: 'bad-track', name: 'Blocked Song', artist: 'Bad Artist' }],
+  };
+
+  const sandboxWindow = {
+    ai: {
+      generateVibeMix: async () => ({
+        title: 'Rainy Afternoon',
+        description: 'Fallback tracks',
+        styleIndex: 1,
+        songs: unhydratedSongs,
+      }),
+    },
+    aiHome: {
+      searchTrackData: async (title, artist) => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        // Stagger latency (later tracks resolve faster) to verify original order is preserved
+        const match = String(title).match(/Fallback\s+(\d+)/);
+        const idx = match ? Number(match[1]) : 99;
+        await new Promise((r) => setTimeout(r, 35 - Math.min(idx, 10) * 2));
+        inFlight -= 1;
+        if (title === 'Blocked Song') {
+          return makeSong(999, { id: 'bad-track', title: 'Blocked Song', artist });
+        }
+        return makeSong(idx, { id: `fb-${idx}`, title, artist });
+      },
+    },
+  };
+
+  const sandbox = {
+    window: sandboxWindow,
+    document: { getElementById: (id) => elements[id] || null },
+    localStorage: { setItem() {}, getItem() { return null; } },
+    state,
+    FALLBACK_ART: 'DTunes.svg',
+    ui: {
+      renderPlaylists() {},
+      toggleVibeMixModal() {},
+      showToast() {},
+      openPlaylist() {},
+    },
+    console: { error() {}, warn() {}, log() {} },
+  };
+  vm.createContext(sandbox);
+  const obj = vm.runInContext(`({ ${snippet} })`, sandbox);
+
+  await obj.submitVibeMix();
+
+  assert.equal(maxInFlight, 6, `expected bounded concurrency of 6, got ${maxInFlight}`);
+  const saved = savedPlaylists['Rainy Afternoon'];
+  assert.ok(Array.isArray(saved), 'playlist must be saved');
+  assert.deepEqual(
+    Array.from(saved, (s) => s.id),
+    Array.from({ length: 10 }, (_, i) => `fb-${i + 1}`),
+    'must preserve exact track order, deduplicate duplicates, and filter disliked tracks'
+  );
+});
