@@ -887,6 +887,9 @@
         }
         .shelf-nav-btn:hover { --nav-scale: 1.08; background-color: rgba(28, 28, 38, 0.9); border-color: rgba(255, 255, 255, 0.32); }
         .shelf-nav-btn:active { --nav-scale: 0.92; }
+        .shelf-nav-btn:focus-visible {
+            box-shadow: 0 0 0 2px var(--focus-halo, #000000), 0 10px 24px -6px rgba(0, 0, 0, 0.7), inset 0 1px 0 var(--mezzotint-ridge);
+        }
         .shelf-nav-prev { left: 0.5rem; }
         .shelf-nav-next { right: 0.5rem; }
 
@@ -907,6 +910,11 @@
                 opacity: 1;
                 pointer-events: auto;
             }
+        }
+        .group\/track:focus-within .shelf-nav-btn.is-visible,
+        .shelf-nav-btn.is-visible:focus-visible {
+            opacity: 1;
+            pointer-events: auto;
         }
         @media (hover: none) or (pointer: coarse) {
             .shelf-nav-btn { display: none !important; }
@@ -3225,11 +3233,12 @@ html[data-ui-mode="desktop"] #btn-expand-queue.np-expand {
     transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, margin 0.28s ease, background 0.2s ease;
 }
 html[data-ui-mode="desktop"] #info-island:hover #btn-expand-queue.np-expand,
+html[data-ui-mode="desktop"] #info-island:focus-within #btn-expand-queue.np-expand,
+html[data-ui-mode="desktop"] #btn-expand-queue.np-expand:focus-visible,
 html[data-ui-mode="desktop"] #queue-wrapper.queue-expanded #btn-expand-queue.np-expand {
     width: 40px;
     opacity: 1;
-    margin-left: 2px;
-    margin-right: 2px;
+    margin-inline: 2px;
 }
 html[data-ui-mode="desktop"] #btn-expand-queue.np-expand:hover {
     background: rgba(255, 255, 255, 0.08);
@@ -3579,9 +3588,22 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border: none;
     cursor: pointer;
 }
-#album-art-wrapper:hover .art-fullscreen-btn {
+#album-art-wrapper:hover .art-fullscreen-btn,
+#album-art-wrapper:focus-within .art-fullscreen-btn,
+.art-fullscreen-btn:focus-visible {
     opacity: 1;
     pointer-events: auto;
+}
+#btn-art-fullscreen.art-fullscreen-btn:focus-visible {
+    outline: 2px solid var(--focus, #8fc4ff);
+    outline-offset: -4px;
+    box-shadow: inset 0 0 0 2px var(--focus-halo, #000000);
+}
+@media (forced-colors: active) {
+    #btn-art-fullscreen.art-fullscreen-btn:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -4px;
+    }
 }
 .art-fullscreen-btn:active {
     transform: scale(0.92);

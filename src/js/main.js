@@ -1131,6 +1131,7 @@
                             prevBtn = document.createElement('button');
                             prevBtn.type = 'button';
                             prevBtn.className = 'shelf-nav-btn shelf-nav-prev';
+                            prevBtn.disabled = true;
                             prevBtn.setAttribute('aria-label', 'Scroll left');
                             prevBtn.innerHTML = '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>';
                             prevBtn.addEventListener('click', (e) => {
@@ -1145,6 +1146,7 @@
                             nextBtn = document.createElement('button');
                             nextBtn.type = 'button';
                             nextBtn.className = 'shelf-nav-btn shelf-nav-next';
+                            nextBtn.disabled = true;
                             nextBtn.setAttribute('aria-label', 'Scroll right');
                             nextBtn.innerHTML = '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>';
                             nextBtn.addEventListener('click', (e) => {
@@ -1163,8 +1165,16 @@
                                 const maxScroll = shelf.scrollWidth - shelf.clientWidth;
                                 const hasScrollableContent = maxScroll > 4;
                                 const scrollLeft = shelf.scrollLeft;
-                                if (prevBtn) prevBtn.classList.toggle('is-visible', hasScrollableContent && scrollLeft > 6);
-                                if (nextBtn) nextBtn.classList.toggle('is-visible', hasScrollableContent && scrollLeft < maxScroll - 6);
+                                const showPrev = hasScrollableContent && scrollLeft > 6;
+                                const showNext = hasScrollableContent && scrollLeft < maxScroll - 6;
+                                if (prevBtn) {
+                                    prevBtn.classList.toggle('is-visible', showPrev);
+                                    prevBtn.disabled = !showPrev;
+                                }
+                                if (nextBtn) {
+                                    nextBtn.classList.toggle('is-visible', showNext);
+                                    nextBtn.disabled = !showNext;
+                                }
                                 if (leftBlur) leftBlur.classList.toggle('edge-hidden', !hasScrollableContent || scrollLeft <= 2);
                                 if (rightBlur) rightBlur.classList.toggle('edge-hidden', !hasScrollableContent || scrollLeft >= maxScroll - 2);
                             }, { passive: true });
@@ -1187,8 +1197,16 @@
                     for (let i = 0; i < items.length; i++) {
                         const it = items[i];
                         const hasScrollableContent = it.maxScroll > 4;
-                        if (it.prevBtn) it.prevBtn.classList.toggle('is-visible', hasScrollableContent && it.scrollLeft > 6);
-                        if (it.nextBtn) it.nextBtn.classList.toggle('is-visible', hasScrollableContent && it.scrollLeft < it.maxScroll - 6);
+                        const showPrev = hasScrollableContent && it.scrollLeft > 6;
+                        const showNext = hasScrollableContent && it.scrollLeft < it.maxScroll - 6;
+                        if (it.prevBtn) {
+                            it.prevBtn.classList.toggle('is-visible', showPrev);
+                            it.prevBtn.disabled = !showPrev;
+                        }
+                        if (it.nextBtn) {
+                            it.nextBtn.classList.toggle('is-visible', showNext);
+                            it.nextBtn.disabled = !showNext;
+                        }
                         if (it.leftBlur) it.leftBlur.classList.toggle('edge-hidden', !hasScrollableContent || it.scrollLeft <= 2);
                         if (it.rightBlur) it.rightBlur.classList.toggle('edge-hidden', !hasScrollableContent || it.scrollLeft >= it.maxScroll - 2);
                     }
