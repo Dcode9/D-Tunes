@@ -60,6 +60,41 @@ function createMockRes() {
   };
 }
 
+function createWritableMockRes({ onWrite } = {}) {
+  let statusCode = 200;
+  const headers = {};
+  const chunks = [];
+  const res = new Writable({
+    write(chunk, _encoding, callback) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      chunks.push(buf);
+      if (typeof onWrite === 'function') {
+        onWrite(buf, res);
+      }
+      callback();
+    },
+  });
+  res.headersSent = false;
+  res.setHeader = (k, v) => { headers[String(k).toLowerCase()] = v; };
+  res.getHeader = (k) => headers[String(k).toLowerCase()];
+  res.writeHead = (code, statusMessage, hdrs) => {
+    statusCode = code;
+    const obj = (statusMessage && typeof statusMessage === 'object') ? statusMessage : hdrs;
+    if (obj) {
+      for (const [k, v] of Object.entries(obj)) {
+        headers[String(k).toLowerCase()] = v;
+      }
+    }
+    res.headersSent = true;
+  };
+  Object.defineProperties(res, {
+    status: { get: () => statusCode },
+    headers: { get: () => headers },
+    bodyBuffer: { get: () => Buffer.concat(chunks) },
+  });
+  return res;
+}
+
 function startMockUpstream(handler) {
   return new Promise((resolve) => {
     const server = http.createServer(handler);
@@ -651,6 +686,186 @@ test('/api/catalog/stream-proxy: enforces Content-Length cap, arrayBuffer cap, W
   );
   assert.equal(stallSignalAborted, true, 'Upstream AbortSignal must be aborted on streaming idle timeout');
   assert.equal(stallRes.writableEnded, true, 'Response must be ended cleanly after streaming idle timeout');
+});
+
+test('streamProxy: awaits multi-chunk Web ReadableStream transfer before resolving and cleans up close listener', async () => {
+  const parts = ['chunk-one|', 'chunk-two|', 'chunk-three'];
+  const fullPayload = parts.join('');
+  let enqueuedCount = 0;
+  let resolved = false;
+  let resolvedBeforeAllChunks = false;
+
+  const webStream = new ReadableStream({
+    async start(controller) {
+      for (const part of parts) {
+        await new Promise((r) => setTimeout(r, 15));
+        if (resolved) resolvedBeforeAllChunks = true;
+        enqueuedCount += 1;
+        controller.enqueue(new TextEncoder().encode(part));
+      }
+      await new Promise((r) => setTimeout(r, 15));
+      if (resolved) resolvedBeforeAllChunks = true;
+      controller.close();
+    },
+  });
+
+  let closeListenerActiveDuringWrite = false;
+  const res = createWritableMockRes({
+    onWrite(_buf, stream) {
+      if (stream.listeners('close').some((fn) => fn.name === 'onClose')) {
+        closeListenerActiveDuringWrite = true;
+      }
+    },
+  });
+  let capturedHeaders = null;
+
+  const proxyPromise = streamProxy.handleStreamProxy(
+    { method: 'GET', headers: { range: `bytes=0-${fullPayload.length - 1}`, 'if-range': '"etag-1"' } },
+    res,
+    new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/song/stream_320.mp4')),
+    {
+      fetchImpl: async (_target, init) => {
+        capturedHeaders = init.headers;
+        return {
+          status: 206,
+          ok: true,
+          headers: new Headers({
+            'content-type': 'audio/mp4',
+            'content-length': String(fullPayload.length),
+            'content-range': `bytes 0-${fullPayload.length - 1}/${fullPayload.length}`,
+            'accept-ranges': 'bytes',
+          }),
+          body: webStream,
+        };
+      },
+    }
+  ).then(() => {
+    resolved = true;
+  });
+
+  await proxyPromise;
+
+  assert.equal(resolvedBeforeAllChunks, false, 'handleStreamProxy must not resolve before all chunks are enqueued and flushed');
+  assert.equal(enqueuedCount, parts.length);
+  assert.equal(closeListenerActiveDuringWrite, true, 'close listener must remain attached during stream transfer');
+  assert.equal(res.writableEnded, true, 'res.writableEnded must be true before handleStreamProxy resolves');
+  assert.equal(res.status, 206);
+  assert.equal(capturedHeaders.range, `bytes=0-${fullPayload.length - 1}`);
+  assert.equal(capturedHeaders['if-range'], '"etag-1"');
+  assert.equal(res.headers['cache-control'], 'no-store, private');
+  assert.equal(res.bodyBuffer.toString('utf8'), fullPayload);
+  assert.equal(res.listeners('close').some((fn) => fn.name === 'onClose'), false, 'close listener must be cleaned up in finally');
+});
+
+test('streamProxy: aborts upstream fetch and settles cleanly when client disconnects mid-stream', async () => {
+  let capturedSignal = null;
+  let streamCanceled = false;
+
+  const res = createWritableMockRes({
+    onWrite(_buf, stream) {
+      // Simulate client disconnecting right after receiving the first chunk
+      if (!stream.destroyed) {
+        setImmediate(() => stream.destroy());
+      }
+    },
+  });
+
+  const webStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('first-chunk'));
+    },
+    pull() {
+      return new Promise((resolve) => {
+        if (capturedSignal && capturedSignal.aborted) {
+          resolve();
+          return;
+        }
+        if (capturedSignal) {
+          capturedSignal.addEventListener('abort', () => resolve(), { once: true });
+        }
+      });
+    },
+    cancel() {
+      streamCanceled = true;
+    },
+  });
+
+  await assert.doesNotReject(async () => {
+    await streamProxy.handleStreamProxy(
+      { method: 'GET', headers: {} },
+      res,
+      new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/song/disconnect.mp4')),
+      {
+        fetchImpl: async (_target, init) => {
+          capturedSignal = init.signal;
+          return {
+            status: 200,
+            ok: true,
+            headers: new Headers({
+              'content-type': 'audio/mp4',
+              'accept-ranges': 'bytes',
+            }),
+            body: webStream,
+          };
+        },
+      }
+    );
+  });
+
+  assert.ok(capturedSignal, 'upstream fetch must receive an AbortSignal');
+  assert.equal(capturedSignal.aborted, true, 'client disconnect must abort the upstream AbortController signal');
+  assert.equal(res.destroyed, true);
+  assert.equal(streamCanceled, true, 'upstream Web ReadableStream should be canceled on disconnect');
+  assert.equal(res.listeners('close').some((fn) => fn.name === 'onClose'), false, 'close listener must be cleaned up after disconnect');
+});
+
+test('streamProxy: HEAD forwards upstream method and cancels any upstream body without reading it', async () => {
+  let capturedMethod = null;
+  let capturedHeaders = null;
+  let cancelCalled = false;
+  let readerCalled = false;
+
+  const res = createWritableMockRes();
+  await streamProxy.handleStreamProxy(
+    { method: 'HEAD', headers: { range: 'bytes=0-15' } },
+    res,
+    new URL('http://localhost:3000/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/song/head.mp4')),
+    {
+      fetchImpl: async (_target, init) => {
+        capturedMethod = init.method;
+        capturedHeaders = init.headers;
+        return {
+          status: 200,
+          ok: true,
+          headers: new Headers({
+            'content-type': 'audio/mp4',
+            'content-length': '12345',
+            'accept-ranges': 'bytes',
+          }),
+          body: {
+            async cancel() {
+              cancelCalled = true;
+            },
+            getReader() {
+              readerCalled = true;
+              throw new Error('HEAD must not read upstream response body');
+            },
+          },
+        };
+      },
+    }
+  );
+
+  assert.equal(capturedMethod, 'HEAD');
+  assert.equal(capturedHeaders.range, 'bytes=0-15');
+  assert.equal(cancelCalled, true, 'HEAD must cancel any upstream body to avoid leaking connections');
+  assert.equal(readerCalled, false, 'HEAD must not read upstream response body');
+  assert.equal(res.status, 200);
+  assert.equal(res.writableEnded, true);
+  assert.equal(res.headers['content-length'], '12345');
+  assert.equal(res.headers['cache-control'], 'no-store, private');
+  assert.equal(res.bodyBuffer.length, 0);
+  assert.equal(res.listenerCount('close'), 0);
 });
 
 test('Browser catalog client (src/js/api.js) routes all requests through /api/catalog/* and zero direct mirror URLs exist in src/js/', async () => {
