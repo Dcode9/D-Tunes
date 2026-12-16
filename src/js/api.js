@@ -126,7 +126,7 @@
                     const res = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/albums?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
                         id: a.id, name: utils.decodeHtml(a.title || a.name || 'Unknown'), artist: utils.decodeHtml(a.description || a.music || 'Album'),
-                        img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART), type: 'album'
+                        img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[2]?.link || a.image?.[1]?.url || a.image?.[1]?.link || a.image?.[0]?.url || a.image?.[0]?.link || FALLBACK_ART), type: 'album'
                     }));
                 } catch(e) { return []; }
             },
@@ -136,7 +136,7 @@
                     const res = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/artists?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
                         id: a.id, name: utils.decodeHtml(a.title || a.name || 'Unknown'), artist: utils.decodeHtml(a.description || a.role || 'Artist'),
-                        img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART), type: 'artist'
+                        img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[2]?.link || a.image?.[1]?.url || a.image?.[1]?.link || a.image?.[0]?.url || a.image?.[0]?.link || FALLBACK_ART), type: 'artist'
                     }));
                 } catch(e) { return []; }
             },
@@ -254,7 +254,7 @@
                         if (data.data) {
                             return {
                                 id: data.data.id, name: utils.decodeHtml(data.data.name || data.data.title),
-                                img: sanitizeImageUrl(data.data.image?.[2]?.url || data.data.image?.[1]?.url || FALLBACK_ART),
+                                img: sanitizeImageUrl(data.data.image?.[2]?.url || data.data.image?.[2]?.link || data.data.image?.[1]?.url || data.data.image?.[1]?.link || data.data.image?.[0]?.url || data.data.image?.[0]?.link || FALLBACK_ART),
                                 songs: (data.data.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean)
                             };
                         }
@@ -267,25 +267,56 @@
             },
             getStreamProxyUrl: (targetUrl) => `${CATALOG_API_BASE}/stream-proxy?url=${encodeURIComponent(targetUrl)}`,
             normalizeSong: (song) => {
-                if (!song) return null; let bestUrl = null; const dUrls = song.downloadUrl || [];
-                
-                if(dUrls.length > 0) {
-                    if (state.quality === 'low') bestUrl = dUrls[0].url; 
-                    else if (state.quality === 'medium') bestUrl = dUrls[Math.floor(dUrls.length/2)].url; 
-                    else bestUrl = dUrls[dUrls.length - 1].url; 
+                if (!song) return null;
+                const dUrls = Array.isArray(song.downloadUrl) ? song.downloadUrl : [];
+                const readUrl = (item) => (item && typeof item === 'object' ? (item.url || item.link || null) : null);
+                let bestUrl = null;
+
+                if (dUrls.length > 0) {
+                    let preferredIdx = dUrls.length - 1;
+                    if (state.quality === 'low') preferredIdx = 0;
+                    else if (state.quality === 'medium') preferredIdx = Math.floor(dUrls.length / 2);
+
+                    const preferredCandidate = readUrl(dUrls[preferredIdx]);
+                    if (jiosaavnAPI.isStreamingUrl(preferredCandidate)) {
+                        bestUrl = preferredCandidate;
+                    } else {
+                        for (let i = dUrls.length - 1; i >= 0; i -= 1) {
+                            const fallbackCandidate = readUrl(dUrls[i]);
+                            if (jiosaavnAPI.isStreamingUrl(fallbackCandidate)) {
+                                bestUrl = fallbackCandidate;
+                                break;
+                            }
+                        }
+                    }
+                } else if (jiosaavnAPI.isStreamingUrl(song.play_url)) {
+                    bestUrl = song.play_url;
                 }
-                
+
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
+                const rawImage = readUrl(song.image?.[2]) || readUrl(song.image?.[1]) || readUrl(song.image?.[0]) || FALLBACK_ART;
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
-                    img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
+                    img: sanitizeImageUrl(rawImage),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
-                    duration: song.duration || 0,
+                    duration: Number(song.duration || 0) || 0,
                     source: 'jiosaavn'
                 };
             },
-            isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('/api/catalog/stream-proxy')))
+            isStreamingUrl: (url) => {
+                if (typeof url !== 'string') return false;
+                const trimmed = url.trim();
+                if (!trimmed) return false;
+                if (trimmed.startsWith('/api/catalog/stream-proxy')) return true;
+                const match = trimmed.match(/^https?:\/\/([^/?#]+)(\/[^?#]*)?/i);
+                if (!match) return false;
+                const host = match[1].replace(/:\d+$/, '');
+                const pathname = match[2] || '/';
+                if (/(?:^|\.)jiosaavn\.com$/i.test(host)) return false;
+                if (/^\/(?:song|album|artist|featured|s\/playlist)\//i.test(pathname)) return false;
+                return true;
+            }
         };
 
 

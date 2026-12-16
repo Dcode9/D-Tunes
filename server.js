@@ -585,6 +585,15 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/catalog/')) {
     try {
+      if (url.pathname === '/api/catalog/health') {
+        const shouldProbe = url.searchParams.get('probe') === '1' || url.searchParams.get('probe') === 'true';
+        if (shouldProbe) {
+          const probeReport = await saavnClient.probeMirrors();
+          return sendJson(res, probeReport.healthyCount > 0 ? 200 : 503, probeReport);
+        }
+        return sendJson(res, 200, saavnClient.getCatalogHealth());
+      }
+
       if (url.pathname === '/api/catalog/search/songs') {
         const query = url.searchParams.get('query') || url.searchParams.get('q') || '';
         if (!query.trim()) return sendJson(res, 400, { error: 'query parameter is required' });
