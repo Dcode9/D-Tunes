@@ -10,6 +10,7 @@
     "start": "node server.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
     "test:db": "psql -v ON_ERROR_STOP=1 -f db/tests/008_harden_dtunes_tracks_rls.test.sql",
+    "verify:mirrors": "node scripts/verify-mirrors.js",
     "bench": "node benchmarks/run-benchmarks.mjs",
     "build:web": "node scripts/build-web.mjs"
   },
