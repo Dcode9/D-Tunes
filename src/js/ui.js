@@ -1528,8 +1528,8 @@
             },
             removeSongFromPlaylist: (playlistName, songId) => {
                 if(playlistName === 'Liked Songs') { 
-                    const song = state.likedIds.find(item => (typeof item === 'string' ? item : item.id) === songId) || state.playHistory.find(item => item.id === songId);
-                    state.likedIds = state.likedIds.filter(item => (typeof item === 'string' ? item : item.id) !== songId); 
+                    const song = state.likedIds.find(item => String(typeof item === 'string' ? item : item?.id) === String(songId)) || state.playHistory.find(item => String(item?.id) === String(songId));
+                    state.likedIds = state.likedIds.filter(item => String(typeof item === 'string' ? item : item?.id) !== String(songId)); 
                     localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); 
                     cloudLibrary.setLiked(typeof song === 'object' ? song : { id: songId }, false);
                 } 
@@ -1545,7 +1545,8 @@
                     ui.openPlaylist(playlistName);
                 }
                 if (ui.showToast) ui.showToast(`Removed from ${playlistName}`, 'info');
-                if(state.currentTrack && state.currentTrack.id === songId) ui.updateMetadata(state.currentTrack);
+                if (state.currentTrack && String(state.currentTrack.id) === String(songId)) ui.updateMetadata(state.currentTrack);
+                if (playlistName === 'Liked Songs' && ui.syncLikeButtons) ui.syncLikeButtons(songId);
             },
             deletePlaylist: (name) => {
                 if(name === 'Liked Songs') return;
@@ -1637,13 +1638,20 @@
                 const container = document.getElementById('toast-container');
                 if (!container) return;
                 const toast = document.createElement('div');
-                const borderClass = type === 'error' ? 'border-red-500/40 bg-red-950/90 text-red-200' : (type === 'success' ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200' : 'border-white/15 bg-zinc-900/90 text-white');
+                const borderClass = type === 'error'
+                    ? 'border-red-500/40 bg-red-950/90 text-red-200'
+                    : (type === 'success'
+                        ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
+                        : 'border-white/15 bg-zinc-900/90 text-white');
                 const iconHtml = type === 'error'
                     ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>'
                     : (type === 'success'
                         ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'
-                        : '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>');
+                        : (type === 'like'
+                            ? '<span class="inline-block w-2 h-2 rounded-full bg-[#ef233c] flex-shrink-0" aria-hidden="true"></span>'
+                            : '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>'));
 
+                toast.setAttribute('role', 'status');
                 toast.className = `flex items-center gap-2 px-4 py-2.5 rounded-2xl glass-panel shadow-2xl border text-xs font-bold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0 ${borderClass}`;
                 toast.innerHTML = `<span>${iconHtml}</span><span>${utils.escapeHtml(message)}</span>`;
                 container.appendChild(toast);
@@ -3155,10 +3163,12 @@
                 const scIdAttr = isContext ? '' : `data-sc-id="${utils.escapeHtml(String(item.id))}" data-sc-name="${safeItemName}" aria-label="${isPlayingCard ? 'Pause' : 'Play'} ${safeItemName}"`;
                 const artAriaAttr = isContext ? '' : ` aria-label="${isPlayingCard ? 'Pause' : 'Play'} ${safeItemName}"`;
                 const metaClickAttr = isContext ? `onclick="${clickHandler}"` : '';
+                const cardHeartBtn = isContext ? '' : ui.createHeartButton(item, { variant: 'card' });
 
                 return `
                 <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (isPlayingCard ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
                     <div class="sc-bg" aria-hidden="true">${bgLayers}</div>
+                    ${cardHeartBtn}
                     <div class="sc-art cursor-pointer"${artAriaAttr} onclick="${clickHandler}">
                         <img src="${safeImg}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
                         ${artOverlayControl}
@@ -3172,21 +3182,145 @@
                     </div>
                 </div>`;
             },
-            heartMarkup: () => `<svg class="heart-glyph" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
+            isSongLiked: (songId) => {
+                if (songId === undefined || songId === null || songId === '') return false;
+                if (typeof player !== 'undefined' && typeof player.isLiked === 'function') {
+                    return !!player.isLiked(songId);
+                }
+                const target = String(songId);
+                return Array.isArray(state?.likedIds) && state.likedIds.some(item => String(typeof item === 'object' && item !== null ? item.id : item) === target);
+            },
+            heartMarkup: (liked = true, size = 18) => `<svg class="heart-glyph" width="${size}" height="${size}" viewBox="0 0 24 24" fill="${liked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
+            createHeartButton: (song, { variant = 'inline', delegated = false } = {}) => {
+                if (!song) return '';
+                const rawId = String(song.id ?? '');
+                const liked = rawId !== '' && ui.isSongLiked(rawId);
+                const safeAttrId = utils.escapeHtml(rawId);
+                const safeJsId = utils.escapeJs(rawId);
+                const rawName = String(song.name || song.title || '').trim();
+                const safeAttrName = utils.escapeHtml(rawName);
+                const actionWord = liked ? 'Unlike' : 'Like';
+                const ariaLabel = safeAttrName ? `${actionWord} ${safeAttrName}` : actionWord;
+                const size = variant === 'island' ? 18 : (variant === 'queue' || variant === 'fs-queue' ? 15 : 16);
+                let cls = 'inline-heart-btn np-action-btn';
+                if (variant === 'card') cls = 'inline-heart-btn sc-heart-btn';
+                else if (variant === 'queue') cls = 'inline-heart-btn np-action-btn queue-heart-btn';
+                else if (variant === 'fs-queue') cls = 'inline-heart-btn fs-queue-heart-btn text-faint hover:text-white p-1 rounded-full transition active:scale-90';
+                else if (variant === 'top-result') cls = 'inline-heart-btn search-top-heart-btn w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition';
+                else if (variant === 'island') cls = 'np-heart inline-heart-btn';
+                if (liked) cls += variant === 'island' ? ' is-liked text-red-500' : ' is-liked';
+                const clickAttrs = delegated ? '' : ` onclick="event.stopPropagation(); player.likeSong('${safeJsId}')" ondblclick="event.stopPropagation()"`;
+                return `<button type="button" class="${cls}" data-like-song-id="${safeAttrId}"${safeAttrName ? ` data-like-song-name="${safeAttrName}"` : ''} aria-pressed="${liked ? 'true' : 'false'}" aria-label="${ariaLabel}" title="${actionWord}"${clickAttrs}>${ui.heartMarkup(liked, size)}</button>`;
+            },
+            syncLikeButtons: (songId = null, { animate = false } = {}) => {
+                const applyToBtn = (btn, liked, shouldAnimate) => {
+                    if (!btn) return;
+                    const name = (btn.dataset && btn.dataset.likeSongName) || '';
+                    const actionWord = liked ? 'Unlike' : 'Like';
+                    const ariaLabel = name ? `${actionWord} ${name}` : actionWord;
+                    if (btn.classList) {
+                        btn.classList.toggle('is-liked', liked);
+                        if (btn.classList.contains('np-heart')) {
+                            btn.classList.toggle('text-red-500', liked);
+                        }
+                    }
+                    if (typeof btn.setAttribute === 'function') {
+                        btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+                        btn.setAttribute('aria-label', ariaLabel);
+                        btn.setAttribute('title', actionWord);
+                    }
+                    const svg = typeof btn.querySelector === 'function' ? btn.querySelector('.heart-glyph') : null;
+                    if (svg && typeof svg.setAttribute === 'function') {
+                        svg.setAttribute('fill', liked ? 'currentColor' : 'none');
+                    }
+                    if (shouldAnimate && liked && btn.classList) {
+                        btn.classList.remove('heart-just-liked');
+                        if (typeof btn.offsetWidth === 'number') void btn.offsetWidth;
+                        btn.classList.add('heart-just-liked');
+                        setTimeout(() => { btn.classList && btn.classList.remove('heart-just-liked'); }, 500);
+                    }
+                };
+                const syncPlayerBtn = (liked, shouldAnimate) => {
+                    const likeBtn = typeof document !== 'undefined' && document.getElementById ? document.getElementById('p-like-btn') : null;
+                    if (!likeBtn) return;
+                    const trackName = state.currentTrack ? String(state.currentTrack.name || state.currentTrack.title || '').trim() : '';
+                    const actionWord = liked ? 'Unlike' : 'Like';
+                    const ariaLabel = trackName ? `${actionWord} ${trackName}` : `${actionWord} song`;
+                    likeBtn.className = liked ? 'np-like is-liked text-red-500' : 'np-like text-gray-400 hover:text-white';
+                    if (typeof likeBtn.setAttribute === 'function') {
+                        likeBtn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+                        likeBtn.setAttribute('aria-label', ariaLabel);
+                        likeBtn.setAttribute('title', actionWord);
+                    }
+                    if (shouldAnimate && liked && likeBtn.classList) {
+                        likeBtn.classList.remove('heart-just-liked');
+                        if (typeof likeBtn.offsetWidth === 'number') void likeBtn.offsetWidth;
+                        likeBtn.classList.add('heart-just-liked');
+                        setTimeout(() => { likeBtn.classList && likeBtn.classList.remove('heart-just-liked'); }, 500);
+                    }
+                };
+
+                const hasSingleId = songId !== null && songId !== undefined && String(songId) !== '';
+                if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+                    if (hasSingleId) {
+                        const targetId = String(songId);
+                        const liked = ui.isSongLiked(targetId);
+                        const escapedAttr = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+                            ? CSS.escape(targetId)
+                            : targetId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                        let matched = [];
+                        try {
+                            matched = document.querySelectorAll(`button[data-like-song-id="${escapedAttr}"]`);
+                        } catch (_) {
+                            matched = Array.from(document.querySelectorAll('button[data-like-song-id]')).filter(
+                                b => b.dataset && String(b.dataset.likeSongId) === targetId
+                            );
+                        }
+                        matched.forEach((btn) => applyToBtn(btn, liked, animate));
+                        if (state.currentTrack && String(state.currentTrack.id) === targetId) {
+                            syncPlayerBtn(liked, animate);
+                        }
+                    } else {
+                        const likedSet = new Set(
+                            (Array.isArray(state?.likedIds) ? state.likedIds : [])
+                                .map(item => (typeof item === 'object' && item !== null ? item.id : item))
+                                .filter(id => id !== undefined && id !== null && String(id) !== '')
+                                .map(id => String(id))
+                        );
+                        document.querySelectorAll('button[data-like-song-id]').forEach((btn) => {
+                            const id = btn.dataset ? btn.dataset.likeSongId : (typeof btn.getAttribute === 'function' ? btn.getAttribute('data-like-song-id') : '');
+                            applyToBtn(btn, likedSet.has(String(id)), false);
+                        });
+                        if (state.currentTrack && state.currentTrack.id !== undefined && state.currentTrack.id !== null) {
+                            syncPlayerBtn(likedSet.has(String(state.currentTrack.id)), false);
+                        }
+                    }
+                } else if (state.currentTrack) {
+                    const curId = String(state.currentTrack.id);
+                    if (!hasSingleId || curId === String(songId)) {
+                        syncPlayerBtn(ui.isSongLiked(curId), hasSingleId && animate);
+                    }
+                }
+                if (state.fullscreenMode && typeof ui.updateFullscreenQueue === 'function') {
+                    ui.updateFullscreenQueue();
+                }
+            },
             createNowPlayingInner: (song, artistSuffix = '', storeId = null, context = 'island') => {
                 const title = utils.escapeHtml(song.name || song.title || 'Unknown');
                 const artist = utils.escapeHtml(song.artist || 'Unknown');
                 const img = ui.safeArtAttr(song.img);
-                const liked = typeof player !== 'undefined' && player.isLiked && player.isLiked(song.id);
-                const safeId = utils.escapeJs(song.id);
+                const offlineBlocked = ui.isOfflineUnavailable(song);
 
                 let rightControls = '';
-                if (context === 'island') {
-                    rightControls = `<button type="button" class="np-heart ${liked ? 'is-liked text-red-500' : ''}" aria-label="${liked ? 'Unlike' : 'Like'}" onclick="event.stopPropagation(); player.likeSong('${safeId}')">${ui.heartMarkup()}</button>`;
+                if (offlineBlocked) {
+                    rightControls = '';
+                } else if (context === 'island') {
+                    rightControls = ui.createHeartButton(song, { variant: 'island' });
                 } else {
                     const sid = storeId || songStore.add(song);
                     rightControls = `
                         <div class="np-actions flex items-center gap-0.5 ml-2 mr-0.5 flex-shrink-0" onclick="event.stopPropagation()">
+                            ${ui.createHeartButton(song, { variant: 'inline' })}
                             <button type="button" class="np-action-btn" title="Play Next" aria-label="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${sid}'))">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                             </button>
@@ -3304,12 +3438,15 @@
                             <div class="marquee-container w-full"><div class="np-artist marquee-text">${artist}</div></div>
                         </div>
 
-                        <!-- Cross button to remove from queue -->
-                        <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0 ml-auto mr-1" title="Remove from queue" aria-label="Remove from queue" onclick="event.stopPropagation(); player.removeFromQueue('${safeSection}', ${safeIndex})">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M18 6L6 18M6 6l12 12"/>
-                            </svg>
-                        </button>
+                        <!-- Inline Heart & Remove controls -->
+                        <div class="flex items-center gap-0.5 ml-auto mr-1 flex-shrink-0" onclick="event.stopPropagation()">
+                            ${ui.isOfflineUnavailable(song) ? '' : ui.createHeartButton(song, { variant: 'queue' })}
+                            <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0" title="Remove from queue" aria-label="Remove from queue" onclick="event.stopPropagation(); player.removeFromQueue('${safeSection}', ${safeIndex})">
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M18 6L6 18M6 6l12 12"/>
+                                </svg>
+                            </button>
+                        </div>
                     </div>
                 </div>`;
             },
@@ -3352,6 +3489,7 @@
                         ${ui.createSongPillInner(song)}
                         ${timeBadge}
                         <div class="flex items-center gap-0.5 ml-auto mr-1 flex-shrink-0" onclick="event.stopPropagation()">
+                            ${ui.createHeartButton(song, { variant: 'inline' })}
                             <button type="button" class="np-action-btn" title="Play Next" aria-label="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${storeId}'))">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                             </button>
@@ -3419,11 +3557,14 @@
                             <div class="marquee-container w-full"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
                             <div class="marquee-container w-full mt-0.5"><p class="text-gray-400 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                         </div>
-                        <div class="flex items-center gap-1 flex-shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:group-focus-within:opacity-100 transition mr-1" onclick="event.stopPropagation()">
-                            <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:inline-flex items-center justify-center" title="Play Next" aria-label="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
-                            <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:inline-flex items-center justify-center" title="Add to Queue" aria-label="Add to Queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
-                            ${removeBtnHtml}
-                            ${moreBtnHtml}
+                        <div class="flex items-center gap-1 mr-1 flex-shrink-0" onclick="event.stopPropagation()">
+                            ${ui.createHeartButton(song, { variant: 'inline' })}
+                            <div class="flex items-center gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:group-focus-within:opacity-100 transition">
+                                <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:inline-flex items-center justify-center" title="Play Next" aria-label="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
+                                <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:inline-flex items-center justify-center" title="Add to Queue" aria-label="Add to Queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
+                                ${removeBtnHtml}
+                                ${moreBtnHtml}
+                            </div>
                         </div>
                     </div>
                 </div>`;
@@ -3691,7 +3832,9 @@
                     const artistLabel = (options.loading && !track.artist) ? 'Loading...' : (track.artist || 'Unknown Artist');
                     pArtistEl.textContent = artistLabel;
                     const canOpenArtist = Boolean(track.artistId || (track.artist && String(track.artist).trim()));
-                    pArtistEl.classList.toggle('is-clickable', canOpenArtist);
+                    if (pArtistEl.classList && typeof pArtistEl.classList.toggle === 'function') {
+                        pArtistEl.classList.toggle('is-clickable', canOpenArtist);
+                    }
                     pArtistEl.title = canOpenArtist ? `Go to ${String(track.artist || 'Artist').split(',')[0].trim()}` : '';
                 }
                 const resolvedImg = (typeof utils !== 'undefined' && typeof utils.getCanonicalArtwork === 'function')
@@ -3724,22 +3867,26 @@
                 const likeBtn = document.getElementById('p-like-btn');
                 const isLiked = (typeof player !== 'undefined' && typeof player.isLiked === 'function')
                     ? player.isLiked(track)
-                    : state.likedIds.some(item => (typeof item === 'string' ? item === track.id : item.id === track.id));
+                    : ui.isSongLiked(track.id);
                 if (likeBtn) {
+                    const trackName = String(track.name || track.title || '').trim();
+                    const actionWord = isLiked ? 'Unlike' : 'Like';
+                    const likeLabel = trackName ? `${actionWord} ${trackName}` : `${actionWord} song`;
                     likeBtn.className = isLiked ? 'np-like is-liked text-red-500' : 'np-like text-gray-400 hover:text-white';
                     const heartSvg = isLiked
                         ? '<svg class="heart-glyph w-[19px] h-[19px]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.65a1.5 1.5 0 01-.96-.35C6.15 16.22 3 13.18 3 9.2 3 6.27 5.27 4 8.15 4c1.66 0 3.22.79 3.85 2.02C12.63 4.79 14.19 4 15.85 4 18.73 4 21 6.27 21 9.2c0 3.98-3.15 7.02-8.04 11.1a1.5 1.5 0 01-.96.35z"/></svg>'
                         : '<svg class="heart-glyph w-[19px] h-[19px]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.65a1.5 1.5 0 01-.96-.35C6.15 16.22 3 13.18 3 9.2 3 6.27 5.27 4 8.15 4c1.66 0 3.22.79 3.85 2.02C12.63 4.79 14.19 4 15.85 4 18.73 4 21 6.27 21 9.2c0 3.98-3.15 7.02-8.04 11.1a1.5 1.5 0 01-.96.35z"/></svg>';
                     if (typeof syncToggleButton === 'function') {
                         syncToggleButton(likeBtn, isLiked, {
-                            label: 'Like song',
-                            title: isLiked ? 'Remove from Liked Songs' : 'Like song',
+                            label: likeLabel,
+                            title: actionWord,
                             html: heartSvg
                         });
-                    } else {
+                    } else if (typeof likeBtn.setAttribute === 'function') {
                         likeBtn.innerHTML = heartSvg;
                         likeBtn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
-                        likeBtn.setAttribute('aria-label', 'Like song');
+                        likeBtn.setAttribute('aria-label', likeLabel);
+                        likeBtn.setAttribute('title', actionWord);
                     }
                 }
 
@@ -4945,9 +5092,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                             </div>
                         </div>
                         <div class="flex items-center gap-1.5 flex-shrink-0 ml-2">
-                            <button type="button" data-like-song-id="${safeSongId}" class="text-faint hover:text-white p-1 rounded-full transition active:scale-90 ${isLiked ? 'text-white' : ''}" title="Like" aria-label="Like track">
-                                <svg class="heart-glyph" width="14" height="14" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-                            </button>
+                            ${ui.isOfflineUnavailable(s) ? '' : ui.createHeartButton(s, { variant: 'fs-queue', delegated: true })}
                             <button type="button" data-remove-queue-section="${safeSection}" data-remove-queue-index="${safeIndex}" class="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90" title="Remove from queue" aria-label="Remove from queue">
                                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M18 6L6 18M6 6l12 12"/>

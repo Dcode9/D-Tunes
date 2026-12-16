@@ -840,6 +840,7 @@
                             state.likedIds = cloudLibrary.compactSongs([...songs, ...state.likedIds]);
                             try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
                             window.ui?.renderLibraryLists?.();
+                            window.ui?.syncLikeButtons?.();
                         }
                     }
                     if (slices.has('dtunes_history')) {
@@ -1714,6 +1715,7 @@
                     ui.renderPlaylists();
                     ui.renderLibraryLists();
                     ui.renderHistory();
+                    if (typeof ui.syncLikeButtons === 'function') ui.syncLikeButtons();
                     if (state.playHistory.length > 0) {
                         document.getElementById('section-recent')?.classList.remove('hidden');
                         document.getElementById('section-quick-picks')?.classList.remove('hidden');
