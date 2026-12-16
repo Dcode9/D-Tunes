@@ -36,6 +36,7 @@ const {
   buildMixes,
   recordFeedback,
 } = require('../lib/recommendationRoutes');
+const { ALLOWED_AUDIO_CDN_SUFFIXES } = require('../lib/streamProxy');
 
 const VALID_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEyMyJ9.c2lnbmF0dXJlLXBhcnQ';
 
@@ -546,6 +547,29 @@ test('vercel.json omits wildcard Access-Control-Allow-Origin and enforces global
   assert.ok(String(globalMap.get('strict-transport-security')).includes('max-age=31536000'));
   assert.equal(globalMap.get('cross-origin-opener-policy'), 'same-origin-allow-popups');
   assert.ok(String(globalMap.get('permissions-policy')).includes('identity-credentials-get='));
+});
+
+test('CONTENT_SECURITY_POLICY connect-src allows Cloudflare probe and all allowlisted audio CDN hosts', () => {
+  const directives = CONTENT_SECURITY_POLICY.split(';').map((part) => part.trim());
+  const connectSrcDirective = directives.find((part) => part.startsWith('connect-src '));
+  assert.ok(connectSrcDirective, 'connect-src directive must exist');
+
+  const connectSrcTokens = new Set(connectSrcDirective.split(/\s+/).slice(1));
+  assert.ok(
+    connectSrcTokens.has('https://www.cloudflare.com'),
+    'connect-src must allow https://www.cloudflare.com for connectivity fallback probes'
+  );
+
+  for (const suffix of ALLOWED_AUDIO_CDN_SUFFIXES) {
+    assert.ok(
+      connectSrcTokens.has(`https://${suffix}`),
+      `connect-src must allow apex origin https://${suffix}`
+    );
+    assert.ok(
+      connectSrcTokens.has(`https://*.${suffix}`),
+      `connect-src must allow wildcard subdomain origin https://*.${suffix}`
+    );
+  }
 });
 
 function getEphemeralPort() {
