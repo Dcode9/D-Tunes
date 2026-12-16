@@ -82,7 +82,79 @@ function isCacheableSaavnImage(url, request) {
   return /\.(jpg|jpeg|png|webp|avif|gif)(\?|$)/i.test(url.pathname);
 }
 
+function isSensitivePath(pathname) {
+  if (!pathname || typeof pathname !== 'string') return false;
+  const normalized = pathname.toLowerCase();
+  return (
+    normalized === '/api'
+    || normalized.startsWith('/api/')
+    || normalized === '/auth'
+    || normalized.startsWith('/auth/')
+    || normalized === '/auth.html'
+  );
+}
+
+function getHeaderValue(headers, name) {
+  if (!headers) return null;
+  if (typeof headers.get === 'function') {
+    return headers.get(name);
+  }
+  if (typeof headers === 'object') {
+    const lower = name.toLowerCase();
+    const key = Object.keys(headers).find((k) => k.toLowerCase() === lower);
+    return key ? headers[key] : null;
+  }
+  return null;
+}
+
+function hasHeader(request, name) {
+  if (!request || !request.headers) return false;
+  if (typeof request.headers.has === 'function') {
+    return request.headers.has(name);
+  }
+  const value = getHeaderValue(request.headers, name);
+  return value !== null && value !== undefined && String(value).trim() !== '';
+}
+
+function hasAuthorizationHeader(request) {
+  return hasHeader(request, 'authorization');
+}
+
+function hasRangeHeader(request) {
+  return hasHeader(request, 'range');
+}
+
+function isCacheableResponse(response) {
+  if (!response) return false;
+  if (response.type === 'opaque') return true;
+  if (!response.ok || response.status === 206) return false;
+  const headers = response.headers;
+  if (headers) {
+    const cacheControl = getHeaderValue(headers, 'cache-control');
+    if (typeof cacheControl === 'string' && cacheControl.trim() !== '') {
+      const directives = cacheControl
+        .split(',')
+        .map((part) => part.trim().split('=')[0].trim().toLowerCase());
+      if (directives.includes('no-store') || directives.includes('private')) {
+        return false;
+      }
+    }
+    if (typeof headers.has === 'function' && headers.has('set-cookie')) {
+      return false;
+    }
+    const setCookie = getHeaderValue(headers, 'set-cookie');
+    if (setCookie !== null && setCookie !== undefined && String(setCookie).trim() !== '') {
+      return false;
+    }
+  }
+  return true;
+}
+
 function shouldSkip(url, request) {
+  if (isSensitivePath(url.pathname)) return true;
+  if (hasAuthorizationHeader(request)) return true;
+  if (request && (request.destination === 'audio' || request.destination === 'video')) return true;
+  if (hasRangeHeader(request)) return true;
   if (NO_CACHE.test(url.pathname)) return true;
   if (NO_CACHE_HOSTS.test(url.hostname)) {
     return !isCacheableSaavnImage(url, request);
@@ -108,7 +180,7 @@ async function cacheFirstBounded(request, cacheName, maxEntries) {
   if (cached) return cached;
   try {
     const fresh = await fetch(request);
-    if (fresh && (fresh.ok || fresh.type === 'opaque')) {
+    if (isCacheableResponse(fresh)) {
       cache.put(request, fresh.clone()).then(() => {
         if (maxEntries) trimCache(cacheName, maxEntries);
       }).catch(() => {});
@@ -140,16 +212,10 @@ const NAVIGATION_ROUTE_KEYS = {
 
 function resolveNavigationCacheKey(pathname) {
   if (!pathname || typeof pathname !== 'string') return null;
-  const normalized = pathname.toLowerCase();
-  if (
-    normalized === '/auth'
-    || normalized === '/auth/'
-    || normalized === '/auth.html'
-    || normalized === '/api'
-    || normalized.startsWith('/api/')
-  ) {
+  if (isSensitivePath(pathname)) {
     return null;
   }
+  const normalized = pathname.toLowerCase();
   return Object.prototype.hasOwnProperty.call(NAVIGATION_ROUTE_KEYS, normalized)
     ? NAVIGATION_ROUTE_KEYS[normalized]
     : null;
@@ -178,7 +244,7 @@ async function networkFirst(request, cacheKey) {
     if (cached) return cached;
   }
   const network = fetch(request).then((response) => {
-    if (cacheKey && isHtmlResponse(response)) {
+    if (cacheKey && isHtmlResponse(response) && isCacheableResponse(response)) {
       cache.put(cacheKey, response.clone()).catch(() => {});
     }
     return response;
@@ -205,8 +271,16 @@ async function networkFirst(request, cacheKey) {
   }
 }
 
-function urlHasSearch(url) {
-  return url.includes('?');
+function isVersionedShellAsset(urlString) {
+  try {
+    const parsed = new URL(urlString, self.location.origin);
+    if (parsed.origin !== self.location.origin) return false;
+    const pathname = parsed.pathname.toLowerCase();
+    if (pathname === '/api' || pathname.startsWith('/api/')) return false;
+    return parsed.searchParams.has('v') && parsed.searchParams.get('v') !== '';
+  } catch (_) {
+    return false;
+  }
 }
 
 function unversionedUrl(url) {
@@ -215,12 +289,13 @@ function unversionedUrl(url) {
 
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
+  const versionedShellAsset = isVersionedShellAsset(request.url);
   const cached = (await cache.match(request))
-    || (await cache.match(request, { ignoreSearch: true }));
+    || (versionedShellAsset ? await cache.match(request, { ignoreSearch: true }) : null);
   const network = fetch(request).then((response) => {
-    if (response && (response.ok || response.type === 'opaque')) {
+    if (isCacheableResponse(response)) {
       const writes = [cache.put(request, response.clone())];
-      if (urlHasSearch(request.url)) {
+      if (versionedShellAsset) {
         writes.push(cache.put(unversionedUrl(request.url), response.clone()));
       }
       Promise.allSettled(writes).catch(() => {});
