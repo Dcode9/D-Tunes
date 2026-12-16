@@ -86,25 +86,77 @@ function isCacheableSaavnImage(url, request) {
   return /\.(jpg|jpeg|png|webp|avif|gif)(\?|$)/i.test(url.pathname);
 }
 
-function hasRangeHeader(request) {
+function isSensitivePath(pathname) {
+  if (!pathname || typeof pathname !== 'string') return false;
+  const normalized = pathname.toLowerCase();
+  return (
+    normalized === '/api'
+    || normalized.startsWith('/api/')
+    || normalized === '/auth'
+    || normalized.startsWith('/auth/')
+    || normalized === '/auth.html'
+  );
+}
+
+function getHeaderValue(headers, name) {
+  if (!headers) return null;
+  if (typeof headers.get === 'function') {
+    return headers.get(name);
+  }
+  if (typeof headers === 'object') {
+    const lower = name.toLowerCase();
+    const key = Object.keys(headers).find((k) => k.toLowerCase() === lower);
+    return key ? headers[key] : null;
+  }
+  return null;
+}
+
+function hasHeader(request, name) {
   if (!request || !request.headers) return false;
   if (typeof request.headers.has === 'function') {
-    return request.headers.has('range');
+    return request.headers.has(name);
   }
-  if (typeof request.headers.get === 'function') {
-    return Boolean(request.headers.get('range'));
+  const value = getHeaderValue(request.headers, name);
+  return value !== null && value !== undefined && String(value).trim() !== '';
+}
+
+function hasAuthorizationHeader(request) {
+  return hasHeader(request, 'authorization');
+}
+
+function hasRangeHeader(request) {
+  return hasHeader(request, 'range');
+}
+
+function isCacheableResponse(response) {
+  if (!response) return false;
+  if (response.type === 'opaque') return true;
+  if (!response.ok || response.status === 206) return false;
+  const headers = response.headers;
+  if (headers) {
+    const cacheControl = getHeaderValue(headers, 'cache-control');
+    if (typeof cacheControl === 'string' && cacheControl.trim() !== '') {
+      const directives = cacheControl
+        .split(',')
+        .map((part) => part.trim().split('=')[0].trim().toLowerCase());
+      if (directives.includes('no-store') || directives.includes('private')) {
+        return false;
+      }
+    }
+    if (typeof headers.has === 'function' && headers.has('set-cookie')) {
+      return false;
+    }
+    const setCookie = getHeaderValue(headers, 'set-cookie');
+    if (setCookie !== null && setCookie !== undefined && String(setCookie).trim() !== '') {
+      return false;
+    }
   }
-  if (typeof request.headers === 'object') {
-    return Object.keys(request.headers).some((key) => key.toLowerCase() === 'range' && Boolean(request.headers[key]));
-  }
-  return false;
+  return true;
 }
 
 function shouldSkip(url, request) {
-  if (url.origin === self.location.origin) {
-    const pathname = (url.pathname || '').toLowerCase();
-    if (pathname === '/api' || pathname.startsWith('/api/')) return true;
-  }
+  if (isSensitivePath(url.pathname)) return true;
+  if (hasAuthorizationHeader(request)) return true;
   if (request && (request.destination === 'audio' || request.destination === 'video')) return true;
   if (hasRangeHeader(request)) return true;
   if (NO_CACHE.test(url.pathname)) return true;
@@ -132,7 +184,7 @@ async function cacheFirstBounded(request, cacheName, maxEntries) {
   if (cached) return cached;
   try {
     const fresh = await fetch(request);
-    if (fresh && (fresh.ok || fresh.type === 'opaque')) {
+    if (isCacheableResponse(fresh)) {
       cache.put(request, fresh.clone()).then(() => {
         if (maxEntries) trimCache(cacheName, maxEntries);
       }).catch(() => {});
@@ -164,16 +216,10 @@ const NAVIGATION_ROUTE_KEYS = {
 
 function resolveNavigationCacheKey(pathname) {
   if (!pathname || typeof pathname !== 'string') return null;
-  const normalized = pathname.toLowerCase();
-  if (
-    normalized === '/auth'
-    || normalized === '/auth/'
-    || normalized === '/auth.html'
-    || normalized === '/api'
-    || normalized.startsWith('/api/')
-  ) {
+  if (isSensitivePath(pathname)) {
     return null;
   }
+  const normalized = pathname.toLowerCase();
   return Object.prototype.hasOwnProperty.call(NAVIGATION_ROUTE_KEYS, normalized)
     ? NAVIGATION_ROUTE_KEYS[normalized]
     : null;
@@ -202,7 +248,7 @@ async function networkFirst(request, cacheKey) {
     if (cached) return cached;
   }
   const network = fetch(request).then((response) => {
-    if (cacheKey && isHtmlResponse(response)) {
+    if (cacheKey && isHtmlResponse(response) && isCacheableResponse(response)) {
       cache.put(cacheKey, response.clone()).catch(() => {});
     }
     return response;
@@ -243,17 +289,6 @@ function isVersionedShellAsset(urlString) {
 
 function unversionedUrl(url) {
   return url.split('?')[0];
-}
-
-function isCacheableResponse(response) {
-  if (!response) return false;
-  if (response.type === 'opaque') return true;
-  if (!response.ok || response.status === 206) return false;
-  if (response.headers && typeof response.headers.get === 'function') {
-    const cacheControl = (response.headers.get('cache-control') || '').toLowerCase();
-    if (/\b(no-store|private)\b/.test(cacheControl)) return false;
-  }
-  return true;
 }
 
 async function staleWhileRevalidate(request) {
