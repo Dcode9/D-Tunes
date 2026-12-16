@@ -440,9 +440,9 @@ test('per-user taste cache reuses snapshots within TTL, bypasses custom fetch by
   clearResponseCache();
 });
 
-test('migration 008 idempotently drops redundant dtunes_history_user_played_idx', () => {
-  const migrationPath = path.join(__dirname, '..', 'db', 'migrations', '008_drop_redundant_history_index.sql');
-  assert.ok(fs.existsSync(migrationPath), '008_drop_redundant_history_index.sql must exist');
+test('migration 014 idempotently drops redundant dtunes_history_user_played_idx', () => {
+  const migrationPath = path.join(__dirname, '..', 'db', 'migrations', '014_drop_redundant_history_index.sql');
+  assert.ok(fs.existsSync(migrationPath), '014_drop_redundant_history_index.sql must exist');
   const sql = fs.readFileSync(migrationPath, 'utf8').toLowerCase();
   assert.ok(
     sql.includes('drop index if exists public.dtunes_history_user_played_idx'),
