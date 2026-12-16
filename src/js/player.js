@@ -52,7 +52,7 @@
                 const streamUrl = (track && track.url) || (audio && audio.src) || null;
                 telemetry.record(eventType, {
                     trackId,
-                    upstreamHost: typeof JIOSAAVN_API === 'string' && JIOSAAVN_API ? JIOSAAVN_API : streamUrl,
+                    upstreamHost: streamUrl || (typeof JIOSAAVN_API === 'string' && JIOSAAVN_API ? JIOSAAVN_API : null),
                     streamUrl,
                     isOnline: !isTelemetryOffline(),
                     isOfflineTrack,

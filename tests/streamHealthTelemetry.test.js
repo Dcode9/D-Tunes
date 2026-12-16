@@ -15,6 +15,8 @@ const {
 } = require('../lib/apiSecurity');
 const {
   STREAM_HEALTH_TABLE,
+  resolveSupabaseWriteConfig,
+  resolveSessionType,
   persistStreamHealthEvents,
   ingestStreamHealthBatch,
 } = require('../lib/streamHealthTelemetry');
@@ -89,6 +91,7 @@ function loadStreamHealthClient({
   desktop = false,
   standalone = false,
   userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+  accessToken = null,
 } = {}) {
   const windowListeners = new Map();
   const docListeners = new Map();
@@ -103,6 +106,7 @@ function loadStreamHealthClient({
   };
   if (isOfflineFn) sandboxWindow.__dtunesIsOffline = isOfflineFn;
   if (desktop) sandboxWindow.dtunesDesktop = {};
+  if (accessToken) sandboxWindow.cloudLibrary = { session: { access_token: accessToken } };
 
   const sandboxDocument = {
     visibilityState: 'visible',
@@ -710,4 +714,339 @@ test('Supabase forward migration 011_harden_stream_health_prune_rpc.sql pins sea
     hardenMigrationSource,
     /grant execute on function public\.prune_dtunes_stream_health_events\(integer\) to service_role;/i,
   );
+});
+
+test('persistStreamHealthEvents logs PostgREST non-2xx and thrown errors via deps.logger with 512-char truncation and no secret leakage', async () => {
+  const validation = validateStreamHealthBatch({
+    events: [{ eventType: 'media_error', trackId: 't-log-1', errorCode: 2 }],
+  });
+  const secretKey = 'super-secret-supabase-api-key-12345';
+
+  // 1. Non-2xx PostgREST response (e.g. 404 PGRST205) logs status and body
+  const logged404 = [];
+  const res404 = await persistStreamHealthEvents(
+    validation.events,
+    { sessionType: 'anonymous' },
+    {
+      supabaseUrl: 'https://proj.supabase.co',
+      supabaseKey: secretKey,
+      logger: (msg) => logged404.push(msg),
+      fetch: async () => ({
+        ok: false,
+        status: 404,
+        text: async () => '{"code":"PGRST205","message":"Could not find the table public.dtunes_stream_health_events"}',
+      }),
+    }
+  );
+  assert.equal(res404.persisted, false);
+  assert.equal(res404.count, 0);
+  assert.equal(logged404.length, 1);
+  assert.match(logged404[0], /status=404/);
+  assert.match(logged404[0], /PGRST205/);
+  assert.equal(logged404[0].includes(secretKey), false);
+
+  // 2. Oversized error body is truncated to 512 chars and apikey is redacted
+  const loggedTruncated = [];
+  const hugeBody = `prefix-${secretKey}-${'X'.repeat(900)}`;
+  await persistStreamHealthEvents(
+    validation.events,
+    { sessionType: 'anonymous' },
+    {
+      supabaseUrl: 'https://proj.supabase.co',
+      supabaseKey: secretKey,
+      logger: { error: (msg) => loggedTruncated.push(msg) },
+      fetch: async () => ({
+        ok: false,
+        status: 500,
+        text: async () => hugeBody,
+      }),
+    }
+  );
+  assert.equal(loggedTruncated.length, 1);
+  const bodyPortion = loggedTruncated[0].split(': ').slice(1).join(': ');
+  assert.ok(bodyPortion.length <= 512, `Expected logged body <= 512 chars, got ${bodyPortion.length}`);
+  assert.equal(loggedTruncated[0].includes(secretKey), false);
+
+  // 3. Thrown fetch error logs message without throwing or breaking HTTP 202 ingestion contract
+  const loggedThrow = [];
+  const ingestRes = await ingestStreamHealthBatch(
+    { events: [{ eventType: 'play_failure', trackId: 't-log-2' }] },
+    {},
+    {
+      supabaseUrl: 'https://proj.supabase.co',
+      supabaseKey: secretKey,
+      logger: (msg) => loggedThrow.push(msg),
+      fetch: async () => { throw new Error('ECONNRESET while posting'); },
+    }
+  );
+  assert.equal(ingestRes.ok, true);
+  assert.equal(ingestRes.status, 202);
+  assert.equal(ingestRes.persisted, false);
+  assert.equal(loggedThrow.length, 1);
+  assert.match(loggedThrow[0], /ECONNRESET/);
+  assert.equal(loggedThrow[0].includes(secretKey), false);
+});
+
+test('resolveSessionType forwards supabaseUrl and apikey from resolveSupabaseWriteConfig to verifySupabaseJwt', async () => {
+  const previousUrl = process.env.SUPABASE_URL;
+  const previousAnon = process.env.SUPABASE_ANON_KEY;
+  const previousService = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  try {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    const capturedCalls = [];
+    const expectedConfig = resolveSupabaseWriteConfig();
+
+    const sessionType = await resolveSessionType('Bearer valid.jwt.token.0123456789abcdef', {
+      verifySupabaseJwt: async (authHeader, options) => {
+        capturedCalls.push({ authHeader, options });
+        return 'user-uuid-42';
+      },
+    });
+
+    assert.equal(sessionType, 'authenticated');
+    assert.equal(capturedCalls.length, 1);
+    assert.equal(capturedCalls[0].options.supabaseUrl, expectedConfig.url);
+    assert.equal(capturedCalls[0].options.apikey, expectedConfig.apiKey);
+
+    // End-to-end with real verifySupabaseJwt via injected fetch (even with SUPABASE_URL unset)
+    const authRequests = [];
+    const e2eSessionType = await resolveSessionType('Bearer valid.jwt.token.0123456789abcdef', {
+      fetch: async (url, init) => {
+        authRequests.push({ url, init });
+        return {
+          ok: true,
+          json: async () => ({ id: 'user-uuid-99' }),
+        };
+      },
+    });
+
+    assert.equal(e2eSessionType, 'authenticated');
+    assert.equal(authRequests.length, 1);
+    assert.equal(authRequests[0].url, `${expectedConfig.url}/auth/v1/user`);
+    assert.equal(authRequests[0].init.headers.apikey, expectedConfig.apiKey);
+    assert.equal(authRequests[0].init.headers.Authorization, 'Bearer valid.jwt.token.0123456789abcdef');
+  } finally {
+    if (previousUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = previousUrl;
+    if (previousAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = previousAnon;
+    if (previousService === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = previousService;
+  }
+});
+
+test('streamHealthClient uses fetch with keepalive and Authorization header for timer, batch-full, online, and authenticated unload flushes while keeping sendBeacon for anonymous unload', () => {
+  const token = 'auth.jwt.token.9876543210';
+  const beacons = [];
+  const fetches = [];
+
+  const env = loadStreamHealthClient({
+    accessToken: token,
+    sendBeacon: (url, body) => {
+      beacons.push({ url, body: body.textContent || body });
+      return true;
+    },
+    fetchImpl: async (url, init) => {
+      fetches.push({ url, init });
+      return { ok: true, status: 202 };
+    },
+  });
+
+  // 1. Timer flush uses fetch with keepalive + Authorization header
+  env.telemetry.record('media_error', { trackId: 't-timer', errorCode: 2 });
+  assert.equal(env.intervals.length, 1);
+  env.intervals[0].fn();
+  assert.equal(beacons.length, 0);
+  assert.equal(fetches.length, 1);
+  assert.equal(fetches[0].init.keepalive, true);
+  assert.equal(fetches[0].init.headers.Authorization, `Bearer ${token}`);
+
+  // 2. Batch-full flush uses fetch with keepalive + Authorization header
+  for (let i = 0; i < env.telemetry.MAX_BATCH_SIZE; i++) {
+    env.telemetry.record('retry_attempt', { trackId: `t-batch-${i}`, retryCount: 1 });
+  }
+  assert.equal(beacons.length, 0);
+  assert.equal(fetches.length, 2);
+  assert.equal(fetches[1].init.keepalive, true);
+  assert.equal(fetches[1].init.headers.Authorization, `Bearer ${token}`);
+
+  // 3. Online / dtunes:network-restored flushes use fetch with keepalive + Authorization header
+  env.telemetry.record('buffer_stall', { trackId: 't-online', stallDurationMs: 500 });
+  env.emitWindow('online');
+  assert.equal(beacons.length, 0);
+  assert.equal(fetches.length, 3);
+  assert.equal(fetches[2].init.headers.Authorization, `Bearer ${token}`);
+
+  env.telemetry.record('buffer_stall', { trackId: 't-restored', stallDurationMs: 600 });
+  env.emitWindow('dtunes:network-restored');
+  assert.equal(beacons.length, 0);
+  assert.equal(fetches.length, 4);
+  assert.equal(fetches[3].init.headers.Authorization, `Bearer ${token}`);
+
+  // 4. Authenticated unload flush uses fetch with keepalive + Authorization header (not sendBeacon)
+  env.telemetry.record('forced_skip', { trackId: 't-unload' });
+  env.document.visibilityState = 'hidden';
+  env.emitDocument('visibilitychange');
+  assert.equal(beacons.length, 0);
+  assert.equal(fetches.length, 5);
+  assert.equal(fetches[4].init.keepalive, true);
+  assert.equal(fetches[4].init.headers.Authorization, `Bearer ${token}`);
+
+  // 5. Anonymous unload flush still uses sendBeacon
+  const anonBeacons = [];
+  const anonFetches = [];
+  const anonEnv = loadStreamHealthClient({
+    sendBeacon: (url, body) => {
+      anonBeacons.push({ url, body: body.textContent || body });
+      return true;
+    },
+    fetchImpl: async (url, init) => {
+      anonFetches.push({ url, init });
+      return { ok: true, status: 202 };
+    },
+  });
+  anonEnv.telemetry.record('play_failure', { trackId: 't-anon-unload' });
+  anonEnv.emitWindow('pagehide');
+  assert.equal(anonBeacons.length, 1);
+  assert.equal(anonFetches.length, 0);
+});
+
+test('player.js recordStreamHealth reports audio stream CDN host when streamUrl exists and falls back to JIOSAAVN_API when streamUrl is null', async () => {
+  const audioListeners = new Map();
+  const audioEl = {
+    src: '',
+    currentTime: 0,
+    duration: 180,
+    paused: true,
+    ended: false,
+    crossOrigin: 'anonymous',
+    preload: 'auto',
+    loop: false,
+    error: null,
+    setAttribute() {},
+    removeAttribute() {},
+    load() {},
+    pause() { this.paused = true; },
+    async play() { this.paused = false; },
+    addEventListener(type, fn) {
+      if (!audioListeners.has(type)) audioListeners.set(type, []);
+      audioListeners.get(type).push(fn);
+    },
+    async emit(type) {
+      for (const fn of audioListeners.get(type) || []) {
+        await fn();
+      }
+    },
+  };
+
+  const sandboxWindow = {
+    devicePixelRatio: 1,
+    addEventListener() {},
+    matchMedia: () => ({ matches: false }),
+  };
+
+  const sandboxDocument = {
+    visibilityState: 'visible',
+    body: { classList: { add() {}, remove() {}, contains: () => false } },
+    getElementById(id) {
+      if (id === 'audio-el') return audioEl;
+      return { classList: { add() {}, remove() {}, contains: () => true }, style: {} };
+    },
+    addEventListener() {},
+  };
+
+  const state = {
+    queue: [
+      { id: 'cdn-song-1', name: 'CDN Song', artist: 'Artist', url: 'https://aac.saavncdn.com/123/track_320.mp4', duration: 180 },
+    ],
+    userQueue: [],
+    playHistory: [],
+    idx: 0,
+    shuffle: false,
+    repeat: 0,
+    loaded: false,
+    playing: false,
+    loading: false,
+    userPaused: false,
+    currentTrack: null,
+    _audioRetryCount: 0,
+  };
+
+  const sandbox = {
+    window: sandboxWindow,
+    document: sandboxDocument,
+    navigator: {
+      onLine: true,
+      userAgent: 'Mozilla/5.0',
+      platform: 'Win32',
+      maxTouchPoints: 0,
+    },
+    Audio: class { setAttribute() {} load() {} },
+    URL: global.URL,
+    localStorage: { getItem: () => null, setItem() {} },
+    JIOSAAVN_API: 'https://jiosaavn-api-taupe-phi.vercel.app/api',
+    switchToNextApi: () => false,
+    jiosaavnAPI: {
+      isStreamingUrl: (u) => Boolean(u && String(u).startsWith('http')),
+      getSong: async () => null,
+      searchSongs: async () => [],
+    },
+    offlineStore: { isDownloaded: () => false },
+    state,
+    ui: {
+      updatePlayBtn() {},
+      setPlayerLoading() {},
+      updateMetadata() {},
+      renderQueue() {},
+      enableControls() {},
+      showToast() {},
+      renderHistory() {},
+    },
+    persist: { save() {} },
+    utils: { formatTime: () => '0:00' },
+    recommendationEvents: {
+      maybeRecordSkip() {},
+      record() {},
+      contextForTrack: () => ({ source: 'player' }),
+    },
+    applyEqualizer() {},
+    setupAudioContext() {},
+    isAudioContextInitialized: true,
+    audioContext: { state: 'running', resume: async () => {} },
+    currentProgress: 0,
+    songStore: new Map(),
+    homeView: { renderRecentlyPlayed() {} },
+    cloudLibrary: { isSignedIn: () => false, flushPending() {}, syncNow() {}, flushPlaybackState() {} },
+    Date,
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout() {},
+    setInterval: () => ({ unref() {} }),
+    clearInterval() {},
+    console: { warn() {}, log() {}, error() {} },
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(streamHealthClientSource, sandbox, { filename: 'streamHealthClient.js' });
+  vm.runInContext(`${playerSource}\nglobalThis.__player = player;`, sandbox, { filename: 'player.js' });
+
+  const telemetry = sandboxWindow.streamHealthTelemetry;
+
+  // 1. Failure before any streamUrl exists falls back to JIOSAAVN_API host
+  await sandbox.__player.playDirect({ id: 'no-url-song', name: 'No URL', artist: 'Artist' });
+  // 2. Playing a track with a CDN streamUrl records the CDN host (aac.saavncdn.com)
+  await sandbox.__player.playDirect(state.queue[0]);
+  await audioEl.emit('playing');
+
+  const events = telemetry.getQueueSnapshot();
+  const playFailure = events.find((e) => e.eventType === 'play_failure' && e.trackId === 'no-url-song');
+  const ttfa = events.find((e) => e.eventType === 'time_to_first_audio' && e.trackId === 'cdn-song-1');
+
+  assert.ok(playFailure, 'Expected play_failure event for track without streamUrl');
+  assert.equal(playFailure.upstreamHost, 'jiosaavn-api-taupe-phi.vercel.app');
+  assert.ok(ttfa, 'Expected time_to_first_audio event for CDN track');
+  assert.equal(ttfa.upstreamHost, 'aac.saavncdn.com');
 });
