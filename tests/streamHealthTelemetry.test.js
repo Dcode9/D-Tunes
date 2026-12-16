@@ -25,7 +25,7 @@ const vercelHandler = require('../api/index');
 const ROOT = path.join(__dirname, '..');
 const streamHealthClientSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'streamHealthClient.js'), 'utf8');
 const playerSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'player.js'), 'utf8');
-const migrationSource = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '008_stream_health_telemetry.sql'), 'utf8');
+const migrationSource = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '010_stream_health_telemetry.sql'), 'utf8');
 
 function createMockReqRes({ method = 'POST', url = '/api/telemetry/stream-health', headers = {}, body = null } = {}) {
   const req = new EventEmitter();
@@ -669,7 +669,7 @@ test('player.js instrumentation queues media_error, retry_attempt, forced_skip, 
   assert.equal(telemetry.getQueueLength(), 0);
 });
 
-test('Supabase migration 008_stream_health_telemetry.sql defines table, indexes, RLS, and retention pruning', () => {
+test('Supabase migration 010_stream_health_telemetry.sql defines table, indexes, RLS, and retention pruning', () => {
   assert.match(migrationSource, /create table if not exists public\.dtunes_stream_health_events/i);
   assert.match(migrationSource, /dtunes_stream_health_created_idx/i);
   assert.match(migrationSource, /dtunes_stream_health_event_type_created_idx/i);
