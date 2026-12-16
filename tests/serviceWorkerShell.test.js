@@ -83,10 +83,16 @@ function loadServiceWorker({
     });
     vm.runInContext(source, context, { filename: 'sw.js' });
 
-    const dispatch = async (url, { mode = null } = {}) => {
+    const dispatch = async (url, { mode = null, headers = null } = {}) => {
         const request = mode
-            ? { url, method: 'GET', mode, destination: mode === 'navigate' ? 'document' : '' }
-            : new Request(url);
+            ? {
+                url,
+                method: 'GET',
+                mode,
+                destination: mode === 'navigate' ? 'document' : '',
+                ...(headers ? { headers } : {})
+            }
+            : (headers ? new Request(url, { headers }) : new Request(url));
         let result = null;
         let responded = false;
         fetchHandler({
@@ -400,6 +406,143 @@ test('Service worker: activate purges previous poisoned dtunes-shell-v1.5.2-beta
         deleted.includes('dtunes-shell-v1.5.2-beta5'),
         'VERSION must be incremented so activate deletes dtunes-shell-v1.5.2-beta5'
     );
+});
+
+test('Service worker: activate purges previous dtunes-shell-v1.5.3-beta5 cache', async () => {
+    const { activate, deleted } = loadServiceWorker({
+        previousShells: ['dtunes-shell-v1.5.3-beta5'],
+        clients: []
+    });
+
+    await activate();
+
+    assert.ok(
+        deleted.includes('dtunes-shell-v1.5.3-beta5'),
+        'VERSION must be incremented so activate deletes dtunes-shell-v1.5.3-beta5'
+    );
+});
+
+test('Service worker: same-origin API recommendations with Authorization and private Cache-Control are never cached or replayed across users', async () => {
+    let fetchCount = 0;
+    const { dispatch, puts, store } = loadServiceWorker({
+        fetchImpl: async (request) => {
+            fetchCount += 1;
+            const reqUrl = new URL(request.url);
+            const userId = reqUrl.searchParams.get('userId') || 'anon';
+            return new Response(JSON.stringify({ songs: [{ id: `private-marker-${userId}` }] }), {
+                status: 200,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Cache-Control': 'no-store, private'
+                }
+            });
+        }
+    });
+
+    const urlA = 'https://app.example.com/api/music/recommendations?userId=user-a';
+    const urlB = 'https://app.example.com/api/music/recommendations?userId=user-b';
+
+    const resA = await dispatch(urlA, { headers: { Authorization: 'Bearer inert-token-a' } });
+    const resB = await dispatch(urlB);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    assert.equal(resA, null, 'Same-origin /api/* request must bypass service worker interception');
+    assert.equal(resB, null, 'Subsequent /api/* request for user-b must also bypass service worker interception');
+    assert.equal(fetchCount, 0, 'Skipped API requests must not be fetched by sw.js');
+    assert.equal(
+        puts.filter((k) => k.includes('/api/music/recommendations')).length,
+        0,
+        '0 puts allowed for /api/music/recommendations'
+    );
+    assert.equal(store.size, 0, 'Cache store must remain empty for API requests');
+});
+
+test('Service worker: same-origin /api, /auth, and authenticated requests bypass caching', async () => {
+    const { dispatch, puts } = loadServiceWorker({
+        fetchImpl: async () => new Response('sensitive', { status: 200 })
+    });
+
+    const skippedPaths = [
+        '/api',
+        '/api/music/search?q=test',
+        '/API/music/recommendations',
+        '/auth',
+        '/auth/callback?code=123',
+        '/auth.html'
+    ];
+
+    for (const relPath of skippedPaths) {
+        const res = await dispatch(`https://app.example.com${relPath}`);
+        assert.equal(res, null, `${relPath} must bypass service worker fetch handler`);
+    }
+
+    // Authenticated request to a non-API path using real Headers instance
+    const authRes = await dispatch('https://app.example.com/user-profile.json', {
+        headers: { Authorization: 'Bearer secret-token' }
+    });
+    assert.equal(authRes, null, 'Requests with Authorization header must bypass service worker');
+
+    // Authenticated request using plain mock object headers (without Headers instance)
+    const plainAuthRes = await dispatch('https://app.example.com/user-profile.json', {
+        mode: 'cors',
+        headers: { authorization: 'Bearer secret-token' }
+    });
+    assert.equal(plainAuthRes, null, 'Plain mock requests with authorization header must bypass service worker');
+
+    // Plain mock request without headers must still be handled safely without throwing
+    const plainUnauthRes = await dispatch('https://app.example.com/src/js/plain-asset.js', {
+        mode: 'cors'
+    });
+    assert.ok(plainUnauthRes, 'Plain mock non-API request without headers must still be handled');
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(
+        !puts.some((k) => k.includes('/api') || k.includes('/auth') || k.includes('user-profile.json')),
+        'No API, auth, or authenticated URL may be written to cache'
+    );
+});
+
+test('Service worker: staleWhileRevalidate and cacheFirstBounded enforce Cache-Control and Set-Cookie before cache.put', async () => {
+    const headerCases = [
+        { 'Cache-Control': 'no-store' },
+        { 'Cache-Control': 'private, max-age=60' },
+        { 'Cache-Control': 'no-store, private' },
+        { 'Set-Cookie': 'session=abc; HttpOnly; Secure' }
+    ];
+
+    for (let i = 0; i < headerCases.length; i += 1) {
+        const headers = headerCases[i];
+        const { dispatch, puts } = loadServiceWorker({
+            fetchImpl: async () => new Response(`body-${i}`, { status: 200, headers })
+        });
+
+        // Same-origin non-API asset exercises staleWhileRevalidate
+        const swrRes = await dispatch(`https://app.example.com/data/item-${i}.json?v=1`);
+        assert.equal(await swrRes.text(), `body-${i}`, 'staleWhileRevalidate must still return the network response');
+
+        // Saavn artwork exercises cacheFirstBounded
+        const cfbRes = await dispatch(`https://c.saavncdn.com/artwork-${i}.jpg`);
+        assert.equal(await cfbRes.text(), `body-${i}`, 'cacheFirstBounded must still return the network response');
+
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.equal(
+            puts.length,
+            0,
+            `Responses with ${JSON.stringify(headers)} must never be written to Cache Storage`
+        );
+    }
+
+    // Verify public cacheable responses still write to cache normally
+    const { dispatch, puts } = loadServiceWorker({
+        fetchImpl: async () => new Response('public-asset', {
+            status: 200,
+            headers: { 'Cache-Control': 'public, max-age=3600' }
+        })
+    });
+    const publicRes = await dispatch('https://c.saavncdn.com/public-art.jpg');
+    assert.equal(await publicRes.text(), 'public-asset');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(puts.includes('https://c.saavncdn.com/public-art.jpg'), 'Public cacheable artwork must still be cached');
 });
 
 function createClientSwHarness({ controller = {}, playing = false, audioPaused = true, audioEnded = false } = {}) {
