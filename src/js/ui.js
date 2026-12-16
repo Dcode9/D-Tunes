@@ -685,8 +685,10 @@
             },
             formatRelativeTime: (dateInput) => {
                 if (!dateInput) return 'Just now';
-                const date = typeof dateInput === 'number' ? new Date(dateInput) : new Date(dateInput);
-                if (isNaN(date.getTime())) return 'Recently';
+                const date = (typeof utils !== 'undefined' && typeof utils.parseDateInput === 'function')
+                    ? utils.parseDateInput(dateInput)
+                    : (typeof dateInput === 'number' ? new Date(dateInput) : new Date(dateInput));
+                if (!date || isNaN(date.getTime())) return 'Recently';
                 const now = new Date();
                 const diffSeconds = Math.max(0, Math.floor((now - date) / 1000));
                 if (diffSeconds < 60) return 'Just now';
@@ -2327,7 +2329,8 @@
             createPlayerListPill: (song, clickHandlerStr, context = 'queue', reorder = null) => {
                 const storeId = songStore.add(song);
                 const click = clickHandlerStr || `playSongById('${storeId}')`;
-                const suffix = (context === 'history' && song.playedAt) ? ` · ${utils.escapeHtml(ui.formatRelativeTime(song.playedAt))}` : '';
+                const playedTs = song.playedAt || song.played_at || null;
+                const suffix = (context === 'history' && playedTs) ? ` · ${utils.escapeHtml(ui.formatRelativeTime(playedTs))}` : '';
                 const inner = ui.createNowPlayingInner(song, suffix, storeId, context);
                 if (ui.isOfflineUnavailable(song)) {
                     return `<div class="np-row" data-store-id="${storeId}"><div class="np-pill is-disabled" aria-disabled="true" title="Not downloaded — unavailable offline">${inner}${ui.notDownloadedBadge('ml-2')}</div></div>`;
@@ -2441,7 +2444,8 @@
                     </div>`;
                 }
                 const hoverBtnVis = context === 'quicksearch' ? 'opacity-100' : 'opacity-100 md:opacity-0 group-hover:opacity-100';
-                const timeBadge = song.playedAt ? `<span class="text-[10px] text-gray-400 font-mono px-2 py-0.5 rounded-md bg-white/5 flex-shrink-0 mr-1.5">${ui.formatRelativeTime(song.playedAt)}</span>` : '';
+                const playedTs = song.playedAt || song.played_at || null;
+                const timeBadge = playedTs ? `<span class="text-[10px] text-gray-400 font-mono px-2 py-0.5 rounded-md bg-white/5 flex-shrink-0 mr-1.5">${ui.formatRelativeTime(playedTs)}</span>` : '';
 
                 return `
                 <div class="swipe-song relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full" data-store-id="${storeId}">
@@ -3501,7 +3505,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 // Group by relative date label
                 const groups = {};
                 historySongs.forEach(song => {
-                    const label = utils.getRelativeDateLabel(song.playedAt);
+                    const label = utils.getRelativeDateLabel(song.playedAt || song.played_at);
                     if (!groups[label]) groups[label] = [];
                     groups[label].push(song);
                 });

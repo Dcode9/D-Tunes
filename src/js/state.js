@@ -793,8 +793,11 @@
                         const since = cloudLibrary.getHistoryCursor();
                         const songs = await window.dverse.dtunes.listHistory(100, since);
                         if (songs && songs.length) {
-                            state.playHistory = cloudLibrary.compactSongs([...songs, ...state.playHistory]).slice(0, 100);
-                            const latest = songs.reduce((max, song) => (song.played_at && (!max || song.played_at > max) ? song.played_at : max), since);
+                            state.playHistory = cloudLibrary.mergeHistorySongs(songs, state.playHistory).slice(0, 100);
+                            const latest = songs.reduce((max, song) => {
+                                const ts = song?.played_at || song?.playedAt || '';
+                                return ts && (!max || ts > max) ? ts : max;
+                            }, since);
                             cloudLibrary.setHistoryCursor(latest);
                             try { localStorage.setItem('playHistory', JSON.stringify(state.playHistory)); } catch (_) {}
                             window.ui?.renderHistory?.();
@@ -823,6 +826,38 @@
                 } finally {
                     cloudLibrary.applyingRemote = false;
                 }
+            },
+            parseHistoryTimeMs: (song) => {
+                if (!song || typeof song !== 'object') return 0;
+                if (Number.isFinite(Number(song.playedAtMs)) && Number(song.playedAtMs) > 0) return Number(song.playedAtMs);
+                const raw = song.playedAt || song.played_at;
+                if (!raw) return 0;
+                if (typeof raw === 'number') return raw > 1e11 ? raw : raw * 1000;
+                let str = String(raw).trim();
+                if (/^\d+(?:\.\d+)?$/.test(str)) {
+                    const n = Number(str);
+                    return n > 1e11 ? n : n * 1000;
+                }
+                if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str)) str = str.replace(' ', 'T');
+                if (/[+-]\d{2}$/.test(str)) str += ':00';
+                const ms = Date.parse(str);
+                return Number.isFinite(ms) ? ms : 0;
+            },
+            normalizeHistorySong: (song) => {
+                if (!song || typeof song !== 'object') return song;
+                const ms = cloudLibrary.parseHistoryTimeMs(song);
+                if (ms > 0) {
+                    const iso = new Date(ms).toISOString();
+                    return { ...song, playedAt: iso, played_at: iso, playedAtMs: ms };
+                }
+                return song;
+            },
+            mergeHistorySongs: (primary = [], secondary = []) => {
+                const combined = [...(primary || []), ...(secondary || [])]
+                    .filter(Boolean)
+                    .map((s) => cloudLibrary.normalizeHistorySong(s));
+                combined.sort((a, b) => cloudLibrary.parseHistoryTimeMs(b) - cloudLibrary.parseHistoryTimeMs(a));
+                return cloudLibrary.compactSongs(combined);
             },
             compactSongs: (songs) => {
                 const seen = new Set();
@@ -1480,19 +1515,27 @@
 
                     if (history && history.length > 0) {
                         cloudLibrary.markHistoryImported(history);
-                        state.playHistory = cloudLibrary.compactSongs([...(history || []), ...state.playHistory]).slice(0, 100);
+                        state.playHistory = cloudLibrary.mergeHistorySongs(history, state.playHistory).slice(0, 100);
                         document.getElementById('section-recent')?.classList.remove('hidden');
                         document.getElementById('section-quick-picks')?.classList.remove('hidden');
                         document.getElementById('section-for-you')?.classList.remove('hidden');
+                    } else if (state.playHistory.length > 0) {
+                        state.playHistory = state.playHistory.map((s) => cloudLibrary.normalizeHistorySong(s));
                     }
-                    const latestPlayedAt = (history || []).reduce((max, song) => (
-                        song.played_at && (!max || song.played_at > max) ? song.played_at : max
-                    ), historySince);
+                    const latestPlayedAt = (history || []).reduce((max, song) => {
+                        const ts = song?.played_at || song?.playedAt || '';
+                        return ts && (!max || ts > max) ? ts : max;
+                    }, historySince);
                     if (latestPlayedAt) cloudLibrary.setHistoryCursor(latestPlayedAt);
                     else if (!historySince) cloudLibrary.setHistoryCursor(new Date().toISOString());
-                    if (recentSearches.length) {
-                        cloudLibrary.persistSearchHistory(cloudLibrary.mapCloudSearchEntries(recentSearches));
-                        if (window.ui?.getCurrentView?.() === 'search') window.searchManager?.renderSearchHistory?.();
+                    if (searchesRes.status === 'fulfilled') {
+                        if (recentSearches.length) {
+                            cloudLibrary.persistSearchHistory(cloudLibrary.mapCloudSearchEntries(recentSearches));
+                            if (window.ui?.getCurrentView?.() === 'search') window.searchManager?.renderSearchHistory?.();
+                        } else if (!shouldImportLocal) {
+                            cloudLibrary.persistSearchHistory([]);
+                            if (window.ui?.getCurrentView?.() === 'search') window.searchManager?.renderSearchHistory?.();
+                        }
                     }
                     if (likes && likes.length > 0) {
                         state.likedIds = cloudLibrary.compactSongs([...(likes || []), ...state.likedIds]);
@@ -1548,7 +1591,7 @@
                         statsView.render();
                     }
                     if (shouldImportLocal) {
-                        await cloudLibrary.pushLocalSnapshot(localSnapshot, { history, likes, library, playlists, playbackState });
+                        await cloudLibrary.pushLocalSnapshot(localSnapshot, { history, likes, library, playlists, playbackState, recentSearches });
                         cloudLibrary.markLocalSnapshotSynced(cloudLibrary.captureLocalSnapshot());
                         cloudLibrary.setStatus('Local library imported to D\'Verse Cloud.');
                     } else {
@@ -1691,14 +1734,17 @@
                 }
 
                 if (historySongs.length) {
-                    const historyEntries = historySongs.map((song) => ({
-                        song,
-                        context: {
-                            source: 'local-import',
-                            ...(song.played_at ? { played_at: song.played_at } : {}),
-                            client_event_id: cloudLibrary.deterministicHistoryEventId(userId, song)
-                        }
-                    }));
+                    const historyEntries = historySongs.map((song) => {
+                        const playedTs = song.played_at || song.playedAt || null;
+                        return {
+                            song,
+                            context: {
+                                source: 'local-import',
+                                ...(playedTs ? { played_at: playedTs } : {}),
+                                client_event_id: cloudLibrary.deterministicHistoryEventId(userId, song)
+                            }
+                        };
+                    });
                     tasks.push((async () => {
                         if (typeof dtunes.recordPlaysBatch === 'function') {
                             await dtunes.recordPlaysBatch(historyEntries, { skipTrackUpsert: hasBatchTrackUpsert });
@@ -1728,6 +1774,28 @@
 
                 if (shouldPushPlayback) {
                     tasks.push(dtunes.savePlaybackState(snapshot.playbackState, { skipTrackUpsert: hasBatchTrackUpsert }));
+                }
+
+                const remoteSearchTrackIds = new Set(
+                    (remote.recentSearches || [])
+                        .map((entry) => String(entry?.track_id || entry?.song?.id || '').trim().toLowerCase())
+                        .filter(Boolean)
+                );
+                const localSearchSongs = (state.searchHistory || [])
+                    .filter((item) => item && typeof item === 'object' && item.id)
+                    .filter((item) => !remoteSearchTrackIds.has(String(item.id).trim().toLowerCase()))
+                    .slice(0, 20)
+                    .reverse();
+                if (localSearchSongs.length && typeof window.dverse?.recordSearch === 'function') {
+                    tasks.push((async () => {
+                        for (const song of localSearchSongs) {
+                            await window.dverse.recordSearch({
+                                ...song,
+                                query: song.query || `${song.name || song.title || ''} ${song.artist || ''}`.trim(),
+                                searchedAt: song.searchedAt || undefined
+                            });
+                        }
+                    })());
                 }
 
                 await Promise.all(tasks);

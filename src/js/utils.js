@@ -47,10 +47,35 @@
                 return url;
             },
             getThumbArtUrl: (url) => utils.getSizedArtUrl(url, 150),
+            parseDateInput: (dateInput) => {
+                if (dateInput === null || dateInput === undefined || dateInput === '') return null;
+                if (dateInput instanceof Date) return isNaN(dateInput.getTime()) ? null : dateInput;
+                if (typeof dateInput === 'number') {
+                    if (!Number.isFinite(dateInput) || dateInput <= 0) return null;
+                    const ms = dateInput > 1e11 ? dateInput : dateInput * 1000;
+                    const d = new Date(ms);
+                    return isNaN(d.getTime()) ? null : d;
+                }
+                let str = String(dateInput).trim();
+                if (!str) return null;
+                if (/^\d+(?:\.\d+)?$/.test(str)) {
+                    const num = Number(str);
+                    if (!Number.isFinite(num) || num <= 0) return null;
+                    const ms = num > 1e11 ? num : num * 1000;
+                    const d = new Date(ms);
+                    return isNaN(d.getTime()) ? null : d;
+                }
+                if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(str)) str = str.replace(' ', 'T');
+                if (/[+-]\d{2}$/.test(str)) str += ':00';
+                else if (/[+-]\d{4}$/.test(str)) str = str.slice(0, -2) + ':' + str.slice(-2);
+                const d = new Date(str);
+                return isNaN(d.getTime()) ? null : d;
+            },
             getRelativeDateLabel: (dateStr) => {
                 if (!dateStr) return 'Earlier';
                 try {
-                    const date = new Date(dateStr);
+                    const date = utils.parseDateInput(dateStr);
+                    if (!date) return 'Earlier';
                     const today = new Date();
                     const yesterday = new Date();
                     yesterday.setDate(yesterday.getDate() - 1);
