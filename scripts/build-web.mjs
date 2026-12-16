@@ -47,12 +47,15 @@ const appCssRes = esbuild.transformSync(`${twBaseCss}\n${tokensCss}\n${stylesCss
 fs.writeFileSync(path.join(DIST, 'app.min.css'), appCssRes.code, 'utf8');
 for (const tmp of [twBaseIn, twBaseOut, twUtilIn, twUtilOut]) fs.unlinkSync(tmp);
 
-// 3. Minify glass-ios.css and wrapped.css
+// 3. Minify glass-ios.css and wrapped.css (inline tokens.css into wrapped.min.css)
 for (const [srcRel, dstName] of [
   ['src/css/glass-ios.css', 'glass-ios.min.css'],
   ['src/css/wrapped.css', 'wrapped.min.css'],
 ]) {
-  const raw = fs.readFileSync(path.join(ROOT, srcRel), 'utf8');
+  let raw = fs.readFileSync(path.join(ROOT, srcRel), 'utf8');
+  if (srcRel === 'src/css/wrapped.css') {
+    raw = `${tokensCss}\n${raw.replace(/@import\s+url\(['"]\.\/tokens\.css['"]\);\s*/g, '')}`;
+  }
   const min = esbuild.transformSync(raw, {
     loader: 'css',
     minify: true,
@@ -71,6 +74,7 @@ const jsOrder = [
   'src/js/recommendationClient.js',
   'src/js/streamHealthClient.js',
   'src/js/utils.js',
+  'src/js/a11y-state.js',
   'src/js/api.js',
   'src/js/spotify.js',
   'src/js/timer.js',

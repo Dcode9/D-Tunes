@@ -163,7 +163,8 @@
   </style>
 </head>
 <body>
-  <main class="card" id="card">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <main class="card" id="main-content" tabindex="-1">
     <div class="icon-wrapper">
       <div class="pulse-ring"></div>
       <div class="icon-circle" id="icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg></div>
@@ -273,7 +274,7 @@
       allParams.delete('nonce');
       allParams.delete('switch_account');
 
-      var card = document.getElementById('card');
+      var card = document.getElementById('card') || document.getElementById('main-content');
       var btn = document.getElementById('open-app-btn');
       var webBtn = document.getElementById('continue-web-btn');
       var hintEl = document.getElementById('hint');
@@ -345,23 +346,22 @@
 
       function buildAppDeepLinks(payload) {
         // Put tokens in the URL fragment (#) so they are never logged in HTTP/proxy access logs.
+        var handoffState = returnedState || searchParams.get('state') || hashParams.get('state');
         var handoffParams = new URLSearchParams();
         handoffParams.set('dverse_session', base64UrlEncode(JSON.stringify(payload)));
         handoffParams.set('access_token', payload.access_token);
         handoffParams.set('refresh_token', payload.refresh_token);
         handoffParams.set('expires_in', String(payload.expires_in));
         handoffParams.set('token_type', payload.token_type);
+        if (handoffState) {
+          handoffParams.set('state', handoffState);
+        }
         var frag = handoffParams.toString();
-        var dtunesUrl = 'dtunes://auth#' + frag;
-        var intentUrl = 'intent://auth#' + frag +
-          ';#Intent;scheme=dtunes;package=' + PACKAGE +
-          ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
-        // Standard Chrome Intent URI puts fragment right before #Intent:
-        intentUrl = 'intent://auth#Intent;scheme=dtunes;package=' + PACKAGE +
-          ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
+        var stateQuery = handoffState ? ('?state=' + encodeURIComponent(handoffState)) : '';
+        var dtunesUrl = 'dtunes://auth' + stateQuery + '#' + frag;
         // Keep query on intent:// for Android Intent.parseUri compatibility (Intent.parseUri strips
         // fragment after #Intent), while using # on dtunes:// custom scheme.
-        intentUrl = 'intent://auth?' + frag +
+        var intentUrl = 'intent://auth?' + frag +
           '#Intent;scheme=dtunes;package=' + PACKAGE +
           ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
         return { dtunesUrl: dtunesUrl, intentUrl: intentUrl, primaryUrl: isAndroid ? intentUrl : dtunesUrl };
@@ -445,16 +445,19 @@
         // Without an active desktop login nonce, rely on the dtunes:// deep link fallback.
         if (!isAndroid && desktopNonce) {
           try {
+            var tokenPayload = {
+              access_token: payload.access_token,
+              refresh_token: payload.refresh_token,
+              expires_in: payload.expires_in,
+              token_type: payload.token_type,
+              nonce: desktopNonce
+            };
+            var handoffState = returnedState || searchParams.get('state') || hashParams.get('state');
+            if (handoffState) tokenPayload.state = handoffState;
             fetch('http://127.0.0.1:49200/token', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                access_token: payload.access_token,
-                refresh_token: payload.refresh_token,
-                expires_in: payload.expires_in,
-                token_type: payload.token_type,
-                nonce: desktopNonce
-              })
+              body: JSON.stringify(tokenPayload)
             }).catch(function () {});
           } catch (_) {}
         }
@@ -503,7 +506,7 @@
             hintEl.textContent = 'Use the account picker to choose or switch Google accounts.';
             announceStatus('Choosing your Google account. Opening the Google account picker.', 'polite');
             try {
-              var oauthState = generateOAuthState();
+              var oauthState = (desktopAuth && returnedState) ? returnedState : generateOAuthState();
               try { sessionStorage.setItem(OAUTH_STATE_STORAGE_KEY, oauthState); } catch (_) {}
               var redirectParams = new URLSearchParams();
               redirectParams.set('state', oauthState);
