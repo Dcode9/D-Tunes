@@ -52,6 +52,7 @@
 
     var isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
     var desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
+    var state = searchParams.get('state') || hashParams.get('state') || null;
     var isSwitchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
 
     var dverseSession = searchParams.get('dverse_session') || hashParams.get('dverse_session') || null;
@@ -77,6 +78,7 @@
       isDesktopAuth: isDesktopAuth,
       desktopNonce: desktopNonce,
       nonce: desktopNonce,
+      state: state,
       isSwitchAccount: isSwitchAccount,
       dverseSession: dverseSession,
       decodedSession: decodedSession,
@@ -100,6 +102,7 @@
     var dverseSession = p.dverseSession || p.dverse_session || null;
     var expiresIn = p.expiresIn != null ? p.expiresIn : p.expires_in;
     var tokenType = p.tokenType || p.token_type || null;
+    var state = p.state || opts.state || null;
 
     if (!dverseSession && opts.includeEncodedSession && accessToken && refreshToken) {
       dverseSession = base64UrlEncode(p);
@@ -111,13 +114,17 @@
     if (refreshToken) all.set('refresh_token', refreshToken);
     if (expiresIn != null && expiresIn !== '') all.set('expires_in', String(expiresIn));
     if (tokenType) all.set('token_type', String(tokenType));
+    if (state) all.set('state', String(state));
 
     var qs = all.toString();
     var schemeSeparator = opts.schemeSeparator === '#' ? '#' : '?';
     var pkg = opts.androidPackage || ANDROID_PACKAGE;
     var isAndroid = typeof opts.isAndroid === 'boolean' ? opts.isAndroid : isAndroidUserAgent();
 
-    var dtunesUrl = 'dtunes://auth' + schemeSeparator + qs;
+    var stateQuery = (schemeSeparator === '#' && state)
+      ? ('?state=' + encodeURIComponent(String(state)))
+      : '';
+    var dtunesUrl = 'dtunes://auth' + stateQuery + schemeSeparator + qs;
     // Keep query (?) on intent:// for Android Intent.parseUri compatibility (Intent.parseUri
     // strips fragments after #Intent), while supporting ? or # on dtunes:// custom scheme.
     var intentUrl = 'intent://auth?' + qs
@@ -132,12 +139,15 @@
     };
   }
 
-  function postTokensToLoopback(payload, nonce) {
+  function postTokensToLoopback(payload, nonce, state) {
     if (!payload || typeof fetch !== 'function') return false;
     var desktopNonce = (typeof nonce === 'string' && nonce)
       ? nonce
       : (payload.nonce || payload.desktopNonce || '');
     if (!desktopNonce) return false;
+    var handoffState = (typeof state === 'string' && state)
+      ? state
+      : (payload.state || '');
     var code = payload.code || null;
     var accessToken = payload.accessToken || payload.access_token || null;
     var refreshToken = payload.refreshToken || payload.refresh_token || null;
@@ -155,6 +165,9 @@
           token_type: tokenType,
           nonce: desktopNonce
         };
+    if (handoffState) {
+      body.state = handoffState;
+    }
 
     try {
       var res = fetch(LOOPBACK_TOKEN_URL, {
@@ -342,12 +355,13 @@
       }
     } catch (_) {}
 
-    postTokensToLoopback(session, parsed.desktopNonce);
+    postTokensToLoopback(session, parsed.desktopNonce, parsed.state);
 
     var isAndroid = isAndroidUserAgent();
     var links = buildDeepLinks({
       access_token: session.access_token,
-      refresh_token: session.refresh_token
+      refresh_token: session.refresh_token,
+      state: parsed.state
     }, { isAndroid: isAndroid });
 
     renderHandoffOverlay(links.primaryUrl, {

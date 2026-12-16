@@ -166,6 +166,7 @@ function sendRequest({ method = 'GET', reqPath = '/', headers = {}, body = null,
       port,
       path: reqPath,
       method,
+      agent: false,
       headers
     }, (res) => {
       let data = '';
@@ -435,5 +436,5 @@ test('Web handoff callers forward desktop nonce when posting to loopback /token'
   assert.match(authHandoff, /desktopNonce/);
   assert.match(authHandoff, /nonce:\s*desktopNonce/);
   assert.match(dverseClient, /desktopNonce/);
-  assert.match(dverseClient, /postTokensToLoopback\(session,\s*desktopNonce\)/);
+  assert.match(dverseClient, /postTokensToLoopback\(session,\s*desktopNonce(?:\s*,\s*stateParam)?\)/);
 });
