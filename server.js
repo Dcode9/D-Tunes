@@ -505,8 +505,26 @@ function getClientIp(req) {
   return 'unknown';
 }
 
-function sendCurationJson(res, status, body) {
-  return sendJson(res, status, body, res._dtunesReq, res._dtunesPathname, res._dtunesSearchParams, aiResponseHeaders(body));
+function sendCurationJson(res, status, body, extraHeaders = null) {
+  const aiHeaders = aiResponseHeaders(body);
+  const merged = (aiHeaders || extraHeaders)
+    ? { ...(aiHeaders || {}), ...(extraHeaders || {}) }
+    : null;
+  return sendJson(res, status, body, res._dtunesReq, res._dtunesPathname, res._dtunesSearchParams, merged);
+}
+
+function sendRateLimitedCuration(res, result) {
+  const retryAfter = Number.isFinite(result && result.retryAfterSeconds) && result.retryAfterSeconds > 0
+    ? Math.ceil(result.retryAfterSeconds)
+    : 60;
+  const payload = {
+    ...(result && typeof result === 'object' ? result : {}),
+    error: 'Too many requests',
+    degraded: true,
+    fallbackReason: (result && result.fallbackReason) || 'rate_limited',
+  };
+  delete payload.rateLimited;
+  return sendCurationJson(res, 429, payload, { 'retry-after': String(retryAfter) });
 }
 
 function bearerToken(req) {
@@ -694,12 +712,17 @@ async function handleApi(req, res, url) {
       const userId = await resolveUserId(req, body.userId);
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       body.userId = userId;
+      const callerKey = isAuthRequired() ? `user:${userId}` : `ip:${getClientIp(req)}`;
       const result = await buildMixes(body, {
         accessToken: bearerToken(req),
+        callerKey,
         signal: reqCtx.signal,
         deadlineMs: reqCtx.deadlineMs,
       });
       if (reqCtx.signal.aborted) return;
+      if (result && result.rateLimited) {
+        return sendRateLimitedCuration(res, result);
+      }
       return sendCurationJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
@@ -714,12 +737,17 @@ async function handleApi(req, res, url) {
       const userId = await resolveUserId(req, body.userId);
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       body.userId = userId;
+      const callerKey = isAuthRequired() ? `user:${userId}` : `ip:${getClientIp(req)}`;
       const result = await buildVibeMix(body, {
         accessToken: bearerToken(req),
+        callerKey,
         signal: reqCtx.signal,
         deadlineMs: reqCtx.deadlineMs,
       });
       if (reqCtx.signal.aborted) return;
+      if (result && result.rateLimited) {
+        return sendRateLimitedCuration(res, result);
+      }
       return sendCurationJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
@@ -790,12 +818,17 @@ async function handleApi(req, res, url) {
       const userId = await resolveUserId(req, normalized.userId);
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       normalized.userId = userId;
+      const callerKey = isAuthRequired() ? `user:${userId}` : `ip:${getClientIp(req)}`;
       const result = await buildAutoplay(normalized, {
         accessToken: bearerToken(req),
+        callerKey,
         signal: reqCtx.signal,
         deadlineMs: reqCtx.deadlineMs,
       });
       if (reqCtx.signal.aborted) return;
+      if (result && result.rateLimited) {
+        return sendRateLimitedCuration(res, result);
+      }
       return sendCurationJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
