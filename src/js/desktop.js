@@ -99,15 +99,26 @@
     if (window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
     try {
       if (api && api.downloadTrack) {
-        const albumName = typeof song.album === 'object' && song.album
-          ? (song.album.name || song.album.title || "")
-          : (song.album || song.album_name || "");
+        const rawAlbum = (song.album && typeof song.album === 'object')
+          ? (song.album.name || song.album.title || '')
+          : (song.album || song.albumName || song.album_name || '');
+        const rawAlbumId = (song.album && typeof song.album === 'object' ? song.album.id : null)
+          || song.albumId || song.album_id || '';
+        const artistIds = Array.isArray(song.artistIds)
+          ? song.artistIds.map(String).filter(Boolean)
+          : (Array.isArray(song.artists?.primary)
+            ? song.artists.primary.map(a => a && a.id ? String(a.id) : '').filter(Boolean)
+            : (song.artistId ? [String(song.artistId)] : []));
+        const artistId = String(song.artistId || artistIds[0] || '');
         const artistName = song.artist || song.primary_artists || song.primaryArtists || "";
         const res = await api.downloadTrack({
           id,
           name: song.name || song.title,
           artist: artistName,
-          album: albumName,
+          album: rawAlbum,
+          albumId: rawAlbumId ? String(rawAlbumId) : "",
+          artistId,
+          artistIds,
           language: song.language || "",
           year: song.year ?? song.releaseYear ?? null,
           primary_artists: song.primary_artists || song.primaryArtists || artistName,
@@ -158,6 +169,9 @@
       primary_artists: song.primary_artists || song.primaryArtists || artist,
       featured_artists: song.featured_artists || song.featuredArtists || '',
       album: typeof song.album === 'object' && song.album ? (song.album.name || song.album.title || '') : (song.album || ''),
+      albumId: song.albumId ? String(song.albumId) : '',
+      artistId: song.artistId ? String(song.artistId) : '',
+      artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
       language: song.language || '',
       year: song.year ?? song.releaseYear ?? null,
       img: song.img || '',
