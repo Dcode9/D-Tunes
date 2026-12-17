@@ -532,13 +532,19 @@
                 if (view === 'search') {
                     const input = document.getElementById('search-input');
                     const q = input ? input.value.trim() : '';
-                    if (!q && typeof searchManager !== 'undefined' && searchManager.renderSearchHistory) {
-                        searchManager.renderSearchHistory();
-                        document.getElementById('search-history-section')?.classList.remove('hidden');
-                        document.getElementById('search-content')?.classList.add('hidden');
-                        document.getElementById('search-loading')?.classList.add('hidden');
-                        const title = document.getElementById('search-title');
-                        if (title) title.textContent = 'Search';
+                    if (!q && typeof searchManager !== 'undefined') {
+                        if (typeof searchManager.showSearchLanding === 'function') {
+                            searchManager.showSearchLanding();
+                        } else if (searchManager.renderSearchHistory) {
+                            searchManager.renderSearchHistory();
+                            document.getElementById('search-filter-bar')?.classList.add('hidden');
+                            document.getElementById('search-history-section')?.classList.remove('hidden');
+                            document.getElementById('search-browse-section')?.classList.remove('hidden');
+                            document.getElementById('search-content')?.classList.add('hidden');
+                            document.getElementById('search-loading')?.classList.add('hidden');
+                            const title = document.getElementById('search-title');
+                            if (title) title.textContent = 'Search';
+                        }
                     }
                 }
 
@@ -679,13 +685,19 @@
                 document.body.classList.add('mobile-search-open');
                 ui.setMobileNavActive('search');
 
-                if (input && !input.value.trim() && typeof searchManager !== 'undefined' && searchManager.renderSearchHistory) {
-                    searchManager.renderSearchHistory();
-                    document.getElementById('search-history-section')?.classList.remove('hidden');
-                    document.getElementById('search-content')?.classList.add('hidden');
-                    document.getElementById('search-loading')?.classList.add('hidden');
-                    const title = document.getElementById('search-title');
-                    if (title) title.textContent = 'Search';
+                if (input && !input.value.trim() && typeof searchManager !== 'undefined') {
+                    if (typeof searchManager.showSearchLanding === 'function') {
+                        searchManager.showSearchLanding();
+                    } else if (searchManager.renderSearchHistory) {
+                        searchManager.renderSearchHistory();
+                        document.getElementById('search-filter-bar')?.classList.add('hidden');
+                        document.getElementById('search-history-section')?.classList.remove('hidden');
+                        document.getElementById('search-browse-section')?.classList.remove('hidden');
+                        document.getElementById('search-content')?.classList.add('hidden');
+                        document.getElementById('search-loading')?.classList.add('hidden');
+                        const title = document.getElementById('search-title');
+                        if (title) title.textContent = 'Search';
+                    }
                 }
 
                 const focusInput = () => {
@@ -723,13 +735,19 @@
                     input.value = '';
                     results.innerHTML = '';
                     lastFullSearch = '';
-                    if (typeof searchManager !== 'undefined' && searchManager.renderSearchHistory) {
-                        searchManager.renderSearchHistory();
-                        document.getElementById('search-history-section')?.classList.remove('hidden');
-                        document.getElementById('search-content')?.classList.add('hidden');
-                        document.getElementById('search-loading')?.classList.add('hidden');
-                        const title = document.getElementById('search-title');
-                        if (title) title.textContent = 'Search';
+                    if (typeof searchManager !== 'undefined') {
+                        if (typeof searchManager.showSearchLanding === 'function') {
+                            searchManager.showSearchLanding();
+                        } else if (searchManager.renderSearchHistory) {
+                            searchManager.renderSearchHistory();
+                            document.getElementById('search-filter-bar')?.classList.add('hidden');
+                            document.getElementById('search-history-section')?.classList.remove('hidden');
+                            document.getElementById('search-browse-section')?.classList.remove('hidden');
+                            document.getElementById('search-content')?.classList.add('hidden');
+                            document.getElementById('search-loading')?.classList.add('hidden');
+                            const title = document.getElementById('search-title');
+                            if (title) title.textContent = 'Search';
+                        }
                     }
                 }
 
@@ -742,6 +760,34 @@
 
                 state.mobileSearchOriginView = null;
                 ui.setMobileNavActive(ui.getCurrentView());
+            },
+
+            openAlbumFromCard: (storeId, albumId, fallbackName = '') => {
+                const item = (typeof songStore !== 'undefined' && typeof songStore.get === 'function') ? songStore.get(storeId) : null;
+                if (ui.getCurrentView && ui.getCurrentView() === 'search' && typeof searchManager !== 'undefined' && typeof searchManager.addToRecentSearches === 'function') {
+                    searchManager.addToRecentSearches({
+                        type: 'album',
+                        id: albumId || item?.id,
+                        name: item?.name || fallbackName || 'Unknown Album',
+                        artist: item?.artist || '',
+                        img: item?.img || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg')
+                    });
+                }
+                return ui.openAlbum(albumId, fallbackName);
+            },
+
+            openArtistFromCard: (storeId, artistId, fallbackName = 'Artist') => {
+                const item = (typeof songStore !== 'undefined' && typeof songStore.get === 'function') ? songStore.get(storeId) : null;
+                if (ui.getCurrentView && ui.getCurrentView() === 'search' && typeof searchManager !== 'undefined' && typeof searchManager.addToRecentSearches === 'function') {
+                    searchManager.addToRecentSearches({
+                        type: 'artist',
+                        id: artistId || item?.id,
+                        name: item?.name || fallbackName || 'Artist',
+                        artist: item?.artist || 'Artist',
+                        img: item?.img || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg')
+                    });
+                }
+                return ui.openArtist(artistId, fallbackName);
             },
 
             playFromQuickSearch: (storeId) => {
@@ -3137,9 +3183,9 @@
                     ? `playSongById('${storeId}', '${utils.escapeJs(String(shelfContext.shelfId))}', ${Number.isInteger(shelfContext.index) ? shelfContext.index : -1})`
                     : `playSongById('${storeId}')`;
                 const clickHandler = item.type === 'album'
-                    ? `ui.openAlbum('${utils.escapeJs(item.id)}', '${utils.escapeJs(item.name || '')}')`
+                    ? `ui.openAlbumFromCard('${storeId}', '${utils.escapeJs(item.id)}', '${utils.escapeJs(item.name || '')}')`
                     : (item.type === 'artist'
-                        ? `ui.openArtist('${utils.escapeJs(item.id)}', '${utils.escapeJs(item.name || 'Artist')}')`
+                        ? `ui.openArtistFromCard('${storeId}', '${utils.escapeJs(item.id)}', '${utils.escapeJs(item.name || 'Artist')}')`
                         : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : songClickHandler));
                 const dblClickHandler = isContext ? "" : `ondblclick="player.likeSong('${utils.escapeJs(item.id)}')"`;
                 const artistLiked = item.type === 'artist' && state.likedArtists.some(artist => (artist.id || artist.name) === item.id);

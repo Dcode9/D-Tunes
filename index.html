@@ -1318,7 +1318,7 @@
             </div>
 
             <!-- Search Category Filter Pills -->
-            <div id="search-filter-bar" class="flex items-center gap-2 px-4 md:px-8 mb-5 overflow-x-auto no-scrollbar">
+            <div id="search-filter-bar" class="hidden flex items-center gap-2 px-4 md:px-8 mb-5 overflow-x-auto no-scrollbar">
                 <button type="button" class="search-filter-pill is-active" data-filter="all" onclick="searchManager.setFilter('all')">All</button>
                 <button type="button" class="search-filter-pill" data-filter="songs" onclick="searchManager.setFilter('songs')">Songs</button>
                 <button type="button" class="search-filter-pill" data-filter="albums" onclick="searchManager.setFilter('albums')">Albums</button>
@@ -1326,16 +1326,22 @@
             </div>
 
             <!-- Recent Searches Section -->
-            <div id="search-history-section" class="px-4 md:px-8 mb-8">
+            <section id="search-history-section" aria-labelledby="recent-searches-heading" class="px-4 md:px-8 mb-8">
                 <div class="flex items-center justify-between py-1 mb-3">
-                    <h3 class="text-sm md:text-base font-medium text-gray-300 flex items-center gap-2">
-                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                        Recent Searches
-                    </h3>
-                    <button id="btn-clear-search-history" onclick="searchManager.clearSearchHistory()" class="text-xs font-semibold text-zinc-400 hover:text-white active:scale-95 transition hidden px-2.5 py-1 rounded-full hover:bg-white/10">Clear History</button>
+                    <h2 id="recent-searches-heading" class="text-sm md:text-base font-semibold text-zinc-200 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        <span>Recent Searches</span>
+                    </h2>
+                    <button id="btn-clear-search-history" type="button" onclick="searchManager.clearSearchHistory()" class="text-xs font-medium text-zinc-400 hover:text-white active:scale-95 transition hidden px-2.5 py-1 rounded-full hover:bg-white/10">Clear History</button>
                 </div>
-                <div id="search-history-list" class="flex flex-col gap-2"></div>
-            </div>
+                <div id="search-history-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 md:gap-4"></div>
+            </section>
+
+            <!-- Browse All Categories Section -->
+            <section id="search-browse-section" aria-labelledby="browse-all-heading" class="px-4 md:px-8 mb-10">
+                <h2 id="browse-all-heading" class="text-lg md:text-xl font-bold tracking-tight text-white mb-4">Browse all</h2>
+                <div id="search-browse-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 md:gap-4"></div>
+            </section>
 
             <div id="search-loading" class="text-gray-400 hidden px-4 md:px-8 py-8 text-center">Searching across the universe...</div>
             <div id="search-content" class="hidden">

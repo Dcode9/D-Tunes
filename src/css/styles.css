@@ -5519,6 +5519,84 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
     border-radius: 9999px !important;
 }
 
+/* 8. Typed Recent Search Cards & Browse All Genre Grid */
+.recent-search-card,
+.recent-search-pill.recent-search-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    padding: 0.75rem;
+    min-height: 4.5rem;
+    border-radius: 0.85rem;
+    background: rgba(18, 18, 20, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    box-shadow: 0 8px 20px -12px rgba(0, 0, 0, 0.65);
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+    min-width: 0;
+}
+.recent-search-pill.recent-search-card img.rounded-lg {
+    border-radius: 0.5rem !important;
+}
+.recent-search-pill.recent-search-card img.rounded-full {
+    border-radius: 9999px !important;
+}
+.recent-search-card:hover,
+.recent-search-pill.recent-search-card:hover {
+    background: rgba(28, 28, 32, 0.96);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+.recent-search-card:focus-visible,
+.search-browse-card:focus-visible {
+    outline: 2px solid var(--focus, #8fc4ff);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px var(--focus-halo, rgba(0, 0, 0, 0.85));
+}
+.search-browse-card {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    text-align: left;
+    height: 7.75rem;
+    padding: 1rem;
+    border-radius: 0.85rem;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.7);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease, border-color 0.2s ease;
+    cursor: pointer;
+}
+.search-browse-card:hover {
+    transform: scale(1.02);
+    filter: brightness(1.06);
+    border-color: rgba(255, 255, 255, 0.2);
+}
+.search-browse-card:active {
+    transform: scale(0.98);
+}
+.search-browse-card-badge {
+    position: absolute;
+    bottom: -0.75rem;
+    right: -0.65rem;
+    width: 5rem;
+    height: 5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+    transition: transform 0.22s ease;
+    pointer-events: none;
+}
+.search-browse-card:hover .search-browse-card-badge {
+    transform: scale(1.06) rotate(4deg);
+}
+@media (min-width: 768px) {
+    .search-browse-card {
+        height: 8.25rem;
+    }
+}
+
 
 /* ==========================================================================
    MOBILE MOTION SYSTEM: SLIDING DOCK PILL, PILL-TO-FULLSCREEN MORPH & SEARCH
@@ -5619,13 +5697,18 @@ html[data-ui-mode="mobile"] #view-search:not(.hidden) #search-history-section {
     animation: mobile-fade-rise 0.32s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
 }
 
+html[data-ui-mode="mobile"] #view-search:not(.hidden) #search-browse-section {
+    animation: mobile-fade-rise 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
     html[data-ui-mode="mobile"] #mobile-nav-indicator,
     html[data-ui-mode="mobile"] #main-container {
         transition: none !important;
     }
     html[data-ui-mode="mobile"] #view-search:not(.hidden) #search-filter-bar,
-    html[data-ui-mode="mobile"] #view-search:not(.hidden) #search-history-section {
+    html[data-ui-mode="mobile"] #view-search:not(.hidden) #search-history-section,
+    html[data-ui-mode="mobile"] #view-search:not(.hidden) #search-browse-section {
         animation: none !important;
     }
 }
@@ -5634,7 +5717,8 @@ html[data-reduced-motion="true"][data-ui-mode="mobile"] #main-container {
     transition: none !important;
 }
 html[data-reduced-motion="true"][data-ui-mode="mobile"] #view-search:not(.hidden) #search-filter-bar,
-html[data-reduced-motion="true"][data-ui-mode="mobile"] #view-search:not(.hidden) #search-history-section {
+html[data-reduced-motion="true"][data-ui-mode="mobile"] #view-search:not(.hidden) #search-history-section,
+html[data-reduced-motion="true"][data-ui-mode="mobile"] #view-search:not(.hidden) #search-browse-section {
     animation: none !important;
 }
 

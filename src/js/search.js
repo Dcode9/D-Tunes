@@ -57,8 +57,151 @@
             return `<div class="${sizeClass} flex items-center justify-center text-white overflow-hidden" style="background:${color}; ${shapeStyle}">${iconWrap}</div>`;
         }
         
+        const SEARCH_BROWSE_CATEGORIES = [
+            {
+                id: 'bollywood',
+                label: 'Bollywood',
+                query: 'Bollywood hits',
+                gradient: 'linear-gradient(135deg, #e11d48 0%, #dc2626 50%, #f97316 100%)',
+                badgeClass: 'rounded-lg rotate-12 bg-white/15',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>'
+            },
+            {
+                id: 'pop',
+                label: 'Pop',
+                query: 'Pop hits',
+                gradient: 'linear-gradient(135deg, #c026d3 0%, #9333ea 50%, #6d28d9 100%)',
+                badgeClass: 'rounded-full bg-white/15',
+                icon: '<span class="w-11 h-11 rounded-full border-4 border-white/45 block" aria-hidden="true"></span>'
+            },
+            {
+                id: 'hip-hop',
+                label: 'Hip-Hop',
+                query: 'Hip-Hop rap',
+                gradient: 'linear-gradient(135deg, #d97706 0%, #ea580c 50%, #b91c1c 100%)',
+                badgeClass: 'rounded-lg rotate-[18deg] bg-black/20',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            },
+            {
+                id: 'indie',
+                label: 'Indie',
+                query: 'Indie music',
+                gradient: 'linear-gradient(135deg, #10b981 0%, #0d9488 50%, #0e7490 100%)',
+                badgeClass: 'rounded-lg -rotate-12 bg-white/15',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            },
+            {
+                id: 'lofi-chill',
+                label: 'Lo-Fi & Chill',
+                query: 'Lo-Fi chill',
+                gradient: 'linear-gradient(135deg, #4f46e5 0%, #334155 50%, #1e40af 100%)',
+                badgeClass: 'rounded-full bg-white/10',
+                icon: '<svg class="w-9 h-9 text-white/80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            },
+            {
+                id: 'workout',
+                label: 'Workout',
+                query: 'Workout energy hits',
+                gradient: 'linear-gradient(135deg, #ef4444 0%, #e11d48 50%, #db2777 100%)',
+                badgeClass: 'rounded-lg rotate-12 bg-white/15',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            },
+            {
+                id: 'romance',
+                label: 'Romance',
+                query: 'Romantic songs',
+                gradient: 'linear-gradient(135deg, #ec4899 0%, #f43f5e 50%, #ef4444 100%)',
+                badgeClass: 'rounded-full bg-white/15',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>'
+            },
+            {
+                id: 'punjabi',
+                label: 'Punjabi',
+                query: 'Punjabi hits',
+                gradient: 'linear-gradient(135deg, #9333ea 0%, #6d28d9 50%, #3730a3 100%)',
+                badgeClass: 'rounded-lg rotate-[18deg] bg-white/15',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            },
+            {
+                id: '90s-retro',
+                label: '90s Retro',
+                query: '90s Bollywood retro',
+                gradient: 'linear-gradient(135deg, #f59e0b 0%, #ca8a04 50%, #c2410c 100%)',
+                badgeClass: 'rounded-lg -rotate-12 bg-black/15',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            },
+            {
+                id: 'party',
+                label: 'Party',
+                query: 'Party dance hits',
+                gradient: 'linear-gradient(135deg, #06b6d4 0%, #0284c7 50%, #1d4ed8 100%)',
+                badgeClass: 'rounded-full bg-white/15',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            },
+            {
+                id: 'devotional',
+                label: 'Devotional',
+                query: 'Devotional bhakti songs',
+                gradient: 'linear-gradient(135deg, #f97316 0%, #d97706 50%, #ca8a04 100%)',
+                badgeClass: 'rounded-full bg-white/15',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            },
+            {
+                id: 'focus',
+                label: 'Focus',
+                query: 'Focus instrumental music',
+                gradient: 'linear-gradient(135deg, #0f766e 0%, #065f46 50%, #14532d 100%)',
+                badgeClass: 'rounded-lg rotate-12 bg-white/10',
+                icon: '<svg class="w-9 h-9 text-white/85" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+            }
+        ];
+
         const searchManager = {
             activeFilter: 'all',
+            browseCategories: SEARCH_BROWSE_CATEGORIES,
+            showSearchLanding: () => {
+                searchManager.renderSearchHistory();
+                searchManager.renderBrowseCategories();
+                document.getElementById('search-filter-bar')?.classList.add('hidden');
+                document.getElementById('search-history-section')?.classList.remove('hidden');
+                document.getElementById('search-browse-section')?.classList.remove('hidden');
+                document.getElementById('search-content')?.classList.add('hidden');
+                document.getElementById('search-loading')?.classList.add('hidden');
+                const title = document.getElementById('search-title');
+                if (title) title.textContent = 'Search';
+            },
+            renderBrowseCategories: () => {
+                const gridEl = document.getElementById('search-browse-grid');
+                if (!gridEl) return;
+                gridEl.innerHTML = SEARCH_BROWSE_CATEGORIES.map((category) => {
+                    const safeLabel = utils.escapeHtml(category.label);
+                    const jsQuery = utils.escapeJs(category.query);
+                    const jsId = utils.escapeJs(category.id);
+                    return `
+                    <button
+                        type="button"
+                        class="search-browse-card group"
+                        data-browse-category="${utils.escapeHtml(category.id)}"
+                        style="background: ${category.gradient};"
+                        aria-label="Browse ${safeLabel}"
+                        onclick="searchManager.browseCategory('${jsId}', '${jsQuery}')">
+                        <span class="relative z-10 text-base md:text-lg font-bold text-white tracking-tight leading-snug">${safeLabel}</span>
+                        <span class="search-browse-card-badge ${category.badgeClass}" aria-hidden="true">
+                            ${category.icon}
+                        </span>
+                    </button>`;
+                }).join('');
+            },
+            browseCategory: (categoryId, fallbackQuery = '') => {
+                const category = SEARCH_BROWSE_CATEGORIES.find((c) => c.id === categoryId);
+                const query = (category?.query || fallbackQuery || '').trim();
+                if (!query) return;
+                const input = document.getElementById('search-input');
+                if (input) input.value = query;
+                document.getElementById('search-dropdown')?.classList.remove('active');
+                lastFullSearch = query;
+                return searchManager.performFullSearch(query);
+            },
             setFilter: (filter) => {
                 searchManager.activeFilter = filter || 'all';
                 document.querySelectorAll('.search-filter-pill').forEach(btn => {
@@ -137,12 +280,7 @@
                         dropWrapper.classList.remove('active');
                         results.innerHTML = '';
                         if (ui.getCurrentView() === 'search') {
-                            searchManager.renderSearchHistory();
-                            document.getElementById('search-history-section')?.classList.remove('hidden');
-                            document.getElementById('search-content')?.classList.add('hidden');
-                            document.getElementById('search-loading')?.classList.add('hidden');
-                            const title = document.getElementById('search-title');
-                            if (title) title.textContent = 'Search';
+                            searchManager.showSearchLanding();
                         }
                         return;
                     }
@@ -196,13 +334,98 @@
                 });
 
                 searchManager.renderSearchHistory();
+                searchManager.renderBrowseCategories();
             },
 
-            getSearchHistoryKey: (song) => {
-                if (!song || typeof song !== 'object') return { idKey: '', metaKey: '' };
-                const idKey = String(song.id || song.track_id || song.trackId || song.saavn_id || '').trim().toLowerCase();
-                const rawTitle = String(song.name || song.title || '');
-                const rawArtist = String(song.artist || song.primary_artists || '');
+            normalizeSearchHistoryItem: (raw) => {
+                if (!raw) return null;
+                const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+                if (typeof raw === 'string') {
+                    const q = raw.trim();
+                    if (!q) return null;
+                    return {
+                        type: 'query',
+                        id: `query:${q.toLowerCase()}`,
+                        query: q,
+                        name: q,
+                        title: q,
+                        artist: '',
+                        searchedAt: Date.now()
+                    };
+                }
+                if (typeof raw !== 'object') return null;
+
+                const rawType = String(raw.type || '').trim().toLowerCase();
+                let type = ['query', 'song', 'album', 'artist'].includes(rawType) ? rawType : '';
+                if (!type) {
+                    const hasTrackId = Boolean(raw.track_id || raw.trackId || raw.saavn_id || raw.url || raw.duration || (raw.id && !String(raw.id).startsWith('query:')));
+                    type = (!hasTrackId && raw.query) ? 'query' : 'song';
+                }
+
+                if (type === 'query') {
+                    const q = String(raw.query || raw.name || raw.title || '').trim();
+                    if (!q) return null;
+                    return {
+                        type: 'query',
+                        id: `query:${q.toLowerCase()}`,
+                        query: q,
+                        name: q,
+                        title: q,
+                        artist: '',
+                        cloudId: raw.cloudId || null,
+                        searchedAt: raw.searchedAt || Date.now()
+                    };
+                }
+
+                if (type === 'album' || type === 'artist') {
+                    const rawEntityId = String(raw.entityId || (type === 'album' ? raw.albumId : raw.artistId) || raw.id || '')
+                        .replace(new RegExp(`^${type}:`, 'i'), '')
+                        .trim();
+                    const name = String(raw.name || raw.title || raw.query || '').trim();
+                    if (!rawEntityId && !name) return null;
+                    const normalizedId = rawEntityId
+                        ? `${type}:${rawEntityId}`
+                        : `${type}:${name.toLowerCase()}`;
+                    return {
+                        type,
+                        id: normalizedId,
+                        entityId: rawEntityId || name,
+                        name: name || (type === 'album' ? 'Unknown Album' : 'Unknown Artist'),
+                        title: name || (type === 'album' ? 'Unknown Album' : 'Unknown Artist'),
+                        artist: String(raw.artist || '').trim(),
+                        img: raw.img || fallbackArt,
+                        query: String(raw.query || name || '').trim(),
+                        cloudId: raw.cloudId || null,
+                        searchedAt: raw.searchedAt || Date.now()
+                    };
+                }
+
+                const canonicalSong = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(raw)
+                    : raw;
+                const songId = String(canonicalSong.id || canonicalSong.track_id || canonicalSong.trackId || canonicalSong.saavn_id || '').trim();
+                if (!songId && !canonicalSong.name && !canonicalSong.title) return null;
+                return {
+                    ...canonicalSong,
+                    type: 'song',
+                    id: songId || String(canonicalSong.name || canonicalSong.title || '').trim(),
+                    name: canonicalSong.name || canonicalSong.title || 'Unknown Track',
+                    title: canonicalSong.title || canonicalSong.name || 'Unknown Track',
+                    artist: canonicalSong.artist || 'Unknown Artist',
+                    album: canonicalSong.album || '',
+                    year: canonicalSong.year || '',
+                    img: canonicalSong.img || fallbackArt,
+                    url: canonicalSong.url,
+                    duration: canonicalSong.duration || 0,
+                    cloudId: canonicalSong.cloudId || null,
+                    trackId: canonicalSong.trackId || songId || null,
+                    searchedAt: canonicalSong.searchedAt || Date.now()
+                };
+            },
+
+            getSearchHistoryKey: (entry) => {
+                const item = searchManager.normalizeSearchHistoryItem(entry);
+                if (!item) return { idKey: '', metaKey: '', type: '' };
 
                 const stripEntities = (val) => {
                     if (typeof utils !== 'undefined' && typeof utils.decodeHtml === 'function') {
@@ -216,9 +439,29 @@
                         .replace(/&gt;/gi, '>');
                 };
 
+                if (item.type === 'query') {
+                    const qKey = stripEntities(item.query || item.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+                    return { idKey: qKey ? `query:${qKey}` : '', metaKey: qKey ? `query:${qKey}` : '', type: 'query' };
+                }
+
+                if (item.type === 'album' || item.type === 'artist') {
+                    const entityId = String(item.entityId || item.id || '').replace(new RegExp(`^${item.type}:`, 'i'), '').trim().toLowerCase();
+                    const cleanName = stripEntities(item.name || '').toLowerCase().replace(/\s+/g, ' ').trim();
+                    return {
+                        idKey: entityId ? `${item.type}:${entityId}` : '',
+                        metaKey: cleanName ? `${item.type}:${cleanName}` : '',
+                        type: item.type
+                    };
+                }
+
+                const rawId = String(item.id || item.track_id || item.trackId || item.saavn_id || '').trim().toLowerCase();
+                const idKey = rawId ? `song:${rawId}` : '';
+                const rawTitle = String(item.name || item.title || '');
+                const rawArtist = String(item.artist || item.primary_artists || '');
+
                 let cleanTitle = '';
                 if (typeof utils !== 'undefined' && typeof utils.cleanTitle === 'function') {
-                    cleanTitle = utils.cleanTitle(rawTitle, song.album || '');
+                    cleanTitle = utils.cleanTitle(rawTitle, item.album || '');
                 } else {
                     cleanTitle = stripEntities(rawTitle)
                         .toLowerCase()
@@ -235,8 +478,8 @@
                     .replace(/\s+/g, ' ')
                     .trim();
 
-                const metaKey = cleanTitle ? `${cleanTitle}|${primaryArtist}` : '';
-                return { idKey, metaKey };
+                const metaKey = cleanTitle ? `song:${cleanTitle}|${primaryArtist}` : '';
+                return { idKey, metaKey, type: 'song' };
             },
 
             dedupeSearchHistory: (list, maxItems = 20) => {
@@ -245,18 +488,16 @@
                 const seenMeta = new Set();
                 const out = [];
                 for (const rawItem of list) {
-                    if (!rawItem || typeof rawItem !== 'object') continue;
-                    const item = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
-                        ? utils.applyCanonicalArtwork(rawItem)
-                        : rawItem;
+                    const item = searchManager.normalizeSearchHistoryItem(rawItem);
+                    if (!item) continue;
                     const { idKey, metaKey } = searchManager.getSearchHistoryKey(item);
                     if (!idKey && !metaKey) continue;
                     if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
-                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
-                        const existingIdx = out.findIndex(existing => utils.areDuplicateTracks(existing, item));
+                    if (item.type === 'song' && typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        const existingIdx = out.findIndex(existing => existing.type === 'song' && utils.areDuplicateTracks(existing, item));
                         if (existingIdx !== -1) {
                             if (typeof utils.mergeDuplicateTracks === 'function') {
-                                out[existingIdx] = utils.mergeDuplicateTracks(out[existingIdx], item);
+                                out[existingIdx] = { ...utils.mergeDuplicateTracks(out[existingIdx], item), type: 'song' };
                             }
                             continue;
                         }
@@ -269,65 +510,82 @@
                 return out;
             },
 
-            addToRecentSearches: (song) => {
-                if (!song || !song.id) return;
-                const canonicalSong = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
-                    ? utils.applyCanonicalArtwork(song)
-                    : song;
-                const normalized = {
-                    id: canonicalSong.id,
-                    name: canonicalSong.name || canonicalSong.title || 'Unknown Track',
-                    title: canonicalSong.title || canonicalSong.name || 'Unknown Track',
-                    artist: canonicalSong.artist || 'Unknown Artist',
-                    album: canonicalSong.album || '',
-                    year: canonicalSong.year || '',
-                    img: canonicalSong.img || FALLBACK_ART,
-                    url: canonicalSong.url,
-                    duration: canonicalSong.duration || 0,
-                    searchedAt: Date.now()
-                };
+            addToRecentSearches: (entryOrSong) => {
+                const normalized = searchManager.normalizeSearchHistoryItem(entryOrSong);
+                if (!normalized) return;
+                normalized.searchedAt = Date.now();
 
                 const list = searchManager.dedupeSearchHistory([normalized, ...(state.searchHistory || [])], 20);
 
                 state.searchHistory = list;
-                localStorage.setItem('searchHistory', JSON.stringify(list));
-                localStorage.setItem('recentSearches', JSON.stringify(list));
+                try {
+                    localStorage.setItem('searchHistory', JSON.stringify(list));
+                    localStorage.setItem('recentSearches', JSON.stringify(list));
+                } catch (_) {}
 
                 if (window.cloudLibrary?.session && typeof window.dverse?.recordSearch === 'function') {
-                    window.dverse.recordSearch({
-                        ...song,
-                        query: `${song.name || song.title || ''} ${song.artist || ''}`.trim()
-                    }).catch(err => console.warn('[DVerse] Failed to sync recent search:', err));
+                    const cloudPayload = normalized.type === 'song'
+                        ? {
+                            ...normalized,
+                            query: `${normalized.name || normalized.title || ''} ${normalized.artist || ''}`.trim()
+                        }
+                        : (normalized.query || normalized.name || '');
+                    if (cloudPayload) {
+                        window.dverse.recordSearch(cloudPayload)
+                            .catch(err => console.warn('[DVerse] Failed to sync recent search:', err));
+                    }
                 }
 
-                if (ui.getCurrentView() === 'search') {
-                    searchManager.renderSearchHistory();
-                }
+                try {
+                    if (typeof ui !== 'undefined' && typeof ui.getCurrentView === 'function' && ui.getCurrentView() === 'search') {
+                        searchManager.renderSearchHistory();
+                    }
+                } catch (_) {}
             },
 
-            removeFromSearchHistory: (songId) => {
-                if (!songId) return;
-                const targetIdKey = String(songId).trim().toLowerCase();
+            removeFromSearchHistory: (entryId) => {
+                if (!entryId) return;
+                const rawTarget = String(entryId).trim().toLowerCase();
                 const current = Array.isArray(state.searchHistory) ? state.searchHistory : [];
-                const removed = current.find(item => item && String(item.id || item.track_id || item.trackId || '').trim().toLowerCase() === targetIdKey);
-                const removedKeys = removed ? searchManager.getSearchHistoryKey(removed) : { idKey: targetIdKey, metaKey: '' };
-
-                const filtered = current.filter(item => {
+                const matchesTarget = (rawItem) => {
+                    const item = searchManager.normalizeSearchHistoryItem(rawItem);
                     if (!item) return false;
+                    const { idKey } = searchManager.getSearchHistoryKey(item);
+                    const directId = String(item.id || '').trim().toLowerCase();
+                    const entityId = String(item.entityId || '').trim().toLowerCase();
+                    const trackId = String(item.trackId || item.track_id || '').trim().toLowerCase();
+                    return directId === rawTarget
+                        || idKey === rawTarget
+                        || idKey === `song:${rawTarget}`
+                        || (entityId && entityId === rawTarget)
+                        || (trackId && trackId === rawTarget);
+                };
+
+                const removedRaw = current.find(matchesTarget);
+                const removed = removedRaw ? searchManager.normalizeSearchHistoryItem(removedRaw) : null;
+                const removedKeys = removed ? searchManager.getSearchHistoryKey(removed) : { idKey: rawTarget, metaKey: '' };
+
+                const filtered = current.filter(rawItem => {
+                    const item = searchManager.normalizeSearchHistoryItem(rawItem);
+                    if (!item) return false;
+                    if (matchesTarget(item)) return false;
                     const { idKey, metaKey } = searchManager.getSearchHistoryKey(item);
-                    if (idKey && idKey === targetIdKey) return false;
                     if (removedKeys.idKey && idKey && idKey === removedKeys.idKey) return false;
                     if (removedKeys.metaKey && metaKey && metaKey === removedKeys.metaKey) return false;
                     return true;
                 });
 
                 state.searchHistory = searchManager.dedupeSearchHistory(filtered, 20);
-                localStorage.setItem('searchHistory', JSON.stringify(state.searchHistory));
-                localStorage.setItem('recentSearches', JSON.stringify(state.searchHistory));
+                try {
+                    localStorage.setItem('searchHistory', JSON.stringify(state.searchHistory));
+                    localStorage.setItem('recentSearches', JSON.stringify(state.searchHistory));
+                } catch (_) {}
                 if (window.cloudLibrary?.session && typeof window.dverse?.deleteRecentSearch === 'function') {
+                    const isSong = !removed || removed.type === 'song';
                     window.dverse.deleteRecentSearch({
                         cloudId: removed?.cloudId || null,
-                        trackId: removed?.trackId || removed?.id || songId
+                        trackId: isSong ? (removed?.trackId || removed?.id || entryId) : null,
+                        query: isSong ? null : (removed?.query || removed?.name || null)
                     }).catch(err => console.warn('[DVerse] Failed to delete recent search:', err));
                 }
                 searchManager.renderSearchHistory();
@@ -335,8 +593,10 @@
 
             clearSearchHistory: () => {
                 state.searchHistory = [];
-                localStorage.setItem('searchHistory', JSON.stringify([]));
-                localStorage.setItem('recentSearches', JSON.stringify([]));
+                try {
+                    localStorage.setItem('searchHistory', JSON.stringify([]));
+                    localStorage.setItem('recentSearches', JSON.stringify([]));
+                } catch (_) {}
                 if (window.cloudLibrary?.session && typeof window.dverse?.clearRecentSearches === 'function') {
                     window.dverse.clearRecentSearches().catch(err => console.warn('[DVerse] Failed to clear recent searches:', err));
                 }
@@ -348,7 +608,7 @@
                 const clearBtn = document.getElementById('btn-clear-search-history');
                 if (!listEl) return;
 
-                let history = searchManager.dedupeSearchHistory(state.searchHistory || [], 20);
+                const history = searchManager.dedupeSearchHistory(state.searchHistory || [], 20);
                 if (Array.isArray(state.searchHistory) && state.searchHistory.length !== history.length) {
                     state.searchHistory = history;
                     try {
@@ -356,63 +616,120 @@
                         localStorage.setItem('recentSearches', JSON.stringify(history));
                     } catch (_) {}
                 }
-                if (history.length === 0 && Array.isArray(state.playHistory) && state.playHistory.length > 0) {
-                    history = searchManager.dedupeSearchHistory(state.playHistory, 10);
-                }
                 if (clearBtn) {
                     clearBtn.classList.toggle('hidden', history.length === 0);
                 }
 
                 if (history.length === 0) {
                     listEl.innerHTML = `
-                        <div class="py-8 text-center text-faint text-sm">
+                        <p class="col-span-full text-xs md:text-sm text-zinc-500 py-2">
                             No recent searches yet. Search for your favorite songs, artists, or albums.
-                        </div>`;
+                        </p>`;
                     return;
                 }
 
-                listEl.innerHTML = history.map(song => {
-                    const storeId = songStore.add(song);
-                    const blocked = ui.isOfflineUnavailable(song);
-                    const rowClass = blocked
-                        ? 'np-row relative overflow-hidden rounded-full mb-2 group select-none flex-shrink-0 w-full flex items-center'
-                        : 'swipe-song np-row relative overflow-hidden rounded-full mb-2 group select-none flex-shrink-0 w-full flex items-center';
-                    const cardClass = blocked
-                        ? 'recent-search-pill opacity-45 grayscale cursor-not-allowed relative z-10'
-                        : 'swipe-song-card recent-search-pill cursor-pointer relative z-10';
-                    const playAttr = blocked ? '' : `onclick="searchManager.playRecentSearch('${storeId}')" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')"`;
-                    const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
-                    const safeImg = utils.escapeHtml(utils.sanitizeImageUrl ? utils.sanitizeImageUrl(song.img || fallbackArt) : sanitizeImageUrl(song.img || fallbackArt));
+                const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+                const sanitizeUrl = (url) => {
+                    if (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function') {
+                        return utils.sanitizeImageUrl(url || fallbackArt);
+                    }
+                    if (typeof sanitizeImageUrl === 'function') {
+                        return sanitizeImageUrl(url || fallbackArt);
+                    }
+                    return fallbackArt;
+                };
+
+                listEl.innerHTML = history.map(item => {
+                    const storeId = songStore.add(item);
+                    const itemType = item.type || 'song';
+                    const blocked = itemType === 'song' && typeof ui !== 'undefined' && typeof ui.isOfflineUnavailable === 'function' && ui.isOfflineUnavailable(item);
+                    const displayTitle = item.name || item.title || item.query || 'Unknown';
+                    const safeTitle = utils.escapeHtml(displayTitle);
+                    const jsId = utils.escapeJs(item.id);
+                    const jsStoreId = utils.escapeJs(storeId);
+
+                    let subtitle = 'Query';
+                    if (itemType === 'song') {
+                        subtitle = item.artist ? `Song · ${item.artist}` : 'Song';
+                    } else if (itemType === 'artist') {
+                        subtitle = 'Artist';
+                    } else if (itemType === 'album') {
+                        subtitle = item.artist && item.artist.toLowerCase() !== 'album' ? `Album · ${item.artist}` : 'Album';
+                    }
+                    const safeSubtitle = utils.escapeHtml(subtitle);
+
+                    let leadingVisual = '';
+                    if (itemType === 'query') {
+                        leadingVisual = `
+                            <div class="w-12 h-12 rounded-lg bg-zinc-800/90 flex items-center justify-center shrink-0 text-zinc-300" aria-hidden="true">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                    <path d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                            </div>`;
+                    } else {
+                        const safeImg = utils.escapeHtml(sanitizeUrl(item.img || fallbackArt));
+                        const imgRadius = itemType === 'artist' ? 'rounded-full' : 'rounded-lg';
+                        leadingVisual = `<img src="${safeImg}" onerror="this.onerror=null;this.src='${fallbackArt}'" class="w-12 h-12 ${imgRadius} object-cover shrink-0 shadow-sm" loading="lazy" decoding="async" alt="">`;
+                    }
+
+                    const cardStateClass = blocked
+                        ? 'opacity-45 grayscale cursor-not-allowed'
+                        : 'cursor-pointer';
+                    const activateAttr = blocked
+                        ? 'aria-disabled="true" title="Not downloaded — unavailable offline"'
+                        : `role="button" tabindex="0" onclick="searchManager.openRecentSearch('${jsStoreId}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();searchManager.openRecentSearch('${jsStoreId}');}"`;
+                    const dblClickAttr = (!blocked && itemType === 'song')
+                        ? `ondblclick="player.likeSong('${utils.escapeJs(item.id)}')"`
+                        : '';
+
                     return `
-                    <div class="${rowClass}" data-store-id="${storeId}">
-                        <div class="swipe-reveal-left absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-full z-0 bg-emerald-600 text-white font-bold text-xs" style="width:0px;">
-                            <div class="swipe-reveal-content flex items-center gap-2 px-4 whitespace-nowrap min-w-max h-full">
-                                <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-                                <span class="swipe-reveal-text font-bold text-xs tracking-wide">Play Next</span>
-                            </div>
+                    <div class="recent-search-pill recent-search-card group ${cardStateClass}" data-recent-type="${utils.escapeHtml(itemType)}" data-store-id="${utils.escapeHtml(storeId)}" ${activateAttr} ${dblClickAttr}>
+                        ${leadingVisual}
+                        <div class="min-w-0 flex-1 pr-7">
+                            <p class="text-sm font-semibold text-white truncate">${safeTitle}</p>
+                            <p class="text-xs text-zinc-400 truncate mt-0.5">${safeSubtitle}</p>
+                            ${blocked && typeof ui.notDownloadedBadge === 'function' ? `<div class="mt-1">${ui.notDownloadedBadge()}</div>` : ''}
                         </div>
-                        <div class="swipe-reveal-right absolute inset-y-0 right-0 flex items-center justify-end overflow-hidden pointer-events-none rounded-full z-0 bg-white/20 text-white font-bold text-xs" style="width:0px;">
-                            <div class="swipe-reveal-content flex items-center justify-end gap-2 px-4 whitespace-nowrap min-w-max h-full">
-                                <span class="swipe-reveal-text font-bold text-xs tracking-wide">Add to Queue</span>
-                                <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
-                            </div>
-                        </div>
-                        <div class="${cardClass}" ${playAttr} ${blocked ? 'aria-disabled="true" title="Not downloaded — unavailable offline"' : ''}>
-                            <div class="np-art">
-                                <img src="${safeImg}" onerror="this.onerror=null;this.src='${fallbackArt}'" class="np-art-img" loading="lazy" decoding="async" alt="">
-                            </div>
-                            <div class="np-copy">
-                                <div class="marquee-container w-full"><div class="np-title marquee-text">${utils.escapeHtml(song.name || song.title || 'Unknown')}</div></div>
-                                <div class="marquee-container w-full"><div class="np-artist marquee-text">${utils.escapeHtml(song.artist || 'Unknown')}</div></div>
-                            </div>
-                            ${blocked ? ui.notDownloadedBadge('ml-1') : ''}
-                            <button class="w-9 h-9 flex items-center justify-center text-zinc-400 hover:text-white rounded-full hover:bg-white/10 active:scale-90 transition flex-shrink-0 ml-1" onclick="event.stopPropagation(); searchManager.removeFromSearchHistory('${utils.escapeJs(song.id)}')" title="Remove from recent searches" aria-label="Remove from recent searches">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                            </button>
-                        </div>
+                        <button
+                            type="button"
+                            class="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-zinc-500 hover:text-white hover:bg-white/10 active:scale-90 transition"
+                            onclick="event.stopPropagation(); searchManager.removeFromSearchHistory('${jsId}')"
+                            title="Remove ${safeTitle} from recent searches"
+                            aria-label="Remove ${safeTitle} from recent searches">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
                     </div>`;
                 }).join('');
-                updateMarquees();
+                if (typeof updateMarquees === 'function') updateMarquees();
+            },
+
+            openRecentSearch: (storeId) => {
+                const entry = songStore.get(storeId);
+                if (!entry) return;
+                const item = searchManager.normalizeSearchHistoryItem(entry);
+                if (!item) return;
+
+                if (item.type === 'query') {
+                    const input = document.getElementById('search-input');
+                    if (input) input.value = item.query;
+                    lastFullSearch = item.query;
+                    return searchManager.performFullSearch(item.query);
+                }
+                if (item.type === 'album') {
+                    searchManager.addToRecentSearches(item);
+                    if (typeof ui !== 'undefined' && typeof ui.openAlbum === 'function') {
+                        return ui.openAlbum(item.entityId || item.id, item.name || '');
+                    }
+                    return;
+                }
+                if (item.type === 'artist') {
+                    searchManager.addToRecentSearches(item);
+                    if (typeof ui !== 'undefined' && typeof ui.openArtist === 'function') {
+                        return ui.openArtist(item.entityId || item.id, item.name || 'Artist');
+                    }
+                    return;
+                }
+                return searchManager.playRecentSearch(storeId);
             },
 
             playRecentSearch: (storeId) => {
@@ -424,13 +741,23 @@
             },
 
             performFullSearch: async (query) => {
+                const trimmedQuery = String(query || '').trim();
+                const input = document.getElementById('search-input');
+                if (input && trimmedQuery && input.value.trim() !== trimmedQuery) {
+                    input.value = trimmedQuery;
+                }
+                if (trimmedQuery) {
+                    searchManager.addToRecentSearches({ type: 'query', query: trimmedQuery });
+                }
                 ui.switchView('search');
-                document.getElementById('search-title').textContent = `Results for "${query}"`;
+                document.getElementById('search-title').textContent = `Results for "${trimmedQuery || query}"`;
+                document.getElementById('search-filter-bar')?.classList.remove('hidden');
                 document.getElementById('search-history-section')?.classList.add('hidden');
+                document.getElementById('search-browse-section')?.classList.add('hidden');
                 document.getElementById('search-content').classList.add('hidden');
                 document.getElementById('search-loading').classList.remove('hidden');
 
-                const data = await jiosaavnAPI.searchAll(query);
+                const data = await jiosaavnAPI.searchAll(trimmedQuery || query);
                 document.getElementById('search-loading').classList.add('hidden');
                 document.getElementById('search-content').classList.remove('hidden');
                 if(!data.top) { document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>'; return; }
