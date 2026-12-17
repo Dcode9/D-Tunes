@@ -1,4 +1,9 @@
 const handler = require('../server');
+const {
+  DEFAULT_CURATION_BUDGET_MS,
+  DEFAULT_MIXES_BUDGET_MS,
+  attachHttpRequestDeadline,
+} = require('../lib/requestDeadline');
 const { buildCorsHeaders, mergeVaryHeader } = require('../lib/apiSecurity');
 
 const LONG_LIVED_PUBLIC_API_PATHS = new Set([
@@ -21,6 +26,12 @@ const SHORT_LIVED_STREAM_API_PATHS = new Set([
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
 const SHORT_STREAM_API_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
+
+const CATALOG_SONG_PATH_RE = /^\/api\/catalog\/songs\/[^/]+$/;
+
+function isRefreshableCatalogSongPath(pathname) {
+  return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
+}
 
 function resolveSearchParams(req, url) {
   if (url && typeof url.get === 'function') return url;
@@ -57,7 +68,7 @@ function isRefreshRequested(searchParams) {
 function isPublicCacheableCatalogPath(pathname, searchParams) {
   if (typeof pathname !== 'string' || !pathname.startsWith('/api/catalog/')) return false;
   if (pathname === '/api/catalog/stream-proxy') return false;
-  if (isRefreshRequested(searchParams)) return false;
+  if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return false;
   if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname)) return true;
   if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
   if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
@@ -67,12 +78,14 @@ function isPublicCacheableCatalogPath(pathname, searchParams) {
 function resolveApiCacheControl(method, pathname, statusCode = 200, req = null, url = null) {
   const searchParams = resolveSearchParams(req, url);
   if (method === 'GET' && statusCode >= 200 && statusCode < 300) {
-    if (isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
+    if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) {
+      return PRIVATE_API_CACHE_CONTROL;
+    }
     if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams)) {
       return PUBLIC_API_CACHE_CONTROL;
     }
     if (SHORT_LIVED_STREAM_API_PATHS.has(pathname)) {
-      if (pathname === '/api/music/artist-radio' && isPersonalizedRequest(req, url)) {
+      if (isPersonalizedRequest(req, url)) {
         return PRIVATE_API_CACHE_CONTROL;
       }
       return SHORT_STREAM_API_CACHE_CONTROL;
@@ -152,9 +165,17 @@ module.exports = async (req, res) => {
     applyApiHeaders(res, pathname, req.method, 200, req, parsedUrl);
   }
 
+  const isMixesPath = pathname === '/api/music/mixes';
+  const reqCtx = pathname && pathname.startsWith('/api/')
+    ? attachHttpRequestDeadline(req, res, {
+        budgetMs: isMixesPath ? DEFAULT_MIXES_BUDGET_MS : DEFAULT_CURATION_BUDGET_MS,
+      })
+    : null;
+
   try {
     return await handler(req, res);
   } finally {
+    if (reqCtx) reqCtx.cleanup();
     if (originalWriteHead) res.writeHead = originalWriteHead;
   }
 };

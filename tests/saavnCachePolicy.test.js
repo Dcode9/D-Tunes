@@ -149,26 +149,31 @@ test('saavnClient lookup helpers do not negatively cache transient failures or e
   const originalFetch = global.fetch;
   try {
     saavn.clearCache();
+    saavn.resetCircuitBreaker();
 
-    // 1. getSong: first call returns empty data (resolves null), second call returns song and caches it.
+    // 1. getSong: first call fails transiently across mirrors (resolves null), second call returns song and caches it.
+    let songPhase = 'fail';
     let getSongFetches = 0;
     global.fetch = async () => {
       getSongFetches += 1;
-      if (getSongFetches === 1) {
-        return { ok: true, json: async () => ({ success: true, data: [] }) };
+      if (songPhase === 'fail') {
+        return { ok: false, status: 503, json: async () => ({ success: false }) };
       }
       return { ok: true, json: async () => ({ success: true, data: [makeRawSong('s-100', 'Recovered Song')] }) };
     };
 
     assert.equal(await saavn.getSong('s-100'), null);
+    songPhase = 'ok';
     const recoveredSong = await saavn.getSong('s-100');
     assert.equal(recoveredSong?.saavn_id, 's-100');
+    const songFetchesBeforeHit = getSongFetches;
     const cachedSong = await saavn.getSong('s-100');
     assert.equal(cachedSong?.saavn_id, 's-100');
-    assert.equal(getSongFetches, 2);
+    assert.equal(getSongFetches, songFetchesBeforeHit);
 
     // 2. getArtistTopSongs: first call fails upstream (resolves []), second succeeds and caches.
     saavn.clearCache();
+    saavn.resetCircuitBreaker();
     let artistPhase = 'fail';
     let artistFetches = 0;
     global.fetch = async (url) => {
@@ -216,6 +221,7 @@ test('saavnClient lookup helpers do not negatively cache transient failures or e
   } finally {
     global.fetch = originalFetch;
     saavn.clearCache();
+    saavn.resetCircuitBreaker();
   }
 });
 
@@ -296,5 +302,6 @@ test('/api/music/similar and /api/music/artist-radio use short CDN TTL for non-e
     store.getLocalCandidates = originalGetLocalCandidates;
     lyricsService.fetchLyrics = originalFetchLyrics;
     saavn.clearCache();
+    saavn.resetCircuitBreaker();
   }
 });
