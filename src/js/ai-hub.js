@@ -981,7 +981,7 @@
         }).join('');
 
         return `
-            <div class="px-4 md:px-8 mb-10 animate-fade-in" data-ai-mix="true" data-spotlight-mix="true" data-playlist-id="${playlistId}">
+            <div class="px-4 md:px-8 mb-10 animate-fade-in" data-ai-mix="true" data-spotlight-mix="true" data-playlist-id="${playlistId}" data-daily-mix-id="${playlistId}">
                 <div class="home-spotlight-card glass-panel mezzotint-surface rounded-2xl p-5 md:p-6 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-6 relative overflow-hidden">
                     <div class="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full bg-indigo-600/15 blur-3xl"></div>
                     <div class="pointer-events-none absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-rose-500/10 blur-3xl"></div>
@@ -1053,7 +1053,10 @@
             const isSaved = Boolean(savedPlaylistName);
 
             return `
-                <article class="home-mix-card scroll-card glass-panel p-3 rounded-2xl transition hover-pause group relative flex flex-col flex-shrink-0 cursor-pointer" data-ai-mix="true" data-daily-mix-card="true" data-playlist-id="${playlistId}" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
+                <article class="home-mix-card scroll-card glass-panel p-3 rounded-2xl transition hover-pause group relative flex flex-col flex-shrink-0 cursor-pointer" data-ai-mix="true" data-daily-mix-card="true" data-playlist-id="${playlistId}" data-daily-mix-id="${playlistId}" tabindex="0" role="button" aria-label="Open ${utils.escapeHtml(titleText)} preview" onclick="window.aiHome.openDailyMixPreview('${playlistId}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();window.aiHome.openDailyMixPreview('${playlistId}');}">
+                    <button type="button" class="scroll-card-menu-btn daily-mix-menu-btn absolute" onclick="event.stopPropagation(); ctxMenu.showDailyMix(event, '${playlistId}')" title="More Options" aria-label="More options for ${utils.escapeHtml(titleText)}">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                    </button>
                     <div class="relative aspect-square rounded-xl overflow-hidden mb-3 bg-black/60 shadow-md">
                         <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
                             <img src="${collageArts[0]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
@@ -1895,6 +1898,18 @@ async function renderOfflineHome(container) {
         if (activeUi?.showToast) activeUi.showToast(`Shuffling ${item.title}`);
     }
 
+    function playPlaylistNext(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0) return;
+
+        if (!Array.isArray(state.userQueue)) state.userQueue = [];
+        state.userQueue.unshift(...item.songs);
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+        if (activeUi && activeUi.renderQueue) activeUi.renderQueue();
+        if (typeof persist !== 'undefined' && persist.save) persist.save();
+        if (activeUi?.showToast) activeUi.showToast(`Added ${item.songs.length} songs to play next`);
+    }
+
     function addPlaylistToQueue(playlistId) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item || !item.songs || item.songs.length === 0) return;
@@ -1904,6 +1919,12 @@ async function renderOfflineHome(container) {
         const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
         if (activeUi && activeUi.renderQueue) activeUi.renderQueue();
         if (activeUi?.showToast) activeUi.showToast(`Added ${item.songs.length} songs to Queue`);
+    }
+
+    function isMixSaved(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item) return false;
+        return Boolean(findSavedPlaylistNameForMix(item));
     }
 
     function savePlaylistToLibrary(playlistId) {
@@ -2069,8 +2090,10 @@ async function renderOfflineHome(container) {
         openDailyMixPreview,
         playEntirePlaylist,
         shufflePlayPlaylist,
+        playPlaylistNext,
         addPlaylistToQueue,
         savePlaylistToLibrary,
+        isMixSaved,
         loadTrendingHits,
         loadRecentlyPlayed,
         searchTrackData,
