@@ -213,7 +213,9 @@ test('Batch download queue: reports failed tracks with Retry Failed toast action
                 attempts.t1 += 1;
                 return bufferResponse(256);
             }
-            attempts.t2 += 1;
+            if (!url.includes('/api/catalog/stream-proxy')) {
+                attempts.t2 += 1;
+            }
             if (failT2) return { ok: false, status: 503, headers: { get: () => null } };
             return bufferResponse(256);
         }
