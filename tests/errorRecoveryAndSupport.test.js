@@ -195,7 +195,7 @@ test('Requirement 6 & 7: Context menu shows Report broken stream on non-AI track
 
   // Regular (non-AI) track
   ctxMenu.showSong({ clientX: 100, clientY: 100 }, 'regular-1');
-  assert.equal(elements['cm-dislike-song'].classList.contains('hidden'), true, 'Don\'t recommend must stay hidden for non-AI tracks');
+  assert.equal(elements['cm-dislike-song'].classList.contains('hidden'), false, 'Don\'t recommend must be visible for all tracks');
   assert.equal(elements['cm-report-ai'].classList.contains('hidden'), false, '#cm-report-ai must stay visible for non-AI tracks');
   assert.equal(elements['cm-report-ai-label'].textContent, 'Report broken stream');
 
