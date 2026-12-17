@@ -196,12 +196,15 @@ function extractMethodBody(source, signature) {
 
 test('ai-hub autoplayNextIntelligentTracks sends language and sessionHistory and filters client fallbacks', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai-hub.js'), 'utf8');
-  const body = extractMethodBody(source, 'homeView.autoplayNextIntelligentTracks = async () =>');
+  const body = extractMethodBody(source, 'homeView.autoplayNextIntelligentTracks = async (options = {}) =>');
 
   let receivedPayload = null;
   const state = {
     currentTrack: makeSong(1),
     queue: [makeSong(1), makeSong(2)],
+    userQueue: [],
+    autoplayQueue: [],
+    autoplayEnabled: true,
     dislikedSongs: [{ id: 's3', name: 'Track 3', artist: 'Artist 3' }],
     playHistory: [makeSong(1), makeSong(4)],
   };
@@ -241,15 +244,17 @@ test('ai-hub autoplayNextIntelligentTracks sends language and sessionHistory and
     console,
   });
 
-  const fn = vm.runInContext(`(async () => ${body})`, context);
+  const fn = vm.runInContext(`(async (options = {}) => ${body})`, context);
   const ok = await fn();
 
   assert.equal(ok, true);
   assert.equal(receivedPayload.language, 'Hindi');
+  assert.deepEqual(Array.from(receivedPayload.currentQueueIds), ['s1', 's2']);
   assert.equal(receivedPayload.sessionHistory.length, 2);
   assert.equal(receivedPayload.sessionHistory[0].id, 's1');
   assert.equal(receivedPayload.sessionHistory[1].id, 's4');
-  assert.deepEqual(state.queue.map((song) => song.id), ['s1', 's2', 's5', 's6']);
+  assert.deepEqual(state.queue.map((song) => song.id), ['s1', 's2']);
+  assert.deepEqual(Array.from(state.autoplayQueue.map((song) => song.id)), ['s5', 's6']);
 });
 
 test('player triggerQueueAutoplay sends language and sessionHistory and filters client fallbacks', async () => {
@@ -467,9 +472,9 @@ test('player and ai-hub skip generateQueueAutoplay when /api/music/autoplay abor
   // Verify ai-hub.js skips generateQueueAutoplay on server timeout
   let hubLlmCalls = 0;
   const hubSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai-hub.js'), 'utf8');
-  const hubBody = extractMethodBody(hubSource, 'homeView.autoplayNextIntelligentTracks = async () =>');
+  const hubBody = extractMethodBody(hubSource, 'homeView.autoplayNextIntelligentTracks = async (options = {}) =>');
   const hubContext = vm.createContext({
-    state: { currentTrack: makeSong(1), queue: [makeSong(1)], dislikedSongs: [], playHistory: [] },
+    state: { currentTrack: makeSong(1), queue: [makeSong(1)], userQueue: [], autoplayQueue: [], autoplayEnabled: true, dislikedSongs: [], playHistory: [] },
     window: {
       ai: {
         fetchServerAutoplay: async () => null,
@@ -486,7 +491,7 @@ test('player and ai-hub skip generateQueueAutoplay when /api/music/autoplay abor
     localStorage: { getItem: () => null },
     console,
   });
-  const hubFn = vm.runInContext(`(async () => ${hubBody})`, hubContext);
+  const hubFn = vm.runInContext(`(async (options = {}) => ${hubBody})`, hubContext);
   await hubFn();
   assert.equal(hubLlmCalls, 0, 'ai-hub.js must skip generateQueueAutoplay after server timeout');
 });
