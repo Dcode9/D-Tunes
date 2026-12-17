@@ -325,3 +325,138 @@ test('Home redesign CSS and index.html headers include responsive Mezzotint clas
     assert.ok(indexHtml.includes('class="home-section-eyebrow">CHARTS</span>'), 'index.html Trending header must use contextual eyebrow');
     assert.ok(indexHtml.includes('class="home-section-eyebrow">JUMP BACK IN</span>'), 'index.html Recently Played header must use contextual eyebrow');
 });
+
+test('Signed-out guest Home renders visible fallback and retry UI when catalog API returns empty or fails', async () => {
+    const env = createTestEnvironment();
+    const songStore = createSongStore();
+    env.window.songStore = songStore;
+    const cloudLibrary = { session: null };
+    env.window.dverse = { getSession: async () => { throw new Error('Bridge unreachable'); } };
+    env.window.cloudLibrary = cloudLibrary;
+    env.window.ai = {};
+
+    const ui = {
+        createCard: (song) => `<div class="scroll-card sc-card">${song.name}</div>`,
+        openGeneratedPlaylist: () => {},
+        showToast: () => {}
+    };
+    env.window.ui = ui;
+
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        cloudLibrary,
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Set,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        FALLBACK_ART: 'assets/DTunes.svg',
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], playlists: {}, queue: [] },
+        songStore,
+        ui,
+        utils: {
+            escapeHtml: (s) => String(s ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;'),
+            escapeJs: (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+        },
+        player: { playDirect: () => {} },
+        jiosaavnAPI: {
+            getTrending: async () => { throw new Error('HTTP 502'); },
+            searchSongs: async () => []
+        }
+    });
+
+    vm.runInContext(aiHubSource, context);
+    await context.window.aiHome.renderAIHome(true);
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+
+    assert.ok(html.includes('data-daily-mixes-signin-strip="true"'), 'Sign-in CTA strip must remain visible');
+    assert.ok(html.includes('data-home-section="guest-fallback"'), 'Guest empty-catalog fallback section must render');
+    assert.ok(html.includes('data-guest-mix-retry="true"'), 'Retry button must render so guest Home is never blank');
+});
+
+test('Guest Home accepts same-origin stream-proxy URLs and Vercel dist headers do not lock stale unhashed bundles', async () => {
+    const env = createTestEnvironment();
+    const songStore = createSongStore();
+    env.window.songStore = songStore;
+    const cloudLibrary = { session: null };
+    env.window.dverse = { getSession: async () => null };
+    env.window.cloudLibrary = cloudLibrary;
+    env.window.ai = {};
+    env.window.ui = {
+        createCard: (song) => `<div class="scroll-card sc-card">${song.name}</div>`,
+        openGeneratedPlaylist: () => {},
+        showToast: () => {}
+    };
+
+    const proxySongs = [
+        { ...makeSong('p1', 'Proxy Song 1', 'Artist 1'), url: '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2F1.mp4' },
+        { ...makeSong('p2', 'Proxy Song 2', 'Artist 2'), url: '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2F2.mp4' },
+        { ...makeSong('p3', 'Proxy Song 3', 'Artist 3'), url: '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2F3.mp4' },
+        { ...makeSong('p4', 'Proxy Song 4', 'Artist 4'), url: '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2F4.mp4' }
+    ];
+
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        cloudLibrary,
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Set,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        FALLBACK_ART: 'assets/DTunes.svg',
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], playlists: {}, queue: [] },
+        songStore,
+        ui: env.window.ui,
+        utils: {
+            escapeHtml: (s) => String(s ?? ''),
+            escapeJs: (s) => String(s ?? '')
+        },
+        player: { playDirect: () => {} },
+        jiosaavnAPI: {
+            getTrending: async () => proxySongs,
+            searchSongs: async () => []
+        }
+    });
+
+    vm.runInContext(aiHubSource, context);
+    await context.window.aiHome.renderAIHome(true);
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('data-home-section="mixes"'), 'Guest mixes must accept stream-proxy track URLs');
+
+    const vercelConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+    const distRule = (vercelConfig.headers || []).find((h) => h.source === '/dist/(.*)');
+    const ccHeader = distRule && (distRule.headers || []).find((h) => h.key.toLowerCase() === 'cache-control');
+    assert.ok(ccHeader, 'vercel.json must define Cache-Control for /dist/(.*)');
+    assert.ok(!/immutable/i.test(ccHeader.value), 'Unhashed /dist/(.*) bundles must not use immutable Cache-Control');
+    assert.ok(indexHtml.includes('dist/app.min.js?v=1.5.8'), 'index.html must reference bumped dist/app.min.js?v=1.5.8');
+});
+

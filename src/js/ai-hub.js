@@ -201,6 +201,7 @@
     let _lastRenderedDateKey = null;
     let _lastRenderedLanguage = null;
     let _isRenderingAIHome = false;
+    let _guestRenderPromise = null;
     let _cachedDailyPlaylists = null;
     let _cachedDailyPlaylistsDegraded = false;
     let _cachedDailyPlaylistsExpiresAt = 0;
@@ -567,8 +568,14 @@
         return null;
     }
 
+    function isPlayableStreamUrl(url) {
+        if (!url || typeof url !== 'string') return false;
+        const trimmed = url.trim();
+        return trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/api/catalog/stream-proxy?');
+    }
+
     function isPlayableApiSong(song) {
-        return Boolean(song && song.url && typeof song.url === 'string' && song.url.startsWith('http') &&
+        return Boolean(song && isPlayableStreamUrl(song.url) &&
             song.img && typeof song.img === 'string' && song.img.startsWith('http') &&
             !song.img.includes('DTunes.svg') && song.img !== FALLBACK_ART);
     }
@@ -1107,6 +1114,32 @@
         return mixes;
     }
 
+    function buildGuestEmptyFallbackHtml() {
+        return `
+            <section class="px-4 md:px-8 mb-10 animate-fade-in" data-home-section="guest-fallback">
+                <div class="flex items-end justify-between gap-3 mb-4">
+                    <div class="min-w-0">
+                        <span class="home-section-eyebrow">CURATED DAILY</span>
+                        <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">${safeEscapeHtml(getGreetingText())}</h2>
+                    </div>
+                    <button type="button" onclick="window.aiHome.renderAIHome(true)" title="Refresh Home Recommendations" aria-label="Refresh Home Recommendations" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer flex-shrink-0">
+                        <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    </button>
+                </div>
+                <div class="mezzotint-surface rounded-2xl border border-white/10 bg-[#121212]/90 px-5 py-6 sm:px-6 sm:py-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="min-w-0">
+                        <h3 class="text-sm sm:text-base font-bold text-white tracking-tight">Recommendations are temporarily unavailable</h3>
+                        <p class="text-xs sm:text-sm text-zinc-400 mt-1 leading-relaxed">We couldn't load today's curated mixes from the catalog right now. Try refreshing or search for any song, artist, or album above.</p>
+                    </div>
+                    <button type="button" data-guest-mix-retry="true" onclick="window.aiHome.renderAIHome(true)" class="px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-neutral-200 active:scale-95 transition shadow-md flex items-center justify-center gap-2 shrink-0 cursor-pointer">
+                        <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        <span>Try Again</span>
+                    </button>
+                </div>
+            </section>
+        `;
+    }
+
     // Render redesigned Home recommendations for signed-out guests with a subtle, non-blocking sign-in CTA
     async function renderSignedOutState(container, options = {}) {
         const forceRefresh = Boolean(options.forceRefresh);
@@ -1119,27 +1152,43 @@
             return;
         }
 
-        const hasImmediateCatalog = (readTrendingCache()?.songs?.length || 0) >= 2 || collectLocalGuestTasteSongs().length >= 2;
-        if (!hasImmediateCatalog && !hasExistingCards) {
-            renderSkeletons(container);
+        if (_guestRenderPromise && !forceRefresh) {
+            return _guestRenderPromise;
         }
 
-        let guestMixes = [];
+        const run = (async () => {
+            const hasImmediateCatalog = (readTrendingCache()?.songs?.length || 0) >= 2 || collectLocalGuestTasteSongs().length >= 2;
+            if (!hasImmediateCatalog && !hasExistingCards) {
+                renderSkeletons(container);
+            }
+
+            let guestMixes = [];
+            try {
+                guestMixes = await buildGuestMixes(activeLanguage);
+            } catch (err) {
+                console.warn('[Daily Mixes] Guest mix generation warning:', err);
+            }
+
+            renderPlaylistView(container, guestMixes, {
+                userId: 'guest',
+                todayKey,
+                language: activeLanguage,
+                prependHtml: buildGuestSignInStripHtml(),
+                appendHtml: guestMixes.length === 0 ? buildGuestEmptyFallbackHtml() : '',
+                description: guestMixes.length > 0
+                    ? "Curated mixes from today's charts and catalog. Sign in to personalize."
+                    : "Sign in to unlock your full personal daily mixes."
+            });
+        })();
+
+        _guestRenderPromise = run;
         try {
-            guestMixes = await buildGuestMixes(activeLanguage);
-        } catch (err) {
-            console.warn('[Daily Mixes] Guest mix generation warning:', err);
+            await run;
+        } finally {
+            if (_guestRenderPromise === run) {
+                _guestRenderPromise = null;
+            }
         }
-
-        renderPlaylistView(container, guestMixes, {
-            userId: 'guest',
-            todayKey,
-            language: activeLanguage,
-            prependHtml: buildGuestSignInStripHtml(),
-            description: guestMixes.length > 0
-                ? "Curated mixes from today's charts and catalog. Sign in to personalize."
-                : "Sign in to unlock your full personal daily mixes."
-        });
     }
 
     function renderPlaylistView(container, playlists, options = {}) {
@@ -1165,11 +1214,7 @@
             const mixLiked = mixRating.isLiked === true;
             const mixDisliked = mixRating.isLiked === false;
 
-            const validSongs = (playlist.songs || []).filter(s =>
-                s && s.url && typeof s.url === 'string' && s.url.startsWith('http') &&
-                s.img && typeof s.img === 'string' && s.img.startsWith('http') &&
-                !s.img.includes('DTunes.svg') && s.img !== FALLBACK_ART
-            );
+            const validSongs = (playlist.songs || []).filter(isPlayableApiSong);
 
             validSongs.forEach(s => {
                 if (s && window.songStore && window.songStore.add) window.songStore.add(s);
@@ -1942,8 +1987,21 @@ async function renderOfflineHome(container) {
         }
 
         // 1. Session check: render guest redesigned Home feed when signed out, personalized when signed in
-        const session = (window.cloudLibrary && window.cloudLibrary.session) ||
-                        (window.dverse && window.dverse.getSession ? await window.dverse.getSession() : null);
+        let session = (window.cloudLibrary && window.cloudLibrary.session) || null;
+        if (!session && window.dverse && typeof window.dverse.getSession === 'function') {
+            try {
+                let sessionTimeoutId = null;
+                session = await Promise.race([
+                    Promise.resolve(window.dverse.getSession()).catch(() => null),
+                    new Promise((resolve) => {
+                        sessionTimeoutId = setTimeout(() => resolve(null), 2500);
+                    })
+                ]);
+                if (sessionTimeoutId) clearTimeout(sessionTimeoutId);
+            } catch (_) {
+                session = null;
+            }
+        }
 
         if (!session || !session.user || !session.user.id) {
             if (_lastRenderedUserId && _lastRenderedUserId !== 'guest') {
@@ -2711,13 +2769,18 @@ async function renderOfflineHome(container) {
         window.dverse.onAuthStateChange((event, session) => {
             const currentUid = session?.user?.id || null;
             if (event === 'SIGNED_OUT' || !currentUid) {
-                _lastRenderedUserId = null;
-                _lastRenderedDateKey = null;
-                _lastRenderedLanguage = null;
-                _cachedDailyPlaylists = null;
-                clearDailyMixCache();
+                const wasSignedIn = Boolean(_lastRenderedUserId && _lastRenderedUserId !== 'guest');
+                if (wasSignedIn || event === 'SIGNED_OUT') {
+                    _lastRenderedUserId = null;
+                    _lastRenderedDateKey = null;
+                    _lastRenderedLanguage = null;
+                    _cachedDailyPlaylists = null;
+                    clearDailyMixCache();
+                }
                 const container = document.getElementById('ai-hub-container');
-                if (container) renderSignedOutState(container, { forceRefresh: true });
+                if (container) {
+                    renderSignedOutState(container, { forceRefresh: wasSignedIn || event === 'SIGNED_OUT' });
+                }
                 return;
             }
             // Ignore focus-triggered token refresh or identical user events!
