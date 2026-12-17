@@ -3480,7 +3480,7 @@
                 let cls = 'inline-heart-btn np-action-btn';
                 if (variant === 'card') cls = 'inline-heart-btn sc-heart-btn';
                 else if (variant === 'queue') cls = 'inline-heart-btn np-action-btn queue-heart-btn';
-                else if (variant === 'fs-queue') cls = 'inline-heart-btn fs-queue-heart-btn text-faint hover:text-white p-1 rounded-full transition active:scale-90';
+                else if (variant === 'fs-queue') cls = 'inline-heart-btn fs-queue-heart-btn dt-target-min text-faint hover:text-white p-1 rounded-full transition active:scale-90';
                 else if (variant === 'top-result') cls = 'inline-heart-btn search-top-heart-btn w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition';
                 else if (variant === 'island') cls = 'np-heart inline-heart-btn';
                 if (liked) cls += variant === 'island' ? ' is-liked text-red-500' : ' is-liked';
