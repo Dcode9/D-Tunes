@@ -406,4 +406,87 @@ test('Auth Security: PKCE Enforcement & Origin-Scoped Token Storage', async (t) 
             'auth.html must NOT write dverse_auth_tokens cookie'
         );
     });
+
+    await t.test('dverseClient and auth.html preserve safe Vercel preview origins and reject untrusted return_to origins', async () => {
+        const previewOrigin = 'https://d-tunes-git-stitch-integration-prs-143-144-145-dcode9.vercel.app';
+
+        // 1. dverseClient origin allowlist and signInWithGoogle on Vercel preview
+        const previewCtx = createAuthSandbox(`${previewOrigin}/`);
+        previewCtx.sandbox.supabase = {
+            createClient: () => ({
+                auth: {
+                    getSession: async () => ({ data: { session: null }, error: null }),
+                    signInWithOAuth: async () => ({ data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null })
+                }
+            })
+        };
+        vm.runInNewContext(dverseClientCode, previewCtx.sandbox);
+
+        assert.strictEqual(previewCtx.sandbox.dverse.isAllowedAuthOrigin('https://tunes.d-verse.in'), true);
+        assert.strictEqual(previewCtx.sandbox.dverse.isAllowedAuthOrigin(previewOrigin), true);
+        assert.strictEqual(previewCtx.sandbox.dverse.isAllowedAuthOrigin('http://localhost:3000'), true);
+        assert.strictEqual(previewCtx.sandbox.dverse.isAllowedAuthOrigin('http://127.0.0.1:49200'), true);
+        assert.strictEqual(previewCtx.sandbox.dverse.isAllowedAuthOrigin('https://evil.vercel.app'), false);
+        assert.strictEqual(previewCtx.sandbox.dverse.isAllowedAuthOrigin('https://attacker.example'), false);
+        assert.strictEqual(previewCtx.sandbox.dverse.resolveAuthOrigin(previewOrigin), previewOrigin);
+        assert.strictEqual(previewCtx.sandbox.dverse.resolveAuthOrigin('https://attacker.example'), 'https://tunes.d-verse.in');
+
+        await previewCtx.sandbox.dverse.signInWithGoogle();
+        assert.ok(
+            previewCtx.sandbox.location.href.startsWith(`${previewOrigin}/auth.html?start=1`),
+            `Expected signInWithGoogle on Vercel preview to stay on preview origin, got: ${previewCtx.sandbox.location.href}`
+        );
+
+        // 2. auth.html on Vercel preview passes preview origin redirectTo and rejects forged return_to
+        const authStart = createAuthSandbox(`${previewOrigin}/auth.html?start=1&return_to=${encodeURIComponent('https://attacker.example/steal')}`);
+        let previewRedirectTo = null;
+        authStart.sandbox.supabase = {
+            createClient: () => ({
+                auth: {
+                    signInWithOAuth: async ({ options }) => {
+                        previewRedirectTo = options.redirectTo;
+                        return { data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null };
+                    }
+                }
+            })
+        };
+        vm.runInNewContext(authHtmlScript, authStart.sandbox);
+        assert.ok(
+            previewRedirectTo && previewRedirectTo.startsWith(`${previewOrigin}/auth.html?`),
+            `Expected auth.html redirectTo to preserve Vercel preview origin, got: ${previewRedirectTo}`
+        );
+        assert.ok(
+            !previewRedirectTo.includes('attacker.example'),
+            'Forged untrusted return_to must be replaced with safe preview origin'
+        );
+
+        // 3. auth.html callback on Vercel preview redirects back to preview origin root
+        const storedState = authStart.sandbox.sessionStorage.getItem('dverse_oauth_state');
+        const authCb = createAuthSandbox(`${previewOrigin}/auth.html?code=preview_code_1&state=${encodeURIComponent(storedState)}`);
+        authCb.sandbox.sessionStorage.setItem('dverse_oauth_state', storedState);
+        let replacedUrl = null;
+        authCb.sandbox.location.replace = (u) => { replacedUrl = u; };
+        authCb.sandbox.setTimeout = (fn) => { fn(); return 0; };
+        authCb.sandbox.supabase = {
+            createClient: () => ({
+                auth: {
+                    exchangeCodeForSession: async () => ({
+                        data: {
+                            session: {
+                                access_token: 'preview_at',
+                                refresh_token: 'preview_rt',
+                                expires_in: 3600,
+                                token_type: 'bearer',
+                                user: { id: 'u_prev', email: 'prev@d-verse.in' }
+                            }
+                        },
+                        error: null
+                    })
+                }
+            })
+        };
+        vm.runInNewContext(authHtmlScript, authCb.sandbox);
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(replacedUrl, `${previewOrigin}/`, 'Completed web sign-in on preview must return to preview origin');
+    });
 });

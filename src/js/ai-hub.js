@@ -920,34 +920,225 @@
         }
     }
 
-    // Render compact single-row Daily Mixes sign-in strip when user is not signed in
-    function renderSignedOutState(container) {
-        syncHomeSectionOrder(false);
-        renderPlaylistView(container, [], {
-            prependHtml: `
-                <div class="animate-fade-in px-4 md:px-8">
-                    <div data-daily-mixes-signin-strip="true" class="flex flex-col items-start justify-between gap-3.5 rounded-2xl border border-white/10 bg-[#121212]/95 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4 md:px-6 md:py-4">
-                        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
-                            <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-300 shrink-0">
-                                DAILY MIXES
-                            </span>
-                            <p class="text-xs sm:text-sm text-neutral-300 leading-snug">
-                                <span class="font-semibold text-white">Your Music, Tailored For You</span>
-                                <span class="mx-1.5 text-neutral-500">&mdash;</span>
-                                <span class="text-neutral-400">Sign in to unlock personalized daily mixes and cloud sync.</span>
-                            </p>
-                        </div>
-                        <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="inline-flex w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] hover:bg-neutral-200 active:scale-[0.98] cursor-pointer">
-                            <span>Sign In to D'Tunes</span>
-                            <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 24 24">
-                                <line x1="5" x2="19" y1="12" y2="12"></line>
-                                <polyline points="12 5 19 12 12 19"></polyline>
-                            </svg>
-                        </button>
+    function buildGuestSignInStripHtml() {
+        return `
+            <div class="animate-fade-in px-4 md:px-8 mb-8">
+                <div data-daily-mixes-signin-strip="true" class="flex flex-col items-start justify-between gap-3.5 rounded-2xl border border-white/10 bg-[#121212]/90 backdrop-blur-md px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4 md:px-6 md:py-4">
+                    <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+                        <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-300 shrink-0">
+                            DAILY MIXES
+                        </span>
+                        <p class="text-xs sm:text-sm text-neutral-300 leading-snug">
+                            <span class="font-semibold text-white">Your Music, Tailored For You</span>
+                            <span class="mx-1.5 text-neutral-500">&mdash;</span>
+                            <span class="text-neutral-400">Sign in to personalize daily mixes to your taste and sync your library across devices.</span>
+                        </p>
                     </div>
+                    <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="inline-flex w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] hover:bg-neutral-200 active:scale-[0.98] cursor-pointer">
+                        <span>Sign In to D'Tunes</span>
+                        <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 24 24">
+                            <line x1="5" x2="19" y1="12" y2="12"></line>
+                            <polyline points="12 5 19 12 12 19"></polyline>
+                        </svg>
+                    </button>
                 </div>
-            `,
-            description: "Sign in to unlock your full personal daily mixes."
+            </div>
+        `;
+    }
+
+    function dedupePlayableGuestSongs(list) {
+        const valid = (Array.isArray(list) ? list : []).filter(isPlayableApiSong);
+        if (valid.length === 0) return [];
+        const preDeduped = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+            ? utils.deduplicateSongs(valid, { deprioritizeCompilations: true })
+            : valid;
+        const out = [];
+        const seen = new Set();
+        for (const song of preDeduped) {
+            const idKey = String(song.id || song.saavn_id || '').trim();
+            const titleKey = `${String(song.name || song.title || '').trim().toLowerCase()}::${String(song.artist || song.primary_artists || '').split(',')[0].trim().toLowerCase()}`;
+            if ((idKey && seen.has(`id:${idKey}`)) || (titleKey !== '::' && seen.has(`t:${titleKey}`))) continue;
+            if (idKey) seen.add(`id:${idKey}`);
+            if (titleKey !== '::') seen.add(`t:${titleKey}`);
+            out.push(song);
+        }
+        return out;
+    }
+
+    function collectLocalGuestTasteSongs() {
+        const raw = [];
+        const pushItem = (item) => {
+            const song = resolveTasteSong(item);
+            if (isPlayableApiSong(song)) raw.push(song);
+        };
+        (Array.isArray(state.likedIds) ? state.likedIds : []).forEach(pushItem);
+        (Array.isArray(state.playHistory) ? state.playHistory : []).forEach(pushItem);
+        (Array.isArray(state.libraryIds) ? state.libraryIds : []).forEach(pushItem);
+        if (state.playlists && typeof state.playlists === 'object') {
+            Object.values(state.playlists).forEach((plSongs) => {
+                if (Array.isArray(plSongs)) plSongs.forEach(pushItem);
+            });
+        }
+        return dedupePlayableGuestSongs(raw);
+    }
+
+    async function buildGuestMixes(activeLanguage = '') {
+        const tasteSongs = collectLocalGuestTasteSongs();
+        const cachedTrending = readTrendingCache();
+        let catalogSongs = dedupePlayableGuestSongs(cachedTrending?.songs || []);
+
+        const api = (typeof window !== 'undefined' && window.jiosaavnAPI) ? window.jiosaavnAPI : jiosaavnAPI;
+        if (catalogSongs.length < 16 && api && typeof api.getTrending === 'function') {
+            try {
+                const fetched = await api.getTrending(30);
+                const cleanFetched = dedupePlayableGuestSongs(fetched);
+                if (cleanFetched.length > 0) {
+                    writeTrendingCache(cleanFetched);
+                    catalogSongs = dedupePlayableGuestSongs([...catalogSongs, ...cleanFetched]);
+                }
+            } catch (_) {}
+        }
+
+        if ((activeLanguage || catalogSongs.length < 12) && api && typeof api.searchSongs === 'function') {
+            const searchQuery = activeLanguage ? `${activeLanguage} top hits` : 'Top Hits 2026';
+            try {
+                const searched = await api.searchSongs(searchQuery, 16);
+                const cleanSearched = dedupePlayableGuestSongs(searched);
+                if (cleanSearched.length > 0) {
+                    catalogSongs = dedupePlayableGuestSongs([...catalogSongs, ...cleanSearched]);
+                }
+            } catch (_) {}
+        }
+
+        if (catalogSongs.length < 8 && api && typeof api.searchSongs === 'function') {
+            try {
+                const chillSearched = await api.searchSongs('Chill Acoustic Pop Hits', 12);
+                const cleanChill = dedupePlayableGuestSongs(chillSearched);
+                if (cleanChill.length > 0) {
+                    catalogSongs = dedupePlayableGuestSongs([...catalogSongs, ...cleanChill]);
+                }
+            } catch (_) {}
+        }
+
+        const allSongs = dedupePlayableGuestSongs([...tasteSongs, ...catalogSongs]);
+        if (allSongs.length < 2) return [];
+
+        const mixes = [];
+        if (tasteSongs.length >= 2) {
+            const guestTastePool = dedupePlayableGuestSongs([...tasteSongs, ...catalogSongs]).slice(0, 8);
+            mixes.push({
+                key: 'guest-mix',
+                categoryTitle: 'Picked From Your Plays',
+                title: 'Picked From Your Plays',
+                description: 'Built from your recent plays and favorites on this device.',
+                styleIndex: 5,
+                songs: guestTastePool,
+                isGuestMix: true
+            });
+        }
+
+        const pool = catalogSongs.length >= 2 ? catalogSongs : allSongs;
+        const langLabel = activeLanguage
+            ? `${activeLanguage.charAt(0).toUpperCase()}${activeLanguage.slice(1)} `
+            : '';
+        const templates = [
+            {
+                key: 'daily-mix-1',
+                categoryTitle: `${langLabel}Top Hits Radar`,
+                title: `${langLabel}Top Hits Radar`,
+                description: "Today's biggest chart-toppers and crowd favorites.",
+                styleIndex: 0
+            },
+            {
+                key: 'discover-weekly',
+                categoryTitle: 'Fresh Finds',
+                title: 'Fresh Finds',
+                description: 'Standout tracks and rising favorites worth your queue.',
+                styleIndex: 2
+            },
+            {
+                key: 'chill-vibes',
+                categoryTitle: 'Velvet & Chill',
+                title: 'Velvet & Chill',
+                description: 'Smooth melodies and laid-back rhythms for any hour.',
+                styleIndex: 3
+            },
+            {
+                key: 'upbeat-pulse',
+                categoryTitle: 'High Energy Rotation',
+                title: 'High Energy Rotation',
+                description: 'Feel-good anthems and driving beats to keep you moving.',
+                styleIndex: 1
+            }
+        ];
+
+        if (pool.length >= 8) {
+            const mixCount = Math.min(templates.length, Math.floor(pool.length / 2));
+            const buckets = Array.from({ length: mixCount }, () => []);
+            pool.slice(0, mixCount * 8).forEach((song, idx) => {
+                buckets[idx % mixCount].push(song);
+            });
+            for (let i = 0; i < mixCount; i++) {
+                if (buckets[i].length >= 2) {
+                    mixes.push({
+                        ...templates[i],
+                        songs: buckets[i],
+                        isGuestMix: true
+                    });
+                }
+            }
+        } else {
+            const primarySongs = pool.slice(0, Math.min(6, pool.length));
+            mixes.push({
+                ...templates[0],
+                songs: primarySongs,
+                isGuestMix: true
+            });
+            if (pool.length >= 4) {
+                const secondarySongs = [...pool.slice(Math.floor(pool.length / 2)), ...pool.slice(0, Math.floor(pool.length / 2))].slice(0, 6);
+                mixes.push({
+                    ...templates[1],
+                    songs: secondarySongs,
+                    isGuestMix: true
+                });
+            }
+        }
+
+        return mixes;
+    }
+
+    // Render redesigned Home recommendations for signed-out guests with a subtle, non-blocking sign-in CTA
+    async function renderSignedOutState(container, options = {}) {
+        const forceRefresh = Boolean(options.forceRefresh);
+        const todayKey = localDateKey();
+        const activeLanguage = getPreferredLanguage();
+        syncHomeSectionOrder(false);
+
+        const hasExistingCards = Boolean(container.querySelector('.home-mix-card, .home-shortcuts-grid, [data-home-section="mixes"]'));
+        if (!forceRefresh && _lastRenderedUserId === 'guest' && _lastRenderedDateKey === todayKey && _lastRenderedLanguage === activeLanguage && Array.isArray(_cachedDailyPlaylists) && _cachedDailyPlaylists.length > 0 && hasExistingCards) {
+            return;
+        }
+
+        const hasImmediateCatalog = (readTrendingCache()?.songs?.length || 0) >= 2 || collectLocalGuestTasteSongs().length >= 2;
+        if (!hasImmediateCatalog && !hasExistingCards) {
+            renderSkeletons(container);
+        }
+
+        let guestMixes = [];
+        try {
+            guestMixes = await buildGuestMixes(activeLanguage);
+        } catch (err) {
+            console.warn('[Daily Mixes] Guest mix generation warning:', err);
+        }
+
+        renderPlaylistView(container, guestMixes, {
+            userId: 'guest',
+            todayKey,
+            language: activeLanguage,
+            prependHtml: buildGuestSignInStripHtml(),
+            description: guestMixes.length > 0
+                ? "Curated mixes from today's charts and catalog. Sign in to personalize."
+                : "Sign in to unlock your full personal daily mixes."
         });
     }
 
@@ -1750,16 +1941,18 @@ async function renderOfflineHome(container) {
             return;
         }
 
-        // 1. Session check: only work if signed in
+        // 1. Session check: render guest redesigned Home feed when signed out, personalized when signed in
         const session = (window.cloudLibrary && window.cloudLibrary.session) ||
                         (window.dverse && window.dverse.getSession ? await window.dverse.getSession() : null);
 
         if (!session || !session.user || !session.user.id) {
-            _lastRenderedUserId = null;
-            _lastRenderedDateKey = null;
-            _lastRenderedLanguage = null;
-            _cachedDailyPlaylists = null;
-            renderSignedOutState(container);
+            if (_lastRenderedUserId && _lastRenderedUserId !== 'guest') {
+                _lastRenderedUserId = null;
+                _lastRenderedDateKey = null;
+                _lastRenderedLanguage = null;
+                _cachedDailyPlaylists = null;
+            }
+            await renderSignedOutState(container, { forceRefresh });
             return;
         }
 
@@ -2524,7 +2717,7 @@ async function renderOfflineHome(container) {
                 _cachedDailyPlaylists = null;
                 clearDailyMixCache();
                 const container = document.getElementById('ai-hub-container');
-                if (container) renderSignedOutState(container);
+                if (container) renderSignedOutState(container, { forceRefresh: true });
                 return;
             }
             // Ignore focus-triggered token refresh or identical user events!

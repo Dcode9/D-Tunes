@@ -224,6 +224,97 @@ test('openMixPlaylist delegates to ui.openGeneratedPlaylist with mix title, song
     assert.ok(opened.coverHtml.includes('<img'), 'Cover HTML must include collage artwork');
 });
 
+test('Signed-out guest Home renders full redesigned recommendations UI with public catalog mixes and subtle sign-in CTA', async () => {
+    const env = createTestEnvironment();
+    const songStore = createSongStore();
+    env.window.songStore = songStore;
+    const cloudLibrary = { session: null };
+    env.window.dverse = { getSession: async () => null };
+    env.window.cloudLibrary = cloudLibrary;
+    env.window.ai = {};
+
+    let openedMix = null;
+    const ui = {
+        createCard: (song) => `<div class="scroll-card sc-card"><img src="${song.img}" class="w-full h-full object-cover sc-art-img" /><div class="marquee-container w-full"><h3 class="marquee-text">${song.name}</h3></div></div>`,
+        openGeneratedPlaylist: (title, songs, coverHtml) => { openedMix = { title, songs, coverHtml }; },
+        showToast: () => {}
+    };
+    env.window.ui = ui;
+
+    const trendingCatalog = [
+        makeSong('t1', 'Starboy', 'The Weeknd', 'Starboy', '2016'),
+        makeSong('t2', 'Kesariya', 'Arijit Singh', 'Brahmastra', '2022'),
+        makeSong('t3', 'Levitating', 'Dua Lipa', 'Future Nostalgia', '2020'),
+        makeSong('t4', 'Heat Waves', 'Glass Animals', 'Dreamland', '2020'),
+        makeSong('t5', 'As It Was', 'Harry Styles', 'Harrys House', '2022'),
+        makeSong('t6', 'Sunflower', 'Post Malone', 'Spider-Verse', '2018'),
+        makeSong('t7', 'Midnight City', 'M83', 'Hurry Up', '2011'),
+        makeSong('t8', 'Instant Crush', 'Daft Punk', 'RAM', '2013'),
+        makeSong('t9', 'Yellow', 'Coldplay', 'Parachutes', '2000'),
+        makeSong('t10', 'Kun Faya Kun', 'Mohit Chauhan', 'Rockstar', '2011'),
+        makeSong('t11', 'Tere Bina', 'A.R. Rahman', 'Guru', '2007'),
+        makeSong('t12', 'Nightcall', 'Kavinsky', 'OutRun', '2013')
+    ];
+
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        cloudLibrary,
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Set,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        FALLBACK_ART: 'assets/DTunes.svg',
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], playlists: {}, queue: [] },
+        songStore,
+        ui,
+        utils: {
+            escapeHtml: (s) => String(s ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;'),
+            escapeJs: (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+        },
+        player: { playDirect: () => {} },
+        jiosaavnAPI: {
+            getTrending: async () => trendingCatalog,
+            searchSongs: async () => []
+        }
+    });
+
+    vm.runInContext(aiHubSource, context);
+    await context.window.aiHome.renderAIHome(true);
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+
+    assert.ok(html.includes('data-daily-mixes-signin-strip="true"'), 'Subtle non-blocking sign-in CTA must remain visible');
+    assert.ok(html.includes('data-home-section="shortcuts"'), 'Guest Shortcuts grid must render');
+    assert.ok(html.includes('data-home-section="mixes"'), 'Guest Made For You editorial mixes must render');
+    assert.ok(html.includes('home-mix-card'), 'Guest editorial mix cards must render');
+    assert.ok(html.includes('data-home-section="spotlight"'), 'Guest Spotlight hero must render');
+    assert.ok(html.includes('home-spotlight-track'), 'Guest Spotlight preview tracks must render');
+    assert.ok(html.includes('data-home-section="quick-picks"'), 'Guest Quick Picks compact columns must render');
+    assert.ok(html.includes('data-home-section="artists"'), 'Guest Circular Artist cards must render');
+    assert.ok(html.includes('data-home-section="featured-tracks"'), 'Guest Mezzotint track shelves must render');
+    assert.ok(html.includes('data-home-section="releases"'), 'Guest Releases For You must render');
+
+    context.window.aiHome.openMixPlaylist('pl_daily_0');
+    assert.ok(openedMix && openedMix.songs.length >= 2, 'Guest must be able to open and interact with curated mixes');
+});
+
 test('Home redesign CSS and index.html headers include responsive Mezzotint classes', () => {
     assert.ok(stylesCss.includes('.home-shortcuts-grid'), 'styles.css must define .home-shortcuts-grid');
     assert.ok(stylesCss.includes('.home-mix-card'), 'styles.css must define .home-mix-card');
