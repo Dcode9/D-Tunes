@@ -76,7 +76,11 @@ test('Static HTML contracts: menus, semantic buttons, song details drawer, and a
     // Context menu & profile dropdown
     assert.match(html, /<div[^>]*id="context-menu"[^>]*role="menu"/);
     assert.match(html, /<button[^>]*role="menuitem"[^>]*id="cm-play-next"/);
-    assert.match(html, /<button[^>]*id="btn-header-avatar"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"/);
+    const avatarBtnMatch = html.match(/<button[^>]*id="btn-header-avatar"[^>]*>/);
+    assert.ok(avatarBtnMatch, 'index.html must contain #btn-header-avatar button');
+    assert.ok(avatarBtnMatch[0].includes('aria-haspopup="menu"'), '#btn-header-avatar must declare aria-haspopup="menu"');
+    assert.ok(avatarBtnMatch[0].includes('aria-expanded="false"'), '#btn-header-avatar must declare aria-expanded="false"');
+    assert.ok(avatarBtnMatch[0].includes('aria-controls="profile-dropdown"'), '#btn-header-avatar must declare aria-controls="profile-dropdown"');
     assert.match(html, /<div[^>]*id="profile-dropdown"[^>]*role="menu"/);
     assert.match(html, /<button[^>]*type="button"[^>]*role="menuitem"[^>]*id="profile-identity-card-btn"/);
 
