@@ -109,11 +109,25 @@
         return;
       }
       if (api && api.downloadTrack) {
+        const rawAlbum = (song.album && typeof song.album === 'object')
+          ? (song.album.name || song.album.title || '')
+          : (song.album || song.albumName || '');
+        const rawAlbumId = (song.album && typeof song.album === 'object' ? song.album.id : null)
+          || song.albumId || song.album_id || '';
+        const artistIds = Array.isArray(song.artistIds)
+          ? song.artistIds.map(String).filter(Boolean)
+          : (Array.isArray(song.artists?.primary)
+            ? song.artists.primary.map(a => a && a.id ? String(a.id) : '').filter(Boolean)
+            : (song.artistId ? [String(song.artistId)] : []));
+        const artistId = String(song.artistId || artistIds[0] || '');
         const res = await api.downloadTrack({
           id,
           name: song.name || song.title,
           artist: song.artist || song.primary_artists || "",
-          album: song.album || "",
+          album: rawAlbum,
+          albumId: rawAlbumId ? String(rawAlbumId) : "",
+          artistId,
+          artistIds,
           img: resolveArtUrl(song),
           duration: song.duration,
           url: streamUrl
@@ -173,6 +187,9 @@
         title: song.name || 'Unknown Track',
         artist: song.artist || 'Unknown Artist',
         album: song.album || '',
+        albumId: song.albumId ? String(song.albumId) : '',
+        artistId: song.artistId ? String(song.artistId) : '',
+        artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
         img: song.img || '',
         duration: song.duration || 0,
         url: (window.offlineStore && offlineStore.getPlayUrlSync && offlineStore.getPlayUrlSync(song.id)) || song.url || offlineUrl(song.id),
@@ -219,6 +236,9 @@
         title: song.name || 'Unknown Track',
         artist: song.artist || 'Unknown Artist',
         album: song.album || '',
+        albumId: song.albumId ? String(song.albumId) : '',
+        artistId: song.artistId ? String(song.artistId) : '',
+        artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
         img: song.img || '',
         duration: song.duration || 0,
         url: (window.offlineStore && offlineStore.getPlayUrlSync && offlineStore.getPlayUrlSync(song.id)) || song.url || offlineUrl(song.id),
@@ -247,6 +267,9 @@
       title: song.name || 'Unknown Track',
       artist: song.artist || 'Unknown Artist',
       album: song.album || '',
+      albumId: song.albumId ? String(song.albumId) : '',
+      artistId: song.artistId ? String(song.artistId) : '',
+      artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
       img: song.img || '',
       duration: song.duration || 0,
       url: (window.offlineStore && offlineStore.getPlayUrlSync && offlineStore.getPlayUrlSync(song.id)) || song.url || offlineUrl(song.id),
