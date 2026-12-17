@@ -545,6 +545,7 @@
             let degraded = false;
             let degradationReason = null;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
+                const taste = await buildDailyMixTastePayload();
                 const language = getPreferredLanguage();
                 const exclusions = buildMixExclusionSignals();
                 const requestOptions = {
@@ -552,7 +553,8 @@
                     type: 'your-mix',
                     limit: 20,
                     currentQueueIds: state.queue || [],
-                    ...exclusions
+                    ...exclusions,
+                    taste: taste || undefined
                 };
                 if (language) requestOptions.language = language;
                 const serverMixes = await window.ai.fetchServerMixes(requestOptions);
