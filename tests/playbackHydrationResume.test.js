@@ -10,6 +10,7 @@ const utilsSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'utils.js'), 'u
 const stateSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'state.js'), 'utf8');
 const playerSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'player.js'), 'utf8');
 const mainSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'main.js'), 'utf8');
+const desktopSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'desktop.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 
 function deferred() {
@@ -168,6 +169,13 @@ function createHydrationSandbox(overrides = {}) {
         Error,
         URL,
         URLSearchParams,
+        AbortController,
+        CustomEvent: class CustomEvent {
+            constructor(type, init = {}) {
+                this.type = type;
+                this.detail = init.detail;
+            }
+        },
         encodeURIComponent,
         decodeURIComponent,
         parseInt,
@@ -216,6 +224,14 @@ function createHydrationSandbox(overrides = {}) {
     sandbox.window.ui = ui;
     sandbox.window.jiosaavnAPI = jiosaavnAPI;
     sandbox.window.dverse = overrides.dverse || null;
+    if (overrides.offlineStore) {
+        sandbox.offlineStore = overrides.offlineStore;
+        sandbox.window.offlineStore = overrides.offlineStore;
+    }
+    if (overrides.electronAPI) {
+        sandbox.window.electronAPI = overrides.electronAPI;
+    }
+    sandbox.navigator.onLine = overrides.onLine !== undefined ? overrides.onLine : true;
 
     vm.createContext(sandbox);
     vm.runInContext(utilsSource, sandbox, { filename: 'utils.js' });
@@ -223,6 +239,12 @@ function createHydrationSandbox(overrides = {}) {
     vm.runInContext(playerSource, sandbox, { filename: 'player.js' });
     // Expose lexically-scoped consts onto sandbox for assertions
     vm.runInContext('this.state = state; this.persist = persist; this.player = player; this.cloudLibrary = cloudLibrary;', sandbox);
+    sandbox.window.state = sandbox.state;
+    sandbox.window.player = sandbox.player;
+
+    if (overrides.loadDesktop) {
+        vm.runInContext(desktopSource, sandbox, { filename: 'desktop.js' });
+    }
 
     return {
         sandbox,
@@ -549,4 +571,217 @@ test('cloud sync refreshRemoteSlices syncs repeat, shuffle, play buttons, and ke
     assert.ok(uiCalls.updatePlayBtn >= 1);
     assert.ok(uiCalls.updateRepeatBtn >= 1);
     assert.ok(uiCalls.updateShuffleBtn >= 1);
+});
+
+test('desktop.js skips patchPlayback on Web and preserves resume time for hydrated non-HTTP tracks', async () => {
+    const downloaded = new Map([
+        ['web-offline-1', 'blob:https://dtunes.local/web-offline-1'],
+    ]);
+    const offlineStore = {
+        isDownloaded: (id) => downloaded.has(String(id)),
+        getPlayUrl: async (id) => downloaded.get(String(id)) || null,
+    };
+
+    const { sandbox, audio, seekBar } = createHydrationSandbox({
+        loadDesktop: true,
+        offlineStore,
+    });
+
+    assert.equal(Boolean(sandbox.player.__dtunesOfflinePatched), false, 'Web mode must not wrap window.player.playDirect');
+    assert.equal(Boolean(sandbox.window.jiosaavnAPI.__dtunesOfflinePatched), false, 'Web mode must not wrap jiosaavnAPI.isStreamingUrl');
+
+    // 1. URL-less cloud track resumes at saved timestamp
+    const cloudTrack = {
+        id: 'web-cloud-1',
+        name: 'Web Cloud Track',
+        artist: 'Artist',
+        duration: 240,
+    };
+    sandbox.persist.apply({
+        track: cloudTrack,
+        q: [cloudTrack],
+        idx: 0,
+        time: 90,
+        playing: false,
+    });
+    assert.equal(sandbox.state.pendingResumeTime, 90);
+    sandbox.player.togglePlay();
+    await new Promise((r) => setTimeout(r, 20));
+    audio.duration = 240;
+    audio.dispatchEvent('loadedmetadata');
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(audio.src, 'https://cdn.example.com/web-cloud-1.mp4');
+    assert.equal(audio.currentTime, 90, 'Web cloud track must resume at 90s');
+    assert.equal(seekBar.value, 90);
+    assert.equal(sandbox.state.playing, true);
+    assert.equal(sandbox.state.pendingResumeTime, null);
+
+    // 2. IndexedDB offlineStore track resumes at saved timestamp
+    audio.pause();
+    audio.src = '';
+    audio.duration = NaN;
+    audio.currentTime = 0;
+    const offlineTrack = {
+        id: 'web-offline-1',
+        name: 'Web Offline Track',
+        artist: 'Artist',
+        duration: 240,
+    };
+    sandbox.persist.apply({
+        track: offlineTrack,
+        q: [offlineTrack],
+        idx: 0,
+        time: 112,
+        playing: false,
+    });
+    assert.equal(sandbox.state.pendingResumeTime, 112);
+    sandbox.player.togglePlay();
+    await new Promise((r) => setTimeout(r, 20));
+    audio.duration = 240;
+    audio.dispatchEvent('loadedmetadata');
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(audio.src, 'blob:https://dtunes.local/web-offline-1');
+    assert.equal(audio.currentTime, 112, 'Web offlineStore track must resume at 112s');
+    assert.equal(sandbox.state.playing, true);
+    assert.equal(sandbox.state.pendingResumeTime, null);
+});
+
+test('desktop.js forwards playDirect options across all three Electron Desktop wrapper branches', async () => {
+    const idbDownloaded = new Map([
+        ['idb-off-2', 'blob:https://dtunes.local/idb-off-2'],
+    ]);
+    const offlineStore = {
+        isDownloaded: (id) => idbDownloaded.has(String(id)),
+        getPlayUrl: async (id) => idbDownloaded.get(String(id)) || null,
+    };
+    const electronAPI = {
+        isDesktopApp: true,
+        checkNetwork: async () => true,
+        listOfflineTracks: async () => [
+            {
+                id: 'desktop-off-1',
+                title: 'Desktop Offline Track',
+                artist: 'Offline Artist',
+                img: 'https://cdn.example.com/desktop-art.jpg',
+            },
+        ],
+    };
+
+    const { sandbox, audio } = createHydrationSandbox({
+        loadDesktop: true,
+        offlineStore,
+        electronAPI,
+    });
+
+    // Wait for boot() -> refreshOfflineList() to populate offlineIds and offlineMeta
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(sandbox.player.__dtunesOfflinePatched, true, 'Desktop mode must patch window.player.playDirect');
+    assert.equal(sandbox.window.jiosaavnAPI.__dtunesOfflinePatched, true, 'Desktop mode must patch jiosaavnAPI.isStreamingUrl');
+
+    // Branch 1: Electron offlineIds track (dtunes-media://)
+    const desktopOfflineTrack = {
+        id: 'desktop-off-1',
+        name: 'Desktop Offline Track',
+        artist: 'Offline Artist',
+        duration: 240,
+        url: 'dtunes-media://track/desktop-off-1',
+    };
+    sandbox.persist.apply({
+        track: desktopOfflineTrack,
+        q: [desktopOfflineTrack],
+        idx: 0,
+        time: 90,
+        playing: false,
+    });
+    assert.equal(sandbox.state.pendingResumeTime, 90);
+    sandbox.player.togglePlay();
+    await new Promise((r) => setTimeout(r, 20));
+    audio.duration = 240;
+    audio.dispatchEvent('loadedmetadata');
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(audio.src, 'dtunes-media://track/desktop-off-1');
+    assert.equal(sandbox.state.currentTrack.isOffline, true, 'Desktop offlineIds branch must preserve isOffline=true');
+    assert.equal(audio.currentTime, 90, 'Desktop offlineIds branch must forward { startTime: 90 }');
+    assert.equal(sandbox.state.playing, true);
+    assert.equal(sandbox.state.pendingResumeTime, null);
+
+    // Branch 2: offlineStore.isDownloaded track
+    audio.pause();
+    audio.src = '';
+    audio.duration = NaN;
+    audio.currentTime = 0;
+    const idbOfflineTrack = {
+        id: 'idb-off-2',
+        name: 'IDB Offline Track',
+        artist: 'Artist',
+        duration: 240,
+    };
+    sandbox.persist.apply({
+        track: idbOfflineTrack,
+        q: [idbOfflineTrack],
+        idx: 0,
+        time: 115,
+        playing: false,
+    });
+    assert.equal(sandbox.state.pendingResumeTime, 115);
+    sandbox.player.togglePlay();
+    await new Promise((r) => setTimeout(r, 20));
+    audio.duration = 240;
+    audio.dispatchEvent('loadedmetadata');
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(audio.src, 'blob:https://dtunes.local/idb-off-2');
+    assert.equal(sandbox.state.currentTrack.isOffline, true, 'Desktop offlineStore branch must preserve isOffline=true');
+    assert.equal(audio.currentTime, 115, 'Desktop offlineStore branch must forward { startTime: 115 }');
+    assert.equal(sandbox.state.playing, true);
+    assert.equal(sandbox.state.pendingResumeTime, null);
+
+    // Branch 3: Default passthrough (online URL-less hydrated track)
+    audio.pause();
+    audio.src = '';
+    audio.duration = NaN;
+    audio.currentTime = 0;
+    const passthroughTrack = {
+        id: 'cloud-pass-3',
+        name: 'Cloud Passthrough Track',
+        artist: 'Artist',
+        duration: 240,
+    };
+    sandbox.persist.apply({
+        track: passthroughTrack,
+        q: [passthroughTrack],
+        idx: 0,
+        time: 135,
+        playing: false,
+    });
+    assert.equal(sandbox.state.pendingResumeTime, 135);
+    sandbox.player.togglePlay();
+    await new Promise((r) => setTimeout(r, 20));
+    audio.duration = 240;
+    audio.dispatchEvent('loadedmetadata');
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(audio.src, 'https://cdn.example.com/cloud-pass-3.mp4');
+    assert.equal(audio.currentTime, 135, 'Desktop passthrough branch must forward { startTime: 135 }');
+    assert.equal(sandbox.state.playing, true);
+    assert.equal(sandbox.state.pendingResumeTime, null);
+
+    // Edge case: omitting options keeps default startTime=0 behavior
+    audio.pause();
+    audio.src = '';
+    audio.duration = NaN;
+    audio.currentTime = 42;
+    await sandbox.player.playDirect(desktopOfflineTrack);
+    audio.duration = 240;
+    audio.dispatchEvent('loadedmetadata');
+    await new Promise((r) => setTimeout(r, 20));
+
+    assert.equal(audio.src, 'dtunes-media://track/desktop-off-1');
+    assert.equal(sandbox.state.currentTrack.isOffline, true);
+    assert.equal(audio.currentTime, 0, 'Omitting options must keep default startTime=0');
+    assert.equal(sandbox.state.pendingResumeTime, null);
 });
