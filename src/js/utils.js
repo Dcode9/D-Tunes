@@ -54,6 +54,18 @@
             return !next || !_ALNUM_CHAR_RE.test(next);
         }
 
+        function _getWordPrefixes(str, minLen = 3) {
+            if (!str || str.length < minLen) return [];
+            const prefixes = [];
+            let idx = str.indexOf(' ');
+            while (idx !== -1) {
+                if (idx >= minLen) prefixes.push(str.slice(0, idx));
+                idx = str.indexOf(' ', idx + 1);
+            }
+            prefixes.push(str);
+            return prefixes;
+        }
+
         function _loadCanonicalArtCache() {
             if (_canonicalArtLoaded) return;
             _canonicalArtLoaded = true;
@@ -544,6 +556,123 @@
                 const sharedArtist = artistsA.some((a) => artistsB.some((b) => a === b || a.includes(b) || b.includes(a)));
                 return sharedArtist && durationMatches;
             },
+            buildTrackMatchMeta: (song) => {
+                const id = String(song.id || song.saavn_id || '');
+                const rawTitle = song.name || song.title || '';
+                const normTitle = _normalizeDashes(utils.decodeHtml(rawTitle)).toLowerCase();
+                const altTag = _getAltVersionTag(normTitle);
+                const rawArtist = song.artist || song.primary_artists || song.primaryArtists || '';
+                const variousArtists = utils.isVariousArtists(rawArtist);
+                return {
+                    id,
+                    isAlt: Boolean(altTag),
+                    altTag,
+                    dur: Number(song.duration || song.duration_seconds || 0),
+                    clean: rawTitle ? utils.cleanTitle(rawTitle, song.album?.name || song.album) : '',
+                    root: rawTitle ? utils.getTitleRoot(rawTitle) : '',
+                    artists: variousArtists ? [] : utils.getArtistTokens(rawArtist),
+                    variousArtists
+                };
+            },
+            matchesTrackMeta: (entryA, entryB) => {
+                if (entryA.isAlt !== entryB.isAlt) return false;
+                if (entryA.isAlt && entryA.altTag !== entryB.altTag) return false;
+                const durationMatches = entryA.dur === 0 || entryB.dur === 0 || Math.abs(entryA.dur - entryB.dur) <= 8;
+                const isExactTitle = Boolean(entryA.clean && entryB.clean && entryA.clean === entryB.clean);
+                const isRootMatch = durationMatches && Boolean(
+                    entryA.root && entryB.root && entryA.root.length >= 3 && entryB.root.length >= 3 &&
+                    (entryA.root === entryB.root || _hasRootPrefix(entryA.clean, entryB.root) || _hasRootPrefix(entryB.clean, entryA.root))
+                );
+                if (!isExactTitle && !isRootMatch) return false;
+                if (entryA.variousArtists || entryB.variousArtists) return isExactTitle && durationMatches;
+                if (!entryA.artists.length || !entryB.artists.length) return durationMatches;
+                const sharedArtist = entryA.artists.some((a) => entryB.artists.some((b) => a === b || a.includes(b) || b.includes(a)));
+                return sharedArtist && durationMatches;
+            },
+            createLikedTrackIndex: (items = []) => {
+                const idSet = new Set();
+                const objectIdSet = new Set();
+                const cleanBuckets = new Map();
+                const rootBuckets = new Map();
+                const cleanPrefixBuckets = new Map();
+
+                const addToBucket = (map, key, meta) => {
+                    let bucket = map.get(key);
+                    if (!bucket) {
+                        bucket = [];
+                        map.set(key, bucket);
+                    }
+                    bucket.push(meta);
+                };
+
+                if (Array.isArray(items)) {
+                    for (let i = 0; i < items.length; i++) {
+                        const item = items[i];
+                        if (item === null || item === undefined) continue;
+                        if (typeof item !== 'object') {
+                            const strId = String(item);
+                            if (strId) idSet.add(strId);
+                            continue;
+                        }
+                        if (item.id !== undefined && item.id !== null && item.id !== '') {
+                            idSet.add(String(item.id));
+                        }
+                        const objId = String(item.id || item.saavn_id || '');
+                        if (objId) objectIdSet.add(objId);
+
+                        const rawTitle = item.name || item.title || '';
+                        if (!rawTitle) continue;
+                        const meta = utils.buildTrackMatchMeta(item);
+                        if (meta.clean) addToBucket(cleanBuckets, meta.clean, meta);
+                        if (meta.root && meta.root.length >= 3) {
+                            addToBucket(rootBuckets, meta.root, meta);
+                            if (meta.clean && meta.clean.length >= 3) {
+                                const prefixes = _getWordPrefixes(meta.clean, 3);
+                                for (let p = 0; p < prefixes.length; p++) {
+                                    addToBucket(cleanPrefixBuckets, prefixes[p], meta);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                const checkBucket = (bucket, targetMeta) => {
+                    if (!bucket) return false;
+                    for (let i = 0; i < bucket.length; i++) {
+                        if (utils.matchesTrackMeta(bucket[i], targetMeta)) return true;
+                    }
+                    return false;
+                };
+
+                return {
+                    hasMatch(targetIdStr, targetObj) {
+                        if (targetIdStr && idSet.has(targetIdStr)) return true;
+                        if (!targetObj || typeof targetObj !== 'object') return false;
+                        const targetObjId = String(targetObj.id || targetObj.saavn_id || '');
+                        if (targetObjId && objectIdSet.has(targetObjId)) return true;
+                        const rawTitle = targetObj.name || targetObj.title || '';
+                        if (!rawTitle) return false;
+
+                        const targetMeta = utils.buildTrackMatchMeta(targetObj);
+                        if (targetMeta.clean && checkBucket(cleanBuckets.get(targetMeta.clean), targetMeta)) {
+                            return true;
+                        }
+                        if (targetMeta.root && targetMeta.root.length >= 3) {
+                            if (checkBucket(rootBuckets.get(targetMeta.root), targetMeta)) return true;
+                            if (checkBucket(cleanPrefixBuckets.get(targetMeta.root), targetMeta)) return true;
+                            if (targetMeta.clean && targetMeta.clean.length >= 3) {
+                                const prefixes = _getWordPrefixes(targetMeta.clean, 3);
+                                for (let p = 0; p < prefixes.length; p++) {
+                                    const prefix = prefixes[p];
+                                    if (prefix === targetMeta.root) continue;
+                                    if (checkBucket(rootBuckets.get(prefix), targetMeta)) return true;
+                                }
+                            }
+                        }
+                        return false;
+                    }
+                };
+            },
             deduplicateSongs: (songs = [], options = {}) => {
                 if (!Array.isArray(songs) || songs.length === 0) return [];
                 const result = [];
@@ -551,25 +680,6 @@
                 const rootBuckets = new Map();
                 const cleanBuckets = new Map();
                 const entries = [];
-
-                const buildMeta = (song) => {
-                    const id = String(song.id || song.saavn_id || '');
-                    const rawTitle = song.name || song.title || '';
-                    const normTitle = _normalizeDashes(utils.decodeHtml(rawTitle)).toLowerCase();
-                    const altTag = _getAltVersionTag(normTitle);
-                    const rawArtist = song.artist || song.primary_artists || song.primaryArtists || '';
-                    const variousArtists = utils.isVariousArtists(rawArtist);
-                    return {
-                        id,
-                        isAlt: Boolean(altTag),
-                        altTag,
-                        dur: Number(song.duration || song.duration_seconds || 0),
-                        clean: rawTitle ? utils.cleanTitle(rawTitle, song.album?.name || song.album) : '',
-                        root: rawTitle ? utils.getTitleRoot(rawTitle) : '',
-                        artists: variousArtists ? [] : utils.getArtistTokens(rawArtist),
-                        variousArtists
-                    };
-                };
 
                 const indexEntry = (meta, idx) => {
                     if (meta.id && !idToIndex.has(meta.id)) idToIndex.set(meta.id, idx);
@@ -583,22 +693,6 @@
                         if (!bucket) { bucket = []; cleanBuckets.set(meta.clean, bucket); }
                         if (!bucket.includes(idx)) bucket.push(idx);
                     }
-                };
-
-                const matchesPrecomputed = (entryA, entryB) => {
-                    if (entryA.isAlt !== entryB.isAlt) return false;
-                    if (entryA.isAlt && entryA.altTag !== entryB.altTag) return false;
-                    const durationMatches = entryA.dur === 0 || entryB.dur === 0 || Math.abs(entryA.dur - entryB.dur) <= 8;
-                    const isExactTitle = Boolean(entryA.clean && entryB.clean && entryA.clean === entryB.clean);
-                    const isRootMatch = durationMatches && Boolean(
-                        entryA.root && entryB.root && entryA.root.length >= 3 && entryB.root.length >= 3 &&
-                        (entryA.root === entryB.root || _hasRootPrefix(entryA.clean, entryB.root) || _hasRootPrefix(entryB.clean, entryA.root))
-                    );
-                    if (!isExactTitle && !isRootMatch) return false;
-                    if (entryA.variousArtists || entryB.variousArtists) return isExactTitle && durationMatches;
-                    if (!entryA.artists.length || !entryB.artists.length) return durationMatches;
-                    const sharedArtist = entryA.artists.some((a) => entryB.artists.some((b) => a === b || a.includes(b) || b.includes(a)));
-                    return sharedArtist && durationMatches;
                 };
 
                 for (let i = 0; i < songs.length; i++) {
@@ -623,13 +717,13 @@
 
                     let meta = null;
                     if (existingIndex === -1 && (song.name || song.title)) {
-                        meta = buildMeta(song);
+                        meta = utils.buildTrackMatchMeta(song);
 
                         const rootCandidates = meta.root ? rootBuckets.get(meta.root) : null;
                         if (rootCandidates) {
                             for (let j = 0; j < rootCandidates.length; j++) {
                                 const idx = rootCandidates[j];
-                                if (matchesPrecomputed(entries[idx], meta)) {
+                                if (utils.matchesTrackMeta(entries[idx], meta)) {
                                     existingIndex = idx;
                                     break;
                                 }
@@ -641,7 +735,7 @@
                             if (cleanCandidates) {
                                 for (let j = 0; j < cleanCandidates.length; j++) {
                                     const idx = cleanCandidates[j];
-                                    if (matchesPrecomputed(entries[idx], meta)) {
+                                    if (utils.matchesTrackMeta(entries[idx], meta)) {
                                         existingIndex = idx;
                                         break;
                                     }
@@ -654,7 +748,7 @@
                         const newIdx = result.length;
                         const canonicalSong = utils.applyCanonicalArtwork(song);
                         result.push(canonicalSong);
-                        const finalMeta = meta || buildMeta(canonicalSong);
+                        const finalMeta = meta || utils.buildTrackMatchMeta(canonicalSong);
                         entries.push(finalMeta);
                         indexEntry(finalMeta, newIdx);
                     } else {
@@ -662,13 +756,13 @@
                         if (typeof existing === 'string') {
                             const canonicalSong = utils.applyCanonicalArtwork(song);
                             result[existingIndex] = canonicalSong;
-                            const finalMeta = meta || buildMeta(canonicalSong);
+                            const finalMeta = meta || utils.buildTrackMatchMeta(canonicalSong);
                             entries[existingIndex] = finalMeta;
                             indexEntry(finalMeta, existingIndex);
                         } else {
                             const merged = utils.mergeDuplicateTracks(existing, song);
                             result[existingIndex] = merged;
-                            const mergedMeta = buildMeta(merged);
+                            const mergedMeta = utils.buildTrackMatchMeta(merged);
                             entries[existingIndex] = mergedMeta;
                             indexEntry(mergedMeta, existingIndex);
                             if (id && !idToIndex.has(id)) idToIndex.set(id, existingIndex);

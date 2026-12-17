@@ -23,6 +23,45 @@
         let playRequestTrackId = null;
         let stallStartedAt = null;
         let stallTrackId = null;
+        let _likedTrackIndex = null;
+        let _likedTrackArrayRef = null;
+        let _likedTrackLength = -1;
+        let _likedTrackIndexDirty = true;
+
+        const _invalidateLikedTrackIndex = () => {
+            _likedTrackIndexDirty = true;
+        };
+
+        const _getLikedTrackIndex = () => {
+            const liked = Array.isArray(state.likedIds) ? state.likedIds : [];
+            if (
+                !_likedTrackIndex ||
+                _likedTrackIndexDirty ||
+                _likedTrackArrayRef !== liked ||
+                _likedTrackLength !== liked.length
+            ) {
+                if (typeof utils !== 'undefined' && typeof utils.createLikedTrackIndex === 'function') {
+                    _likedTrackIndex = utils.createLikedTrackIndex(liked);
+                } else {
+                    const idSet = new Set();
+                    for (let i = 0; i < liked.length; i++) {
+                        const item = liked[i];
+                        if (item === null || item === undefined) continue;
+                        const rawId = typeof item === 'object' ? item.id : item;
+                        if (rawId !== undefined && rawId !== null && rawId !== '') {
+                            idSet.add(String(rawId));
+                        }
+                    }
+                    _likedTrackIndex = {
+                        hasMatch: (targetIdStr) => Boolean(targetIdStr && idSet.has(targetIdStr))
+                    };
+                }
+                _likedTrackArrayRef = liked;
+                _likedTrackLength = liked.length;
+                _likedTrackIndexDirty = false;
+            }
+            return _likedTrackIndex;
+        };
 
         const isTelemetryOffline = () => {
             try {
@@ -640,6 +679,11 @@
                     }
                 }
                 if (mutated) {
+                    if (typeof player !== 'undefined' && typeof player.invalidateLikedIndex === 'function') {
+                        player.invalidateLikedIndex();
+                    } else {
+                        _invalidateLikedTrackIndex();
+                    }
                     try {
                         localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
                     } catch (_) {}
@@ -731,6 +775,11 @@
             }
 
             if (mutated) {
+                if (typeof player !== 'undefined' && typeof player.invalidateLikedIndex === 'function') {
+                    player.invalidateLikedIndex();
+                } else {
+                    _invalidateLikedTrackIndex();
+                }
                 try {
                     localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
                 } catch (_) {}
@@ -1618,6 +1667,7 @@
                     state.likedIds = state.likedIds.filter(item => !matchesLikedItem(item));
                     recommendationEvents.record('unlike', canonicalSongToLike || { id: songId }, { context: { source: 'manual' } });
                 }
+                player.invalidateLikedIndex();
                 
                 localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
                 cloudLibrary.setLiked(canonicalSongToLike || { id: songId }, nextLiked);
@@ -1641,18 +1691,22 @@
                 if (playlistView && !playlistView.classList.contains('hidden') && playlistTitle && playlistTitle.textContent === 'Liked Songs') { ui.openPlaylist('Liked Songs'); }
             },
             toggleLike: (songId = null) => { player.likeSong(songId); },
+            invalidateLikedIndex: () => {
+                _invalidateLikedTrackIndex();
+            },
             isLiked: (songId) => {
                 if (songId === undefined || songId === null || songId === '') return false;
                 const targetId = typeof songId === 'object' ? songId.id : songId;
                 if (targetId === undefined || targetId === null || targetId === '') return false;
                 const targetStr = String(targetId);
-                if (state.likedIds.some(item => String(typeof item === 'object' && item !== null ? item.id : item) === targetStr)) return true;
-                if (typeof utils === 'undefined' || typeof utils.areDuplicateTracks !== 'function') return false;
+                const index = _getLikedTrackIndex();
+                if (index.hasMatch(targetStr, null)) return true;
+                if (typeof utils === 'undefined' || typeof utils.createLikedTrackIndex !== 'function') return false;
                 const targetObj = typeof songId === 'object'
                     ? songId
                     : (state.currentTrack && String(state.currentTrack.id) === targetStr ? state.currentTrack : (typeof songStore !== 'undefined' && songStore.getByTrackId ? songStore.getByTrackId(targetId) : null));
                 if (!targetObj) return false;
-                return state.likedIds.some(item => typeof item === 'object' && item && utils.areDuplicateTracks(item, targetObj));
+                return index.hasMatch(targetStr, targetObj);
             },
             isDisliked: (songId) => {
                 if (!state.dislikedSongs) return false;
