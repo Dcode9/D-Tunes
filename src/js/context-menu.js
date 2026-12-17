@@ -2,7 +2,41 @@
         // CONTEXT MENU LOGIC
         // ============================================
         const ctxMenu = {
-            activeStoreId: null, activePlaylistName: null, activeSongPlaylist: null, activeIsAiMixSong: false,
+            activeStoreId: null, activePlaylistName: null, activeSongPlaylist: null, activeDailyMixId: null, activeIsAiMixSong: false,
+            _docListenersBound: false,
+            positionMenu: (menu, event) => {
+                if (!menu) return;
+                if (typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI()) {
+                    menu.style.left = '';
+                    menu.style.top = '';
+                    document.body.classList.add('mobile-context-open');
+                    return;
+                }
+                const mw = menu.offsetWidth || 220;
+                const mh = menu.offsetHeight || 280;
+                const hasPointerCoords = event && typeof event.clientX === 'number' && typeof event.clientY === 'number' && (event.clientX !== 0 || event.clientY !== 0);
+                let cx = 16;
+                let cy = 16;
+                if (hasPointerCoords) {
+                    cx = event.clientX;
+                    cy = event.clientY;
+                } else {
+                    const triggerEl = event && (event.currentTarget || event.target);
+                    if (triggerEl && typeof triggerEl.getBoundingClientRect === 'function') {
+                        const rect = triggerEl.getBoundingClientRect();
+                        if (rect && (rect.width || rect.height || rect.left || rect.top)) {
+                            cx = typeof rect.right === 'number' && rect.right > 0 ? rect.right : (rect.left || 16);
+                            cy = typeof rect.bottom === 'number' && rect.bottom > 0 ? rect.bottom : (rect.top || 16);
+                        }
+                    }
+                }
+                const maxX = Math.max(12, (window.innerWidth || 1024) - mw - 12);
+                const maxY = Math.max(12, (window.innerHeight || 768) - mh - 12);
+                const x = Math.max(12, Math.min(cx, maxX));
+                const y = Math.max(12, Math.min(cy, maxY));
+                menu.style.left = `${x}px`;
+                menu.style.top = `${y}px`;
+            },
             init: () => {
                 const menu = document.getElementById('context-menu');
                 const closeMenu = () => {
@@ -10,12 +44,51 @@
                     document.body.classList.remove('mobile-context-open');
                 };
                 ctxMenu.close = closeMenu;
-                document.addEventListener('click', (e) => {
-                    closeMenu();
-                    if (!e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[onclick*="toggleProfileDropdown"]')) {
-                        document.getElementById('profile-dropdown')?.classList.add('hidden');
-                    }
-                });
+                if (!ctxMenu._docListenersBound) {
+                    ctxMenu._docListenersBound = true;
+                    document.addEventListener('click', (e) => {
+                        closeMenu();
+                        if (e && e.target && typeof e.target.closest === 'function' && !e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[onclick*="toggleProfileDropdown"]')) {
+                            document.getElementById('profile-dropdown')?.classList.add('hidden');
+                        }
+                    });
+                    document.addEventListener('keydown', (e) => {
+                        if (e && e.key === 'Escape' && menu && !menu.classList.contains('hidden')) {
+                            closeMenu();
+                        }
+                    });
+                    document.addEventListener('contextmenu', (e) => {
+                        const target = e && e.target;
+                        if (!target || typeof target.closest !== 'function') return;
+                        if (target.isContentEditable || target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) {
+                            return;
+                        }
+                        const dmEl = target.closest('[data-daily-mix-id]');
+                        if (dmEl) {
+                            if (dmEl.getAttribute('aria-disabled') === 'true' || target.closest('[aria-disabled="true"]')) return;
+                            const mixId = dmEl.getAttribute('data-daily-mix-id');
+                            if (mixId) {
+                                e.preventDefault();
+                                ctxMenu.showDailyMix(e, mixId);
+                                return;
+                            }
+                        }
+                        const songEl = target.closest('[data-store-id]');
+                        if (songEl) {
+                            const storeId = songEl.getAttribute('data-store-id');
+                            if (!storeId) return;
+                            const playlistCtx = songEl.getAttribute('data-context-playlist') || null;
+                            const isOfflineDisabled = songEl.getAttribute('aria-disabled') === 'true' || Boolean(target.closest('[aria-disabled="true"]'));
+                            if (isOfflineDisabled && !playlistCtx) return;
+                            const song = typeof songStore !== 'undefined' && songStore && typeof songStore.get === 'function'
+                                ? songStore.get(storeId)
+                                : null;
+                            if (!song) return;
+                            e.preventDefault();
+                            ctxMenu.showSong(e, storeId, playlistCtx);
+                        }
+                    });
+                }
                 document.getElementById('cm-play-next').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addNext(s); };
                 document.getElementById('cm-add-queue').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToQueue(s); };
                 document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
@@ -109,6 +182,18 @@
                 const cmPlEdit = document.getElementById('cm-pl-edit');
                 if (cmPlEdit) cmPlEdit.onclick = () => { ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
                 document.getElementById('cm-pl-delete').onclick = () => { ui.deletePlaylist(ctxMenu.activePlaylistName); };
+                const cmDmPlay = document.getElementById('cm-dm-play');
+                if (cmDmPlay) cmDmPlay.onclick = () => { const id = ctxMenu.activeDailyMixId; closeMenu(); if (id && window.aiHome?.playEntirePlaylist) window.aiHome.playEntirePlaylist(id); };
+                const cmDmShuffle = document.getElementById('cm-dm-shuffle');
+                if (cmDmShuffle) cmDmShuffle.onclick = () => { const id = ctxMenu.activeDailyMixId; closeMenu(); if (id && window.aiHome?.shufflePlayPlaylist) window.aiHome.shufflePlayPlaylist(id); };
+                const cmDmPlayNext = document.getElementById('cm-dm-play-next');
+                if (cmDmPlayNext) cmDmPlayNext.onclick = () => { const id = ctxMenu.activeDailyMixId; closeMenu(); if (id && window.aiHome?.playPlaylistNext) window.aiHome.playPlaylistNext(id); };
+                const cmDmAddQueue = document.getElementById('cm-dm-add-queue');
+                if (cmDmAddQueue) cmDmAddQueue.onclick = () => { const id = ctxMenu.activeDailyMixId; closeMenu(); if (id && window.aiHome?.addPlaylistToQueue) window.aiHome.addPlaylistToQueue(id); };
+                const cmDmSave = document.getElementById('cm-dm-save');
+                if (cmDmSave) cmDmSave.onclick = () => { const id = ctxMenu.activeDailyMixId; closeMenu(); if (id && window.aiHome?.savePlaylistToLibrary) window.aiHome.savePlaylistToLibrary(id); };
+                const cmDmOpen = document.getElementById('cm-dm-open');
+                if (cmDmOpen) cmDmOpen.onclick = () => { const id = ctxMenu.activeDailyMixId; closeMenu(); if (id && window.aiHome?.openDailyMixPreview) window.aiHome.openDailyMixPreview(id); };
             },
             showSong: (event, storeId, playlistContext = null) => {
                 ctxMenu.activeStoreId = storeId;
@@ -189,41 +274,38 @@
                 if (dislikeLabel && song) {
                     dislikeLabel.textContent = (player.isDisliked && player.isDisliked(song.id)) ? 'Remove from hidden' : "Don't recommend this";
                 }
-                document.getElementById('cm-song-options').classList.remove('hidden'); document.getElementById('cm-playlist-options').classList.add('hidden');
+                document.getElementById('cm-song-options')?.classList.remove('hidden');
+                document.getElementById('cm-playlist-options')?.classList.add('hidden');
+                document.getElementById('cm-daily-mix-options')?.classList.add('hidden');
                 menu.classList.remove('hidden');
-                if (typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI()) {
-                    menu.style.left = '';
-                    menu.style.top = '';
-                    document.body.classList.add('mobile-context-open');
-                } else {
-                    const mw = menu.offsetWidth || 220;
-                    const mh = menu.offsetHeight || 280;
-                    const cx = (event && typeof event.clientX === 'number') ? event.clientX : 16;
-                    const cy = (event && typeof event.clientY === 'number') ? event.clientY : 16;
-                    const x = Math.max(12, Math.min(cx, window.innerWidth - mw - 12));
-                    const y = Math.max(12, Math.min(cy, window.innerHeight - mh - 12));
-                    menu.style.left = `${x}px`;
-                    menu.style.top = `${y}px`;
-                }
+                ctxMenu.positionMenu(menu, event);
             },
             showPlaylist: (event, playlistName) => {
                 ctxMenu.activePlaylistName = playlistName; const menu = document.getElementById('context-menu');
-                document.getElementById('cm-song-options').classList.add('hidden'); document.getElementById('cm-playlist-options').classList.remove('hidden');
+                document.getElementById('cm-song-options')?.classList.add('hidden');
+                document.getElementById('cm-playlist-options')?.classList.remove('hidden');
+                document.getElementById('cm-daily-mix-options')?.classList.add('hidden');
                 menu.classList.remove('hidden');
-                if (typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI()) {
-                    menu.style.left = '';
-                    menu.style.top = '';
-                    document.body.classList.add('mobile-context-open');
-                } else {
-                    const mw = menu.offsetWidth || 220;
-                    const mh = menu.offsetHeight || 280;
-                    const cx = (event && typeof event.clientX === 'number') ? event.clientX : 16;
-                    const cy = (event && typeof event.clientY === 'number') ? event.clientY : 16;
-                    const x = Math.max(12, Math.min(cx, window.innerWidth - mw - 12));
-                    const y = Math.max(12, Math.min(cy, window.innerHeight - mh - 12));
-                    menu.style.left = `${x}px`;
-                    menu.style.top = `${y}px`;
+                ctxMenu.positionMenu(menu, event);
+            },
+            showDailyMix: (event, playlistId) => {
+                ctxMenu.activeDailyMixId = playlistId;
+                const menu = document.getElementById('context-menu');
+                if (!menu) return;
+                const saveLabel = document.getElementById('cm-dm-save-label');
+                if (saveLabel) {
+                    const isSaved = Boolean(
+                        (window.aiHome && typeof window.aiHome.isMixSaved === 'function' && window.aiHome.isMixSaved(playlistId))
+                        || (typeof document !== 'undefined' && typeof document.querySelector === 'function'
+                            && document.querySelector(`[data-daily-mix-save="${playlistId}"][data-saved="true"]`))
+                    );
+                    saveLabel.textContent = isSaved ? 'Saved in Library' : 'Save to Library';
                 }
+                document.getElementById('cm-song-options')?.classList.add('hidden');
+                document.getElementById('cm-playlist-options')?.classList.add('hidden');
+                document.getElementById('cm-daily-mix-options')?.classList.remove('hidden');
+                menu.classList.remove('hidden');
+                ctxMenu.positionMenu(menu, event);
             },
             createPlaylistWithActiveSong: () => {
                 const song = songStore.get(ctxMenu.activeStoreId);

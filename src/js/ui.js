@@ -3160,23 +3160,32 @@
                 const isCurrentCard = !isContext && !!state.currentTrack && String(state.currentTrack.id) === String(item.id);
                 const isPlayingCard = isCurrentCard && !!state.playing;
                 const safeItemName = utils.escapeHtml(item.name || 'song');
-                const scIdAttr = isContext ? '' : `data-sc-id="${utils.escapeHtml(String(item.id))}" data-sc-name="${safeItemName}" aria-label="${isPlayingCard ? 'Pause' : 'Play'} ${safeItemName}"`;
-                const artAriaAttr = isContext ? '' : ` aria-label="${isPlayingCard ? 'Pause' : 'Play'} ${safeItemName}"`;
-                const metaClickAttr = isContext ? `onclick="${clickHandler}"` : '';
+                const scIdAttr = isContext ? '' : `data-store-id="${storeId}" data-sc-id="${utils.escapeHtml(String(item.id))}" data-sc-name="${safeItemName}" aria-label="${isPlayingCard ? 'Pause' : 'Play'} ${safeItemName}"`;
+                const artAriaAttr = isContext ? ` aria-label="Open ${safeItemName}"` : ` aria-label="${isPlayingCard ? 'Pause' : 'Play'} ${safeItemName}"`;
+                const artKeydownAttr = ` onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();${clickHandler};}"`;
+                const metaClickAttr = `onclick="${clickHandler}"`;
+                const primaryArtist = !isContext ? String(item.artist || '').split(',')[0].trim() : '';
+                const hasArtistNav = !isContext && Boolean(item.artistId || primaryArtist);
+                const openArtistCall = hasArtistNav
+                    ? `ui.openArtist('${utils.escapeJs(item.artistId || '')}', '${utils.escapeJs(primaryArtist || 'Artist')}')`
+                    : '';
+                const artistHtml = hasArtistNav
+                    ? `<p class="sc-artist sc-artist-link marquee-text" role="link" tabindex="0" onclick="event.stopPropagation(); ${openArtistCall}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();${openArtistCall};}">${utils.escapeHtml(item.artist)}</p>`
+                    : `<p class="sc-artist marquee-text">${utils.escapeHtml(item.artist)}</p>`;
                 const cardHeartBtn = isContext ? '' : ui.createHeartButton(item, { variant: 'card' });
 
                 return `
                 <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (isPlayingCard ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
                     <div class="sc-bg" aria-hidden="true">${bgLayers}</div>
                     ${cardHeartBtn}
-                    <div class="sc-art cursor-pointer"${artAriaAttr} onclick="${clickHandler}">
+                    <div class="sc-art cursor-pointer" tabindex="0" role="button"${artAriaAttr} onclick="${clickHandler}"${artKeydownAttr}>
                         <img src="${safeImg}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
                         ${artOverlayControl}
                     </div>
-                    <div class="sc-meta${isContext ? ' cursor-pointer' : ''}" ${metaClickAttr}>
+                    <div class="sc-meta cursor-pointer" ${metaClickAttr}>
                         <div class="min-w-0 flex-1">
                             <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(item.name)}</h3></div>
-                            <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${utils.escapeHtml(item.artist)}</p></div>
+                            <div class="marquee-container w-full mt-0.5">${artistHtml}</div>
                         </div>
                         ${bottomMenuBtn}
                     </div>
@@ -3458,9 +3467,10 @@
                 const ctxMenuCall = contextPlaylistName
                     ? `ctxMenu.showSong(event, '${storeId}', '${utils.escapeJs(contextPlaylistName)}')`
                     : `ctxMenu.showSong(event, '${storeId}')`;
+                const ctxPlaylistAttr = contextPlaylistName ? ` data-context-playlist="${utils.escapeHtml(contextPlaylistName)}"` : '';
                 if (ui.isOfflineUnavailable(song)) {
                     return `
-                    <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
+                    <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}"${ctxPlaylistAttr}>
                         <div class="glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 bg-[#121212]/95 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             ${ui.createSongPillInner(song)}
                             ${ui.notDownloadedBadge('ml-2')}
@@ -3472,7 +3482,7 @@
                 const timeBadge = playedTs ? `<span class="text-[10px] text-gray-400 font-mono px-2 py-0.5 rounded-md bg-white/5 flex-shrink-0 mr-1.5">${ui.formatRelativeTime(playedTs)}</span>` : '';
 
                 return `
-                <div class="swipe-song relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full" data-store-id="${storeId}">
+                <div class="swipe-song relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full" data-store-id="${storeId}"${ctxPlaylistAttr}>
                     <div class="swipe-reveal-left absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-2xl z-0 bg-emerald-600 text-white font-bold text-xs" style="width:0px;">
                         <div class="swipe-reveal-content flex items-center gap-2 px-4 whitespace-nowrap min-w-max h-full">
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
@@ -3514,9 +3524,10 @@
                     : `playSongById('${storeId}')`;
                 const removeBtnHtml = contextPlaylistName ? `<button type="button" class="p-2 text-red-400 hover:text-red-500 rounded-full hover:bg-red-500/10 hidden md:inline-flex items-center justify-center" title="Remove" aria-label="Remove" onclick="event.stopPropagation(); ui.removeSongFromPlaylist('${utils.escapeJs(contextPlaylistName)}', '${utils.escapeJs(song.id)}')"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : '';
                 const moreBtnHtml = `<button type="button" class="np-action-btn w-10 h-10 md:w-8 md:h-8 text-zinc-300 hover:text-white" title="More Options" aria-label="More Options" onclick="event.stopPropagation(); ${ctxMenuCall}"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>`;
+                const ctxPlaylistAttr = contextPlaylistName ? ` data-context-playlist="${utils.escapeHtml(contextPlaylistName)}"` : '';
                 if (ui.isOfflineUnavailable(song)) {
                     return `
-                    <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
+                    <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}"${ctxPlaylistAttr}>
                         <div class="flex items-center gap-3 md:gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden cursor-not-allowed">
                                 <img src="${safeImg}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
@@ -3535,7 +3546,7 @@
                 }
                 
                 return `
-                <div class="swipe-song relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full" data-store-id="${storeId}">
+                <div class="swipe-song relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full" data-store-id="${storeId}"${ctxPlaylistAttr}>
                     <div class="swipe-reveal-left absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-2xl z-0 bg-emerald-600 text-white font-bold text-xs" style="width:0px;">
                         <div class="swipe-reveal-content flex items-center gap-2 px-4 whitespace-nowrap min-w-max h-full">
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>

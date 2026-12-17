@@ -4399,17 +4399,48 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     -webkit-mask-image: var(--sc-icon-pause);
     mask-image: var(--sc-icon-pause);
 }
-.sc-card:hover .sc-play { display: block; }
+.sc-card:hover .sc-play,
+.sc-card:focus-within .sc-play { display: block; }
+.scroll-card.sc-card:focus-within {
+    border-color: rgba(255, 255, 255, 0.36) !important;
+    box-shadow: 0 0 24px rgba(255, 255, 255, 0.14), 0 12px 28px -12px rgba(0, 0, 0, 0.7) !important;
+}
+.sc-art:focus-visible {
+    outline: 2px solid var(--focus, #8fc4ff);
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 2px var(--focus-halo, #000000);
+}
 
 /* Details extend below the art, on the blur; three-dots bottom-right beside the song name */
 .sc-meta { position: relative; z-index: 2; display: flex; padding: 0.7rem 1rem 0.85rem 1rem; } /* text runs the full width */
 .sc-title { font-weight: 700; font-size: 0.875rem; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+.sc-meta:hover .sc-title { text-decoration: underline; text-underline-offset: 2px; }
 .sc-artist { font-size: 0.75rem; color: rgba(228, 228, 231, 0.8); }
+.sc-artist-link { cursor: pointer; display: inline-block; max-width: 100%; border-radius: 3px; transition: color 0.15s ease; }
+.sc-artist-link:hover,
+.sc-artist-link:focus-visible { color: #ffffff; text-decoration: underline; text-underline-offset: 2px; }
 /* Three-dots: floats over the bottom-right of the text on hover. It is out of the flex flow,
    so the text never shrinks to make room. Visibility/look come from .scroll-card-menu-btn. */
 .sc-menu-btn { position: absolute; right: 0.6rem; bottom: 0.6rem; z-index: 3; }
-.sc-card:hover .sc-menu-btn, .sc-menu-btn:focus-visible {
+.sc-card:hover .sc-menu-btn,
+.sc-card:focus-within .sc-menu-btn,
+.sc-menu-btn:focus-visible {
+    opacity: 1 !important;
+    pointer-events: auto !important;
     -webkit-backdrop-filter: var(--dtunes-optical-filter); backdrop-filter: var(--dtunes-optical-filter); /* blurs the text under it, only while shown */
+}
+.daily-mix-menu-btn {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.55);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+@media (hover: none) {
+    .daily-mix-menu-btn { opacity: 0.9; pointer-events: auto; }
 }
 .sc-heart-btn {
     position: absolute;
