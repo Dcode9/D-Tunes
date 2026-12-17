@@ -321,3 +321,290 @@ test('Requirements 5, 6, 7, 8: Static HTML, JS, and CSS contracts for navigation
     assert.ok(css.includes('.artist-card-play-btn'), 'styles.css must style artist card play button');
     assert.ok(css.includes('#p-artist.is-clickable'), 'styles.css must style clickable #p-artist');
 });
+
+test('Route a11y integration: titles, heading focus, boundary nav button focus safety, search focus preservation, and async entities', async () => {
+    const { MockElement, createTestEnvironment } = require('./testHarness');
+    const a11ySrc = readRepoFile('src/js/a11y-state.js');
+    const utilsSrc = readRepoFile('src/js/utils.js');
+    const uiSrc = readRepoFile('src/js/ui.js');
+    const searchSrc = readRepoFile('src/js/search.js');
+
+    const env = createTestEnvironment();
+    const { document, window, localStorage, navigator, audio } = env;
+    document.title = "D'Tunes";
+    document.activeElement = document.body;
+
+    const elements = new Map();
+    const register = (el) => {
+        if (el.id) elements.set(el.id, el);
+        el.focus = () => {
+            if (!el.disabled) document.activeElement = el;
+        };
+        return el;
+    };
+
+    const mainContainer = register(new MockElement('main', 'main-container'));
+    mainContainer.setAttribute('tabindex', '-1');
+    mainContainer.scrollTo = () => {};
+    const routeAnnouncer = register(new MockElement('div', 'route-announcer'));
+    routeAnnouncer.setAttribute('role', 'status');
+    routeAnnouncer.setAttribute('aria-live', 'polite');
+
+    // Simulate real browser behavior: disabling the currently focused button drops activeElement to document.body
+    const makeNavButton = (id) => {
+        const btn = register(new MockElement('button', id));
+        let _disabled = true;
+        Object.defineProperty(btn, 'disabled', {
+            get() { return _disabled; },
+            set(val) {
+                _disabled = Boolean(val);
+                if (_disabled && document.activeElement === btn) {
+                    document.activeElement = document.body;
+                }
+            }
+        });
+        return btn;
+    };
+    const navBackBtn = makeNavButton('nav-back-btn');
+    const navForwardBtn = makeNavButton('nav-forward-btn');
+    const searchInput = register(new MockElement('input', 'search-input'));
+    const searchDropdown = register(new MockElement('div', 'search-dropdown'));
+    register(new MockElement('div', 'search-history-section'));
+    register(new MockElement('div', 'search-content'));
+    register(new MockElement('div', 'search-loading'));
+    register(new MockElement('div', 'search-top-result'));
+    register(new MockElement('div', 'search-songs-list'));
+    register(new MockElement('div', 'search-albums-grid'));
+    register(new MockElement('div', 'search-artists-grid'));
+
+    const viewSpecs = [
+        { view: 'home', headingText: "D'Tunes Home", srOnly: true },
+        { view: 'library', headingText: 'Your Library' },
+        { view: 'search', headingId: 'search-title', headingText: 'Search' },
+        { view: 'playlist', headingId: 'playlist-view-title', headingText: 'Name' },
+        { view: 'album', headingId: 'album-view-title', headingText: 'Album Name' },
+        { view: 'artist', headingId: 'artist-view-name', headingText: 'Artist Name' },
+        { view: 'stats', headingText: 'Listening Stats' },
+        { view: 'settings', headingText: 'Settings' },
+        { view: 'reviews', headingText: 'Community Reviews & Feedback' }
+    ];
+    const viewHeadings = {};
+    for (const spec of viewSpecs) {
+        const viewEl = register(new MockElement('div', `view-${spec.view}`));
+        if (spec.view !== 'home') viewEl.classList.add('hidden');
+        const h1 = register(new MockElement('h1', spec.headingId || ''));
+        h1.setAttribute('tabindex', '-1');
+        if (spec.srOnly) h1.setAttribute('class', 'sr-only');
+        h1.textContent = spec.headingText;
+        viewEl.appendChild(h1);
+        viewHeadings[spec.view] = h1;
+    }
+
+    const origGetById = document.getElementById.bind(document);
+    document.getElementById = (id) => elements.get(id) || origGetById(id);
+
+    const historyStack = [{ state: null, url: '/' }];
+    let historyCursor = 0;
+    window.location = { hash: '', pathname: '/', search: '', href: 'https://tunes.d-verse.in/' };
+    window.isAuthorizedDev = () => true;
+    window.history = {
+        pushState(st, _title, url) {
+            historyStack.splice(historyCursor + 1);
+            historyStack.push({ state: st, url });
+            historyCursor = historyStack.length - 1;
+            window.location.hash = String(url).includes('#') ? `#${String(url).split('#')[1]}` : '';
+        },
+        replaceState(st, _title, url) {
+            historyStack[historyCursor] = { state: st, url };
+            if (typeof url === 'string' && url.includes('#')) {
+                window.location.hash = `#${url.split('#')[1]}`;
+            }
+        },
+        back() {
+            if (historyCursor > 0) {
+                historyCursor -= 1;
+                const entry = historyStack[historyCursor];
+                window.location.hash = entry.url.includes('#') ? `#${entry.url.split('#')[1]}` : '';
+                context.window.dtunesRouter.handlePopState({ state: entry.state });
+            }
+        },
+        forward() {
+            if (historyCursor < historyStack.length - 1) {
+                historyCursor += 1;
+                const entry = historyStack[historyCursor];
+                window.location.hash = entry.url.includes('#') ? `#${entry.url.split('#')[1]}` : '';
+                context.window.dtunesRouter.handlePopState({ state: entry.state });
+            }
+        }
+    };
+
+    const state = {
+        likedIds: [],
+        likedArtists: [],
+        playlists: { 'Road Trip': [{ id: 's1', name: 'Safar', artist: 'Arijit Singh', duration: 210 }] },
+        queue: [],
+        userQueue: [],
+        playHistory: [],
+        searchHistory: [],
+        idx: 0
+    };
+
+    const songMap = new Map();
+    const context = vm.createContext({
+        window,
+        document,
+        localStorage,
+        navigator,
+        audio,
+        state,
+        FALLBACK_ART: 'DTunes.svg',
+        deviceMode: { isMobileUI: () => false },
+        statsView: { render: () => {} },
+        reviewsManager: { render: () => {} },
+        updateMarquees: () => {},
+        sanitizeImageUrl: (u) => u || 'DTunes.svg',
+        primeNextTrack: () => {},
+        persist: { save: () => {} },
+        songStore: {
+            songs: songMap,
+            add: (s) => { songMap.set(s.id, s); return s.id; },
+            get: (id) => songMap.get(id)
+        },
+        player: {
+            playDirect: (s) => { state.currentTrack = s; },
+            playFromList: () => {}
+        },
+        jiosaavnAPI: {
+            fetchWithRetry: async (url) => {
+                if (url.includes('/api/catalog/albums')) {
+                    return {
+                        data: {
+                            name: 'Brahmastra OST',
+                            artist: 'Pritam',
+                            year: '2022',
+                            songs: []
+                        }
+                    };
+                }
+                if (url.includes('/api/catalog/artists')) {
+                    return {
+                        data: {
+                            id: '459320',
+                            name: 'Arijit Singh',
+                            fanCount: '1000000',
+                            topSongs: [],
+                            topAlbums: []
+                        }
+                    };
+                }
+                return { data: {} };
+            },
+            normalizeSong: (s) => s,
+            getSong: async (id) => ({ id, name: 'Kesariya', artist: 'Arijit Singh', duration: 268 }),
+            searchAll: async () => ({
+                top: { id: 's99', name: 'Kesariya', artist: 'Arijit Singh', type: 'song', img: 'DTunes.svg' },
+                songs: [],
+                albums: [],
+                artists: []
+            })
+        },
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+        requestAnimationFrame: () => 0,
+        cancelAnimationFrame: () => {},
+        console,
+        Number,
+        Math,
+        String,
+        Boolean,
+        Array,
+        Object,
+        Set,
+        Map,
+        Date,
+        JSON,
+        URL,
+        encodeURIComponent,
+        decodeURIComponent
+    });
+
+    vm.runInContext(a11ySrc, context, { filename: 'src/js/a11y-state.js' });
+    vm.runInContext(utilsSrc, context, { filename: 'src/js/utils.js' });
+    vm.runInContext(uiSrc, context, { filename: 'src/js/ui.js' });
+    vm.runInContext(searchSrc, context, { filename: 'src/js/search.js' });
+    vm.runInContext('window.ui = ui; window.searchManager = searchManager;', context);
+
+    const ui = context.window.ui;
+    const router = context.window.dtunesRouter;
+    const searchManager = context.window.searchManager;
+    ui.renderLibrary = () => {};
+    ui.isOfflineUnavailable = () => false;
+
+    // 1. Initial hydration updates document.title without stealing focus
+    document.activeElement = searchInput;
+    router.init();
+    assert.equal(document.title, "Home - D'Tunes");
+    assert.equal(document.activeElement, searchInput);
+
+    // 2. Primary views update document.title and move focus to view <h1>
+    ui.switchView('library');
+    assert.equal(document.title, "Your Library - D'Tunes");
+    assert.equal(document.activeElement, viewHeadings.library);
+
+    ui.switchView('settings');
+    assert.equal(document.title, "Settings - D'Tunes");
+    assert.equal(document.activeElement, viewHeadings.settings);
+
+    // 3. Boundary Back & Forward button focus safety: focus must move to <h1> instead of dropping to BODY
+    ui.goBack(); // settings -> library
+    assert.equal(document.title, "Your Library - D'Tunes");
+    assert.equal(document.activeElement, viewHeadings.library);
+    assert.equal(navBackBtn.disabled, false);
+
+    // Focus #nav-back-btn and press Back at boundary (library -> home, where back button disables!)
+    navBackBtn.focus();
+    assert.equal(document.activeElement, navBackBtn);
+    ui.goBack();
+    assert.equal(navBackBtn.disabled, true);
+    assert.equal(document.title, "Home - D'Tunes");
+    assert.equal(document.activeElement, viewHeadings.home, 'Disabling #nav-back-btn at boundary must not drop focus to BODY');
+    assert.notEqual(document.activeElement, document.body);
+
+    // Move forward to boundary (home -> library -> settings, where forward button disables!)
+    ui.goForward(); // -> library
+    navForwardBtn.focus();
+    assert.equal(document.activeElement, navForwardBtn);
+    ui.goForward(); // -> settings (boundary)
+    assert.equal(navForwardBtn.disabled, true);
+    assert.equal(document.title, "Settings - D'Tunes");
+    assert.equal(document.activeElement, viewHeadings.settings, 'Disabling #nav-forward-btn at boundary must not drop focus to BODY');
+    assert.notEqual(document.activeElement, document.body);
+
+    // 4. Typing in #search-input preserves focus while updating document.title and live announcement
+    searchInput.focus();
+    searchInput.value = 'Kesariya';
+    await searchManager.performFullSearch('Kesariya');
+    assert.equal(document.title, 'Results for "Kesariya" - D\'Tunes');
+    assert.equal(document.activeElement, searchInput, 'Focus must remain in #search-input during search view activation and result load');
+    assert.equal(routeAnnouncer.textContent, 'Search results loaded for Kesariya');
+
+    // 5. Async entity routes update title and polite status without leaving placeholder titles
+    await ui.openAlbum('34567890');
+    assert.equal(document.title, "Brahmastra OST - D'Tunes");
+    assert.equal(document.activeElement, viewHeadings.album);
+    assert.equal(routeAnnouncer.textContent, 'Loaded album Brahmastra OST');
+
+    await ui.openArtist('459320', 'Artist');
+    assert.equal(document.title, "Arijit Singh - D'Tunes");
+    assert.equal(document.activeElement, viewHeadings.artist);
+    assert.equal(routeAnnouncer.textContent, 'Loaded artist Arijit Singh');
+
+    await ui.openPlaylist('Road Trip');
+    assert.equal(document.title, "Road Trip - D'Tunes");
+    assert.equal(document.activeElement, viewHeadings.playlist);
+    assert.equal(routeAnnouncer.textContent, 'Loaded playlist Road Trip');
+
+    await ui.openTrack('trk_101');
+    assert.equal(document.title, "Kesariya - D'Tunes");
+    assert.equal(routeAnnouncer.textContent, 'Playing Kesariya by Arijit Singh');
+});

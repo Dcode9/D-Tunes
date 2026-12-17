@@ -143,6 +143,9 @@
                             document.getElementById('search-loading')?.classList.add('hidden');
                             const title = document.getElementById('search-title');
                             if (title) title.textContent = 'Search';
+                            if (typeof syncRouteA11y === 'function') {
+                                syncRouteA11y({ title: 'Search', preserveFocus: true, announce: false });
+                            }
                         }
                         return;
                     }
@@ -424,8 +427,11 @@
             },
 
             performFullSearch: async (query) => {
-                ui.switchView('search');
-                document.getElementById('search-title').textContent = `Results for "${query}"`;
+                const resultsTitle = `Results for "${query}"`;
+                const searchInput = document.getElementById('search-input');
+                const preserveFocus = Boolean(searchInput && typeof document !== 'undefined' && document.activeElement === searchInput);
+                ui.switchView('search', { preserveFocus, routeTitle: resultsTitle });
+                document.getElementById('search-title').textContent = resultsTitle;
                 document.getElementById('search-history-section')?.classList.add('hidden');
                 document.getElementById('search-content').classList.add('hidden');
                 document.getElementById('search-loading').classList.remove('hidden');
@@ -433,7 +439,18 @@
                 const data = await jiosaavnAPI.searchAll(query);
                 document.getElementById('search-loading').classList.add('hidden');
                 document.getElementById('search-content').classList.remove('hidden');
-                if(!data.top) { document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>'; return; }
+                if(!data.top) {
+                    document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>';
+                    if (ui.getCurrentView() === 'search' && typeof syncRouteA11y === 'function') {
+                        syncRouteA11y({
+                            title: resultsTitle,
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: `No results found for ${query}`
+                        });
+                    }
+                    return;
+                }
 
                 const topStoreId = songStore.add(data.top);
                 const topBlocked = ui.isOfflineUnavailable(data.top);
@@ -472,6 +489,14 @@
                 document.getElementById('search-songs-list').innerHTML = data.songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
                 document.getElementById('search-albums-grid').innerHTML = data.albums.map(item => ui.createCard(item)).join('');
                 document.getElementById('search-artists-grid').innerHTML = data.artists.map(item => ui.createCard(item)).join('');
+                if (ui.getCurrentView() === 'search' && typeof syncRouteA11y === 'function') {
+                    syncRouteA11y({
+                        title: resultsTitle,
+                        preserveFocus: true,
+                        announce: true,
+                        announcement: `Search results loaded for ${query}`
+                    });
+                }
                 updateMarquees();
             }
         };

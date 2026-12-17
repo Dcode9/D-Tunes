@@ -52,6 +52,22 @@
                 const fwdBtn = document.getElementById('nav-forward-btn');
                 const canBack = dtunesRouter.canGoBack();
                 const canFwd = dtunesRouter.canGoForward();
+                const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+                const willDisableFocusedNav = (
+                    (backBtn && !canBack && activeEl === backBtn) ||
+                    (fwdBtn && !canFwd && activeEl === fwdBtn)
+                );
+                if (willDisableFocusedNav && typeof ui !== 'undefined' && typeof ui.getCurrentView === 'function') {
+                    const currentView = ui.getCurrentView();
+                    const viewEl = document.getElementById(`view-${currentView}`);
+                    const heading = viewEl && typeof viewEl.querySelector === 'function'
+                        ? (viewEl.querySelector('h1[tabindex="-1"]') || viewEl.querySelector('h1'))
+                        : null;
+                    const fallback = heading || document.getElementById('main-container');
+                    if (fallback && typeof fallback.focus === 'function') {
+                        try { fallback.focus({ preventScroll: true }); } catch (_) { fallback.focus(); }
+                    }
+                }
                 if (backBtn) {
                     backBtn.disabled = !canBack;
                     backBtn.setAttribute('aria-disabled', String(!canBack));
@@ -102,6 +118,25 @@
                     }
                 }
                 dtunesRouter.updateNavButtons();
+                if (typeof syncRouteA11y === 'function') {
+                    const initialTitles = {
+                        home: 'Home',
+                        library: 'Your Library',
+                        search: 'Search',
+                        playlist: initialEntry.name || 'Playlist',
+                        album: 'Album',
+                        artist: initialEntry.name || 'Artist',
+                        stats: 'Listening Stats',
+                        settings: 'Settings',
+                        reviews: 'Community Reviews & Feedback',
+                        track: 'Track'
+                    };
+                    syncRouteA11y({
+                        title: initialTitles[initialEntry.view] || 'Home',
+                        preserveFocus: true,
+                        announce: false
+                    });
+                }
             },
 
             record: (hash, meta = {}) => {
@@ -132,33 +167,34 @@
                 dtunesRouter.updateNavButtons();
             },
 
-            applyEntry: (entry) => {
+            applyEntry: (entry, options = {}) => {
                 if (!entry) return false;
+                const routeOpts = { ...options, fromRouter: true };
                 if (entry.view === 'artist' && entry.id) {
-                    ui.openArtist(entry.id, entry.name || 'Artist', { fromRouter: true });
+                    ui.openArtist(entry.id, entry.name || 'Artist', routeOpts);
                     return true;
                 }
                 if (entry.view === 'album' && entry.id) {
-                    ui.openAlbum(entry.id, { fromRouter: true });
+                    ui.openAlbum(entry.id, routeOpts);
                     return true;
                 }
                 if (entry.view === 'playlist' && entry.name) {
-                    ui.openPlaylist(entry.name, { fromRouter: true });
+                    ui.openPlaylist(entry.name, routeOpts);
                     return true;
                 }
                 if (entry.view === 'track' && entry.id) {
-                    ui.openTrack(entry.id, { fromRouter: true });
+                    ui.openTrack(entry.id, routeOpts);
                     return true;
                 }
                 if (entry.view === 'reviews') {
                     if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews', { fromRouter: true });
+                        ui.switchView('reviews', routeOpts);
                         return true;
                     }
                     return false;
                 }
                 if (['home', 'library', 'search', 'settings', 'stats'].includes(entry.view)) {
-                    ui.switchView(entry.view, { fromRouter: true });
+                    ui.switchView(entry.view, routeOpts);
                     return true;
                 }
                 return false;
@@ -183,8 +219,9 @@
                     dtunesRouter.stack.shift();
                 }
                 dtunesRouter.index = dtunesRouter.stack.length - 1;
+                const applied = dtunesRouter.applyEntry(parsed);
                 dtunesRouter.updateNavButtons();
-                return dtunesRouter.applyEntry(parsed);
+                return applied;
             },
 
             handlePopState: (event) => {
@@ -202,13 +239,15 @@
                         dtunesRouter.index -= 1;
                         const prevEntry = dtunesRouter.stack[dtunesRouter.index];
                         dtunesRouter._syncBrowserHistory('replace', prevEntry.hash, dtunesRouter.index);
+                        const applied = dtunesRouter.applyEntry(prevEntry);
                         dtunesRouter.updateNavButtons();
-                        return dtunesRouter.applyEntry(prevEntry);
+                        return applied;
                     }
                     dtunesRouter.index = stateIndex;
                     dtunesRouter._pendingNav = null;
+                    const applied = dtunesRouter.applyEntry(dtunesRouter.stack[dtunesRouter.index] || parsed);
                     dtunesRouter.updateNavButtons();
-                    return dtunesRouter.applyEntry(dtunesRouter.stack[dtunesRouter.index] || parsed);
+                    return applied;
                 }
 
                 dtunesRouter._pendingNav = null;
@@ -225,8 +264,9 @@
                         dtunesRouter.stack[dtunesRouter.index] = parsed;
                     }
                 }
+                const applied = dtunesRouter.applyEntry(dtunesRouter.stack[dtunesRouter.index] || parsed);
                 dtunesRouter.updateNavButtons();
-                return dtunesRouter.applyEntry(dtunesRouter.stack[dtunesRouter.index] || parsed);
+                return applied;
             },
 
             back: (fallbackView) => {
@@ -242,8 +282,8 @@
                                 dtunesRouter.index -= 1;
                                 const entry = dtunesRouter.stack[dtunesRouter.index];
                                 dtunesRouter._syncBrowserHistory('replace', entry.hash, dtunesRouter.index);
-                                dtunesRouter.updateNavButtons();
                                 dtunesRouter.applyEntry(entry);
+                                dtunesRouter.updateNavButtons();
                             }
                         }, 120);
                     } else {
@@ -251,8 +291,8 @@
                         dtunesRouter.index -= 1;
                         const entry = dtunesRouter.stack[dtunesRouter.index];
                         dtunesRouter._syncBrowserHistory('replace', entry.hash, dtunesRouter.index);
-                        dtunesRouter.updateNavButtons();
                         dtunesRouter.applyEntry(entry);
+                        dtunesRouter.updateNavButtons();
                     }
                     return true;
                 }
@@ -275,8 +315,8 @@
                             dtunesRouter.index += 1;
                             const entry = dtunesRouter.stack[dtunesRouter.index];
                             dtunesRouter._syncBrowserHistory('replace', entry.hash, dtunesRouter.index);
-                            dtunesRouter.updateNavButtons();
                             dtunesRouter.applyEntry(entry);
+                            dtunesRouter.updateNavButtons();
                         }
                     }, 120);
                 } else {
@@ -284,8 +324,8 @@
                     dtunesRouter.index += 1;
                     const entry = dtunesRouter.stack[dtunesRouter.index];
                     dtunesRouter._syncBrowserHistory('replace', entry.hash, dtunesRouter.index);
-                    dtunesRouter.updateNavButtons();
                     dtunesRouter.applyEntry(entry);
+                    dtunesRouter.updateNavButtons();
                 }
                 return true;
             }
@@ -338,6 +378,15 @@
             openTrack: async (trackId, options = {}) => {
                 const safeId = String(trackId || '').trim();
                 if (!safeId) return false;
+                ui._trackLoadToken = (ui._trackLoadToken || 0) + 1;
+                const loadToken = ui._trackLoadToken;
+                if (typeof syncRouteA11y === 'function') {
+                    syncRouteA11y({
+                        title: 'Track',
+                        preserveFocus: true,
+                        announce: false
+                    });
+                }
                 if (!options.fromRouter && !options.skipHistory) {
                     dtunesRouter.record(`#/track/${encodeURIComponent(safeId)}`, { view: 'track', id: safeId });
                 }
@@ -353,8 +402,17 @@
                         }
                     }
                 }
+                if (ui._trackLoadToken !== loadToken) return false;
                 if (!song) {
                     if (ui.showToast) ui.showToast('Track could not be loaded', 'error');
+                    if (typeof syncRouteA11y === 'function') {
+                        syncRouteA11y({
+                            title: 'Track',
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: 'Track could not be loaded'
+                        });
+                    }
                     return false;
                 }
                 if (typeof songStore !== 'undefined' && songStore.add) songStore.add(song);
@@ -366,6 +424,16 @@
                 } else if (ui.updateMetadata) {
                     state.currentTrack = song;
                     ui.updateMetadata(song);
+                }
+                if (typeof syncRouteA11y === 'function') {
+                    const trackTitle = String(song.name || song.title || 'Track').trim() || 'Track';
+                    const artistName = String(song.artist || '').trim();
+                    syncRouteA11y({
+                        title: trackTitle,
+                        preserveFocus: true,
+                        announce: true,
+                        announcement: artistName ? `Playing ${trackTitle} by ${artistName}` : `Playing ${trackTitle}`
+                    });
                 }
                 return true;
             },
@@ -384,14 +452,18 @@
             },
 
             getCurrentView: () => {
-                if (!document.getElementById('view-home').classList.contains('hidden')) return 'home';
-                if (!document.getElementById('view-search').classList.contains('hidden')) return 'search';
-                if (!document.getElementById('view-playlist').classList.contains('hidden')) return 'playlist';
-                if (!document.getElementById('view-library').classList.contains('hidden')) return 'library';
-                if (!document.getElementById('view-settings').classList.contains('hidden')) return 'settings';
-                if (!document.getElementById('view-stats').classList.contains('hidden')) return 'stats';
-                if (!document.getElementById('view-album').classList.contains('hidden')) return 'album';
-                if (!document.getElementById('view-artist').classList.contains('hidden')) return 'artist';
+                const isVisible = (id) => {
+                    const el = document.getElementById(id);
+                    return Boolean(el && el.classList && !el.classList.contains('hidden'));
+                };
+                if (isVisible('view-home')) return 'home';
+                if (isVisible('view-search')) return 'search';
+                if (isVisible('view-playlist')) return 'playlist';
+                if (isVisible('view-library')) return 'library';
+                if (isVisible('view-settings')) return 'settings';
+                if (isVisible('view-stats')) return 'stats';
+                if (isVisible('view-album')) return 'album';
+                if (isVisible('view-artist')) return 'artist';
                 const vReviews = document.getElementById('view-reviews');
                 if (vReviews && !vReviews.classList.contains('hidden')) return 'reviews';
                 return 'home';
@@ -512,6 +584,44 @@
                 const targetView = document.getElementById(`view-${view}`);
                 if (targetView) targetView.classList.remove('hidden');
                 document.getElementById('main-container')?.scrollTo({ top: 0, behavior: 'smooth' });
+
+                const defaultViewTitles = {
+                    home: 'Home',
+                    library: 'Your Library',
+                    search: 'Search',
+                    playlist: 'Playlist',
+                    album: 'Album',
+                    artist: 'Artist',
+                    stats: 'Listening Stats',
+                    settings: 'Settings',
+                    reviews: 'Community Reviews & Feedback'
+                };
+                const searchInput = document.getElementById('search-input');
+                const isTypingInSearch = Boolean(
+                    view === 'search' &&
+                    searchInput &&
+                    typeof document !== 'undefined' &&
+                    document.activeElement === searchInput
+                );
+                const preserveFocus = Boolean(options.preserveFocus || isTypingInSearch);
+                let resolvedRouteTitle = typeof options.routeTitle === 'string' && options.routeTitle.trim()
+                    ? options.routeTitle.trim()
+                    : (defaultViewTitles[view] || 'Home');
+                if (view === 'search' && !options.routeTitle && searchInput && searchInput.value.trim()) {
+                    resolvedRouteTitle = `Results for "${searchInput.value.trim()}"`;
+                }
+
+                // Transfer focus to the active view's <h1> (or #main-container) BEFORE updating nav buttons
+                // so disabling a boundary #nav-back-btn or #nav-forward-btn never drops focus to BODY.
+                if (typeof syncRouteA11y === 'function') {
+                    syncRouteA11y({
+                        title: resolvedRouteTitle,
+                        viewEl: targetView,
+                        preserveFocus,
+                        announce: options.announce !== undefined ? options.announce : 'auto',
+                        announcement: options.announcement !== undefined ? options.announcement : resolvedRouteTitle
+                    });
+                }
 
                 if (!options.fromRouter && !options.skipHistory) {
                     const explicitHash = typeof options.routeHash === 'string' ? options.routeHash : null;
@@ -669,7 +779,7 @@
             },
 
             openMobileSearch: () => {
-                ui.switchView('search');
+                ui.switchView('search', { preserveFocus: true });
                 if (!deviceMode.isMobileUI()) {
                     document.getElementById('search-input')?.focus({ preventScroll: true });
                     return;
@@ -1923,9 +2033,16 @@
                 }
             },
             openPlaylist: async (nameOrMix, options = {}) => {
+                ui._playlistLoadToken = (ui._playlistLoadToken || 0) + 1;
+                const loadToken = ui._playlistLoadToken;
                 const isTransientMix = Boolean(nameOrMix && typeof nameOrMix === 'object');
+                const initialTitle = isTransientMix
+                    ? String(nameOrMix.categoryTitle || nameOrMix.title || nameOrMix.name || 'Daily Mix')
+                    : String(nameOrMix || 'Playlist');
                 const routeHash = (!isTransientMix && nameOrMix) ? `#/playlist/${encodeURIComponent(nameOrMix)}` : '';
-                ui.switchView('playlist', isTransientMix ? options : { ...options, routeHash, routeMeta: { view: 'playlist', name: nameOrMix } });
+                ui.switchView('playlist', isTransientMix
+                    ? { ...options, routeTitle: initialTitle }
+                    : { ...options, routeHash, routeMeta: { view: 'playlist', name: nameOrMix }, routeTitle: initialTitle });
 
                 const backBtn = document.getElementById('playlist-back-btn');
                 const descEl = document.getElementById('playlist-view-description');
@@ -2226,9 +2343,21 @@
                 if (typeof ui.setupCollectionDownloadButton === 'function') {
                     ui.setupCollectionDownloadButton('playlist', `playlist:${name}`, songs, name);
                 }
+
+                if (ui._playlistLoadToken === loadToken && ui.getCurrentView() === 'playlist' && typeof syncRouteA11y === 'function') {
+                    const resolvedName = String(name || 'Playlist').trim() || 'Playlist';
+                    syncRouteA11y({
+                        title: resolvedName,
+                        preserveFocus: true,
+                        announce: true,
+                        announcement: `Loaded playlist ${resolvedName}`
+                    });
+                }
                 updateMarquees();
             },
             openAlbum: async (albumId, fallbackNameOrOptions = '', maybeOptions = {}) => {
+                ui._albumLoadToken = (ui._albumLoadToken || 0) + 1;
+                const loadToken = ui._albumLoadToken;
                 const fallbackName = typeof fallbackNameOrOptions === 'string'
                     ? fallbackNameOrOptions
                     : (fallbackNameOrOptions?.fallbackName || '');
@@ -2236,7 +2365,12 @@
                     ? fallbackNameOrOptions
                     : (maybeOptions || {});
                 const routeHash = albumId ? `#/album/${encodeURIComponent(albumId)}` : '';
-                ui.switchView('album', { ...options, routeHash, routeMeta: { view: 'album', id: albumId } });
+                ui.switchView('album', {
+                    ...options,
+                    routeHash,
+                    routeMeta: { view: 'album', id: albumId },
+                    routeTitle: fallbackName || 'Album'
+                });
                 const titleEl = document.getElementById('album-view-title');
                 const artistEl = document.getElementById('album-view-artist');
                 const metaEl = document.getElementById('album-view-meta');
@@ -2332,12 +2466,21 @@
                     if (typeof ui.setupCollectionDownloadButton === 'function') {
                         ui.setupCollectionDownloadButton('album', `album:${albumId || title}`, songs, title);
                     }
+                    if (ui._albumLoadToken === loadToken && ui.getCurrentView() === 'album' && typeof syncRouteA11y === 'function') {
+                        syncRouteA11y({
+                            title,
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: `Loaded album ${title}`
+                        });
+                    }
                     if (typeof updateMarquees === 'function') updateMarquees();
                     return;
                 }
 
                 try {
                     const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/albums?id=${encodeURIComponent(albumId)}`);
+                    if (ui._albumLoadToken !== loadToken) return;
                     const albumData = data.data || {};
                     const title = albumData.name || albumData.title || 'Album';
                     const artist = albumData.artist || albumData.primaryArtists || 'Artist';
@@ -2388,16 +2531,40 @@
                     if (typeof ui.setupCollectionDownloadButton === 'function') {
                         ui.setupCollectionDownloadButton('album', `album:${albumId || title}`, songs, title);
                     }
+                    if (ui._albumLoadToken === loadToken && ui.getCurrentView() === 'album' && typeof syncRouteA11y === 'function') {
+                        syncRouteA11y({
+                            title,
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: `Loaded album ${title}`
+                        });
+                    }
                     if (typeof updateMarquees === 'function') updateMarquees();
                 } catch (e) {
+                    if (ui._albumLoadToken !== loadToken) return;
                     if (titleEl) titleEl.textContent = 'Failed to load album';
                     if (listEl) listEl.innerHTML = '<p class="text-red-400 py-4">Error loading album details. Please try again.</p>';
+                    if (ui.getCurrentView() === 'album' && typeof syncRouteA11y === 'function') {
+                        syncRouteA11y({
+                            title: fallbackName || 'Album',
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: 'Failed to load album'
+                        });
+                    }
                 }
             },
             openArtist: async (artistId, fallbackName = 'Artist', options = {}) => {
+                ui._artistLoadToken = (ui._artistLoadToken || 0) + 1;
+                const loadToken = ui._artistLoadToken;
                 const initialId = artistId ? String(artistId).trim() : '';
                 const routeHash = initialId ? `#/artist/${encodeURIComponent(initialId)}` : '';
-                ui.switchView('artist', { ...options, routeHash, routeMeta: { view: 'artist', id: initialId, name: fallbackName } });
+                ui.switchView('artist', {
+                    ...options,
+                    routeHash,
+                    routeMeta: { view: 'artist', id: initialId, name: fallbackName },
+                    routeTitle: fallbackName || 'Artist'
+                });
                 const nameEl = document.getElementById('artist-view-name');
                 const subtitleEl = document.getElementById('artist-view-subtitle');
                 const offlineNoticeEl = document.getElementById('artist-offline-notice');
@@ -2551,6 +2718,14 @@
                         };
                     }
 
+                    if (ui._artistLoadToken === loadToken && ui.getCurrentView() === 'artist' && typeof syncRouteA11y === 'function') {
+                        syncRouteA11y({
+                            title: name,
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: `Loaded artist ${name}`
+                        });
+                    }
                     if (typeof updateMarquees === 'function') updateMarquees();
                     return;
                 }
@@ -2568,6 +2743,7 @@
                             artistData = full.data || {};
                         }
                     }
+                    if (ui._artistLoadToken !== loadToken) return;
 
                     const name = artistData?.name || fallbackName;
                     const resolvedArtistId = String(artistData?.id || initialId || '').trim();
@@ -2655,14 +2831,31 @@
                         }
                     }
 
+                    if (ui._artistLoadToken === loadToken && ui.getCurrentView() === 'artist' && typeof syncRouteA11y === 'function') {
+                        syncRouteA11y({
+                            title: name,
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: `Loaded artist ${name}`
+                        });
+                    }
                     if (typeof updateMarquees === 'function') updateMarquees();
                 } catch (e) {
+                    if (ui._artistLoadToken !== loadToken) return;
                     if (subtitleEl) subtitleEl.textContent = 'Error loading artist details.';
                     if (topSongsEl) {
                         ui.renderInlineError(topSongsEl, {
                             title: `Couldn't load ${fallbackName || 'artist'} right now.`,
                             message: 'Check your connection and try again.',
                             onRetry: () => ui.openArtist(artistId, fallbackName)
+                        });
+                    }
+                    if (ui.getCurrentView() === 'artist' && typeof syncRouteA11y === 'function') {
+                        syncRouteA11y({
+                            title: fallbackName || 'Artist',
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: 'Failed to load artist'
                         });
                     }
                 }
@@ -3956,7 +4149,7 @@
                 </div>`;
             },
             openGeneratedPlaylist: (title, songs, coverHtml = null) => {
-                ui.switchView('playlist');
+                ui.switchView('playlist', { routeTitle: title || 'Playlist' });
                 const backBtn = document.getElementById('playlist-back-btn');
                 if (backBtn) {
                     backBtn.onclick = () => ui.switchView('home');
