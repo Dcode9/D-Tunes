@@ -389,6 +389,7 @@ test('Playback Request-Token Guards & Atomic Shuffle Append', async (t) => {
                 },
                 homeView: {
                     autoplayNextIntelligentTracks: async (opts) => {
+                        if (opts && opts.prefetch) return false;
                         const ok = await autoplayDef.promise;
                         if (ok) {
                             const added = sb.player.appendAutoplayTracks([autoTrack], { expectedRequestId: opts?.requestId });
@@ -480,18 +481,20 @@ test('Playback Request-Token Guards & Atomic Shuffle Append', async (t) => {
         await new Promise((r) => setTimeout(r, 20));
 
         assert.equal(sb.uiCalls.shuffleDesyncAtRender, undefined, 'shuffledOrder must be updated BEFORE ui.renderQueue() so generateShuffledQueue is not triggered');
-        assert.deepEqual(sb.state.shuffledOrder, [2, 0, 1, 3, 4], 'New indices must be appended to existing shuffledOrder without regenerating');
-        assert.equal(sb.state.shufflePointer, 3, 'shufflePointer must advance to the first newly appended entry');
-        assert.equal(sb.state.idx, 3, 'state.idx must be set from shuffledOrder[shufflePointer], not state.idx + 1');
-        assert.equal(sb.state.currentTrack.id, 'auto-1', 'Must play the first newly appended track instead of replaying s2');
+        assert.deepEqual(sb.state.shuffledOrder, [2, 0, 1, 3], 'Promoted autoplay track index must be appended to existing shuffledOrder without regenerating');
+        assert.equal(sb.state.shufflePointer, 3, 'shufflePointer must advance to the promoted autoplay entry');
+        assert.equal(sb.state.idx, 3, 'state.idx must be set from promoted autoplay index, not state.idx + 1');
+        assert.equal(sb.state.currentTrack.id, 'auto-1', 'Must play the first promoted autoplay track instead of replaying s2');
+        assert.deepEqual(Array.from(sb.state.autoplayQueue.map(s => s.id)), ['auto-2'], 'Remaining autoplay preview tracks must stay buffered in state.autoplayQueue');
         assert.equal(sb.audio.src, 'https://cdn.example.com/auto-1.mp3');
     });
 
-    await t.test('AC6b: Shuffle-mode queue-end autoplay with search.js uses appendAutoplayTracks and skips mutation when stale', async () => {
+    await t.test('AC6b: Duplicate autoplayNextIntelligentTracks is removed from search.js and stale ai-hub prefetch skips autoplayQueue mutation', async () => {
+        const searchAutoplayMatch = searchSource.match(/autoplayNextIntelligentTracks:\s*async/);
+        assert.equal(searchAutoplayMatch, null, 'search.js must not define duplicate autoplayNextIntelligentTracks');
+
         const t0 = { id: 's0', name: 'Song 0', artist: 'A0', url: 'https://cdn.example.com/s0.mp3', duration: 180 };
         const t1 = { id: 's1', name: 'Song 1', artist: 'A1', url: 'https://cdn.example.com/s1.mp3', duration: 180 };
-        const auto1 = { id: 'rec-1', name: 'Rec 1', artist: 'RA', url: 'https://cdn.example.com/rec-1.mp3', duration: 195 };
-        const auto2 = { id: 'rec-2', name: 'Rec 2', artist: 'RB', url: 'https://cdn.example.com/rec-2.mp3', duration: 205 };
 
         const sb = createPlayerSandbox({
             state: {
@@ -501,45 +504,27 @@ test('Playback Request-Token Guards & Atomic Shuffle Append', async (t) => {
                 shuffledOrder: [1, 0],
                 shufflePointer: 1,
                 repeat: 0,
-                currentTrack: t0
+                currentTrack: t0,
+                autoplayQueue: [],
+                autoplayEnabled: true
             }
         });
 
-        // Provide minimal globals needed to evaluate search.js
-        sb.context.DISCOVER_MIX_DEFINITIONS = {};
-        sb.context.deviceMode = { isMobileUI: () => false };
-        sb.context.updateMarquees = () => {};
-        sb.context.setupShelfNavButtons = () => {};
-        sb.env.window.recommendationClient = {
-            fetchPlaylist: async () => [auto1, auto2]
-        };
-
-        // Evaluate search.js (defines homeView with search.js's autoplayNextIntelligentTracks)
-        // Note: search.js declares `const homeView = { ... }`, so run in a scope or capture it cleanly
-        const searchAutoplayMatch = searchSource.match(/autoplayNextIntelligentTracks:\s*async\s*\(options\s*=\s*\{\}\)\s*=>\s*\{[\s\S]*?\n\s{12}\},/);
-        assert.ok(searchAutoplayMatch, 'search.js should define autoplayNextIntelligentTracks');
-        sb.homeView.autoplayNextIntelligentTracks = vm.runInContext(`({ ${searchAutoplayMatch[0]} }).autoplayNextIntelligentTracks`, sb.context);
-
-        sb.player.next();
-        await new Promise((r) => setTimeout(r, 20));
-
-        assert.equal(sb.uiCalls.shuffleDesyncAtRender, undefined, 'shuffledOrder must be updated BEFORE ui.renderQueue()');
-        assert.deepEqual(sb.state.shuffledOrder, [1, 0, 2, 3]);
-        assert.equal(sb.state.shufflePointer, 2);
-        assert.equal(sb.state.idx, 2);
-        assert.equal(sb.state.currentTrack.id, 'rec-1');
-
-        // Also verify stale search.js autoplay does not mutate queue
         const staleDef = deferred();
-        sb.env.window.recommendationClient.fetchPlaylist = () => staleDef.promise;
+        sb.env.window.ai = {
+            fetchServerAutoplay: () => staleDef.promise
+        };
+        vm.runInContext(aiHubSource, sb.context);
+
         const reqBefore = sb.player.getPlayRequestId();
-        const staleAutoplay = sb.homeView.autoplayNextIntelligentTracks({ requestId: reqBefore });
+        const staleAutoplay = sb.homeView.autoplayNextIntelligentTracks({ requestId: reqBefore, prefetch: true });
         await sb.player.playDirect({ id: 'manual-99', name: 'Manual 99', artist: 'M', url: 'https://cdn.example.com/m99.mp3', duration: 180 });
-        staleDef.resolve([{ id: 'stale-rec', name: 'Stale Rec', artist: 'S', url: 'https://cdn.example.com/stale.mp3', duration: 180 }]);
+        staleDef.resolve([{ id: 'stale-rec', saavn_id: 'stale-rec', name: 'Stale Rec', title: 'Stale Rec', artist: 'S', img: 'https://cdn.example.com/s.jpg', url: 'https://cdn.example.com/stale.mp3', duration: 180 }]);
         const staleResult = await staleAutoplay;
 
-        assert.equal(staleResult, false, 'Stale search.js autoplay must return false');
-        assert.equal(sb.state.queue.some(s => s.id === 'stale-rec'), false, 'Stale search.js autoplay must not mutate state.queue');
+        assert.equal(staleResult, false, 'Stale ai-hub autoplay must return false');
+        assert.equal(sb.state.autoplayQueue.some(s => s.id === 'stale-rec'), false, 'Stale ai-hub autoplay must not mutate state.autoplayQueue');
+        assert.equal(sb.state.queue.some(s => s.id === 'stale-rec'), false, 'Stale ai-hub autoplay must not mutate state.queue');
     });
 
 });
