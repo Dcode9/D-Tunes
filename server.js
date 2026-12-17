@@ -1,4 +1,5 @@
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -96,6 +97,11 @@ const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
 const refreshRateLimitByIp = new Map();
 
+const DEFAULT_PROBE_RATE_LIMIT_MAX = 5;
+const DEFAULT_PROBE_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_PROBE_RATE_LIMIT_IPS = 1000;
+const probeRateLimitByIp = new Map();
+
 function isRefreshableCatalogSongPath(pathname) {
   return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
 }
@@ -153,6 +159,132 @@ function checkRefreshRateLimit(req, nowMs = Date.now()) {
   }
   refreshRateLimitByIp.set(ip, entry);
   return { allowed: entry.count <= max };
+}
+
+function getProbeRateLimitConfig() {
+  const rawMax = process.env.JIOSAAVN_PROBE_RATE_LIMIT_MAX;
+  const rawWindow = process.env.JIOSAAVN_PROBE_RATE_LIMIT_WINDOW_MS;
+  let max = DEFAULT_PROBE_RATE_LIMIT_MAX;
+  if (rawMax !== undefined && String(rawMax).trim() !== '') {
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) max = parsedMax;
+  }
+  let windowMs = DEFAULT_PROBE_RATE_LIMIT_WINDOW_MS;
+  if (rawWindow !== undefined && String(rawWindow).trim() !== '') {
+    const parsedWindow = Number(rawWindow);
+    if (Number.isFinite(parsedWindow) && parsedWindow > 0) windowMs = parsedWindow;
+  }
+  return { max, windowMs };
+}
+
+function checkProbeRateLimit(req, nowMs = Date.now()) {
+  const { max, windowMs } = getProbeRateLimitConfig();
+  if (max === 0) return { allowed: true };
+  const ip = getClientIp(req);
+  const existing = probeRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (probeRateLimitByIp.has(ip)) {
+    probeRateLimitByIp.delete(ip);
+  } else if (probeRateLimitByIp.size >= MAX_PROBE_RATE_LIMIT_IPS) {
+    const oldestIp = probeRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) probeRateLimitByIp.delete(oldestIp);
+  }
+  probeRateLimitByIp.set(ip, entry);
+  return { allowed: entry.count <= max };
+}
+
+function resetProbeRateLimit() {
+  probeRateLimitByIp.clear();
+}
+
+function isPublicHealthProbeAllowed() {
+  const raw = String(process.env.DTUNES_ALLOW_PUBLIC_HEALTH_PROBE || '').trim().toLowerCase();
+  return raw === '1' || raw === 'true';
+}
+
+function extractDiagnosticsToken(req) {
+  const headers = (req && req.headers) || {};
+  const headerToken = headers['x-diagnostics-token'] || headers['X-Diagnostics-Token'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    return headerToken.trim();
+  }
+  const authHeader = headers.authorization || headers.Authorization;
+  if (typeof authHeader === 'string') {
+    const match = authHeader.trim().match(/^Bearer\s+(.+)$/i);
+    if (match && match[1] && match[1].trim()) {
+      return match[1].trim();
+    }
+  }
+  return null;
+}
+
+function constantTimeEqualStrings(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function checkDiagnosticsAuth(req) {
+  const expected = typeof process.env.DTUNES_DIAGNOSTICS_TOKEN === 'string'
+    ? process.env.DTUNES_DIAGNOSTICS_TOKEN.trim()
+    : '';
+  const configured = expected.length > 0;
+  const provided = extractDiagnosticsToken(req);
+  if (!configured) {
+    return { configured: false, provided: Boolean(provided), authenticated: false };
+  }
+  if (!provided) {
+    return { configured: true, provided: false, authenticated: false };
+  }
+  return {
+    configured: true,
+    provided: true,
+    authenticated: constantTimeEqualStrings(provided, expected),
+  };
+}
+
+function redactProbeReport(report) {
+  return {
+    success: Boolean(report && report.success),
+    status: report && report.status ? report.status : 'unhealthy',
+    healthyCount: Number(report && report.healthyCount) || 0,
+    totalMirrors: Number(report && report.totalMirrors) || 0,
+    checkedAt: report && report.checkedAt ? report.checkedAt : new Date().toISOString(),
+    mirrors: Array.isArray(report && report.mirrors)
+      ? report.mirrors.map((mirror) => ({
+          adapter: mirror.adapter,
+          ok: Boolean(mirror.ok),
+          latencyMs: mirror.latencyMs,
+        }))
+      : [],
+  };
+}
+
+function redactCatalogHealth(report) {
+  return {
+    success: Boolean(report && report.success),
+    status: report && report.status ? report.status : 'unhealthy',
+    healthyCount: Number(report && report.healthyCount) || 0,
+    totalMirrors: Number(report && report.totalMirrors) || 0,
+    checkedAt: report && report.checkedAt ? report.checkedAt : new Date().toISOString(),
+    mirrors: Array.isArray(report && report.mirrors)
+      ? report.mirrors.map((mirror) => ({
+          adapter: mirror.adapter,
+          isOpen: Boolean(mirror.isOpen),
+          consecutiveFailures: mirror.consecutiveFailures,
+          cooldownUntil: mirror.cooldownUntil,
+          lastErrorType: mirror.lastErrorType,
+          lastFailureAt: mirror.lastFailureAt,
+          lastSuccessAt: mirror.lastSuccessAt,
+        }))
+      : [],
+  };
 }
 
 function isPublicCacheableCatalogPath(pathname, searchParams) {
@@ -810,12 +942,34 @@ async function handleApi(req, res, url) {
     const signal = controller.signal;
     try {
       if (url.pathname === '/api/catalog/health') {
+        const auth = checkDiagnosticsAuth(req);
         const shouldProbe = url.searchParams.get('probe') === '1' || url.searchParams.get('probe') === 'true';
         if (shouldProbe) {
-          const probeReport = await saavnClient.probeMirrors();
-          return sendJson(res, probeReport.healthyCount > 0 ? 200 : 503, probeReport);
+          if (!auth.authenticated) {
+            if (auth.configured) {
+              return sendJson(
+                res,
+                auth.provided ? 403 : 401,
+                {
+                  success: false,
+                  error: auth.provided ? 'Invalid diagnostics token' : 'Diagnostics authentication required',
+                }
+              );
+            }
+            if (!isPublicHealthProbeAllowed()) {
+              return sendJson(res, 403, { success: false, error: 'Live catalog probing is disabled' });
+            }
+            if (!checkProbeRateLimit(req).allowed) {
+              return sendJson(res, 429, { success: false, error: 'Too many probe requests' });
+            }
+          }
+          const probeReport = await saavnClient.probeMirrors({ signal });
+          if (signal.aborted || res.writableEnded) return;
+          const payload = auth.authenticated ? probeReport : redactProbeReport(probeReport);
+          return sendJson(res, probeReport.healthyCount > 0 ? 200 : 503, payload);
         }
-        return sendJson(res, 200, saavnClient.getCatalogHealth());
+        const healthReport = saavnClient.getCatalogHealth();
+        return sendJson(res, 200, auth.authenticated ? healthReport : redactCatalogHealth(healthReport));
       }
 
       if (url.pathname === '/api/catalog/search/songs') {
@@ -1147,4 +1301,5 @@ const apiHandler = async (req, res) => {
 apiHandler.sendJson = sendJson;
 apiHandler.apiCacheControl = apiCacheControl;
 apiHandler.createAppServer = createAppServer;
+apiHandler.resetProbeRateLimit = resetProbeRateLimit;
 module.exports = apiHandler;
