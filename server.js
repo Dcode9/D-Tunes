@@ -102,6 +102,11 @@ const DEFAULT_PROBE_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_PROBE_RATE_LIMIT_IPS = 1000;
 const probeRateLimitByIp = new Map();
 
+const DEFAULT_STREAM_HEALTH_RATE_LIMIT_MAX = 20;
+const DEFAULT_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_STREAM_HEALTH_RATE_LIMIT_IPS = 1000;
+const streamHealthRateLimitByIp = new Map();
+
 function isRefreshableCatalogSongPath(pathname) {
   return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
 }
@@ -188,6 +193,45 @@ function checkProbeRateLimit(req, nowMs = Date.now()) {
 
 function resetProbeRateLimit() {
   probeRateLimitByIp.clear();
+}
+
+function getStreamHealthRateLimitConfig() {
+  const rawMax = process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_MAX;
+  const rawWindow = process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS;
+  let max = DEFAULT_STREAM_HEALTH_RATE_LIMIT_MAX;
+  if (rawMax !== undefined && String(rawMax).trim() !== '') {
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) max = parsedMax;
+  }
+  let windowMs = DEFAULT_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS;
+  if (rawWindow !== undefined && String(rawWindow).trim() !== '') {
+    const parsedWindow = Number(rawWindow);
+    if (Number.isFinite(parsedWindow) && parsedWindow > 0) windowMs = parsedWindow;
+  }
+  return { max, windowMs };
+}
+
+function checkStreamHealthRateLimit(req, nowMs = Date.now()) {
+  const { max, windowMs } = getStreamHealthRateLimitConfig();
+  if (max === 0) return { allowed: true, retryAfterSec: 0 };
+  const ip = getClientIp(req);
+  const existing = streamHealthRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (streamHealthRateLimitByIp.has(ip)) {
+    streamHealthRateLimitByIp.delete(ip);
+  } else if (streamHealthRateLimitByIp.size >= MAX_STREAM_HEALTH_RATE_LIMIT_IPS) {
+    const oldestIp = streamHealthRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) streamHealthRateLimitByIp.delete(oldestIp);
+  }
+  streamHealthRateLimitByIp.set(ip, entry);
+  const allowed = entry.count <= max;
+  const retryAfterSec = allowed ? 0 : Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+  return { allowed, retryAfterSec };
 }
 
 function isPublicHealthProbeAllowed() {
@@ -636,6 +680,19 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/telemetry/stream-health') {
+    const rateLimit = checkStreamHealthRateLimit(req);
+    if (!rateLimit.allowed) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many telemetry requests' },
+        req,
+        url.pathname,
+        url,
+        { 'retry-after': String(rateLimit.retryAfterSec) }
+      );
+    }
     const declaredLength = Number(req.headers && req.headers['content-length']);
     if (Number.isFinite(declaredLength) && declaredLength > STREAM_HEALTH_MAX_BODY_BYTES) {
       if (typeof req.resume === 'function') req.resume();
@@ -1399,4 +1456,6 @@ apiHandler.apiCacheControl = apiCacheControl;
 apiHandler.createAppServer = createAppServer;
 apiHandler.getClientIp = getClientIp;
 apiHandler.resetProbeRateLimit = resetProbeRateLimit;
+apiHandler.checkStreamHealthRateLimit = checkStreamHealthRateLimit;
+apiHandler.resetStreamHealthRateLimit = () => streamHealthRateLimitByIp.clear();
 module.exports = apiHandler;
