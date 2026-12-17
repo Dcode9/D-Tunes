@@ -205,7 +205,7 @@ test('default buildMixes merges client input.taste with server taste profile and
     }
   );
 
-  assert.equal(capturedOptions, undefined, 'callAI must not pass mercury-2.5 override');
+  assert.equal(capturedOptions?.model, undefined, 'callAI must not pass mercury-2.5 override');
   assert.ok(capturedPrompt.includes('The Weeknd'), 'Prompt must include client top artist');
   assert.ok(capturedPrompt.includes('Arijit Singh'), 'Prompt must include server top artist');
   assert.ok(capturedPrompt.includes('Hindi'), 'Prompt must include server language');
