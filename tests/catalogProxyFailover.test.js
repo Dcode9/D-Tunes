@@ -2107,14 +2107,14 @@ test('saavnClient & src/js/api.js: normalizeSong reads .url || .link and never f
   assert.equal(api.isStreamingUrl('https://www.jiosaavn.com/song/broken-track/xyz789'), false);
 });
 
-test('saavnClient: validates song payloads and fails over when mirror returns missing or webpage-only downloadUrl', async () => {
+test('saavnClient: validates song payloads and fails over without opening circuit when mirror returns webpage-only downloadUrl', async () => {
   saavnClient.clearCache();
   saavnClient.resetCircuitBreaker();
 
-  const calls = { broken: 0, healthy: 0 };
+  const calls = { unplayable: 0, healthy: 0 };
   const mockFetch = async (url) => {
-    if (url.startsWith('https://broken-schema.test/api')) {
-      calls.broken++;
+    if (url.startsWith('https://unplayable-song.test/api')) {
+      calls.unplayable++;
       return {
         ok: true,
         status: 200,
@@ -2145,23 +2145,23 @@ test('saavnClient: validates song payloads and fails over when mirror returns mi
   };
 
   const result = await saavnClient.proxySongDetails('song-1', {
-    endpoints: ['https://broken-schema.test/api', 'https://healthy.test/api'],
+    endpoints: ['https://unplayable-song.test/api', 'https://healthy.test/api'],
     fetchImpl: mockFetch,
   });
   assert.equal(result.data[0].downloadUrl[0].url, 'https://aac.saavncdn.com/valid_320.mp4');
-  assert.equal(calls.broken, 1);
+  assert.equal(calls.unplayable, 1);
   assert.equal(calls.healthy, 1);
-  assert.equal(saavnClient.getCircuitBreakerState()['https://broken-schema.test/api'].isOpen, true);
-  assert.equal(saavnClient.getCircuitBreakerState()['https://broken-schema.test/api'].lastErrorType, 'permanent');
+  const cb = saavnClient.getCircuitBreakerState();
+  assert.equal(cb['https://unplayable-song.test/api'], undefined, 'Single unplayable songDetails must not open circuit or record mirror failure');
 });
 
-test('saavnClient: permanent errors (ENOTFOUND, HTTP 404) open circuit immediately after 1 failure with extended cooldown', async () => {
+test('saavnClient: permanent errors (ENOTFOUND, structural INVALID_SCHEMA) open circuit immediately with extended cooldown while HTTP 404 on songDetails does not', async () => {
   saavnClient.clearCache();
   saavnClient.resetCircuitBreaker();
 
   let nowMs = 1_700_000_000_000;
   const now = () => nowMs;
-  const calls = { dnsDead: 0, http404: 0, healthy: 0 };
+  const calls = { dnsDead: 0, badSchema: 0, http404: 0, healthy: 0 };
 
   const mockFetch = async (url) => {
     if (url.startsWith('https://dns-dead.test/api')) {
@@ -2169,6 +2169,10 @@ test('saavnClient: permanent errors (ENOTFOUND, HTTP 404) open circuit immediate
       const err = new Error('fetch failed');
       err.cause = { code: 'ENOTFOUND' };
       throw err;
+    }
+    if (url.startsWith('https://bad-schema.test/api')) {
+      calls.badSchema++;
+      return { ok: true, status: 200, json: async () => ({ unexpected: true }) };
     }
     if (url.startsWith('https://not-found.test/api')) {
       calls.http404++;
@@ -2186,29 +2190,41 @@ test('saavnClient: permanent errors (ENOTFOUND, HTTP 404) open circuit immediate
   };
 
   const opts = {
-    endpoints: ['https://dns-dead.test/api', 'https://not-found.test/api', 'https://healthy.test/api'],
+    endpoints: [
+      'https://dns-dead.test/api',
+      'https://bad-schema.test/api',
+      'https://not-found.test/api',
+      'https://healthy.test/api',
+    ],
     failureThreshold: 3,
     cooldownMs: 10_000,
+    enableHedge: false,
     now,
     fetchImpl: mockFetch,
   };
 
   await saavnClient.proxySongDetails('s1', opts);
   assert.equal(calls.dnsDead, 1);
+  assert.equal(calls.badSchema, 1);
   assert.equal(calls.http404, 1);
   assert.equal(calls.healthy, 1);
 
   const cb = saavnClient.getCircuitBreakerState(now);
   assert.equal(cb['https://dns-dead.test/api'].isOpen, true, 'ENOTFOUND must open circuit after 1 failure');
-  assert.equal(cb['https://not-found.test/api'].isOpen, true, 'HTTP 404 must open circuit after 1 failure');
+  assert.equal(cb['https://dns-dead.test/api'].lastErrorType, 'permanent');
   assert.equal(cb['https://dns-dead.test/api'].cooldownUntil, nowMs + 50_000, 'Permanent errors must use extended cooldown');
+  assert.equal(cb['https://bad-schema.test/api'].isOpen, true, 'Structural INVALID_SCHEMA must open circuit after 1 failure');
+  assert.equal(cb['https://bad-schema.test/api'].lastErrorType, 'permanent');
+  assert.equal(cb['https://bad-schema.test/api'].cooldownUntil, nowMs + 50_000);
+  assert.equal(cb['https://not-found.test/api'], undefined, 'HTTP 404 on songDetails must be isolated as a resource error');
 
-  // After standard cooldown (15s), permanent mirrors MUST STILL be skipped
+  // After standard cooldown (15s), permanent mirrors MUST STILL be skipped, while the 404 mirror remains healthy and eligible
   nowMs += 15_000;
   saavnClient.clearCache();
   await saavnClient.proxySongDetails('s1', opts);
   assert.equal(calls.dnsDead, 1, 'ENOTFOUND mirror must stay skipped during extended cooldown');
-  assert.equal(calls.http404, 1, 'HTTP 404 mirror must stay skipped during extended cooldown');
+  assert.equal(calls.badSchema, 1, 'Structural INVALID_SCHEMA mirror must stay skipped during extended cooldown');
+  assert.equal(calls.http404, 2, 'Mirror that returned 404 for one song must remain healthy and eligible');
   assert.equal(calls.healthy, 2);
 });
 
@@ -2223,7 +2239,9 @@ test('saavnClient: ?refresh=1 rotates to live alternate mirror without probing c
   const mockFetch = async (url) => {
     if (url.startsWith('https://dead.test/api')) {
       calls.dead++;
-      return { ok: false, status: 404, json: async () => ({ success: false }) };
+      const err = new Error('getaddrinfo ENOTFOUND dead.test');
+      err.cause = { code: 'ENOTFOUND' };
+      throw err;
     }
     if (url.startsWith('https://m1.test/api')) {
       calls.m1++;
@@ -2275,6 +2293,348 @@ test('saavnClient: ?refresh=1 rotates to live alternate mirror without probing c
     ['https://m1.test/api']
   );
   assert.deepEqual(orderSingleHealthy.map((m) => m.url), ['https://m1.test/api']);
+});
+
+test('saavnClient: classifyUpstreamError separates resource, permanent, and transient errors', () => {
+  assert.equal(saavnClient.classifyUpstreamError({ status: 404, message: 'JioSaavn HTTP 404' }), 'resource');
+  assert.equal(saavnClient.classifyUpstreamError({ status: 410, message: 'JioSaavn HTTP 410' }), 'resource');
+  assert.equal(saavnClient.classifyUpstreamError(new Error('JioSaavn HTTP 404')), 'resource');
+  assert.equal(saavnClient.classifyUpstreamError(new Error('JioSaavn HTTP 410')), 'resource');
+  assert.equal(saavnClient.classifyUpstreamError({ code: 'RESOURCE_UNPLAYABLE', message: 'unplayable' }), 'resource');
+  assert.equal(saavnClient.classifyUpstreamError({ failureType: 'resource', message: 'missing track' }), 'resource');
+
+  assert.equal(saavnClient.classifyUpstreamError({ code: 'ENOTFOUND', message: 'dns' }), 'permanent');
+  assert.equal(saavnClient.classifyUpstreamError({ code: 'EAI_NONAME', message: 'dns' }), 'permanent');
+  assert.equal(saavnClient.classifyUpstreamError(new Error('getaddrinfo ENOTFOUND example.com')), 'permanent');
+  assert.equal(saavnClient.classifyUpstreamError({ code: 'INVALID_SCHEMA', message: 'bad envelope' }), 'permanent');
+
+  assert.equal(saavnClient.classifyUpstreamError({ status: 500, message: 'JioSaavn HTTP 500' }), 'transient');
+  assert.equal(saavnClient.classifyUpstreamError({ status: 429, message: 'JioSaavn HTTP 429' }), 'transient');
+  assert.equal(saavnClient.classifyUpstreamError({ failureType: 'transient', status: 404 }), 'transient');
+});
+
+test('saavnClient: single 404, 410, missing id, and empty downloadUrl fail over cleanly and keep getCatalogHealth() healthy', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  const prevEnv = process.env.JIOSAAVN_API_ENDPOINTS;
+  const v2Url = 'https://v2-healthy.test/api';
+  const v1Url = 'https://v1-healthy.test';
+  process.env.JIOSAAVN_API_ENDPOINTS = `v2:${v2Url},v1:${v1Url}`;
+
+  try {
+    let mode = '404';
+    const mockFetch = async (url) => {
+      if (url.startsWith(v2Url)) {
+        if (mode === '404') {
+          return { ok: false, status: 404, json: async () => ({ success: false }) };
+        }
+        if (mode === '410') {
+          return { ok: false, status: 410, json: async () => ({ success: false }) };
+        }
+        if (mode === 'empty-dl') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: [{ id: 'song-empty', name: 'Empty DL', downloadUrl: [] }],
+            }),
+          };
+        }
+        if (mode === 'missing-id') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              data: [{ name: 'No ID', downloadUrl: [{ url: 'https://aac.saavncdn.com/x.mp4' }] }],
+            }),
+          };
+        }
+      }
+      if (url.startsWith(v1Url)) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            status: 'SUCCESS',
+            data: [{
+              id: 'fallback-ok',
+              name: 'Fallback Song',
+              downloadUrl: [{ quality: '320kbps', link: 'https://aac.saavncdn.com/fallback_320.mp4' }],
+            }],
+          }),
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    for (const nextMode of ['404', '410', 'empty-dl', 'missing-id']) {
+      mode = nextMode;
+      const result = await saavnClient.proxySongDetails(`song-${nextMode}`, {
+        enableHedge: false,
+        fetchImpl: mockFetch,
+      });
+      assert.equal(result.data[0].downloadUrl[0].url, 'https://aac.saavncdn.com/fallback_320.mp4');
+    }
+
+    // Even when BOTH mirrors return 404 for a nonexistent song, neither mirror should open circuit
+    const both404Fetch = async () => ({ ok: false, status: 404, json: async () => ({ success: false }) });
+    await assert.rejects(
+      () => saavnClient.proxySongDetails('does-not-exist', { enableHedge: false, fetchImpl: both404Fetch }),
+      /HTTP 404/
+    );
+
+    const health = saavnClient.getCatalogHealth();
+    assert.equal(health.status, 'ok', 'getCatalogHealth() must stay ok after resource-level 404/410/unplayable errors');
+    assert.equal(health.healthyCount, 2);
+    for (const mirror of health.mirrors) {
+      assert.equal(mirror.isOpen, false);
+      assert.equal(mirror.consecutiveFailures, 0);
+    }
+  } finally {
+    if (prevEnv === undefined) delete process.env.JIOSAAVN_API_ENDPOINTS;
+    else process.env.JIOSAAVN_API_ENDPOINTS = prevEnv;
+    saavnClient.clearCache();
+    saavnClient.resetCircuitBreaker();
+  }
+});
+
+test('saavnClient: albumDetails and playlistDetails with unplayable tracks fail over without opening circuit', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  const primary = 'https://primary-res.test/api';
+  const backup = 'https://backup-res.test/api';
+  const mockFetch = async (url) => {
+    if (url.startsWith(primary)) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            id: 'col-1',
+            name: 'Unplayable Collection',
+            songs: [{ id: 's1', name: 'T1', downloadUrl: [] }],
+          },
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: {
+          id: 'col-1',
+          name: 'Playable Collection',
+          songs: [{ id: 's1', name: 'T1', downloadUrl: [{ url: 'https://aac.saavncdn.com/s1.mp4' }] }],
+        },
+      }),
+    };
+  };
+
+  const opts = { endpoints: [primary, backup], enableHedge: false, fetchImpl: mockFetch };
+  const album = await saavnClient.proxyAlbumDetails('col-1', opts);
+  assert.equal(album.data.name, 'Playable Collection');
+  const playlist = await saavnClient.proxyPlaylistDetails('col-1', opts);
+  assert.equal(playlist.data.name, 'Playable Collection');
+
+  const cb = saavnClient.getCircuitBreakerState();
+  assert.equal(cb[primary], undefined, 'Unplayable album/playlist tracks must not penalize primary mirror');
+});
+
+test('saavnClient: HTTP 404/410 on search routes are treated as transient and trip after failureThreshold', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  let nowMs = 1_700_000_000_000;
+  const now = () => nowMs;
+  const brokenSearch = 'https://broken-search.test/api';
+  const healthy = 'https://healthy-search.test/api';
+  let statusToReturn = 404;
+
+  const mockFetch = async (url) => {
+    if (url.startsWith(brokenSearch)) {
+      return { ok: false, status: statusToReturn, json: async () => ({ success: false }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: {
+          results: [{ id: 's1', name: 'Found', downloadUrl: [{ url: 'https://aac.saavncdn.com/s1.mp4' }] }],
+        },
+      }),
+    };
+  };
+
+  const opts = {
+    endpoints: [brokenSearch, healthy],
+    failureThreshold: 2,
+    cooldownMs: 30_000,
+    enableHedge: false,
+    now,
+    fetchImpl: mockFetch,
+  };
+
+  // 1st search 404 -> transient failure #1 (not yet open)
+  await saavnClient.proxySearchSongs('query-1', 5, opts);
+  let cb = saavnClient.getCircuitBreakerState(now);
+  assert.equal(cb[brokenSearch].consecutiveFailures, 1);
+  assert.equal(cb[brokenSearch].lastErrorType, 'transient');
+  assert.equal(cb[brokenSearch].isOpen, false);
+
+  // 2nd search 410 -> transient failure #2 (opens standard cooldown, not 5x permanent)
+  statusToReturn = 410;
+  await saavnClient.proxySearchAlbums('query-2', 5, opts);
+  cb = saavnClient.getCircuitBreakerState(now);
+  assert.equal(cb[brokenSearch].consecutiveFailures, 2);
+  assert.equal(cb[brokenSearch].lastErrorType, 'transient');
+  assert.equal(cb[brokenSearch].isOpen, true);
+  assert.equal(cb[brokenSearch].cooldownUntil, nowMs + 30_000);
+});
+
+test('saavnClient: songSuggestions probes cooled-down v2 mirror when v1 does not support songSuggestions', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  let nowMs = 1_700_000_000_000;
+  const now = () => nowMs;
+  const v2Url = 'https://v2-primary.test/api';
+  const v1Url = 'https://v1-backup.test';
+  const calls = { v2Suggestions: 0, v2Details: 0, v1Details: 0 };
+
+  // Trip v2 into cooldown with 2 real HTTP 500 failures on songDetails
+  const failV2Fetch = async (url) => {
+    if (url.startsWith(v2Url)) {
+      calls.v2Details++;
+      return { ok: false, status: 500, json: async () => ({ success: false }) };
+    }
+    calls.v1Details++;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: 'SUCCESS',
+        data: [{ id: 'track-1', name: 'T', downloadUrl: [{ link: 'https://aac.saavncdn.com/t.mp4' }] }],
+      }),
+    };
+  };
+
+  const endpoints = [`v2:${v2Url}`, `v1:${v1Url}`];
+  await saavnClient.proxySongDetails('track-1', {
+    endpoints,
+    failureThreshold: 2,
+    cooldownMs: 60_000,
+    enableHedge: false,
+    now,
+    fetchImpl: failV2Fetch,
+  });
+  await saavnClient.proxySongDetails('track-2', {
+    endpoints,
+    failureThreshold: 2,
+    cooldownMs: 60_000,
+    enableHedge: false,
+    now,
+    fetchImpl: failV2Fetch,
+  });
+  assert.equal(saavnClient.getCircuitBreakerState(now)[v2Url].isOpen, true, 'v2 must be in cooldown after 2x 500s');
+
+  // Now call songSuggestions while v2 is in cooldown and v1 is healthy:
+  // v1 cannot serve songSuggestions, so v2 MUST still be probed instead of throwing unsupported-operation.
+  const suggestionsFetch = async (url) => {
+    assert.ok(url.startsWith(v2Url), `Expected v2 probe for songSuggestions, got ${url}`);
+    calls.v2Suggestions++;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: [{ id: 'sug-1', name: 'Suggested', downloadUrl: [{ url: 'https://aac.saavncdn.com/sug1.mp4' }] }],
+      }),
+    };
+  };
+
+  const suggestions = await saavnClient.proxySongSuggestions('track-1', 10, {
+    endpoints,
+    enableHedge: false,
+    now,
+    fetchImpl: suggestionsFetch,
+  });
+  assert.equal(calls.v2Suggestions, 1);
+  assert.equal(suggestions.data[0].id, 'sug-1');
+  assert.equal(saavnClient.getCircuitBreakerState(now)[v2Url].isOpen, false, 'Successful probe should recover v2 mirror');
+
+  // If zero configured mirrors support songSuggestions (v1-only), it must still throw unsupported-operation
+  saavnClient.clearCache();
+  await assert.rejects(
+    () => saavnClient.proxySongSuggestions('track-1', 10, {
+      endpoints: [`v1:${v1Url}`],
+      enableHedge: false,
+      now,
+      fetchImpl: suggestionsFetch,
+    }),
+    /No configured JioSaavn mirror supports operation songSuggestions/
+  );
+});
+
+test('saavnClient: songSuggestions probes soonest-expiring cooled-down v2 mirror when multiple v2 mirrors are in cooldown', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  let nowMs = 1_700_000_000_000;
+  const now = () => nowMs;
+  const v2Later = 'https://v2-later.test/api';
+  const v2Sooner = 'https://v2-sooner.test/api';
+  const v1Url = 'https://v1-only.test';
+
+  // Put v2Sooner into cooldown at T=0 (expires at T+60s)
+  const failOnce = async () => ({ ok: false, status: 500, json: async () => ({ success: false }) });
+  await assert.rejects(() => saavnClient.proxySongDetails('seed-a', {
+    endpoints: [`v2:${v2Sooner}`],
+    failureThreshold: 1,
+    cooldownMs: 60_000,
+    enableHedge: false,
+    now,
+    fetchImpl: failOnce,
+  }));
+
+  // Put v2Later into cooldown at T+10s (expires at T+70s)
+  nowMs += 10_000;
+  await assert.rejects(() => saavnClient.proxySongDetails('seed-b', {
+    endpoints: [`v2:${v2Later}`],
+    failureThreshold: 1,
+    cooldownMs: 60_000,
+    enableHedge: false,
+    now,
+    fetchImpl: failOnce,
+  }));
+
+  const probed = [];
+  const res = await saavnClient.proxySongSuggestions('track-x', 5, {
+    endpoints: [`v2:${v2Later}`, `v2:${v2Sooner}`, `v1:${v1Url}`],
+    enableHedge: false,
+    now,
+    fetchImpl: async (url) => {
+      probed.push(url);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: [{ id: 'sug-sooner', name: 'Sooner', downloadUrl: [{ url: 'https://aac.saavncdn.com/s.mp4' }] }],
+        }),
+      };
+    },
+  });
+
+  assert.equal(res.data[0].id, 'sug-sooner');
+  assert.equal(probed.length, 1);
+  assert.ok(probed[0].startsWith(v2Sooner), `Expected soonest-expiring v2 mirror to be probed first, got ${probed[0]}`);
 });
 
 test('Server /api/catalog/health: reports mirror registry and circuit breaker status with no-store cache headers', async () => {
