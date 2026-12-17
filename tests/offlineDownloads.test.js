@@ -378,3 +378,396 @@ test('Offline downloads: double failure propagates proxy error without writing p
     assert.equal(await store._internals.readTrack('double-fail-1'), null);
     assert.equal(store.getProgress('double-fail-1').status, 'error');
 });
+
+function rangeResponse(bytes, start, end, total, extraHeaders = {}) {
+    const headersMap = new Map([
+        ['content-range', `bytes ${start}-${end}/${total}`],
+        ['content-length', String(bytes.byteLength)],
+        ['content-type', 'audio/mp4']
+    ]);
+    for (const [k, v] of Object.entries(extraHeaders)) {
+        if (v === null || v === undefined) headersMap.delete(k.toLowerCase());
+        else headersMap.set(k.toLowerCase(), String(v));
+    }
+    let delivered = false;
+    return {
+        ok: true,
+        status: 206,
+        headers: { get: (name) => headersMap.get(String(name).toLowerCase()) ?? null },
+        body: {
+            getReader: () => ({
+                read: async () => {
+                    if (delivered) return { done: true, value: undefined };
+                    delivered = true;
+                    return { done: false, value: bytes };
+                },
+                cancel: async () => {}
+            }),
+            cancel: async () => {}
+        }
+    };
+}
+
+test('Offline downloads: 5 MiB track via real stream-proxy reassembles 3 HTTP 206 chunks and decrypts completely', async () => {
+    const streamProxy = require('../lib/streamProxy');
+    const TOTAL_BYTES = 5 * 1024 * 1024; // 5242880 bytes
+    const CHUNK_BYTES = streamProxy.MAX_STREAM_CHUNK_BYTES; // 2097152 bytes
+    const original = new Uint8Array(TOTAL_BYTES);
+    for (let i = 0; i < TOTAL_BYTES; i++) {
+        original[i] = (i * 31 + 17) & 0xff;
+    }
+
+    const directUrl = 'https://aac.saavncdn.com/871/five_mib_track_320.mp4';
+    const expectedProxyUrl = `/api/catalog/stream-proxy?url=${encodeURIComponent(directUrl)}`;
+    const upstreamRequests = [];
+    const proxyResponses = [];
+
+    const mockUpstreamFetch = async (url, opts = {}) => {
+        const reqHeaders = opts.headers || {};
+        const rangeHeader = reqHeaders.range || reqHeaders.Range || '';
+        const ifRangeHeader = reqHeaders['if-range'] || reqHeaders['If-Range'] || null;
+        upstreamRequests.push({ url, range: rangeHeader, ifRange: ifRangeHeader });
+
+        const match = /^bytes=(\d+)-(\d+)$/i.exec(rangeHeader);
+        assert.ok(match, `streamProxy must send a bounded Range header, got "${rangeHeader}"`);
+        const start = Number(match[1]);
+        const end = Math.min(TOTAL_BYTES - 1, Number(match[2]));
+        const slice = original.subarray(start, end + 1);
+        assert.ok(slice.byteLength <= CHUNK_BYTES, `upstream chunk must stay <= ${CHUNK_BYTES} bytes`);
+
+        return rangeResponse(slice, start, end, TOTAL_BYTES, { etag: '"track-5mib-etag"' });
+    };
+
+    const runProxyRequest = async (proxyUrl, opts = {}) => {
+        const parsedUrl = new URL(proxyUrl, 'https://tunes.d-verse.in');
+        const reqHeaders = {};
+        if (opts.headers) {
+            for (const [k, v] of Object.entries(opts.headers)) {
+                reqHeaders[k.toLowerCase()] = v;
+            }
+        }
+        const req = { method: 'GET', url: proxyUrl, headers: reqHeaders };
+        let statusCode = 200;
+        let outHeaders = {};
+        const bodyChunks = [];
+        const res = {
+            writableEnded: false,
+            writableFinished: false,
+            headersSent: false,
+            destroyed: false,
+            on() {},
+            off() {},
+            writeHead(code, headers = {}) {
+                statusCode = code;
+                this.headersSent = true;
+                for (const [k, v] of Object.entries(headers)) {
+                    outHeaders[k.toLowerCase()] = v;
+                }
+            },
+            write(chunk) {
+                bodyChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+                return true;
+            },
+            end(chunk) {
+                if (chunk) bodyChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+                this.writableEnded = true;
+                this.writableFinished = true;
+            },
+            destroy() {
+                this.destroyed = true;
+            }
+        };
+
+        await streamProxy.handleStreamProxy(req, res, parsedUrl, { fetchImpl: mockUpstreamFetch });
+        const bodyBuf = Buffer.concat(bodyChunks);
+        proxyResponses.push({ statusCode, headers: outHeaders, byteLength: bodyBuf.byteLength });
+
+        let delivered = false;
+        return {
+            ok: statusCode >= 200 && statusCode < 300,
+            status: statusCode,
+            headers: { get: (name) => outHeaders[String(name).toLowerCase()] ?? null },
+            body: {
+                getReader: () => ({
+                    read: async () => {
+                        if (delivered) return { done: true, value: undefined };
+                        delivered = true;
+                        return { done: false, value: new Uint8Array(bodyBuf.buffer, bodyBuf.byteOffset, bodyBuf.byteLength) };
+                    },
+                    cancel: async () => {}
+                }),
+                cancel: async () => {}
+            }
+        };
+    };
+
+    const store = loadOfflineStore({
+        fetch: async (url, opts) => {
+            if (url === directUrl) throw new TypeError('Failed to fetch');
+            if (url === expectedProxyUrl) return runProxyRequest(url, opts);
+            throw new Error(`Unexpected URL: ${url}`);
+        }
+    });
+    await store.init();
+
+    const progressSnapshots = [];
+    store.onChange(() => {
+        const snap = store.getProgress('five-mib-1');
+        if (snap) progressSnapshots.push({ ...snap });
+    });
+
+    const meta = await store.download({
+        id: 'five-mib-1',
+        name: 'Five MiB Track',
+        artist: 'Test Artist',
+        url: directUrl
+    });
+
+    assert.equal(meta.id, 'five-mib-1');
+    assert.equal(store.isDownloaded('five-mib-1'), true);
+    assert.equal(store.getProgress('five-mib-1').status, 'done');
+
+    // Exactly 3 bounded range requests through the proxy
+    assert.equal(upstreamRequests.length, 3);
+    assert.deepEqual(
+        upstreamRequests.map((r) => r.range),
+        ['bytes=0-2097151', 'bytes=2097152-4194303', 'bytes=4194304-5242879']
+    );
+    assert.equal(upstreamRequests[0].ifRange, null);
+    assert.equal(upstreamRequests[1].ifRange, '"track-5mib-etag"');
+    assert.equal(upstreamRequests[2].ifRange, '"track-5mib-etag"');
+
+    // Every proxy response stays <= 2 MiB and exposes ETag
+    assert.equal(proxyResponses.length, 3);
+    for (const res of proxyResponses) {
+        assert.equal(res.statusCode, 206);
+        assert.ok(res.byteLength <= CHUNK_BYTES);
+        assert.match(res.headers['access-control-expose-headers'], /\bETag\b/);
+    }
+
+    // Monotonic downloading progress against full 5242880 total until encrypting begins
+    const downloadingSnaps = progressSnapshots.filter((s) => s.status === 'downloading' && s.received > 0);
+    assert.ok(downloadingSnaps.length >= 3, 'must emit progress across all 3 chunks');
+    let prevReceived = 0;
+    for (const snap of downloadingSnaps) {
+        assert.equal(snap.total, TOTAL_BYTES, 'progress total must reflect full track size');
+        assert.ok(snap.received >= prevReceived, 'received bytes must be monotonic');
+        prevReceived = snap.received;
+    }
+    assert.equal(prevReceived, TOTAL_BYTES);
+    assert.ok(progressSnapshots.some((s) => s.status === 'encrypting' && s.received === TOTAL_BYTES && s.total === TOTAL_BYTES));
+
+    // Decrypt and verify all 5242880 bytes match byte-for-byte
+    const record = await store._internals.readTrack('five-mib-1');
+    assert.ok(record && record.bytes && record.iv);
+    const decrypted = new Uint8Array(await store._internals.decryptBytes(record.iv, record.bytes));
+    assert.equal(decrypted.byteLength, TOTAL_BYTES);
+    assert.equal(Buffer.compare(Buffer.from(decrypted), Buffer.from(original)), 0);
+});
+
+test('Offline downloads: single-chunk HTTP 206 under 2 MiB completes in one request', async () => {
+    const payload = new Uint8Array(512 * 1024).map((_, i) => i % 251);
+    const calls = [];
+    const proxyUrl = '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2F871%2Fshort.mp4';
+    const store = loadOfflineStore({
+        fetch: async (url, opts) => {
+            calls.push({ url, opts });
+            return rangeResponse(payload, 0, payload.byteLength - 1, payload.byteLength);
+        }
+    });
+    await store.init();
+
+    await store.download({ id: 'short-206', name: 'Short 206', url: proxyUrl });
+    assert.equal(calls.length, 1, 'tracks fitting in the first 206 chunk must not issue extra requests');
+    const record = await store._internals.readTrack('short-206');
+    const decrypted = new Uint8Array(await store._internals.decryptBytes(record.iv, record.bytes));
+    assert.equal(Buffer.compare(Buffer.from(decrypted), Buffer.from(payload)), 0);
+});
+
+test('Offline downloads: malformed or inconsistent HTTP 206 responses fail closed without persisting', async () => {
+    const proxyUrl = '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2F871%2Fbad.mp4';
+    const chunk1 = new Uint8Array(1024).fill(1);
+    const chunk2 = new Uint8Array(1024).fill(2);
+
+    const cases = [
+        {
+            name: 'missing Content-Range',
+            fetch: async () => rangeResponse(chunk1, 0, 1023, 2048, { 'content-range': null }),
+            pattern: /Content-Range/i
+        },
+        {
+            name: 'unknown total size (*)',
+            fetch: async () => rangeResponse(chunk1, 0, 1023, 2048, { 'content-range': 'bytes 0-1023/*' }),
+            pattern: /Content-Range/i
+        },
+        {
+            name: 'initial chunk start !== 0',
+            fetch: async () => rangeResponse(chunk1, 10, 1033, 2048),
+            pattern: /Content-Range/i
+        },
+        {
+            name: 'total size above MAX_TRACK_BYTES',
+            fetch: async () => rangeResponse(chunk1, 0, 1023, 250 * 1024 * 1024),
+            pattern: /too large/i
+        },
+        {
+            name: 'mismatched total size on second chunk',
+            fetch: (() => {
+                let n = 0;
+                return async () => (++n === 1
+                    ? rangeResponse(chunk1, 0, 1023, 2048)
+                    : rangeResponse(chunk2, 1024, 2047, 4096));
+            })(),
+            pattern: /inconsistent HTTP 206 Content-Range/i
+        },
+        {
+            name: 'mismatched start offset on second chunk',
+            fetch: (() => {
+                let n = 0;
+                return async () => (++n === 1
+                    ? rangeResponse(chunk1, 0, 1023, 2048)
+                    : rangeResponse(chunk2, 1025, 2047, 2048));
+            })(),
+            pattern: /inconsistent HTTP 206 Content-Range/i
+        },
+        {
+            name: 'chunk byte length shorter than Content-Range',
+            fetch: async () => rangeResponse(new Uint8Array(512), 0, 1023, 1024, { 'content-length': null }),
+            pattern: /incomplete/i
+        },
+        {
+            name: 'mid-transfer HTTP 502 error',
+            fetch: (() => {
+                let n = 0;
+                return async () => (++n === 1
+                    ? rangeResponse(chunk1, 0, 1023, 2048)
+                    : { ok: false, status: 502, headers: { get: () => null } });
+            })(),
+            pattern: /HTTP 502/
+        },
+        {
+            name: 'unexpected HTTP 200 on subsequent range request',
+            fetch: (() => {
+                let n = 0;
+                return async () => (++n === 1
+                    ? rangeResponse(chunk1, 0, 1023, 2048, { etag: '"v1"' })
+                    : bufferResponse(chunk2));
+            })(),
+            pattern: /HTTP 200/
+        },
+        {
+            name: 'max chunk count guard stops infinite range loops',
+            fetch: (() => {
+                let offset = 0;
+                return async () => {
+                    const start = offset;
+                    offset += 1;
+                    return rangeResponse(new Uint8Array([42]), start, start, 500);
+                };
+            })(),
+            pattern: /maximum range chunk limit/i
+        }
+    ];
+
+    for (let i = 0; i < cases.length; i++) {
+        const tc = cases[i];
+        const id = `bad-206-${i}`;
+        const store = loadOfflineStore({ fetch: tc.fetch });
+        await store.init();
+        await assert.rejects(() => store.download({ id, name: tc.name, url: proxyUrl }), tc.pattern, tc.name);
+        assert.equal(store.isDownloaded(id), false, `${tc.name}: must not mark track downloaded`);
+        assert.equal(await store._internals.readTrack(id), null, `${tc.name}: must leave no record in IndexedDB`);
+        assert.equal(store.getProgress(id).status, 'error', `${tc.name}: must report error status`);
+    }
+});
+
+test('Offline downloads: cancellation mid-range aborts in-flight chunk and stops further range requests', async () => {
+    const proxyUrl = '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2F871%2Fcancel_range.mp4';
+    const chunk1 = new Uint8Array(2 * 1024 * 1024).fill(7);
+    const total = 5 * 1024 * 1024;
+    let callCount = 0;
+    let chunk2StartedResolve;
+    const chunk2Started = new Promise((resolve) => { chunk2StartedResolve = resolve; });
+
+    const store = loadOfflineStore({
+        fetch: (url, opts) => {
+            callCount += 1;
+            if (callCount === 1) {
+                return Promise.resolve(rangeResponse(chunk1, 0, chunk1.byteLength - 1, total));
+            }
+            chunk2StartedResolve();
+            return new Promise((_, reject) => {
+                opts.signal.addEventListener('abort', () => {
+                    reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+                }, { once: true });
+            });
+        }
+    });
+    await store.init();
+
+    const pending = store.download({ id: 'cancel-range-1', name: 'Cancel Range', url: proxyUrl });
+    await chunk2Started;
+    assert.equal(store.cancel('cancel-range-1'), true);
+
+    await assert.rejects(pending, (err) => err && (err.name === 'AbortError' || /abort|cancel/i.test(err.message)));
+    assert.equal(callCount, 2, 'must not issue chunk 3 after cancellation during chunk 2');
+    assert.equal(store.isDownloaded('cancel-range-1'), false);
+    assert.equal(await store._internals.readTrack('cancel-range-1'), null);
+    assert.equal(store.getProgress('cancel-range-1').status, 'cancelled');
+});
+
+test('Offline downloads: truncated HTTP 200 responses fail closed without persisting', async () => {
+    const url = 'https://aac.saavncdn.com/871/truncated_200.mp4';
+
+    // Streamed HTTP 200 with fewer bytes than declared Content-Length
+    const streamedStore = loadOfflineStore({
+        fetch: async () => {
+            let sent = false;
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: (name) => (String(name).toLowerCase() === 'content-length' ? '4096' : null) },
+                body: {
+                    getReader: () => ({
+                        read: async () => {
+                            if (sent) return { done: true, value: undefined };
+                            sent = true;
+                            return { done: false, value: new Uint8Array(2048).fill(3) };
+                        },
+                        cancel: async () => {}
+                    })
+                }
+            };
+        }
+    });
+    await streamedStore.init();
+    await assert.rejects(() => streamedStore.download({ id: 'trunc-stream', url }), /incomplete/i);
+    assert.equal(streamedStore.isDownloaded('trunc-stream'), false);
+    assert.equal(await streamedStore._internals.readTrack('trunc-stream'), null);
+
+    // Buffered (arrayBuffer) HTTP 200 with fewer bytes than declared Content-Length
+    const bufferedStore = loadOfflineStore({
+        fetch: async () => ({
+            ok: true,
+            status: 200,
+            headers: { get: (name) => (String(name).toLowerCase() === 'content-length' ? '4096' : null) },
+            arrayBuffer: async () => new Uint8Array(1024).buffer
+        })
+    });
+    await bufferedStore.init();
+    await assert.rejects(() => bufferedStore.download({ id: 'trunc-buf', url }), /incomplete/i);
+    assert.equal(bufferedStore.isDownloaded('trunc-buf'), false);
+    assert.equal(await bufferedStore._internals.readTrack('trunc-buf'), null);
+});
+
+test('Offline downloads: vercel.json and streamProxy expose ETag in Access-Control-Expose-Headers', () => {
+    const vercelConfig = JSON.parse(read(path.join(ROOT, 'vercel.json')));
+    const apiRule = (vercelConfig.headers || []).find((rule) => rule.source === '/api/(.*)');
+    assert.ok(apiRule, 'vercel.json must configure /api/(.*) headers');
+    const exposeHeader = apiRule.headers.find((h) => h.key.toLowerCase() === 'access-control-expose-headers');
+    assert.ok(exposeHeader, 'vercel.json must configure Access-Control-Expose-Headers');
+    assert.match(exposeHeader.value, /\bETag\b/);
+
+    const streamProxySrc = read(path.join(ROOT, 'lib', 'streamProxy.js'));
+    assert.match(streamProxySrc, /'access-control-expose-headers':\s*'[^']*\bETag\b[^']*'/);
+});
