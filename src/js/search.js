@@ -244,11 +244,23 @@
                 const seenIds = new Set();
                 const seenMeta = new Set();
                 const out = [];
-                for (const item of list) {
-                    if (!item || typeof item !== 'object') continue;
+                for (const rawItem of list) {
+                    if (!rawItem || typeof rawItem !== 'object') continue;
+                    const item = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                        ? utils.applyCanonicalArtwork(rawItem)
+                        : rawItem;
                     const { idKey, metaKey } = searchManager.getSearchHistoryKey(item);
                     if (!idKey && !metaKey) continue;
                     if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
+                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        const existingIdx = out.findIndex(existing => utils.areDuplicateTracks(existing, item));
+                        if (existingIdx !== -1) {
+                            if (typeof utils.mergeDuplicateTracks === 'function') {
+                                out[existingIdx] = utils.mergeDuplicateTracks(out[existingIdx], item);
+                            }
+                            continue;
+                        }
+                    }
                     if (idKey) seenIds.add(idKey);
                     if (metaKey) seenMeta.add(metaKey);
                     out.push(item);
@@ -259,14 +271,19 @@
 
             addToRecentSearches: (song) => {
                 if (!song || !song.id) return;
+                const canonicalSong = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
+                    ? utils.applyCanonicalArtwork(song)
+                    : song;
                 const normalized = {
-                    id: song.id,
-                    name: song.name || song.title || 'Unknown Track',
-                    title: song.title || song.name || 'Unknown Track',
-                    artist: song.artist || 'Unknown Artist',
-                    img: song.img || FALLBACK_ART,
-                    url: song.url,
-                    duration: song.duration || 0,
+                    id: canonicalSong.id,
+                    name: canonicalSong.name || canonicalSong.title || 'Unknown Track',
+                    title: canonicalSong.title || canonicalSong.name || 'Unknown Track',
+                    artist: canonicalSong.artist || 'Unknown Artist',
+                    album: canonicalSong.album || '',
+                    year: canonicalSong.year || '',
+                    img: canonicalSong.img || FALLBACK_ART,
+                    url: canonicalSong.url,
+                    duration: canonicalSong.duration || 0,
                     searchedAt: Date.now()
                 };
 
@@ -308,8 +325,10 @@
                 localStorage.setItem('searchHistory', JSON.stringify(state.searchHistory));
                 localStorage.setItem('recentSearches', JSON.stringify(state.searchHistory));
                 if (window.cloudLibrary?.session && typeof window.dverse?.deleteRecentSearch === 'function') {
-                    const cloudId = removed?.cloudId || removed?.trackId || songId;
-                    window.dverse.deleteRecentSearch(cloudId).catch(err => console.warn('[DVerse] Failed to delete recent search:', err));
+                    window.dverse.deleteRecentSearch({
+                        cloudId: removed?.cloudId || null,
+                        trackId: removed?.trackId || removed?.id || songId
+                    }).catch(err => console.warn('[DVerse] Failed to delete recent search:', err));
                 }
                 searchManager.renderSearchHistory();
             },
@@ -451,9 +470,7 @@
                             <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Add to queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${topStoreId}'))">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             </button>
-                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Like" onclick="event.stopPropagation(); player.likeSong('${utils.escapeJs(data.top.id)}')">
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
-                            </button>
+                            ${ui.createHeartButton ? ui.createHeartButton(data.top, { variant: 'top-result' }) : ''}
                         </div>`}
                     </div>`;
                 document.getElementById('search-songs-list').innerHTML = data.songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
@@ -566,7 +583,8 @@
                 if (dailyList.length === 0 && state.playHistory.length > 0) {
                     const dayMap = {};
                     state.playHistory.forEach(s => {
-                        const d = s.playedAt ? new Date(s.playedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Recent';
+                        const playedDate = (s.playedAt || s.played_at) ? utils.parseDateInput(s.playedAt || s.played_at) : null;
+                        const d = playedDate ? playedDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Recent';
                         if (!dayMap[d]) dayMap[d] = { day: d, play_count: 0, total_duration_ms: 0 };
                         dayMap[d].play_count++;
                         dayMap[d].total_duration_ms += (parseInt(s.duration || 0) * 1000 || 180000);
@@ -1050,7 +1068,7 @@
                         for (const artistSongs of artistResults) {
                             picks.push(...(artistSongs || []));
                         }
-                        const uniquePicks = utils.deduplicateSongs(picks);
+                        const uniquePicks = utils.deduplicateSongs(picks, { deprioritizeCompilations: true });
                         if (!state.quickPicks.length || forceRefresh) {
                             uniquePicks.sort(() => Math.random() - 0.5);
                         }
