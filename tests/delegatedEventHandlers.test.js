@@ -55,6 +55,7 @@ function makeElementFromTag(tagHtml, parent = null) {
             if (selector === '[data-action]') return 'data-action' in attrs;
             if (selector === '[data-dblclick-action]') return 'data-dblclick-action' in attrs;
             if (selector === '[data-action="show-playlist-menu"]') return attrs['data-action'] === 'show-playlist-menu';
+            if (selector === '[data-action="show-song-menu"]') return attrs['data-action'] === 'show-song-menu';
             return false;
         },
         closest(selector) {
@@ -80,8 +81,11 @@ function createRuntime() {
     const calls = {
         openPlaylist: [],
         showPlaylist: [],
+        showSong: [],
         addSongToPlaylist: [],
         openAlbum: [],
+        openArtist: [],
+        playFromCollection: [],
         playContext: [],
         likeSong: [],
         toggleArtistLike: [],
@@ -221,9 +225,12 @@ function createRuntime() {
     ui.openPlaylist = (name) => calls.openPlaylist.push(name);
     ui.addSongToPlaylist = (name) => calls.addSongToPlaylist.push(name);
     ui.openAlbum = (id) => calls.openAlbum.push(id);
+    ui.openArtist = (id, name) => calls.openArtist.push({ id, name });
+    ui.playFromCollection = (collectionKey, index) => calls.playFromCollection.push({ collectionKey, index });
     ui.toggleArtistLike = (artist) => calls.toggleArtistLike.push(artist);
     ui.removeSongFromPlaylist = (playlistName, songId) => calls.removeSongFromPlaylist.push({ playlistName, songId });
     ctxMenu.showPlaylist = (event, name) => calls.showPlaylist.push({ event, name });
+    ctxMenu.showSong = (event, storeId, playlistName) => calls.showSong.push({ event, storeId, playlistName });
     searchManager.performFullSearch = (query) => calls.performFullSearch.push(query);
     searchManager.removeFromSearchHistory = (songId) => calls.removeFromSearchHistory.push(songId);
 
@@ -353,16 +360,24 @@ test('Delegated handlers: artist cards use artistStore opaque keys and preserve 
     assert.equal(artistCardHtml.includes('onclick='), false, 'Artist card must not use inline onclick');
 
     const tags = extractTagsWithAttr(artistCardHtml, 'data-action');
-    const cardEl = makeElementFromTag(tags.find((t) => t.includes('play-context')));
+    const cardEl = makeElementFromTag(tags.find((t) => t.includes('open-artist')));
+    const playBtnEl = makeElementFromTag(tags.find((t) => t.includes('play-context')), cardEl);
     const likeBtnEl = makeElementFromTag(tags.find((t) => t.includes('toggle-artist-like')), cardEl);
 
-    // Click card -> playContext
+    // Click card -> openArtist
     dispatch('click', cardEl);
+    assert.deepEqual(calls.openArtist, [{ id: trickyArtist.id, name: trickyArtist.name }]);
+
+    // Click nested play button -> playContext with stopPropagation
+    const playEv = dispatch('click', playBtnEl);
+    assert.equal(playEv.stopped, true);
     assert.deepEqual(calls.playContext, [{ type: 'artist', id: trickyArtist.id }]);
+    assert.equal(calls.openArtist.length, 1);
 
     // Click nested unlike button -> toggleArtistLike with exact object from artistStore, stopping propagation
     const ev = dispatch('click', likeBtnEl);
     assert.equal(ev.stopped, true);
+    assert.equal(calls.openArtist.length, 1);
     assert.equal(calls.playContext.length, 1);
     assert.equal(calls.toggleArtistLike.length, 1);
     assert.deepEqual({ ...calls.toggleArtistLike[0] }, trickyArtist);
@@ -415,16 +430,25 @@ test('Delegated handlers: track likes, queue removal, and playlist song removal 
     assert.equal(rmQueueEv.stopped, true);
     assert.deepEqual(calls.removeFromQueue, [{ section: 'manual', index: 3 }]);
 
-    // 4. List row dblclick + remove from playlist button click
-    const rowHtml = ui.createListRow(song, trickyPlaylist);
+    // 4. List row dblclick + remove from playlist + playFromCollection + showSongMenu
+    const rowHtml = ui.createListRow(song, trickyPlaylist, { collectionKey: 'playlist', index: 4 });
     const dblRowTag = extractTagsWithAttr(rowHtml, 'data-dblclick-action')[0];
-    const removePlTag = extractTagsWithAttr(rowHtml, 'data-action').find((t) => t.includes('remove-song-from-playlist'));
-    assert.ok(dblRowTag && removePlTag);
+    const rowActionTags = extractTagsWithAttr(rowHtml, 'data-action');
+    const removePlTag = rowActionTags.find((t) => t.includes('remove-song-from-playlist'));
+    const playColTag = rowActionTags.find((t) => t.includes('play-from-collection'));
+    const songMenuTag = rowActionTags.find((t) => t.includes('show-song-menu'));
+    assert.ok(dblRowTag && removePlTag && playColTag && songMenuTag);
     dispatch('dblclick', makeElementFromTag(dblRowTag));
     assert.equal(calls.likeSong[3], trickyId);
     const rmPlEv = dispatch('click', makeElementFromTag(removePlTag));
     assert.equal(rmPlEv.stopped, true);
     assert.deepEqual(calls.removeSongFromPlaylist, [{ playlistName: trickyPlaylist, songId: trickyId }]);
+    dispatch('click', makeElementFromTag(playColTag));
+    assert.deepEqual(calls.playFromCollection, [{ collectionKey: 'playlist', index: 4 }]);
+    const songMenuEv = dispatch('click', makeElementFromTag(songMenuTag));
+    assert.equal(songMenuEv.stopped, true);
+    assert.equal(calls.showSong.length, 1);
+    assert.equal(calls.showSong[0].playlistName, trickyPlaylist);
 });
 
 test('Delegated handlers: search queries, recent search history, and top result pass literal special characters', async () => {
