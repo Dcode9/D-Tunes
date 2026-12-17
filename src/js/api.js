@@ -125,7 +125,7 @@
                         const fetchCount = Math.min(Math.max(limit * 2, 10), 30);
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
                         const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                        return utils.deduplicateSongs(songs).slice(0, limit);
+                        return utils.deduplicateSongs(songs, { deprioritizeCompilations: true }).slice(0, limit);
                     } catch (e) { return []; }
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
@@ -166,7 +166,8 @@
                             jiosaavnAPI.searchArtists(query)
                         ]);
 
-                        const dedupedSongs = utils.deduplicateSongs(songs || []);
+                        const dedupedSongs = utils.deduplicateSongs(songs || [], { deprioritizeCompilations: true })
+                            .map((song) => (typeof utils.applyCanonicalArtwork === 'function' ? utils.applyCanonicalArtwork(song) : song));
                         if (dedupedSongs.length === 0) return { top: null, songs: [], albums: albums || [], artists: artists || [] };
                         const top = dedupedSongs[0];
                         const remainingSongs = dedupedSongs.slice(1).filter(s => !utils.areDuplicateTracks(s, top)).slice(0, 10);

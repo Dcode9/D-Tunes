@@ -1781,6 +1781,7 @@
       if (typeof idOrTarget === 'object') {
         const trackId = idOrTarget.trackId || idOrTarget.track_id || null;
         const cloudId = idOrTarget.cloudId || idOrTarget.id || null;
+        const queryText = idOrTarget.query ? String(idOrTarget.query).trim() : null;
         if (trackId) {
           const { error } = await client
             .from('dtunes_search_history')
@@ -1796,6 +1797,15 @@
             .eq('user_id', session.user.id)
             .eq('id', cloudId);
           if (error) console.warn('[DVerse] deleteRecentSearch(id) error:', error.message);
+        }
+        if (!trackId && queryText) {
+          const { error } = await client
+            .from('dtunes_search_history')
+            .delete()
+            .eq('user_id', session.user.id)
+            .is('track_id', null)
+            .eq('query', queryText);
+          if (error) console.warn('[DVerse] deleteRecentSearch(query) error:', error.message);
         }
         return;
       }
