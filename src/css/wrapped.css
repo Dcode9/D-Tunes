@@ -3,6 +3,7 @@
  * Bold color-blocked themes, sculptural Syne + Instrument Serif typography,
  * vinyl/wave motion graphics, and Mezzotint print texture.
  */
+@import url('./tokens.css');
 
 :root {
   --font-display: 'Syne', -apple-system, BlinkMacSystemFont, sans-serif;
