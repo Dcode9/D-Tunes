@@ -1151,7 +1151,7 @@
                             <span>Artists</span>
                             <span id="lib-count-artists" class="lib-tab-badge">0</span>
                         </button>
-                        <button onclick="ui.switchLibraryTab('downloads')" class="library-filter-tab" data-tab="downloads" role="tab" aria-selected="false" aria-controls="library-tab-content-downloads">
+                        <button id="lib-tab-downloads" onclick="ui.switchLibraryTab('downloads')" class="library-filter-tab" data-tab="downloads" role="tab" aria-selected="false" aria-controls="library-tab-content-downloads">
                             <span>Downloads</span>
                             <span id="lib-count-downloads" class="lib-tab-badge">0</span>
                         </button>
@@ -1187,7 +1187,7 @@
                     </div>
 
                     <!-- Offline Downloads Tile -->
-                    <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.switchLibraryTab('downloads')">
+                    <div id="library-card-downloads" class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.switchLibraryTab('downloads')">
                         <div class="flex items-center justify-between">
                             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
@@ -1286,14 +1286,23 @@
             </div>
 
             <div id="library-tab-content-downloads" class="library-tab-panel hidden flex flex-col gap-6">
-                <div class="flex items-center justify-between">
-                    <h2 class="text-xl font-bold text-white tracking-tight">Offline Downloads</h2>
-                    <button onclick="if(window.dtunesPlayAllDownloaded) dtunesPlayAllDownloaded(false)" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                        <span>Play All Offline</span>
-                    </button>
+                <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                    <div>
+                        <h2 class="text-xl font-bold text-white tracking-tight">Offline Downloads</h2>
+                        <p id="library-downloads-subtitle" class="mt-0.5 text-xs text-zinc-400">0 saved · 0 B · Available offline</p>
+                    </div>
+                    <div class="flex items-center gap-2.5">
+                        <button id="downloads-shuffle-btn" type="button" onclick="if(window.offlineAdapter && offlineAdapter.playAll) offlineAdapter.playAll(true); else if(window.dtunesPlayAllDownloaded) dtunesPlayAllDownloaded(true);" class="inline-flex h-9 items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] px-4 text-xs font-medium text-zinc-200 transition hover:bg-white/[0.1] cursor-pointer">
+                            <svg class="w-3.5 h-3.5 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                            <span>Shuffle</span>
+                        </button>
+                        <button id="downloads-play-all-btn" type="button" onclick="if(window.offlineAdapter && offlineAdapter.playAll) offlineAdapter.playAll(false); else if(window.dtunesPlayAllDownloaded) dtunesPlayAllDownloaded(false);" class="inline-flex h-9 items-center gap-2 rounded-full bg-white px-4 text-xs font-semibold text-zinc-950 transition hover:bg-zinc-200 cursor-pointer">
+                            <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                            <span>Play All Offline</span>
+                        </button>
+                    </div>
                 </div>
-                <div id="library-downloads" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
+                <div id="library-downloads" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
             </div>
 
             <div id="library-tab-content-history" class="library-tab-panel hidden flex flex-col gap-6">
@@ -1411,6 +1420,12 @@
                                         <span>Add Queue</span>
                                     </button>
                                 </div>
+                                <button id="playlist-download-btn" type="button" class="hidden w-full py-2.5 px-3 rounded-xl border border-white/15 bg-white/5 text-zinc-200 text-xs font-bold hover:border-white/30 hover:bg-white/10 hover:text-white transition items-center justify-center gap-2 cursor-pointer" title="Download playlist for offline">
+                                    <span id="playlist-download-icon" class="inline-flex items-center justify-center">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+                                    </span>
+                                    <span id="playlist-download-label">Download</span>
+                                </button>
                                 <button id="playlist-save-library" class="hidden w-full py-2.5 px-3 rounded-xl border border-white/15 bg-transparent text-zinc-200 text-xs font-bold hover:border-white/30 hover:bg-white/5 hover:text-white transition items-center justify-center gap-2 cursor-pointer" title="Save mix to your Library">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
                                     <span>Save to Library</span>
@@ -1489,6 +1504,12 @@
                                         <span>Add Queue</span>
                                     </button>
                                 </div>
+                                <button id="album-download-btn" type="button" class="hidden w-full py-2.5 px-3 rounded-full border border-white/14 bg-white/8 hover:bg-white/14 text-white text-xs font-semibold active:scale-95 transition items-center justify-center gap-2 cursor-pointer" title="Download album for offline">
+                                    <span id="album-download-icon" class="inline-flex items-center justify-center">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
+                                    </span>
+                                    <span id="album-download-label">Download</span>
+                                </button>
                             </div>
                         </div>
                     </div>
