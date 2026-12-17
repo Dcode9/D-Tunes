@@ -554,6 +554,228 @@ test('Made For You: Daily Mix and Your Mix server requests include selected lang
     assert.equal('language' in autoYourMixCall, false, 'Auto mode must not send language on Your Mix request');
 });
 
+function loadRealAi(env, { state }) {
+    const aiSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'ai.js'), 'utf8');
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Set,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        Boolean,
+        state
+    });
+    vm.runInContext(aiSource, context, { filename: 'ai.js' });
+    assert.ok(context.window.ai && typeof context.window.ai.getLocalYourMix === 'function', 'ai.js must expose window.ai.getLocalYourMix');
+    return context.window.ai;
+}
+
+test('Made For You: loadYourMix sends dislikedSongIds, negativeTitles, and sessionHistory to fetchServerMixes', async () => {
+    const env = createTestEnvironment();
+    const playHistory = Array.from({ length: 12 }, (_, idx) => ({
+        id: `hist_${idx + 1}`,
+        name: `History Song ${idx + 1}`,
+        artist: `Artist ${idx + 1}`
+    }));
+    const state = {
+        playHistory,
+        likedIds: [],
+        libraryIds: [],
+        dislikedSongs: [
+            { id: 'dis_1', name: 'Bad Song One' },
+            { saavn_id: 'dis_2', title: 'Bad Song Two' },
+            'dis_str_3'
+        ],
+        queue: ['q_1']
+    };
+    const fetchCalls = [];
+    let searchCount = 0;
+
+    const { context } = loadAiHub(env, {
+        jiosaavnAPI: {
+            searchSongs: async (query) => [makeSong(query, ++searchCount)]
+        },
+        state,
+        ui: {
+            createCard: (song) => `<div class="scroll-card">${song.name}</div>`
+        },
+        ai: {
+            fetchServerMixes: async (options) => {
+                fetchCalls.push(options);
+                if (options.type === 'your-mix') {
+                    return [{
+                        key: 'your-mix',
+                        title: 'Your Mix',
+                        description: 'Personalized picks',
+                        songs: [makeSong('Mix One', 1), makeSong('Mix Two', 2)]
+                    }];
+                }
+                return [{
+                    key: 'daily-mix-1',
+                    categoryTitle: 'Daily Vibes',
+                    title: 'Daily Vibes',
+                    description: 'Daily picks',
+                    songs: [makeSong('Daily One', 3), makeSong('Daily Two', 4)]
+                }];
+            }
+        }
+    });
+
+    await context.window.aiHome.renderAIHome(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const yourMixCall = fetchCalls.find((c) => c.type === 'your-mix');
+    assert.ok(yourMixCall, 'Your Mix request must be sent via fetchServerMixes');
+    assert.deepEqual(yourMixCall.dislikedSongIds, ['dis_1', 'dis_2', 'dis_str_3']);
+    assert.deepEqual(yourMixCall.negativeTitles, ['Bad Song One', 'Bad Song Two']);
+    assert.equal(yourMixCall.sessionHistory.length, 10, 'sessionHistory should be capped at 10 recent plays');
+    assert.equal(yourMixCall.sessionHistory[0].id, 'hist_1');
+    assert.equal(yourMixCall.sessionHistory[9].id, 'hist_10');
+});
+
+test('Made For You: getLocalYourMix filters disliked tracks, backfills from remaining fallbacks, and tags isFallback', () => {
+    const env = createTestEnvironment();
+    const state = {
+        dislikedSongs: [
+            { id: 'd1', name: 'Blinding Lights' },
+            { id: 'd2', title: 'Starboy' }
+        ]
+    };
+    const ai = loadRealAi(env, { state });
+
+    const partialFiltered = ai.getLocalYourMix();
+    assert.equal(partialFiltered.isFallback, true, 'Fallback Your Mix must be tagged isFallback: true');
+    const partialTitles = Array.from(partialFiltered.songs, (s) => s.title);
+    assert.equal(partialTitles.includes('Blinding Lights'), false, 'Disliked track must be filtered out');
+    assert.equal(partialTitles.includes('Starboy'), false, 'Disliked track must be filtered out');
+    assert.deepEqual(partialTitles, ['Levitating', 'Midnight City', 'Get Lucky']);
+
+    // Dislike all tracks in the first fallback playlist -> should backfill from remaining fallback playlists
+    state.dislikedSongs = [
+        { name: 'Blinding Lights' },
+        { name: 'Levitating' },
+        { name: 'Midnight City' },
+        { name: 'Get Lucky' },
+        { name: 'Starboy' }
+    ];
+    const backfilled = ai.getLocalYourMix();
+    assert.equal(backfilled.isFallback, true);
+    assert.ok(backfilled.songs.length >= 2, 'Backfilled local Your Mix must meet the two-track minimum');
+    const backfilledTitles = backfilled.songs.map((s) => s.title);
+    for (const bad of ['Blinding Lights', 'Levitating', 'Midnight City', 'Get Lucky', 'Starboy']) {
+        assert.equal(backfilledTitles.includes(bad), false, `Disliked track "${bad}" must not appear in backfilled mix`);
+    }
+    assert.ok(backfilledTitles.includes('Heat Waves'), 'Backfill should pull non-disliked tracks from remaining fallback playlists');
+
+    // Dislike every track across all fallback playlists -> empty song list so loadYourMix returns null
+    state.dislikedSongs = [
+        'Blinding Lights', 'Levitating', 'Midnight City', 'Get Lucky', 'Starboy',
+        'Heat Waves', 'As It Was', 'Sunflower', 'Stay', 'Lovely',
+        'Kesariya', 'Shallow', 'Someone Like You', 'All of Me', 'Riptide',
+        'One More Time', 'Titanium', 'Wake Me Up', 'Closer', "Don't Start Now"
+    ].map((title, i) => ({ id: `all_${i}`, name: title }));
+    const exhausted = ai.getLocalYourMix();
+    assert.equal(exhausted.isFallback, true);
+    assert.equal(exhausted.songs.length, 0, 'When all fallback tracks are disliked, no disliked songs may be returned');
+});
+
+test('Made For You: fallback Your Mix skips daily cache persistence and Home revisits retry the server', async () => {
+    const env = createTestEnvironment();
+    const state = {
+        playHistory: [],
+        likedIds: [],
+        libraryIds: [],
+        dislikedSongs: [{ id: 'dl_blinding', name: 'Blinding Lights' }],
+        queue: []
+    };
+    const realAi = loadRealAi(env, { state });
+    let serverYourMixAvailable = false;
+    let yourMixFetchCount = 0;
+    let searchCount = 0;
+
+    const { context } = loadAiHub(env, {
+        jiosaavnAPI: {
+            searchSongs: async (query) => [makeSong(query, ++searchCount)]
+        },
+        state,
+        ui: {
+            createCard: (song) => `<div class="scroll-card">${song.name}</div>`
+        },
+        ai: {
+            getLocalYourMix: () => realAi.getLocalYourMix(),
+            fetchServerMixes: async (options) => {
+                if (options.type === 'your-mix') {
+                    yourMixFetchCount += 1;
+                    if (!serverYourMixAvailable) return null;
+                    return [{
+                        key: 'your-mix',
+                        title: 'Your Mix',
+                        description: 'Fresh server mix',
+                        songs: [makeSong('Server Song One', 101), makeSong('Server Song Two', 102)]
+                    }];
+                }
+                return [{
+                    key: 'daily-mix-1',
+                    categoryTitle: 'Daily Vibes',
+                    title: 'Daily Vibes',
+                    description: 'Curated daily',
+                    songs: [makeSong('Daily Song One', 1), makeSong('Daily Song Two', 2)]
+                }];
+            }
+        }
+    });
+
+    const container = env.document.getElementById('ai-hub-container');
+    container.querySelector = (selector) => (container.innerHTML && selector ? {} : null);
+
+    // 1. Initial Home render: Your Mix server call fails -> falls back to filtered local mix
+    await context.window.aiHome.renderAIHome(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    assert.equal(yourMixFetchCount, 1);
+    assert.ok(container.innerHTML.includes('Your Mix'), 'Fallback Your Mix should still render on screen');
+    assert.equal(container.innerHTML.includes('Blinding Lights'), false, 'Disliked track must be excluded from rendered fallback Your Mix');
+
+    const cacheAfterFallback = JSON.parse(env.localStorage.getItem('dtunes_daily_mixes_cache_v1') || 'null');
+    assert.ok(cacheAfterFallback && Array.isArray(cacheAfterFallback.playlists), 'Daily Mix cache must still persist non-fallback daily mixes');
+    assert.equal(
+        cacheAfterFallback.playlists.some((p) => p && (p.key === 'your-mix' || p.mixKey === 'your-mix')),
+        false,
+        'Fallback Your Mix must NOT be persisted to dtunes_daily_mixes_cache_v1'
+    );
+
+    // 2. Revisit Home (forceRefresh = false) after server recovers -> skips in-memory short-circuit and retries Your Mix
+    serverYourMixAvailable = true;
+    await context.window.aiHome.renderAIHome(false);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    assert.equal(yourMixFetchCount, 2, 'Revisiting Home after a fallback render must retry loadYourMix');
+    assert.ok(container.innerHTML.includes('Server Song One'), 'Recovered server Your Mix must replace fallback in DOM');
+
+    const cacheAfterRecovery = JSON.parse(env.localStorage.getItem('dtunes_daily_mixes_cache_v1') || 'null');
+    const cachedYourMix = cacheAfterRecovery.playlists.find((p) => p && (p.key === 'your-mix' || p.mixKey === 'your-mix'));
+    assert.ok(cachedYourMix, 'Non-fallback server Your Mix must be persisted to dtunes_daily_mixes_cache_v1');
+    assert.equal(cachedYourMix.isFallback, false);
+
+    // 3. Revisit Home again (forceRefresh = false) -> in-memory cache now has no fallback, so it short-circuits without refetching
+    await context.window.aiHome.renderAIHome(false);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(yourMixFetchCount, 2, 'Once a non-fallback Your Mix is rendered, revisiting Home should use in-memory cache');
+});
+
 function loadAiHubCustom(env, {
     jiosaavnAPI,
     state,

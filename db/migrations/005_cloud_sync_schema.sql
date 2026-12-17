@@ -176,6 +176,7 @@ begin
   end loop;
 
   drop policy if exists "Users manage own dtunes_tracks rows" on public.dtunes_tracks;
+  drop policy if exists "Authenticated users can insert dtunes_tracks" on public.dtunes_tracks;
 
   if not exists (
     select 1 from pg_policies
@@ -187,14 +188,6 @@ begin
 
   if not exists (
     select 1 from pg_policies
-    where schemaname = 'public' and tablename = 'dtunes_tracks' and policyname = 'Authenticated users can insert dtunes_tracks'
-  ) then
-    create policy "Authenticated users can insert dtunes_tracks"
-      on public.dtunes_tracks for insert to authenticated with check (true);
-  end if;
-
-  if not exists (
-    select 1 from pg_policies
     where schemaname = 'public' and tablename = 'dtunes_feedback' and policyname = 'Anyone can submit feedback'
   ) then
     create policy "Anyone can submit feedback"
@@ -202,7 +195,7 @@ begin
   end if;
 end $$;
 
-revoke update, delete on table public.dtunes_tracks from authenticated, anon;
+revoke insert, update, delete on table public.dtunes_tracks from authenticated, anon;
 
 do $$
 declare
