@@ -640,54 +640,257 @@
 
     const aiPlaylistsStore = new Map();
 
-    // Render skeleton layout with shimmering placeholders
+    function escapeJsAttr(str) {
+        if (typeof utils !== 'undefined' && typeof utils.escapeJs === 'function') {
+            return utils.escapeJs(str);
+        }
+        return String(str ?? '')
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'")
+            .replace(/"/g, '&quot;')
+            .replace(/\r/g, '\\r')
+            .replace(/\n/g, '\\n');
+    }
+
+    function sanitizeArtUrl(rawArt) {
+        const fallback = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+        if (!rawArt || typeof rawArt !== 'string') return fallback;
+        const sized = (typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function')
+            ? utils.getThumbArtUrl(rawArt)
+            : rawArt;
+        if (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function') {
+            return utils.sanitizeImageUrl(sized) || fallback;
+        }
+        if (typeof sanitizeImageUrl === 'function') {
+            return sanitizeImageUrl(sized) || fallback;
+        }
+        return sized || fallback;
+    }
+
+    function buildCollageArts(songs) {
+        const arts = [];
+        for (let c = 0; c < 4; c++) {
+            const rawArt = songs[c % songs.length]?.img;
+            arts.push(utils.escapeHtml(sanitizeArtUrl(rawArt)));
+        }
+        return arts;
+    }
+
+    function extractMixArtistsSummary(songs, fallbackText = '') {
+        const seen = new Set();
+        const names = [];
+        for (let i = 0; i < (songs || []).length && names.length < 3; i++) {
+            const raw = String(songs[i]?.artist || songs[i]?.primary_artists || '').trim();
+            if (!raw) continue;
+            const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+            for (const part of parts) {
+                const key = part.toLowerCase();
+                if (!key || key === 'artist' || key === 'unknown' || key === 'unknown artist' || seen.has(key)) continue;
+                seen.add(key);
+                names.push(part);
+                if (names.length >= 3) break;
+            }
+        }
+        if (names.length > 0) return names.join(', ');
+        return String(fallbackText || '').trim() || `${(songs || []).length} Tracks`;
+    }
+
+    function isPlaceholderArtistName(name) {
+        const normalized = String(name || '').trim().toLowerCase();
+        return !normalized || normalized === 'artist' || normalized === 'unknown' || normalized === 'unknown artist' || normalized === 'various artists';
+    }
+
+    function buildTopArtistsForHome(playlists = []) {
+        const countsMap = state && state.artistPlayCounts && typeof state.artistPlayCounts === 'object'
+            ? state.artistPlayCounts
+            : {};
+        const ranked = Object.entries(countsMap)
+            .map(([name, count]) => ({ name: String(name || '').trim(), count: Number(count) || 0 }))
+            .filter((entry) => entry.count > 0 && !isPlaceholderArtistName(entry.name))
+            .sort((a, b) => b.count - a.count);
+
+        // Guardrail: hide the circular artist shelf cleanly when fewer than 3 tracked artists exist
+        if (ranked.length < 3) return [];
+
+        const likedArtists = Array.isArray(state?.likedArtists) ? state.likedArtists : [];
+        const history = Array.isArray(state?.playHistory) ? state.playHistory : [];
+        const playlistSongs = [];
+        for (const pl of (Array.isArray(playlists) ? playlists : [])) {
+            if (pl && Array.isArray(pl.songs)) {
+                for (const s of pl.songs) playlistSongs.push(s);
+            }
+        }
+        const candidateSongs = [...history, ...playlistSongs];
+        const fallback = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+
+        const isGenuineImg = (img) => Boolean(
+            img && typeof img === 'string' && img.startsWith('http') &&
+            !img.includes('DTunes.svg') && img !== fallback
+        );
+
+        return ranked.slice(0, 12).map(({ name, count }) => {
+            const targetLower = name.toLowerCase();
+            let artistId = '';
+            let img = '';
+
+            const likedMatch = likedArtists.find((a) => a && String(a.name || '').trim().toLowerCase() === targetLower);
+            if (likedMatch) {
+                if (likedMatch.id && String(likedMatch.id).trim().toLowerCase() !== targetLower) {
+                    artistId = String(likedMatch.id).trim();
+                }
+                if (isGenuineImg(likedMatch.img)) img = likedMatch.img;
+            }
+
+            if (!img || !artistId) {
+                let partialMatch = null;
+                for (const song of candidateSongs) {
+                    if (!song) continue;
+                    const rawArtist = String(song.artist || song.primary_artists || '').trim();
+                    if (!rawArtist) continue;
+                    const parts = rawArtist.split(',').map((p) => p.trim().toLowerCase());
+                    const isPrimaryExact = parts[0] === targetLower;
+                    const isIncluded = parts.includes(targetLower);
+                    if (isPrimaryExact) {
+                        if (!artistId && song.artistId) artistId = String(song.artistId).trim();
+                        if (!img && isGenuineImg(song.img)) img = song.img;
+                        if (artistId && img) break;
+                    } else if (isIncluded && !partialMatch) {
+                        partialMatch = song;
+                    }
+                }
+                if (partialMatch) {
+                    if (!artistId && partialMatch.artistId) artistId = String(partialMatch.artistId).trim();
+                    if (!img && isGenuineImg(partialMatch.img)) img = partialMatch.img;
+                }
+            }
+
+            return {
+                id: artistId,
+                name,
+                count,
+                img: img ? sanitizeArtUrl(img) : '',
+                hasImage: Boolean(img)
+            };
+        });
+    }
+
+    const SHELF_GRID_IDS = {
+        trending: 'trending-grid',
+        recent: 'recent-grid',
+        'daily-mixes': 'ai-daily-mixes-grid',
+        artists: 'ai-artists-grid'
+    };
+
+    function toggleShelfExpand(shelfKey, triggerBtn) {
+        if (typeof document === 'undefined') return false;
+        const gridId = SHELF_GRID_IDS[shelfKey];
+        if (!gridId) return false;
+        const gridEl = document.getElementById(gridId);
+        if (!gridEl || !gridEl.classList) return false;
+
+        const nextExpanded = !gridEl.classList.contains('home-shelf-expanded');
+        gridEl.classList.toggle('home-shelf-expanded', nextExpanded);
+
+        const wrapper = typeof gridEl.closest === 'function' ? gridEl.closest('.relative') : gridEl.parentNode;
+        if (wrapper && wrapper.classList) {
+            wrapper.classList.toggle('is-shelf-expanded', nextExpanded);
+        }
+
+        const btn = triggerBtn || (document.querySelector ? document.querySelector(`[data-shelf-toggle="${shelfKey}"]`) : null);
+        if (btn) {
+            if (typeof btn.setAttribute === 'function') {
+                btn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+            }
+            btn.textContent = nextExpanded ? 'Show less' : 'Show all';
+        }
+
+        if (typeof window !== 'undefined') {
+            if (window.setupShelfNavButtons) window.setupShelfNavButtons();
+            if (window.updateMarquees) window.updateMarquees();
+        }
+        return nextExpanded;
+    }
+
+    // Render skeleton layout mirroring Spotlight Hero, Compact Daily Mixes, and Circular Artists
     function renderSkeletons(container) {
-        let skeletonShelves = '';
-        for (let i = 0; i < 3; i++) {
-            skeletonShelves += `
-                <div class="mb-10 animate-fade-in">
-                    <div class="flex items-center justify-between px-4 md:px-8 mb-4">
-                        <div>
-                            <div class="h-6 w-48 bg-white/10 rounded-md animate-pulse mb-2"></div>
-                            <div class="h-3 w-64 bg-white/5 rounded animate-pulse"></div>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <div class="h-7 w-16 bg-white/10 rounded-full animate-pulse"></div>
-                            <div class="h-7 w-24 bg-white/5 rounded-full animate-pulse"></div>
+        const spotlightSkeleton = `
+            <div class="px-4 md:px-8 mb-10 animate-fade-in" data-skeleton="spotlight">
+                <div class="home-spotlight-card glass-panel mezzotint-surface rounded-2xl p-5 md:p-6 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-6 animate-pulse">
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center gap-6 flex-1 min-w-0">
+                        <div class="w-36 h-36 sm:w-44 sm:h-44 rounded-xl bg-white/10 shrink-0"></div>
+                        <div class="flex-1 min-w-0 space-y-3 w-full">
+                            <div class="h-3 w-24 bg-white/10 rounded"></div>
+                            <div class="h-7 w-44 bg-white/15 rounded-md"></div>
+                            <div class="h-3.5 w-64 max-w-full bg-white/10 rounded"></div>
+                            <div class="flex items-center gap-2.5 pt-2">
+                                <div class="h-9 w-24 bg-white/15 rounded-full"></div>
+                                <div class="h-9 w-24 bg-white/10 rounded-full"></div>
+                                <div class="h-9 w-20 bg-white/10 rounded-full"></div>
+                            </div>
                         </div>
                     </div>
-                    <div class="relative group/track">
-                        <div class="row-blur-left"></div>
-                        <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                            <!-- 1 Cover skeleton + 4 song skeletons -->
-                            <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
-                                <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
-                                <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
-                                <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
-                            </div>
-                            ${Array(4).fill(`
-                                <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
-                                    <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
-                                    <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
+                    <div class="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 pt-4 lg:pt-0 lg:pl-6 space-y-2.5">
+                        ${Array(3).fill(`
+                            <div class="flex items-center gap-3 p-1.5">
+                                <div class="w-10 h-10 rounded-md bg-white/10 shrink-0"></div>
+                                <div class="flex-1 min-w-0 space-y-1.5">
+                                    <div class="h-3.5 w-3/4 bg-white/10 rounded"></div>
                                     <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
                                 </div>
-                            `).join('')}
-                        </div>
-                        <div class="row-blur-right"></div>
+                            </div>
+                        `).join('')}
                     </div>
                 </div>
-            `;
-        }
+            </div>
+        `;
+
+        const compactMixSkeleton = `
+            <div class="mb-10 animate-fade-in" data-skeleton="daily-mixes">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-4">
+                    <div class="h-6 w-36 bg-white/10 rounded-md animate-pulse"></div>
+                    <div class="h-4 w-16 bg-white/10 rounded animate-pulse"></div>
+                </div>
+                <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                    ${Array(5).fill(`
+                        <div class="home-mix-card glass-panel p-3 rounded-2xl flex flex-col flex-shrink-0 animate-pulse">
+                            <div class="aspect-square rounded-xl bg-white/10 mb-3"></div>
+                            <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
+                            <div class="h-2.5 w-2/3 bg-white/5 rounded"></div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+
+        const circularArtistSkeleton = `
+            <div class="mb-10 animate-fade-in" data-skeleton="artists">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-4">
+                    <div class="h-6 w-48 bg-white/10 rounded-md animate-pulse"></div>
+                    <div class="h-4 w-16 bg-white/10 rounded animate-pulse"></div>
+                </div>
+                <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                    ${Array(6).fill(`
+                        <div class="home-artist-card glass-panel p-4 rounded-2xl flex flex-col items-center flex-shrink-0 animate-pulse">
+                            <div class="w-28 h-28 rounded-full bg-white/10 mb-3"></div>
+                            <div class="h-3.5 w-24 bg-white/10 rounded mb-2"></div>
+                            <div class="h-2.5 w-12 bg-white/5 rounded"></div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
 
         container.innerHTML = `
             <div class="pt-2 animate-fade-in">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-5">
                     <div>
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">Playlists personalized to your taste and favorites, updated daily.</p>
                     </div>
                 </div>
-                ${skeletonShelves}
+                ${spotlightSkeleton}
+                ${compactMixSkeleton}
+                ${circularArtistSkeleton}
             </div>
         `;
     }
@@ -741,6 +944,208 @@
         });
     }
 
+    function renderSpotlightCardHtml(entry, feedbackState) {
+        const { playlist, playlistId, validSongs, mixShelfId } = entry;
+        const collageArts = buildCollageArts(validSongs);
+        const mixRating = feedbackState[getMixKey(playlist)] || {};
+        const mixLiked = mixRating.isLiked === true;
+        const mixDisliked = mixRating.isLiked === false;
+        const savedPlaylistName = findSavedPlaylistNameForMix({ ...playlist, songs: validSongs });
+        const isSaved = Boolean(savedPlaylistName);
+        const titleText = playlist.categoryTitle || playlist.title || 'Your Mix';
+        const subtitleDesc = String(playlist.description || '').trim() || 'Based on your recent listens and favorites';
+        const previewTracks = validSongs.slice(0, 3);
+
+        const previewRowsHtml = previewTracks.map((song, idx) => {
+            const storeId = (window.songStore && typeof window.songStore.add === 'function')
+                ? window.songStore.add(song)
+                : (song.id || '');
+            const thumbArt = utils.escapeHtml(sanitizeArtUrl(song.img));
+            const safeTitle = utils.escapeHtml(song.name || song.title || 'Track');
+            const safeArtist = utils.escapeHtml(song.artist || song.primary_artists || 'Artist');
+            const clickJs = storeId
+                ? `playSongById('${escapeJsAttr(storeId)}', '${escapeJsAttr(mixShelfId)}', ${idx})`
+                : `window.aiHome.playEntirePlaylist('${playlistId}')`;
+            return `
+                <button type="button" onclick="${clickJs}" class="home-spotlight-track-row w-full text-left flex items-center gap-3 p-1.5 rounded-xl hover:bg-white/[0.07] transition cursor-pointer group/trackrow" aria-label="Play ${safeTitle} by ${safeArtist}">
+                    <img src="${thumbArt}" alt="" loading="lazy" decoding="async" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-black/50" />
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-medium text-white truncate group-hover/trackrow:text-white">${safeTitle}</p>
+                        <p class="text-xs text-zinc-400 truncate">${safeArtist}</p>
+                    </div>
+                    <span class="w-7 h-7 rounded-full bg-white/10 text-white flex items-center justify-center opacity-0 group-hover/trackrow:opacity-100 group-focus-visible/trackrow:opacity-100 transition shrink-0" aria-hidden="true">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                    </span>
+                </button>
+            `;
+        }).join('');
+
+        return `
+            <div class="px-4 md:px-8 mb-10 animate-fade-in" data-ai-mix="true" data-spotlight-mix="true" data-playlist-id="${playlistId}">
+                <div class="home-spotlight-card glass-panel mezzotint-surface rounded-2xl p-5 md:p-6 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-6 relative overflow-hidden">
+                    <div class="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full bg-indigo-600/15 blur-3xl"></div>
+                    <div class="pointer-events-none absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-rose-500/10 blur-3xl"></div>
+
+                    <!-- Left & Middle: 2x2 Collage + Details & Action Pills -->
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center gap-5 sm:gap-6 relative z-10 flex-1 min-w-0">
+                        <button type="button" onclick="window.aiHome.openDailyMixPreview('${playlistId}')" class="relative w-36 h-36 sm:w-44 sm:h-44 rounded-xl overflow-hidden shrink-0 shadow-2xl cursor-pointer group/spotart text-left" aria-label="Open ${utils.escapeHtml(titleText)}">
+                            <div class="grid grid-cols-2 grid-rows-2 w-full h-full">
+                                <img src="${collageArts[0]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                <img src="${collageArts[1]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                <img src="${collageArts[2]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                <img src="${collageArts[3]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                            </div>
+                            <div class="absolute inset-0 bg-gradient-to-tr from-indigo-900/35 via-transparent to-rose-700/25 pointer-events-none group-hover/spotart:opacity-75 transition-opacity"></div>
+                        </button>
+
+                        <div class="space-y-3 min-w-0 flex-1">
+                            <div class="min-w-0">
+                                <span class="inline-block text-[11px] font-semibold tracking-widest uppercase text-indigo-300 mb-1">FEATURED MIX</span>
+                                <h3 class="text-2xl sm:text-3xl font-bold tracking-tight text-white truncate">
+                                    <button type="button" onclick="window.aiHome.openDailyMixPreview('${playlistId}')" class="text-left hover:underline decoration-white/40 underline-offset-4 cursor-pointer max-w-full truncate">${utils.escapeHtml(titleText)}</button>
+                                </h3>
+                                <p class="text-sm text-zinc-400 mt-1 line-clamp-2">${utils.escapeHtml(subtitleDesc)} &middot; ${validSongs.length} Tracks</p>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2.5 pt-1">
+                                <button type="button" onclick="window.aiHome.playEntirePlaylist('${playlistId}')" class="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-white text-black text-sm font-semibold hover:bg-zinc-200 active:scale-95 transition shadow-md cursor-pointer" title="Play ${utils.escapeHtml(titleText)}">
+                                    <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
+                                    <span>Play</span>
+                                </button>
+                                <button type="button" onclick="window.aiHome.addPlaylistToQueue('${playlistId}')" class="home-glass-pill inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium text-white active:scale-95 transition cursor-pointer" title="Add all songs to queue" aria-label="Add ${utils.escapeHtml(titleText)} to Queue">
+                                    <svg class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+                                    <span>Queue</span>
+                                </button>
+                                <button type="button" data-daily-mix-save="${playlistId}" data-save-variant="spotlight" data-saved="${isSaved ? 'true' : 'false'}" onclick="window.aiHome.savePlaylistToLibrary('${playlistId}')" class="home-glass-pill inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium active:scale-95 transition cursor-pointer ${isSaved ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35' : 'text-white'}" title="${isSaved ? 'Saved to your Library' : 'Save mix to your Library'}" aria-label="${isSaved ? 'Saved to Library' : 'Save to Library'}">
+                                    ${isSaved
+                                        ? '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>'
+                                        : '<svg class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg><span>Save</span>'}
+                                </button>
+                                <div class="flex items-center gap-1 ml-0.5">
+                                    <button type="button" data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${playlistId}')" class="p-2 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like ${utils.escapeHtml(titleText)}" aria-label="Like ${utils.escapeHtml(titleText)}">
+                                        <svg width="15" height="15" fill="${mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
+                                    </button>
+                                    <button type="button" data-mix-feedback-btn="dislike" data-playlist-id="${playlistId}" aria-pressed="${mixDisliked ? 'true' : 'false'}" onclick="window.aiHome.openMixFeedback('${playlistId}')" class="p-2 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mixDisliked)}" title="Dislike ${utils.escapeHtml(titleText)}" aria-label="Dislike ${utils.escapeHtml(titleText)}">
+                                        <svg width="15" height="15" fill="${mixDisliked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Compact Vertical Preview List of 3 Tracks -->
+                    <div class="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 pt-4 lg:pt-0 lg:pl-6 space-y-1.5 relative z-10" data-spotlight-preview-tracks="true">
+                        ${previewRowsHtml}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderCompactDailyMixesHtml(entries) {
+        if (!entries || entries.length === 0) return '';
+        const cardsHtml = entries.map((entry) => {
+            const { playlist, playlistId, validSongs, style } = entry;
+            const collageArts = buildCollageArts(validSongs);
+            const titleText = playlist.categoryTitle || playlist.title || 'Daily Mix';
+            const artistsSummary = extractMixArtistsSummary(validSongs, playlist.description);
+            const savedPlaylistName = findSavedPlaylistNameForMix({ ...playlist, songs: validSongs });
+            const isSaved = Boolean(savedPlaylistName);
+
+            return `
+                <article class="home-mix-card scroll-card glass-panel p-3 rounded-2xl transition hover-pause group relative flex flex-col flex-shrink-0 cursor-pointer" data-ai-mix="true" data-daily-mix-card="true" data-playlist-id="${playlistId}" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
+                    <div class="relative aspect-square rounded-xl overflow-hidden mb-3 bg-black/60 shadow-md">
+                        <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
+                            <img src="${collageArts[0]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                            <img src="${collageArts[1]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                            <img src="${collageArts[2]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                            <img src="${collageArts[3]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                        </div>
+                        <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-55 group-hover:opacity-45 transition-opacity pointer-events-none"></div>
+                        <div class="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent pointer-events-none"></div>
+
+                        <!-- Quick Hover/Focus Queue & Save Controls -->
+                        <div class="home-mix-quick-actions absolute top-2 right-2 z-10 flex items-center gap-1">
+                            <button type="button" onclick="event.stopPropagation(); window.aiHome.addPlaylistToQueue('${playlistId}')" class="w-7 h-7 rounded-full bg-black/70 hover:bg-black/90 text-white flex items-center justify-center shadow-md cursor-pointer transition" title="Add ${utils.escapeHtml(titleText)} to queue" aria-label="Add ${utils.escapeHtml(titleText)} to queue">
+                                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h7"/></svg>
+                            </button>
+                            <button type="button" data-daily-mix-save="${playlistId}" data-save-variant="compact-icon" data-saved="${isSaved ? 'true' : 'false'}" onclick="event.stopPropagation(); window.aiHome.savePlaylistToLibrary('${playlistId}')" class="w-7 h-7 rounded-full flex items-center justify-center shadow-md cursor-pointer transition ${isSaved ? 'bg-emerald-500/85 text-black' : 'bg-black/70 hover:bg-black/90 text-white'}" title="${isSaved ? 'Saved to your Library' : 'Save mix to your Library'}" aria-label="${isSaved ? 'Saved to Library' : 'Save ' + utils.escapeHtml(titleText) + ' to Library'}">
+                                ${isSaved
+                                    ? '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>'
+                                    : '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>'}
+                            </button>
+                        </div>
+
+                        <!-- Circular Play Button on Hover/Focus -->
+                        <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="home-mix-play-btn" title="Play ${utils.escapeHtml(titleText)}" aria-label="Play ${utils.escapeHtml(titleText)}">
+                            <svg class="w-4 h-4 fill-current translate-x-[1px]" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
+                        </button>
+                    </div>
+                    <h4 class="text-sm font-semibold text-white truncate">${utils.escapeHtml(titleText)}</h4>
+                    <p class="text-xs text-zinc-400 truncate mt-0.5">${utils.escapeHtml(artistsSummary)}</p>
+                </article>
+            `;
+        }).join('');
+
+        return `
+            <div class="mb-10 animate-fade-in" data-daily-mixes-carousel="true">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
+                    <h3 class="text-xl font-bold text-white tracking-tight">Daily Mixes</h3>
+                    <button type="button" data-shelf-toggle="daily-mixes" aria-controls="ai-daily-mixes-grid" aria-expanded="false" onclick="window.aiHome.toggleShelfExpand('daily-mixes', this)" class="home-shelf-toggle-btn shrink-0 text-xs font-semibold text-zinc-300 hover:text-white transition cursor-pointer">Show all</button>
+                </div>
+                <div class="relative group/track">
+                    <div class="row-blur-left"></div>
+                    <div id="ai-daily-mixes-grid" class="horizontal-scroll px-4 md:px-8 gap-4">
+                        ${cardsHtml}
+                    </div>
+                    <div class="row-blur-right"></div>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderArtistsShelfHtml(artists) {
+        if (!Array.isArray(artists) || artists.length < 3) return '';
+        const cardsHtml = artists.map((artist) => {
+            const safeName = utils.escapeHtml(artist.name);
+            const jsName = escapeJsAttr(artist.name);
+            const jsId = escapeJsAttr(artist.id || '');
+            const initial = utils.escapeHtml(artist.name.charAt(0).toUpperCase() || 'A');
+            const avatarInner = artist.hasImage
+                ? `<img src="${utils.escapeHtml(artist.img)}" alt="${safeName}" loading="lazy" decoding="async" class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />`
+                : `<div class="w-full h-full bg-gradient-to-br from-indigo-900/80 via-zinc-800 to-rose-900/70 flex items-center justify-center text-2xl font-bold text-white/90">${initial}</div>`;
+
+            return `
+                <article class="home-artist-card scroll-card glass-panel p-4 rounded-2xl text-center transition hover-pause group relative flex flex-col items-center flex-shrink-0 cursor-pointer" data-artist-shelf-card="true" onclick="ui.openArtist('${jsId}', '${jsName}')">
+                    <div class="home-artist-avatar relative w-28 h-28 mx-auto rounded-full overflow-hidden mb-3 shadow-lg">
+                        ${avatarInner}
+                        <button type="button" class="artist-card-play-btn" onclick="event.stopPropagation(); playContext('artist', '${jsId}', '${jsName}')" title="Play ${safeName}" aria-label="Play ${safeName}">
+                            <svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                        </button>
+                    </div>
+                    <h4 class="text-sm font-semibold text-white truncate w-full">${safeName}</h4>
+                    <p class="text-xs text-zinc-400 mt-0.5">Artist</p>
+                </article>
+            `;
+        }).join('');
+
+        return `
+            <div id="ai-artists-section" class="mb-10 animate-fade-in" data-artists-shelf="true">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
+                    <h3 class="text-xl font-bold text-white tracking-tight">Artists You Listen To</h3>
+                    <button type="button" data-shelf-toggle="artists" aria-controls="ai-artists-grid" aria-expanded="false" onclick="window.aiHome.toggleShelfExpand('artists', this)" class="home-shelf-toggle-btn shrink-0 text-xs font-semibold text-zinc-300 hover:text-white transition cursor-pointer">Show all</button>
+                </div>
+                <div class="relative group/track">
+                    <div class="row-blur-left"></div>
+                    <div id="ai-artists-grid" class="horizontal-scroll home-artists-grid px-4 md:px-8 gap-4">
+                        ${cardsHtml}
+                    </div>
+                    <div class="row-blur-right"></div>
+                </div>
+            </div>
+        `;
+    }
+
     function renderPlaylistView(container, playlists, options = {}) {
         const {
             userId = null,
@@ -754,15 +1159,12 @@
         } = options;
 
         aiPlaylistsStore.clear();
-        let sectionsHtml = '';
+        const validEntries = [];
 
         for (let pIdx = 0; pIdx < playlists.length; pIdx++) {
             const playlist = playlists[pIdx];
             const playlistId = 'pl_daily_' + pIdx;
             const style = COVER_STYLES[(playlist.styleIndex || pIdx) % COVER_STYLES.length];
-            const mixRating = readMixFeedbackState()[getMixKey(playlist)] || {};
-            const mixLiked = mixRating.isLiked === true;
-            const mixDisliked = mixRating.isLiked === false;
 
             // Ensure every song is stored in songStore
             const validSongs = (playlist.songs || []).filter(s =>
@@ -782,110 +1184,72 @@
                 songs: validSongs
             });
 
-            // Extract 4 genuine cover art images for the 2x2 collage (no fallback art)
-            const collageArts = [];
-            for (let c = 0; c < 4; c++) {
-                const rawArt = validSongs[c % validSongs.length].img;
-                const sizedArt = (typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(rawArt) : rawArt;
-                const sanitizedArt = (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function')
-                    ? utils.sanitizeImageUrl(sizedArt)
-                    : (typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(sizedArt) : FALLBACK_ART);
-                collageArts.push(utils.escapeHtml(sanitizedArt));
-            }
-
-            // Render native D-Tunes song cards with progressive unblur & fade-in animation
             const mixShelfId = `ai-mix:${playlistId}`;
             if (typeof shelfStore !== 'undefined' && shelfStore && typeof shelfStore.set === 'function') {
                 shelfStore.set(mixShelfId, validSongs);
             }
-            const songCardsHtml = validSongs.map((song, index) => {
-                let cardHtml = ui.createCard(song, { shelfId: mixShelfId, index });
-                cardHtml = cardHtml.replace(
-                    'class="w-full h-full object-cover sc-art-img"',
-                    'class="w-full h-full object-cover sc-art-img reveal-blur-img" onload="this.classList.add(\'revealed\'); const p=this.closest(\'.scroll-card\'); if(p) p.querySelectorAll(\'.reveal-text\').forEach(el=>el.classList.add(\'revealed\'));"'
-                );
-                cardHtml = cardHtml.replace(
-                    /<div class="marquee-container w-full">/g,
-                    '<div class="marquee-container w-full reveal-text">'
-                );
-                return cardHtml;
-            }).join('');
 
-            const savedPlaylistName = findSavedPlaylistNameForMix({ ...playlist, songs: validSongs });
-            const isSaved = Boolean(savedPlaylistName);
-
-            sectionsHtml += `
-                <div class="mb-10 animate-fade-in" data-ai-mix="true">
-                    <!-- Playlist Row Header: Title + Mix Feedback -->
-                    <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
-                        <div class="min-w-0">
-                            <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2 truncate">
-                                <span class="truncate">${utils.escapeHtml(playlist.categoryTitle || playlist.title)}</span>
-                            </h3>
-                        </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <button data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
-                                <svg width="14" height="14" fill="${mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
-                            </button>
-                            <button data-mix-feedback-btn="dislike" data-playlist-id="${playlistId}" aria-pressed="${mixDisliked ? 'true' : 'false'}" onclick="window.aiHome.openMixFeedback('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
-                                <svg width="14" height="14" fill="${mixDisliked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/></svg>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="relative group/track">
-                        <div class="row-blur-left"></div>
-                        <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                            <!-- 2x2 Collage Playlist Cover: unified bezel-less .sc-card, click opens preview in #view-playlist -->
-                            <div class="scroll-card sc-card sc-mix-card hover-pause group/cover relative flex flex-col flex-shrink-0 cursor-pointer overflow-hidden" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
-                                <div class="sc-bg" aria-hidden="true">
-                                    <img src="${collageArts[0]}" class="sc-l0" alt="" loading="lazy" decoding="async" />
-                                </div>
-                                <div class="sc-art relative">
-                                    <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
-                                        <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[2]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[3]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                    </div>
-                                    <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
-                                    <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
-                                    <div class="absolute inset-0 p-3 flex flex-col ${style.textPos} z-10">
-                                        <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${utils.escapeHtml(playlist.title || 'Mix')}</h4>
-                                    </div>
-                                </div>
-                                <div class="sc-meta w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
-                                    <p class="sc-artist text-[11px] text-zinc-300 font-medium truncate">${validSongs.length} Tracks</p>
-                                    ${offline ? '' : `<div class="flex flex-col gap-1.5 w-full">
-                                        <div class="flex items-center gap-1.5">
-                                            <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
-                                                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                                                <span>Play</span>
-                                            </button>
-                                            <button type="button" onclick="event.stopPropagation(); window.aiHome.addPlaylistToQueue('${playlistId}')" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
-                                                <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
-                                                <span>Queue</span>
-                                            </button>
-                                        </div>
-                                        <button type="button" data-daily-mix-save="${playlistId}" data-saved="${isSaved ? 'true' : 'false'}" onclick="event.stopPropagation(); window.aiHome.savePlaylistToLibrary('${playlistId}')" class="w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer ${isSaved ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 hover:bg-white/20 text-zinc-200'}" title="${isSaved ? 'Saved to your Library' : 'Save mix to your Library'}" aria-label="${isSaved ? 'Saved to Library' : 'Save to Library'}">
-                                            ${isSaved
-                                                ? '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>'
-                                                : '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg><span>Save</span>'}
-                                        </button>
-                                    </div>`}
-                                </div>
-                            </div>
-
-                            <!-- Native Verified Song Cards -->
-                            ${songCardsHtml}
-                        </div>
-                        <div class="row-blur-right"></div>
-                    </div>
-                </div>
-            `;
+            validEntries.push({ playlist, playlistId, validSongs, style, mixShelfId });
         }
 
-        
+        let sectionsHtml = '';
+        const feedbackState = readMixFeedbackState();
+
+        if (offline) {
+            // Preserve offline mode shelves intact
+            for (const entry of validEntries) {
+                const { playlist, playlistId, validSongs, style, mixShelfId } = entry;
+                const collageArts = buildCollageArts(validSongs);
+                const songCardsHtml = validSongs.map((song, index) => ui.createCard(song, { shelfId: mixShelfId, index })).join('');
+                sectionsHtml += `
+                    <div class="mb-10 animate-fade-in" data-ai-mix="true">
+                        <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
+                            <div class="min-w-0">
+                                <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2 truncate">
+                                    <span class="truncate">${utils.escapeHtml(playlist.categoryTitle || playlist.title)}</span>
+                                </h3>
+                            </div>
+                        </div>
+                        <div class="relative group/track">
+                            <div class="row-blur-left"></div>
+                            <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                                <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-44 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
+                                    <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
+                                        <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
+                                            <img src="${collageArts[0]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                                            <img src="${collageArts[1]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                                            <img src="${collageArts[2]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                                            <img src="${collageArts[3]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                                        </div>
+                                        <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70"></div>
+                                        <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
+                                        <div class="absolute inset-0 p-2.5 flex flex-col ${style.textPos} z-10">
+                                            <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${utils.escapeHtml(playlist.title || 'Mix')}</h4>
+                                        </div>
+                                    </div>
+                                    <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
+                                </div>
+                                ${songCardsHtml}
+                            </div>
+                            <div class="row-blur-right"></div>
+                        </div>
+                    </div>
+                `;
+            }
+        } else if (validEntries.length > 0) {
+            // Requirement 1: Promote Your Mix into the featured spotlight card, falling back to first Daily Mix
+            const yourMixIdx = validEntries.findIndex((e) => e.playlist && (e.playlist.key === 'your-mix' || e.playlist.mixKey === 'your-mix'));
+            const spotlightIdx = yourMixIdx !== -1 ? yourMixIdx : 0;
+            const spotlightEntry = validEntries[spotlightIdx];
+            const remainingEntries = validEntries.filter((_, idx) => idx !== spotlightIdx);
+
+            sectionsHtml += renderSpotlightCardHtml(spotlightEntry, feedbackState);
+            sectionsHtml += renderCompactDailyMixesHtml(remainingEntries);
+
+            // Requirement 4: Circular Artists You Listen To shelf (hidden cleanly when < 3 tracked artists)
+            const topArtists = buildTopArtistsForHome(playlists);
+            sectionsHtml += renderArtistsShelfHtml(topArtists);
+        }
 
         const emptyHtml = !sectionsHtml && emptyMessage
             ? `<div class="px-4 md:px-8 mb-10">
@@ -898,13 +1262,13 @@
             ${(playlists && playlists.length > 0) ? `
             <div class="pt-2 animate-fade-in">
                 <!-- Clean Made For You header with inline top-right Refresh button -->
-                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-5">
                     <div class="min-w-0">
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">${utils.escapeHtml(description)}</p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                        ${offline ? '' : `<button onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
+                        ${offline ? '' : `<button type="button" onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
                             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                         </button>`}
                     </div>
@@ -1408,18 +1772,37 @@ async function renderOfflineHome(container) {
 
     function updateSavedMixButtons(playlistId, isSaved) {
         if (typeof document === 'undefined') return;
-        const cardBtn = document.querySelector(`[data-daily-mix-save="${playlistId}"]`);
-        if (cardBtn) {
-            cardBtn.setAttribute('data-saved', isSaved ? 'true' : 'false');
-            cardBtn.title = isSaved ? 'Saved to your Library' : 'Save mix to your Library';
-            cardBtn.setAttribute('aria-label', isSaved ? 'Saved to Library' : 'Save to Library');
-            if (isSaved) {
-                cardBtn.className = 'w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer bg-emerald-500/20 text-emerald-300 border border-emerald-400/35';
-                cardBtn.innerHTML = '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>';
-            } else {
-                cardBtn.className = 'w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/15';
-                cardBtn.innerHTML = '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg><span>Save</span>';
-            }
+        const buttons = document.querySelectorAll
+            ? document.querySelectorAll(`[data-daily-mix-save="${playlistId}"]`)
+            : (document.querySelector ? [document.querySelector(`[data-daily-mix-save="${playlistId}"]`)].filter(Boolean) : []);
+        if (buttons && buttons.forEach) {
+            buttons.forEach((cardBtn) => {
+                if (!cardBtn) return;
+                const variant = typeof cardBtn.getAttribute === 'function' ? cardBtn.getAttribute('data-save-variant') : '';
+                if (typeof cardBtn.setAttribute === 'function') {
+                    cardBtn.setAttribute('data-saved', isSaved ? 'true' : 'false');
+                    cardBtn.setAttribute('aria-label', isSaved ? 'Saved to Library' : 'Save to Library');
+                }
+                cardBtn.title = isSaved ? 'Saved to your Library' : 'Save mix to your Library';
+                if (variant === 'spotlight') {
+                    cardBtn.className = 'home-glass-pill inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium active:scale-95 transition cursor-pointer ' + (isSaved ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35' : 'text-white');
+                    cardBtn.innerHTML = isSaved
+                        ? '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>'
+                        : '<svg class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg><span>Save</span>';
+                } else if (variant === 'compact-icon') {
+                    cardBtn.className = 'w-7 h-7 rounded-full flex items-center justify-center shadow-md cursor-pointer transition ' + (isSaved ? 'bg-emerald-500/85 text-black' : 'bg-black/70 hover:bg-black/90 text-white');
+                    cardBtn.innerHTML = isSaved
+                        ? '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>'
+                        : '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>';
+                } else {
+                    cardBtn.className = isSaved
+                        ? 'w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
+                        : 'w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/15';
+                    cardBtn.innerHTML = isSaved
+                        ? '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>'
+                        : '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg><span>Save</span>';
+                }
+            });
         }
         const previewSaveBtn = document.getElementById('playlist-save-library');
         const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
@@ -1697,7 +2080,9 @@ async function renderOfflineHome(container) {
         getMixRating,
         refreshDailyMixesFromCloud,
         invalidateDailyMixCache,
-        syncHomeSectionOrder
+        syncHomeSectionOrder,
+        toggleShelfExpand,
+        buildTopArtistsForHome
     };
 
     // Override homeView cleanly

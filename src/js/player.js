@@ -588,7 +588,7 @@
             return typeof navigator !== 'undefined' && navigator.onLine === false;
         };
 
-        window.playContext = async (type, id) => {
+        window.playContext = async (type, id, fallbackName = '') => {
             try {
                 let songs = [];
                 if (type === 'liked') {
@@ -610,7 +610,7 @@
                             const res = await localTrackResolver.findOfflineAlbumTracks({ albumId: id });
                             songs = res.tracks || [];
                         } else if (type === 'artist') {
-                            const res = await localTrackResolver.findOfflineArtistTracks({ artistId: id });
+                            const res = await localTrackResolver.findOfflineArtistTracks({ artistId: id, artistName: fallbackName || '' });
                             songs = res.tracks || [];
                         }
                     }
@@ -622,9 +622,29 @@
                         return;
                     }
                 } else {
-                    const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/${type}s?id=${encodeURIComponent(id)}`);
-                    if (type === 'album') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                    else if (type === 'artist') songs = (data.data?.topSongs || data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    const cleanId = id ? String(id).trim() : '';
+                    if (cleanId) {
+                        const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/${type}s?id=${encodeURIComponent(cleanId)}`);
+                        if (type === 'album') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                        else if (type === 'artist') songs = (data.data?.topSongs || data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    }
+                    if (type === 'artist' && songs.length === 0) {
+                        const queryName = String(fallbackName || cleanId || '').trim();
+                        if (queryName) {
+                            try {
+                                const searchRes = await jiosaavnAPI.fetchWithRetry(`/api/catalog/search/artists?query=${encodeURIComponent(queryName)}`);
+                                const firstArtist = searchRes.data?.results?.[0];
+                                if (firstArtist?.id) {
+                                    const full = await jiosaavnAPI.fetchWithRetry(`/api/catalog/artists?id=${encodeURIComponent(firstArtist.id)}`);
+                                    songs = (full.data?.topSongs || full.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                                }
+                            } catch (_) {}
+                            if (songs.length === 0 && typeof jiosaavnAPI.searchSongs === 'function') {
+                                const searched = await jiosaavnAPI.searchSongs(queryName, 12);
+                                songs = (Array.isArray(searched) ? searched : []).filter(Boolean);
+                            }
+                        }
+                    }
                 }
 
                 if (songs.length > 0 && typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
