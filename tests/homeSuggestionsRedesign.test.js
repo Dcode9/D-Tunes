@@ -470,3 +470,174 @@ test('dverseClient and auth.html preserve safe Vercel preview origins for sign-i
     assert.ok(capturedRedirectTo && capturedRedirectTo.startsWith(`${previewOrigin}/auth.html?`), 'auth.html must set Supabase redirectTo to the Vercel preview origin');
     assert.ok(capturedRedirectTo.includes(`return_to=${encodeURIComponent(previewOrigin)}`), 'auth.html must preserve return_to for the Vercel preview origin');
 });
+
+test('Guest Home recovers immediately with visible retry card when catalog APIs fail or return empty', async () => {
+    const env = createTestEnvironment();
+    const songStore = createSongStore();
+    env.window.songStore = songStore;
+    const cloudLibrary = { session: null };
+    env.window.dverse = { getSession: async () => null };
+    env.window.cloudLibrary = cloudLibrary;
+
+    let searchCalls = 0;
+    let fallbackInvoked = 0;
+    env.window.ai = {
+        getFallbackPlaylists: () => {
+            fallbackInvoked += 1;
+            return [{ key: 'fb-1', title: 'Fallback', songs: [{ title: 'A', artist: 'B' }] }];
+        }
+    };
+    const jiosaavnAPI = {
+        getTrending: async () => [],
+        searchSongs: async () => {
+            searchCalls += 1;
+            return [];
+        }
+    };
+    env.window.jiosaavnAPI = jiosaavnAPI;
+    const ui = {
+        createCard: () => '',
+        openGeneratedPlaylist: () => {},
+        showToast: () => {}
+    };
+    env.window.ui = ui;
+
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        cloudLibrary,
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Set,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        FALLBACK_ART: 'assets/DTunes.svg',
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], queue: [] },
+        songStore,
+        ui,
+        utils: {
+            escapeHtml: (s) => String(s ?? ''),
+            escapeJs: (s) => String(s ?? ''),
+            deduplicateSongs: (list) => list
+        },
+        player: { playDirect: () => {} },
+        jiosaavnAPI
+    });
+
+    vm.runInContext(aiHubSource, context);
+    await context.window.aiHome.renderAIHome(true);
+
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('Sign In to D\'Tunes'), 'Guest sign-in strip must still render when catalog fails');
+    assert.ok(html.includes('data-guest-unavailable="true"'), 'Unavailable recovery card must render instead of blank container');
+    assert.ok(html.includes('data-guest-retry="true"'), 'Guest retry button must render when catalog fails');
+    assert.equal(fallbackInvoked, 0, 'Must not fire dozens of sequential fallback searches when catalog is completely unreachable');
+    assert.ok(searchCalls <= 4, `Expected <= 4 bounded blueprint searches when catalog is down, got ${searchCalls}`);
+});
+
+test('Guest Home falls back cleanly when dverse.getSession throws and accepts relative stream-proxy song URLs', async () => {
+    const env = createTestEnvironment();
+    const songStore = createSongStore();
+    env.window.songStore = songStore;
+    const cloudLibrary = { session: null };
+    env.window.dverse = {
+        getSession: async () => {
+            throw new Error('Auth bridge unavailable');
+        }
+    };
+    env.window.cloudLibrary = cloudLibrary;
+    env.window.ai = {};
+
+    const proxySongs = [
+        {
+            id: 'px1',
+            name: 'Proxy Track One',
+            artist: 'Proxy Artist',
+            album: 'Proxy Album',
+            img: 'https://cdn.example.com/art/px1.jpg',
+            url: '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2Fpx1.mp4'
+        },
+        {
+            id: 'px2',
+            name: 'Proxy Track Two',
+            artist: 'Proxy Artist Two',
+            album: 'Proxy Album',
+            img: 'https://cdn.example.com/art/px2.jpg',
+            url: '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2Fpx2.mp4'
+        }
+    ];
+    const jiosaavnAPI = {
+        getTrending: async () => proxySongs,
+        searchSongs: async () => proxySongs
+    };
+    env.window.jiosaavnAPI = jiosaavnAPI;
+    const ui = {
+        createCard: (song) => `<div class="scroll-card sc-card">${song.name}</div>`,
+        openGeneratedPlaylist: () => {},
+        showToast: () => {}
+    };
+    env.window.ui = ui;
+
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        cloudLibrary,
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Set,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        FALLBACK_ART: 'assets/DTunes.svg',
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], queue: [] },
+        songStore,
+        ui,
+        utils: {
+            escapeHtml: (s) => String(s ?? ''),
+            escapeJs: (s) => String(s ?? ''),
+            deduplicateSongs: (list) => list
+        },
+        player: { playDirect: () => {} },
+        jiosaavnAPI
+    });
+
+    vm.runInContext(aiHubSource, context);
+    await context.window.aiHome.renderAIHome(true);
+
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('home-mix-card'), 'Guest Home must still render mixes when dverse.getSession throws');
+    assert.ok(html.includes('Proxy Track One'), 'Relative /api/catalog/stream-proxy URLs must pass isPlayableApiSong');
+});
+
+test('vercel.json does not cache unhashed /dist bundles as immutable and index.html bumps bundle query versions', () => {
+    const vercelConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+    const distHeaderRule = (vercelConfig.headers || []).find((rule) => rule.source === '/dist/(.*)');
+    assert.ok(distHeaderRule, 'vercel.json must define headers for /dist/(.*)');
+    const cacheControl = (distHeaderRule.headers || []).find((h) => h.key.toLowerCase() === 'cache-control');
+    assert.ok(cacheControl, '/dist/(.*) rule must define Cache-Control');
+    assert.ok(!/immutable/i.test(cacheControl.value), '/dist/(.*) must not use immutable on unhashed filenames so Vercel previews never serve stale bundles');
+    assert.ok(indexHtml.includes('dist/app.min.js?v=1.5.8'), 'index.html must reference bumped dist/app.min.js?v=1.5.8');
+    assert.ok(indexHtml.includes('dist/app.min.css?v=1.5.7'), 'index.html must reference bumped dist/app.min.css?v=1.5.7');
+});
+

@@ -551,9 +551,12 @@
     }
 
     function isPlayableApiSong(song) {
-        return Boolean(song && song.url && typeof song.url === 'string' && song.url.startsWith('http') &&
-            song.img && typeof song.img === 'string' && song.img.startsWith('http') &&
-            !song.img.includes('DTunes.svg') && song.img !== FALLBACK_ART);
+        if (!song || typeof song.url !== 'string' || typeof song.img !== 'string') return false;
+        const url = song.url.trim();
+        const img = song.img.trim();
+        const hasValidUrl = url.startsWith('http') || url.startsWith('/api/catalog/stream-proxy?');
+        const hasValidImg = img.startsWith('http') && !img.includes('DTunes.svg') && img !== FALLBACK_ART;
+        return Boolean(hasValidUrl && hasValidImg);
     }
 
     async function hydrateApiSongs(songs) {
@@ -931,12 +934,28 @@
         `;
     }
 
-    // Render compact single-row Daily Mixes sign-in strip (fallback when no guest mixes can load)
-    function renderSignedOutState(container) {
+    // Render compact single-row Daily Mixes sign-in strip + optional recovery card when guest mixes cannot load
+    function renderSignedOutState(container, options = {}) {
         syncHomeSectionOrder(false);
+        const { unavailable = false } = options;
+        const recoveryHtml = unavailable ? `
+            <div class="px-4 md:px-8 mb-10 animate-fade-in" data-guest-unavailable="true">
+                <div class="glass-panel rounded-2xl border border-white/10 px-6 py-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div>
+                        <span class="home-section-eyebrow">CURATED DAILY</span>
+                        <h3 class="text-lg font-bold text-white tracking-tight mt-1">Couldn't load curated mixes right now</h3>
+                        <p class="text-xs text-neutral-400 mt-1">The music catalog is temporarily unreachable. Try refreshing or use search to play any track.</p>
+                    </div>
+                    <button type="button" data-guest-retry="true" onclick="window.aiHome && window.aiHome.renderAIHome(true)" class="px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-zinc-200 active:scale-95 transition shadow-md shrink-0 cursor-pointer">
+                        Try again
+                    </button>
+                </div>
+            </div>
+        ` : '';
         renderPlaylistView(container, [], {
             userId: GUEST_USER_ID,
             prependHtml: buildGuestSignInStripHtml(),
+            appendHtml: recoveryHtml,
             description: "Sign in to unlock your full personal daily mixes."
         });
     }
@@ -951,22 +970,7 @@
                 : valid;
         };
 
-        // 1. Gather public trending tracks (from cache or public catalog endpoint)
-        let trendingPool = dedupeList(readTrendingCache()?.songs || []);
-        if (trendingPool.length < 6 && api && typeof api.getTrending === 'function') {
-            try {
-                const fetched = await api.getTrending(24);
-                const validTrending = dedupeList(fetched);
-                if (validTrending.length > 0) {
-                    trendingPool = validTrending;
-                    writeTrendingCache(validTrending);
-                }
-            } catch (e) {
-                console.warn('[Guest Mixes] Trending fetch failed:', e);
-            }
-        }
-
-        // 2. Fetch curated mood shelves in parallel from public catalog search
+        // 1. Define curated mood shelves and fetch trending + mood searches in parallel
         const blueprints = [
             {
                 key: 'guest-top-mix',
@@ -1003,9 +1007,34 @@
             }
         ];
 
+        let trendingPool = dedupeList(readTrendingCache()?.songs || []);
+        const trendingPromise = (trendingPool.length < 6 && api && typeof api.getTrending === 'function')
+            ? Promise.resolve(api.getTrending(24))
+                .then((fetched) => {
+                    const validTrending = dedupeList(fetched);
+                    if (validTrending.length > 0) {
+                        trendingPool = validTrending;
+                        writeTrendingCache(validTrending);
+                    }
+                    return validTrending;
+                })
+                .catch((e) => {
+                    console.warn('[Guest Mixes] Trending fetch failed:', e);
+                    return [];
+                })
+            : Promise.resolve(trendingPool);
+
         const searchPromises = blueprints.map((bp) => {
-            if (bp.useTrending && trendingPool.length >= 6) {
-                return Promise.resolve(trendingPool.slice(0, 10));
+            if (bp.useTrending) {
+                return trendingPromise.then((tPool) => {
+                    if (tPool && tPool.length >= 6) return tPool.slice(0, 10);
+                    if (api && typeof api.searchSongs === 'function') {
+                        return api.searchSongs(bp.query, 8)
+                            .then((res) => dedupeList(res))
+                            .catch(() => tPool || []);
+                    }
+                    return tPool || [];
+                });
             }
             if (api && typeof api.searchSongs === 'function') {
                 return api.searchSongs(bp.query, 8)
@@ -1075,12 +1104,14 @@
             }
         }
 
-        // 3. Fallback: hydrate static fallback mixes if catalog queries returned nothing
-        if (playlists.length === 0 && window.ai && typeof window.ai.getFallbackPlaylists === 'function') {
-            const fallbackDefs = window.ai.getFallbackPlaylists() || [];
+        // 3. Fallback: only attempt fallback playlist hydration if catalog search wasn't completely unreachable
+        //    (avoids hanging on 30+ sequential doomed requests when the catalog API is down).
+        const hadAnyCatalogData = trendingPool.length > 0 || searchResults.some((arr) => Array.isArray(arr) && arr.length > 0);
+        if (playlists.length === 0 && hadAnyCatalogData && window.ai && typeof window.ai.getFallbackPlaylists === 'function') {
+            const fallbackDefs = (window.ai.getFallbackPlaylists() || []).slice(0, 2);
             for (let i = 0; i < fallbackDefs.length; i++) {
                 const pl = fallbackDefs[i];
-                const hydrated = await hydrateApiSongs(pl.songs || []);
+                const hydrated = await hydrateApiSongs((pl.songs || []).slice(0, 6));
                 if (hydrated.length === 0) continue;
                 playlists.push({
                     key: pl.key || `guest-fallback-${i + 1}`,
@@ -1129,7 +1160,7 @@
         try {
             const guestPlaylists = await buildGuestPlaylists(activeLanguage);
             if (!guestPlaylists || guestPlaylists.length === 0) {
-                renderSignedOutState(container);
+                renderSignedOutState(container, { unavailable: true });
                 return;
             }
             const cachePayload = writeDailyMixCache(GUEST_USER_ID, guestPlaylists, {
@@ -1147,7 +1178,7 @@
             });
         } catch (err) {
             console.warn('[Guest Mixes] Render error:', err);
-            renderSignedOutState(container);
+            renderSignedOutState(container, { unavailable: true });
         } finally {
             _isRenderingAIHome = false;
         }
@@ -1176,11 +1207,7 @@
             const mixLiked = mixRating.isLiked === true;
             const mixDisliked = mixRating.isLiked === false;
 
-            const validSongs = (playlist.songs || []).filter(s =>
-                s && s.url && typeof s.url === 'string' && s.url.startsWith('http') &&
-                s.img && typeof s.img === 'string' && s.img.startsWith('http') &&
-                !s.img.includes('DTunes.svg') && s.img !== FALLBACK_ART
-            );
+            const validSongs = (playlist.songs || []).filter(isPlayableApiSong);
 
             validSongs.forEach(s => {
                 if (s && window.songStore && window.songStore.add) window.songStore.add(s);
@@ -1953,8 +1980,19 @@ async function renderOfflineHome(container) {
         }
 
         // 1. Session check: render guest curated recommendations when signed out
-        const session = (window.cloudLibrary && window.cloudLibrary.session) ||
-                        (window.dverse && window.dverse.getSession ? await window.dverse.getSession() : null);
+        let session = (window.cloudLibrary && window.cloudLibrary.session) || null;
+        if (!session && window.dverse && typeof window.dverse.getSession === 'function') {
+            try {
+                let timer;
+                session = await Promise.race([
+                    Promise.resolve(window.dverse.getSession()).catch(() => null),
+                    new Promise((resolve) => { timer = setTimeout(() => resolve(null), 3000); })
+                ]);
+                clearTimeout(timer);
+            } catch (_) {
+                session = null;
+            }
+        }
 
         if (!session || !session.user || !session.user.id) {
             await renderGuestHome(container, forceRefresh);
@@ -2718,6 +2756,9 @@ async function renderOfflineHome(container) {
         window.dverse.onAuthStateChange((event, session) => {
             const currentUid = session?.user?.id || null;
             if (event === 'SIGNED_OUT' || !currentUid) {
+                if (event === 'INITIAL_SESSION' && (_lastRenderedUserId === GUEST_USER_ID || _isRenderingAIHome)) {
+                    return;
+                }
                 _lastRenderedUserId = null;
                 _lastRenderedDateKey = null;
                 _lastRenderedLanguage = null;
