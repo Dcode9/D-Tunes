@@ -263,17 +263,19 @@ test('POST /api/telemetry/error enforces per-IP rate limiting with HTTP 429', as
 });
 
 test('Unhandled exceptions in server.js and api/index.js write structured JSON logs and return safe 500 response', async () => {
-  // Trigger an unhandled exception inside server.js top-level catch (malformed URLs now return 400)
+  // Trigger an unhandled exception inside server.js top-level catch (sendJson now catches writeHead errors)
   const { lines: serverLines } = await captureConsoleError(async () => {
     const req = createMockReq({ method: 'GET', url: '/api/health' });
+    let methodReads = 0;
+    Object.defineProperty(req, 'method', {
+      get() {
+        methodReads += 1;
+        if (methodReads === 1) throw new Error('Simulated server handler failure');
+        return 'GET';
+      },
+      configurable: true,
+    });
     const res = createMockRes();
-    let calls = 0;
-    const origWriteHead = res.writeHead.bind(res);
-    res.writeHead = (...args) => {
-      calls += 1;
-      if (calls === 1) throw new Error('Simulated server handler failure');
-      return origWriteHead(...args);
-    };
     await serverHandler(req, res);
     assert.equal(res.statusCode, 500);
     assert.deepEqual(res.json, { error: 'Internal server error' });
@@ -287,17 +289,16 @@ test('Unhandled exceptions in server.js and api/index.js write structured JSON l
   assert.equal(parsedServerLog.version, APP_VERSION);
   assert.equal(parsedServerLog.error.message, 'Simulated server handler failure');
 
-  // Trigger error inside api/index.js by making res.writeHead throw during server.js handling and its catch block
+  // Trigger an unhandled exception escaping server.js into api/index.js catch block
   const { lines: apiLines } = await captureConsoleError(async () => {
     const req = createMockReq({ method: 'GET', url: '/api/health' });
     const res = createMockRes();
-    let calls = 0;
-    const origWriteHead = res.writeHead.bind(res);
-    res.writeHead = (...args) => {
-      calls += 1;
-      if (calls <= 2) throw new Error('Simulated serverless write failure');
-      return origWriteHead(...args);
-    };
+    Object.defineProperty(res, '_dtunesReq', {
+      set() {
+        throw new Error('Simulated serverless write failure');
+      },
+      configurable: true,
+    });
     await apiHandler(req, res);
     assert.equal(res.statusCode, 500);
     assert.deepEqual(res.json, { error: 'Internal server error' });

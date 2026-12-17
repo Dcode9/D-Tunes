@@ -166,8 +166,8 @@ function sendRequest({ method = 'GET', reqPath = '/', headers = {}, body = null,
       port,
       path: reqPath,
       method,
-      headers,
-      agent: false
+      agent: false,
+      headers
     }, (res) => {
       let data = '';
       res.on('data', (chunk) => { data += chunk; });
