@@ -52,6 +52,9 @@ function loadOfflineStore(options = {}) {
     if (options.lyricsManager) {
         sandbox.lyricsManager = options.lyricsManager;
     }
+    if (options.jiosaavnAPI) {
+        sandbox.jiosaavnAPI = options.jiosaavnAPI;
+    }
     sandbox.window = sandbox;
     const context = vm.createContext(sandbox);
     vm.runInContext(`${read(offlinePath)}\n;window.__loadedOfflineStore = offlineStore;`, context, { filename: 'offline.js' });
@@ -388,4 +391,162 @@ test('Offline downloads: lyrics are fetched side-effect-free on download, round-
     assert.ok(await store.getLyrics('lyr-2'));
     await store.clear();
     assert.equal(await store.getLyrics('lyr-2'), null, 'clear() must delete all stored lyrics');
+});
+
+test('Offline downloads: accepts relative /api/catalog/stream-proxy URLs without re-proxying', async () => {
+    const plain = new Uint8Array(1024).fill(5);
+    const calls = [];
+    const proxyPath = '/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2F871%2Fproxy_320.mp4';
+    const store = loadOfflineStore({
+        fetch: async (url, opts) => {
+            calls.push({ url, opts });
+            return bufferResponse(plain);
+        }
+    });
+    await store.init();
+
+    const meta = await store.download({
+        id: 'proxy-direct-1',
+        name: 'Proxied Track',
+        artist: 'Artist',
+        url: proxyPath
+    });
+
+    assert.equal(meta.id, 'proxy-direct-1');
+    assert.equal(store.isDownloaded('proxy-direct-1'), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, proxyPath);
+    assert.equal(calls[0].opts.credentials, 'omit');
+    assert.ok(calls[0].opts.signal, 'proxy fetch must receive abort signal');
+
+    const failCalls = [];
+    const failingProxy = loadOfflineStore({
+        fetch: async (url, opts) => {
+            failCalls.push({ url, opts });
+            return { ok: false, status: 502, headers: { get: () => null } };
+        }
+    });
+    await failingProxy.init();
+    await assert.rejects(
+        () => failingProxy.download({ id: 'proxy-fail-1', url: proxyPath }),
+        /HTTP 502/
+    );
+    assert.equal(failCalls.length, 1, 'already-proxied URLs must not fall back to a second proxy request');
+    assert.equal(failingProxy.isDownloaded('proxy-fail-1'), false);
+});
+
+test('Offline downloads: falls back to stream proxy on direct HTTPS CORS or HTTP errors', async () => {
+    const plain = new Uint8Array(2048).map((_, idx) => idx % 251);
+    const directUrl = 'https://aac.saavncdn.com/871/cors_blocked_320.mp4';
+    const expectedProxyUrl = `/api/catalog/stream-proxy?url=${encodeURIComponent(directUrl)}`;
+
+    // 1. Direct CORS/network failure with fallback URL built without jiosaavnAPI
+    const corsCalls = [];
+    const corsStore = loadOfflineStore({
+        fetch: async (url, opts) => {
+            corsCalls.push({ url, opts });
+            if (url === directUrl) throw new TypeError('Failed to fetch');
+            if (url === expectedProxyUrl) return bufferResponse(plain);
+            throw new Error(`Unexpected URL: ${url}`);
+        }
+    });
+    await corsStore.init();
+
+    const corsMeta = await corsStore.download({ id: 'cors-1', name: 'CORS Blocked', url: directUrl });
+    assert.equal(corsMeta.id, 'cors-1');
+    assert.equal(corsStore.isDownloaded('cors-1'), true);
+    assert.equal(corsCalls.length, 2);
+    assert.equal(corsCalls[0].url, directUrl);
+    assert.equal(corsCalls[0].opts.mode, 'cors');
+    assert.equal(corsCalls[1].url, expectedProxyUrl);
+    assert.equal(corsCalls[1].opts.credentials, 'omit');
+    assert.ok(corsCalls[1].opts.signal, 'proxy fallback must receive abort signal');
+
+    // 2. Direct non-OK HTTP status using jiosaavnAPI.getStreamProxyUrl
+    const httpCalls = [];
+    const customProxyUrl = `/api/catalog/stream-proxy?url=${encodeURIComponent(directUrl)}&via=api`;
+    const httpStore = loadOfflineStore({
+        jiosaavnAPI: { getStreamProxyUrl: () => customProxyUrl },
+        fetch: async (url, opts) => {
+            httpCalls.push({ url, opts });
+            if (url === directUrl) return { ok: false, status: 403, headers: { get: () => null } };
+            if (url === customProxyUrl) return bufferResponse(plain);
+            throw new Error(`Unexpected URL: ${url}`);
+        }
+    });
+    await httpStore.init();
+
+    await httpStore.download({ id: 'http-fallback-1', name: 'HTTP 403 Direct', url: directUrl });
+    assert.equal(httpStore.isDownloaded('http-fallback-1'), true);
+    assert.equal(httpCalls.length, 2);
+    assert.equal(httpCalls[0].url, directUrl);
+    assert.equal(httpCalls[1].url, customProxyUrl);
+
+    // 3. Plain http:// URLs skip proxy fallback (matching validateStreamProxyUrl)
+    const httpOnlyCalls = [];
+    const httpOnlyStore = loadOfflineStore({
+        fetch: async (url) => {
+            httpOnlyCalls.push(url);
+            throw new TypeError('Failed to fetch');
+        }
+    });
+    await httpOnlyStore.init();
+    await assert.rejects(
+        () => httpOnlyStore.download({ id: 'insecure-1', url: 'http://aac.saavncdn.com/871/plain.mp4' }),
+        /Failed to fetch/
+    );
+    assert.equal(httpOnlyCalls.length, 1, 'http:// URLs must not fall back to the HTTPS-only stream proxy');
+});
+
+test('Offline downloads: cancellation during direct fetch aborts without proxy fallback', async () => {
+    const calls = [];
+    const store = loadOfflineStore({
+        fetch: (url, opts) => {
+            calls.push(url);
+            return new Promise((resolve, reject) => {
+                opts.signal.addEventListener('abort', () => {
+                    reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }));
+                }, { once: true });
+            });
+        }
+    });
+    await store.init();
+
+    const pending = store.download({ id: 'cancel-direct', name: 'Cancel Direct', url: 'https://aac.saavncdn.com/871/cancel_direct.mp4' });
+    assert.equal(store.cancel('cancel-direct'), true, 'in-flight direct fetch must be cancellable');
+
+    await assert.rejects(
+        pending,
+        (err) => err && (err.name === 'AbortError' || /abort|cancel/i.test(err.message))
+    );
+    assert.equal(calls.length, 1, 'cancelled direct fetch must not trigger a proxy fallback request');
+    assert.equal(store.isDownloaded('cancel-direct'), false);
+    assert.equal(await store._internals.readTrack('cancel-direct'), null);
+    assert.equal(store.getProgress('cancel-direct').status, 'cancelled');
+});
+
+test('Offline downloads: double failure propagates proxy error without writing partial data', async () => {
+    const directUrl = 'https://evil.example.com/audio.mp4';
+    const expectedProxyUrl = `/api/catalog/stream-proxy?url=${encodeURIComponent(directUrl)}`;
+    const calls = [];
+    const store = loadOfflineStore({
+        fetch: async (url) => {
+            calls.push(url);
+            if (url === directUrl) throw new TypeError('Failed to fetch');
+            if (url === expectedProxyUrl) return { ok: false, status: 403, headers: { get: () => null } };
+            throw new Error(`Unexpected URL: ${url}`);
+        }
+    });
+    await store.init();
+
+    await assert.rejects(
+        () => store.download({ id: 'double-fail-1', name: 'Blocked Host', url: directUrl }),
+        /HTTP 403/
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0], directUrl);
+    assert.equal(calls[1], expectedProxyUrl);
+    assert.equal(store.isDownloaded('double-fail-1'), false);
+    assert.equal(await store._internals.readTrack('double-fail-1'), null);
+    assert.equal(store.getProgress('double-fail-1').status, 'error');
 });
