@@ -572,8 +572,10 @@ test('ui.createCard wires playlist cards to playContext and window.playContext f
 
     const playCtxSandbox = {
         window: {},
+        console,
         encodeURIComponent,
         JIOSAAVN_API: 'https://api.example/api',
+        isPlayerOffline: () => false,
         state: playCtxState,
         jiosaavnAPI: {
             fetchWithRetry: async (url) => {
@@ -591,6 +593,12 @@ test('ui.createCard wires playlist cards to playContext and window.playContext f
             normalizeSong: (s) => ({ id: s.id, name: s.name, url: `https://audio.example/${s.id}.mp4` })
         },
         player: {
+            playFromList: (list, startIdx = 0) => {
+                playCtxState.queue = list;
+                playCtxState.userQueue = [];
+                playCtxState.idx = startIdx;
+                if (list[startIdx]) playedTracks.push(list[startIdx]);
+            },
             playDirect: (song) => playedTracks.push(song)
         }
     };
