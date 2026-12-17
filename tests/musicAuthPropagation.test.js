@@ -308,8 +308,9 @@ test('ai.js postMusicApi propagates Bearer token for /api/music/mixes and /api/m
 test('recommendationClient propagates Bearer token on event, playlist, and artist-radio and falls back if retry fails', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {
-    calls.push({ url, auth: init.headers && init.headers.Authorization });
-    if (String(url).includes('/api/music/artist-radio')) {
+    const parsedBody = init && init.body ? JSON.parse(init.body) : null;
+    calls.push({ url, method: init && init.method, body: parsedBody, auth: init.headers && init.headers.Authorization });
+    if (String(url) === '/api/music/recommendations' && parsedBody && parsedBody.type === 'artist-radio') {
       return { ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) };
     }
     if (String(url).includes('/api/music/event')) {
@@ -347,14 +348,18 @@ test('recommendationClient propagates Bearer token on event, playlist, and artis
   const plSongs = await window.recommendationClient.fetchPlaylist('late-night', { limit: 15 });
   assert.equal(plSongs.length, 1);
   assert.equal(plSongs[0].id, 'p1');
-  assert.match(calls[1].url, /^\/api\/music\/playlist\?/);
+  assert.equal(calls[1].url, '/api/music/recommendations');
+  assert.equal(calls[1].method, 'POST');
+  assert.equal(calls[1].body.type, 'late-night');
   assert.equal(calls[1].auth, `Bearer ${TOKEN_1}`);
 
   // artist-radio returns 401 on initial + retry -> falls back to JioSaavn local fallback
   const radioSongs = await window.recommendationClient.fetchPlaylist('artist-radio', { artist: 'Arijit', limit: 15 });
   assert.equal(radioSongs.length, 1);
   assert.equal(radioSongs[0].id, 'fb1');
-  assert.match(calls[2].url, /^\/api\/music\/artist-radio\?/);
+  assert.equal(calls[2].url, '/api/music/recommendations');
+  assert.equal(calls[2].body.type, 'artist-radio');
+  assert.equal(calls[2].body.seedArtist, 'Arijit');
   assert.equal(calls[2].auth, `Bearer ${TOKEN_1}`);
   assert.equal(calls[3].auth, `Bearer ${TOKEN_2}`);
 });

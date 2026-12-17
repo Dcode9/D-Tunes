@@ -906,35 +906,118 @@
 
                 const hasExistingCards = grid.children.length > 0 && !grid.querySelector('.animate-pulse');
                 if (!hasExistingCards) {
-                    grid.innerHTML = DISCOVER_MIX_DEFINITIONS.map(() => 
-                        '<div class="scroll-card h-80 w-64 rounded-3xl glass-panel animate-pulse flex-shrink-0"></div>'
+                    grid.innerHTML = DISCOVER_MIX_DEFINITIONS.map((_, idx) =>
+                        `<div data-discover-slot="${idx}" class="scroll-card h-80 w-64 rounded-3xl glass-panel animate-pulse flex-shrink-0"></div>`
                     ).join('');
                 }
 
                 homeView._discoverLoading = (async () => {
                     try {
                         const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
+                        const MIX_LIMIT = 20;
+                        const MAX_EXCLUDED_IDS = 100;
+                        const assignedTrackIds = new Set();
+                        const assignedTracks = [];
 
-                        // Stagger playlist fetches (concurrency 2) so boot isn't flooded by 6 concurrent heavy calls
-                        const renderedCards = new Array(DISCOVER_MIX_DEFINITIONS.length);
-                        const CONCURRENCY = 2;
-                        let nextIdx = 0;
-                        const worker = async () => {
-                            while (nextIdx < DISCOVER_MIX_DEFINITIONS.length) {
-                                const idx = nextIdx++;
-                                const def = DISCOVER_MIX_DEFINITIONS[idx];
-                                let songs = state.discoverMixes[def.key];
-                                if (!songs || (forceRefresh && (!songs.length || !hasExistingCards)) || songs.length === 0) {
-                                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(def.key, { limit: 20, language: preferredLanguage }) : [];
-                                    if (songs && songs.length > 0) {
-                                        state.discoverMixes[def.key] = songs;
-                                    }
-                                }
-                                const fullMix = { ...def, songs: state.discoverMixes[def.key] || songs || [] };
-                                renderedCards[idx] = ui.createDiscoverCard(fullMix);
+                        const trackIdOf = (song) => {
+                            const raw = song && (song.saavn_id || song.saavnId || song.id);
+                            return raw != null ? String(raw).trim() : '';
+                        };
+                        const isAlreadyAssigned = (song) => {
+                            const id = trackIdOf(song);
+                            if (id && assignedTrackIds.has(id)) return true;
+                            if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                                return assignedTracks.some((existing) => utils.areDuplicateTracks(existing, song));
+                            }
+                            return false;
+                        };
+                        const registerAssigned = (list) => {
+                            for (const song of (list || [])) {
+                                const id = trackIdOf(song);
+                                if (id) assignedTrackIds.add(id);
+                                if (song && typeof song === 'object') assignedTracks.push(song);
                             }
                         };
-                        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, DISCOVER_MIX_DEFINITIONS.length) }, () => worker()));
+                        const getExcludedSnapshot = (extraList = []) => {
+                            const ids = new Set(assignedTrackIds);
+                            for (const song of extraList) {
+                                const id = trackIdOf(song);
+                                if (id) ids.add(id);
+                            }
+                            return Array.from(ids).slice(-MAX_EXCLUDED_IDS);
+                        };
+
+                        // Seed exclusions from already-cached mixes that will not be refetched
+                        for (const def of DISCOVER_MIX_DEFINITIONS) {
+                            const cached = state.discoverMixes[def.key];
+                            const willRefetch = !cached || (forceRefresh && (!cached.length || !hasExistingCards)) || cached.length === 0;
+                            if (!willRefetch && Array.isArray(cached) && cached.length > 0) {
+                                registerAssigned(cached);
+                            }
+                        }
+
+                        // Stagger playlist fetches in batches of CONCURRENCY = 2 so boot isn't flooded
+                        // while preserving progressive card rendering and deterministic cross-mix deduplication.
+                        const renderedCards = new Array(DISCOVER_MIX_DEFINITIONS.length);
+                        const CONCURRENCY = 2;
+                        const loadMixAt = async (idx) => {
+                            const def = DISCOVER_MIX_DEFINITIONS[idx];
+                            let songs = state.discoverMixes[def.key];
+                            if (!songs || (forceRefresh && (!songs.length || !hasExistingCards)) || songs.length === 0) {
+                                const excludedSongIds = getExcludedSnapshot();
+                                const fetched = window.recommendationClient
+                                    ? await window.recommendationClient.fetchPlaylist(def.key, {
+                                        limit: MIX_LIMIT,
+                                        language: preferredLanguage,
+                                        excludedSongIds,
+                                        force: forceRefresh,
+                                    })
+                                    : [];
+                                let unique = Array.isArray(fetched) ? fetched.filter((s) => !isAlreadyAssigned(s)) : [];
+                                // Claim any already-unique tracks immediately before an optional backfill
+                                if (unique.length > 0) registerAssigned(unique);
+                                if (window.recommendationClient && Array.isArray(fetched) && unique.length < fetched.length && unique.length < MIX_LIMIT) {
+                                    const backfillExcluded = getExcludedSnapshot();
+                                    const refill = await window.recommendationClient.fetchPlaylist(def.key, {
+                                        limit: MIX_LIMIT,
+                                        language: preferredLanguage,
+                                        excludedSongIds: backfillExcluded,
+                                        force: true,
+                                    });
+                                    if (Array.isArray(refill)) {
+                                        const added = [];
+                                        for (const song of refill) {
+                                            if (unique.length + added.length >= MIX_LIMIT) break;
+                                            if (isAlreadyAssigned(song)) continue;
+                                            added.push(song);
+                                        }
+                                        if (added.length > 0) {
+                                            registerAssigned(added);
+                                            unique = [...unique, ...added];
+                                        }
+                                    }
+                                }
+                                songs = unique.length > 0 ? unique : (Array.isArray(fetched) ? fetched : []);
+                                if (songs.length > 0) {
+                                    state.discoverMixes[def.key] = songs;
+                                }
+                            }
+                            const fullMix = { ...def, songs: state.discoverMixes[def.key] || songs || [] };
+                            const cardHtml = ui.createDiscoverCard(fullMix);
+                            renderedCards[idx] = cardHtml;
+                            const slot = typeof grid.querySelector === 'function' ? grid.querySelector(`[data-discover-slot="${idx}"]`) : null;
+                            if (slot && typeof slot.outerHTML === 'string') {
+                                slot.outerHTML = cardHtml;
+                            }
+                        };
+
+                        for (let start = 0; start < DISCOVER_MIX_DEFINITIONS.length; start += CONCURRENCY) {
+                            const batchIndices = [];
+                            for (let idx = start; idx < Math.min(start + CONCURRENCY, DISCOVER_MIX_DEFINITIONS.length); idx++) {
+                                batchIndices.push(idx);
+                            }
+                            await Promise.all(batchIndices.map((idx) => loadMixAt(idx)));
+                        }
 
                         grid.innerHTML = renderedCards.join('');
                         stripTouchHoverClasses();
@@ -960,7 +1043,11 @@
                 let songs = state.discoverMixes?.[key];
                 if (!songs || songs.length === 0) {
                     const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
-                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25, language: preferredLanguage }) : [];
+                    const siblingExcluded = Object.entries(state.discoverMixes || {})
+                        .filter(([mixKey, list]) => mixKey !== key && Array.isArray(list))
+                        .flatMap(([, list]) => list.map((s) => s && (s.saavn_id || s.saavnId || s.id)).filter(Boolean))
+                        .slice(-100);
+                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25, language: preferredLanguage, excludedSongIds: siblingExcluded }) : [];
                     if (!state.discoverMixes) state.discoverMixes = {};
                     state.discoverMixes[key] = songs;
                 }
@@ -971,7 +1058,11 @@
                 let songs = state.discoverMixes?.[key];
                 if (!songs || songs.length === 0) {
                     const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
-                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25, language: preferredLanguage }) : [];
+                    const siblingExcluded = Object.entries(state.discoverMixes || {})
+                        .filter(([mixKey, list]) => mixKey !== key && Array.isArray(list))
+                        .flatMap(([, list]) => list.map((s) => s && (s.saavn_id || s.saavnId || s.id)).filter(Boolean))
+                        .slice(-100);
+                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25, language: preferredLanguage, excludedSongIds: siblingExcluded }) : [];
                 }
                 if (!songs || songs.length === 0) return;
                 state.queue = [...songs]; state.userQueue = []; state.idx = 0; ui.renderQueue();
