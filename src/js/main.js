@@ -4,28 +4,141 @@
             const volSlider = document.getElementById('volume-slider');
             const volFill = document.getElementById('volume-fill');
             const volEdge = document.getElementById('volume-edge-marker');
+            const muteBtn = document.getElementById('btn-volume-mute') || document.getElementById('btn-mute') || (typeof document.querySelector === 'function' ? document.querySelector('#volume-control-wrapper button') : null);
             const pct = (v * 100) + '%';
             if (volFill) volFill.style.width = pct;
             if (volEdge) volEdge.style.left = pct;
             if (volSlider && document.activeElement !== volSlider) volSlider.value = String(v);
+            if (muteBtn) {
+                const isMuted = v <= 0;
+                const isLow = v > 0 && v < 0.5;
+                const volumeState = isMuted ? 'muted' : (isLow ? 'low' : 'high');
+                const label = isMuted ? 'Unmute' : 'Mute';
+                const tooltip = isMuted ? 'Unmute (M)' : 'Mute (M)';
+                const baseSpeaker = '<path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>';
+                const stateGlyph = isMuted
+                    ? '<path d="M15.7 9.3a1 1 0 0 1 1.4 0L19 11.2l1.9-1.9a1 1 0 1 1 1.4 1.4L20.4 12.6l1.9 1.9a1 1 0 0 1-1.4 1.4L19 14l-1.9 1.9a1 1 0 0 1-1.4-1.4l1.9-1.9-1.9-1.9a1 1 0 0 1 0-1.4z"/>'
+                    : (isLow
+                        ? '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>'
+                        : '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/><path d="M18.36 5.64a1 1 0 0 1 1.41 0 9 9 0 0 1 0 12.72 1 1 0 1 1-1.41-1.41 7 7 0 0 0 0-9.9 1 1 0 0 1 0-1.41z"/>');
+                const muteSvg = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${baseSpeaker}${stateGlyph}</svg>`;
+                if (typeof syncToggleButton === 'function') {
+                    syncToggleButton(muteBtn, isMuted, {
+                        label,
+                        title: tooltip,
+                        html: muteSvg
+                    });
+                } else {
+                    muteBtn.innerHTML = muteSvg;
+                    muteBtn.title = tooltip;
+                    if (typeof muteBtn.setAttribute === 'function') {
+                        muteBtn.setAttribute('aria-label', label);
+                        muteBtn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+                    }
+                }
+                if (muteBtn.dataset) muteBtn.dataset.volumeState = volumeState;
+                if (muteBtn.classList && typeof muteBtn.classList.toggle === 'function') {
+                    muteBtn.classList.toggle('is-muted', isMuted);
+                }
+            }
         };
 
         let _cachedSeekEdgeEl = null;
+        let _cachedFsSeekEdgeEl = null;
+        let _cachedFsSeekTrackEl = null;
+        let _cachedFsVisualizerEl = null;
+        let _cachedFsSeekOldEl = null;
         function paintPlayhead(progress) {
-            const p = Math.max(0, Math.min(1, progress));
+            const p = Math.max(0, Math.min(1, Number(progress) || 0));
+            const pct = p * 100;
             currentProgress = p;
             if (!_cachedSeekEdgeEl || !_cachedSeekEdgeEl.isConnected) {
                 _cachedSeekEdgeEl = document.getElementById('seek-edge-marker');
             }
-            if (_cachedSeekEdgeEl) _cachedSeekEdgeEl.style.left = (p * 100) + '%';
-            if (vizSeekTrack) vizSeekTrack.style.clipPath = `inset(0 0 0 ${p * 100}%)`;
+            if (_cachedSeekEdgeEl) _cachedSeekEdgeEl.style.left = pct + '%';
+            if (vizSeekTrack) vizSeekTrack.style.clipPath = `inset(0 0 0 ${pct}%)`;
             if (vizCanvas) {
                 // Percentage-based clipping keeps the played waveform edge
                 // glued to the needle marker regardless of layout/resize.
                 vizCanvas.style.clipPath = `inset(0 ${(1 - p) * 100}% 0 0)`;
                 lastClipProgress = p;
             }
+            if (!_cachedFsSeekEdgeEl || !_cachedFsSeekEdgeEl.isConnected) {
+                _cachedFsSeekEdgeEl = document.getElementById('fs-seek-edge-marker');
+            }
+            if (!_cachedFsSeekTrackEl || !_cachedFsSeekTrackEl.isConnected) {
+                _cachedFsSeekTrackEl = document.getElementById('fs-seek-bar-track');
+            }
+            if (!_cachedFsVisualizerEl || !_cachedFsVisualizerEl.isConnected) {
+                _cachedFsVisualizerEl = document.getElementById('fs-visualizer-canvas');
+            }
+            if (!_cachedFsSeekOldEl || !_cachedFsSeekOldEl.isConnected) {
+                _cachedFsSeekOldEl = document.getElementById('fs-seek-progress');
+            }
+            if (_cachedFsSeekEdgeEl) _cachedFsSeekEdgeEl.style.left = pct + '%';
+            if (_cachedFsSeekTrackEl) _cachedFsSeekTrackEl.style.clipPath = `inset(0 0 0 ${pct}%)`;
+            if (_cachedFsVisualizerEl) _cachedFsVisualizerEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+            if (_cachedFsSeekOldEl) _cachedFsSeekOldEl.style.width = pct + '%';
         }
+        window.paintPlayhead = paintPlayhead;
+
+        window.updateTimeReadouts = function(currentTime, duration) {
+            const safeDur = (Number.isFinite(duration) && duration > 0) ? duration : 0;
+            const safeCurr = (Number.isFinite(currentTime) && currentTime > 0)
+                ? (safeDur > 0 ? Math.min(currentTime, safeDur) : currentTime)
+                : 0;
+            const showRemaining = !!(typeof state !== 'undefined' && state && state.showRemainingTime);
+            const formattedCurr = utils.formatTime(Math.floor(safeCurr));
+            let formattedDur = '0:00';
+            if (safeDur > 0) {
+                if (showRemaining) {
+                    const remainingSecs = Math.max(0, Math.floor(safeDur) - Math.floor(safeCurr));
+                    formattedDur = `-${utils.formatTime(remainingSecs)}`;
+                } else {
+                    formattedDur = utils.formatTime(safeDur);
+                }
+            }
+            const toggleLabel = showRemaining ? 'Show total duration' : 'Show remaining time';
+            const currTimeEl = document.getElementById('seek-current-time');
+            const durTimeEl = document.getElementById('seek-duration-time');
+            const fsCurrEl = document.getElementById('fs-curr-time');
+            const fsDurEl = document.getElementById('fs-dur-time');
+            if (currTimeEl) currTimeEl.textContent = formattedCurr;
+            if (fsCurrEl) fsCurrEl.textContent = formattedCurr;
+            if (durTimeEl) {
+                durTimeEl.textContent = formattedDur;
+                durTimeEl.title = toggleLabel;
+                if (typeof durTimeEl.setAttribute === 'function') {
+                    durTimeEl.setAttribute('aria-label', toggleLabel);
+                    durTimeEl.setAttribute('aria-pressed', showRemaining ? 'true' : 'false');
+                }
+            }
+            if (fsDurEl) {
+                fsDurEl.textContent = formattedDur;
+                fsDurEl.title = toggleLabel;
+                if (typeof fsDurEl.setAttribute === 'function') {
+                    fsDurEl.setAttribute('aria-label', toggleLabel);
+                    fsDurEl.setAttribute('aria-pressed', showRemaining ? 'true' : 'false');
+                }
+            }
+        };
+
+        window.toggleRemainingTimeMode = function() {
+            if (typeof state === 'undefined' || !state) return;
+            state.showRemainingTime = !state.showRemainingTime;
+            if (typeof safeStorage !== 'undefined' && typeof safeStorage.set === 'function') {
+                safeStorage.set('dtunes_show_remaining_time', state.showRemainingTime ? '1' : '0');
+            } else {
+                try { localStorage.setItem('dtunes_show_remaining_time', state.showRemainingTime ? '1' : '0'); } catch (_) {}
+            }
+            const dur = (typeof audio !== 'undefined' && audio && Number.isFinite(audio.duration) && audio.duration > 0)
+                ? audio.duration
+                : (Number(state.currentTrack?.duration) || 0);
+            const curr = (typeof audio !== 'undefined' && audio && Number.isFinite(audio.currentTime))
+                ? audio.currentTime
+                : 0;
+            window.updateTimeReadouts(curr, dur);
+        };
 
         function paintUpNextPreview() {
             const nextTrack = (typeof getUpcomingTrack === 'function') ? getUpcomingTrack() : null;
@@ -130,10 +243,20 @@
                 window.visualViewport.addEventListener('scroll', onViewportChange);
             }
 
-            const seekBar = document.getElementById('seek-bar'); const container = document.getElementById('seek-bar-container'); const tooltip = document.getElementById('seek-tooltip');
-            const setDragging = (dragging) => {
+            const seekBar = document.getElementById('seek-bar');
+            const container = document.getElementById('seek-bar-container');
+            const tooltip = document.getElementById('seek-tooltip');
+            const fsSeekBar = document.getElementById('fs-seek-bar');
+            const fsContainer = document.getElementById('fs-seek-bar-container');
+            const fsTooltip = document.getElementById('fs-seek-tooltip');
+            const setDragging = (dragging, activeContainer = null) => {
                 state.isDragging = dragging;
-                if (container) container.classList.toggle('is-pressed', dragging);
+                if (activeContainer) {
+                    activeContainer.classList.toggle('is-pressed', dragging);
+                } else {
+                    if (container) container.classList.toggle('is-pressed', dragging);
+                    if (fsContainer) fsContainer.classList.toggle('is-pressed', dragging);
+                }
                 if (!dragging) persist.save();
             };
 
@@ -232,16 +355,58 @@
                 }
             });
 
-            seekBar.addEventListener('mousedown', () => setDragging(true));
-            seekBar.addEventListener('pointerdown', () => setDragging(true));
-            seekBar.addEventListener('touchstart', () => setDragging(true), { passive: true });
+            const bindSeekBar = (inputEl, containerEl, tooltipEl) => {
+                if (!inputEl) return;
+                const startDrag = () => setDragging(true, containerEl);
+                const endDrag = () => {
+                    if (state.isDragging) setDragging(false, containerEl);
+                };
+                inputEl.addEventListener('mousedown', startDrag);
+                inputEl.addEventListener('pointerdown', startDrag);
+                inputEl.addEventListener('touchstart', startDrag, { passive: true });
 
-            seekBar.addEventListener('mouseup', () => setDragging(false));
-            seekBar.addEventListener('pointerup', () => setDragging(false));
-            seekBar.addEventListener('pointercancel', () => setDragging(false));
-            seekBar.addEventListener('mouseleave', () => setDragging(false));
-            seekBar.addEventListener('touchend', () => setDragging(false), { passive: true });
-            seekBar.addEventListener('touchcancel', () => setDragging(false), { passive: true });
+                inputEl.addEventListener('mouseup', endDrag);
+                inputEl.addEventListener('pointerup', endDrag);
+                inputEl.addEventListener('pointercancel', endDrag);
+                inputEl.addEventListener('touchend', endDrag, { passive: true });
+                inputEl.addEventListener('touchcancel', endDrag, { passive: true });
+
+                const applySeekValue = (commit = false) => {
+                    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                    const nextTime = Math.max(0, Math.min(parseFloat(inputEl.value), audio.duration));
+                    if (!Number.isFinite(nextTime)) return;
+                    state.pendingResumeTime = null;
+                    const progress = nextTime / audio.duration;
+                    paintPlayhead(progress);
+                    if (seekBar && seekBar !== inputEl) seekBar.value = nextTime;
+                    if (fsSeekBar && fsSeekBar !== inputEl) fsSeekBar.value = nextTime;
+                    window.updateTimeReadouts(nextTime, audio.duration);
+                    if (tooltipEl && containerEl && !commit) {
+                        const rect = containerEl.getBoundingClientRect();
+                        if (rect.width > 0) {
+                            tooltipEl.textContent = utils.formatTime(nextTime);
+                            tooltipEl.style.left = `${progress * rect.width}px`;
+                            tooltipEl.classList.add('visible');
+                        }
+                    }
+                    audio.currentTime = nextTime;
+                    updateMediaPosition();
+                    if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
+                        lyricsManager.syncTime(nextTime, true);
+                    }
+                    if (typeof viz !== 'undefined') viz.start();
+                    if (commit) {
+                        if (tooltipEl) tooltipEl.classList.remove('visible');
+                        setDragging(false, containerEl);
+                    }
+                };
+
+                inputEl.addEventListener('input', () => applySeekValue(false));
+                inputEl.addEventListener('change', () => applySeekValue(true));
+            };
+
+            bindSeekBar(seekBar, container, tooltip);
+            bindSeekBar(fsSeekBar, fsContainer, fsTooltip);
 
             const volContainer = document.getElementById('volume-slider-container');
             if (container) {
@@ -249,70 +414,51 @@
                 container.addEventListener('pointerdown', () => container.classList.add('is-pressed'));
                 container.addEventListener('touchstart', () => container.classList.add('is-pressed'), { passive: true });
             }
+            if (fsContainer) {
+                fsContainer.addEventListener('mousedown', () => fsContainer.classList.add('is-pressed'));
+                fsContainer.addEventListener('pointerdown', () => fsContainer.classList.add('is-pressed'));
+                fsContainer.addEventListener('touchstart', () => fsContainer.classList.add('is-pressed'), { passive: true });
+            }
             if (volContainer) {
                 volContainer.addEventListener('mousedown', () => volContainer.classList.add('is-pressed'));
                 volContainer.addEventListener('pointerdown', () => volContainer.classList.add('is-pressed'));
                 volContainer.addEventListener('touchstart', () => volContainer.classList.add('is-pressed'), { passive: true });
             }
-            window.addEventListener('mouseup', () => {
+            const clearAllPressed = () => {
                 container?.classList.remove('is-pressed');
+                fsContainer?.classList.remove('is-pressed');
                 volContainer?.classList.remove('is-pressed');
-            });
-            window.addEventListener('pointerup', () => {
-                container?.classList.remove('is-pressed');
-                volContainer?.classList.remove('is-pressed');
-            });
-            window.addEventListener('touchend', () => {
-                container?.classList.remove('is-pressed');
-                volContainer?.classList.remove('is-pressed');
-            }, { passive: true });
-            window.addEventListener('touchcancel', () => {
-                container?.classList.remove('is-pressed');
-                volContainer?.classList.remove('is-pressed');
-            }, { passive: true });
+                if (state.isDragging) setDragging(false);
+            };
+            window.addEventListener('mouseup', clearAllPressed);
+            window.addEventListener('pointerup', clearAllPressed);
+            window.addEventListener('touchend', clearAllPressed, { passive: true });
+            window.addEventListener('touchcancel', clearAllPressed, { passive: true });
 
-            seekBar.addEventListener('input', () => {
-                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
-                const nextTime = parseFloat(seekBar.value);
-                if (!Number.isFinite(nextTime)) return;
-                paintPlayhead(nextTime / audio.duration);
-                audio.currentTime = nextTime;
-                updateMediaPosition();
-                if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
-                    lyricsManager.syncTime(nextTime, true);
-                }
-                if (typeof viz !== 'undefined') viz.start();
-            });
-
-            seekBar.addEventListener('change', () => {
-                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
-                const nextTime = parseFloat(seekBar.value);
-                if (!Number.isFinite(nextTime)) return;
-                audio.currentTime = nextTime;
-                updateMediaPosition();
-                paintPlayhead(nextTime / audio.duration);
-                if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
-                    lyricsManager.syncTime(nextTime, true);
-                }
-                if (typeof viz !== 'undefined') viz.start();
-                setDragging(false);
-            });
-
-            const currTimeEl = document.getElementById('seek-current-time');
             const durTimeEl = document.getElementById('seek-duration-time');
-            const fsCurrEl = document.getElementById('fs-curr-time');
             const fsDurEl = document.getElementById('fs-dur-time');
-            const fsSeekEdgeEl = document.getElementById('fs-seek-edge-marker');
-            const fsVisualizerEl = document.getElementById('fs-visualizer-canvas');
-            const fsSeekOldEl = document.getElementById('fs-seek-progress');
             const queueWrapEl = document.getElementById('queue-wrapper');
+
+            [durTimeEl, fsDurEl].forEach((el) => {
+                if (!el) return;
+                el.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    window.toggleRemainingTimeMode();
+                });
+                el.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        window.toggleRemainingTimeMode();
+                    }
+                });
+            });
 
             const syncDurationDisplay = () => {
                 if (Number.isFinite(audio.duration) && audio.duration > 0) {
-                    seekBar.max = audio.duration;
-                    const formattedDur = utils.formatTime(audio.duration);
-                    if (durTimeEl) durTimeEl.textContent = formattedDur;
-                    if (fsDurEl) fsDurEl.textContent = formattedDur;
+                    if (seekBar) seekBar.max = audio.duration;
+                    if (fsSeekBar) fsSeekBar.max = audio.duration;
+                    window.updateTimeReadouts(audio.currentTime || 0, audio.duration);
                     updateMediaPosition();
                 }
             };
@@ -815,7 +961,8 @@
                 if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) lyricsManager.syncTime(audio.currentTime);
                 if (window.listeningSession) listeningSession.update();
                 if (Number.isFinite(audio.duration) && audio.duration > 0 && !state.isDragging) {
-                    if (document.activeElement !== seekBar) seekBar.value = audio.currentTime;
+                    if (seekBar && document.activeElement !== seekBar) seekBar.value = audio.currentTime;
+                    if (fsSeekBar && document.activeElement !== fsSeekBar) fsSeekBar.value = audio.currentTime;
                     paintPlayhead(audio.currentTime / audio.duration);
                     if (state.playing && !document.hidden && !isVizLoopRunning && typeof viz !== 'undefined' && viz.start) {
                         viz.start();
@@ -824,15 +971,7 @@
                     const currentSecond = Math.floor(audio.currentTime || 0);
                     if (currentSecond !== lastRenderedSecond) {
                         lastRenderedSecond = currentSecond;
-                        const formattedCurr = utils.formatTime(currentSecond);
-                        if (currTimeEl) currTimeEl.textContent = formattedCurr;
-                        if (state.fullscreenMode && fsCurrEl) fsCurrEl.textContent = formattedCurr;
-                    }
-                    if (state.fullscreenMode) {
-                        const pct = (audio.currentTime / audio.duration) * 100;
-                        if (fsSeekEdgeEl) fsSeekEdgeEl.style.left = `${pct}%`;
-                        if (fsVisualizerEl) fsVisualizerEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
-                        if (fsSeekOldEl) fsSeekOldEl.style.width = `${pct}%`;
+                        window.updateTimeReadouts(currentSecond, audio.duration);
                     }
 
                     if (currentProgress >= 0.9 && state.currentTrack && recommendationEvents.completedSongId !== state.currentTrack.id) {
@@ -873,7 +1012,9 @@
             
             // Seamless Swap Out Track Animation
             audio.addEventListener('ended', () => {
-                resetSeekbarAndTimes(null);
+                const trackDuration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (Number(state.currentTrack?.duration) || 0);
+                resetSeekbarAndTimes(state.currentTrack);
+                lastRenderedSecond = -1;
                 if (state.currentTrack && recommendationEvents.completedSongId !== state.currentTrack.id) {
                     recommendationEvents.completedSongId = state.currentTrack.id;
                     recommendationEvents.record('play_complete', state.currentTrack, {
@@ -882,13 +1023,15 @@
                     });
                 }
 
-                // If sleep timer is set to end-of-track, pause and finish
+                // If sleep timer is set to end-of-track, pause and finish before Repeat One replay
                 if (sleepTimer.onTrackEnded()) {
+                    if (trackDuration > 0) syncDurationDisplay();
                     return;
                 }
 
                 if (state.repeat === 2) {
                     audio.currentTime = 0;
+                    if (trackDuration > 0) syncDurationDisplay();
                     requestPlay();
                     state.upNextTriggered = false;
                     return;
@@ -989,8 +1132,8 @@
                 }
             });
 
-            // Android Hardware Back Button / Swipe-Back Navigation (popstate)
-            window.addEventListener('popstate', () => {
+            // Android Hardware Back Button / Swipe-Back Navigation & Browser History (popstate)
+            window.addEventListener('popstate', (event) => {
                 const lyricsModal = document.getElementById('lyrics-modal');
                 if (lyricsModal && !lyricsModal.classList.contains('hidden')) {
                     ui.toggleLyricsModal(false);
@@ -1007,6 +1150,10 @@
                 }
                 if (state.queueExpanded && !deviceMode.isMobileUI()) {
                     ui.toggleQueue(false, true);
+                    return;
+                }
+                if (ui.router && typeof ui.router.handlePopState === 'function') {
+                    ui.router.handlePopState(event);
                     return;
                 }
                 const currentView = ui.getCurrentView();
@@ -1115,6 +1262,7 @@
                             prevBtn = document.createElement('button');
                             prevBtn.type = 'button';
                             prevBtn.className = 'shelf-nav-btn shelf-nav-prev';
+                            prevBtn.disabled = true;
                             prevBtn.setAttribute('aria-label', 'Scroll left');
                             prevBtn.innerHTML = '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>';
                             prevBtn.addEventListener('click', (e) => {
@@ -1129,6 +1277,7 @@
                             nextBtn = document.createElement('button');
                             nextBtn.type = 'button';
                             nextBtn.className = 'shelf-nav-btn shelf-nav-next';
+                            nextBtn.disabled = true;
                             nextBtn.setAttribute('aria-label', 'Scroll right');
                             nextBtn.innerHTML = '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>';
                             nextBtn.addEventListener('click', (e) => {
@@ -1147,8 +1296,16 @@
                                 const maxScroll = shelf.scrollWidth - shelf.clientWidth;
                                 const hasScrollableContent = maxScroll > 4;
                                 const scrollLeft = shelf.scrollLeft;
-                                if (prevBtn) prevBtn.classList.toggle('is-visible', hasScrollableContent && scrollLeft > 6);
-                                if (nextBtn) nextBtn.classList.toggle('is-visible', hasScrollableContent && scrollLeft < maxScroll - 6);
+                                const showPrev = hasScrollableContent && scrollLeft > 6;
+                                const showNext = hasScrollableContent && scrollLeft < maxScroll - 6;
+                                if (prevBtn) {
+                                    prevBtn.classList.toggle('is-visible', showPrev);
+                                    prevBtn.disabled = !showPrev;
+                                }
+                                if (nextBtn) {
+                                    nextBtn.classList.toggle('is-visible', showNext);
+                                    nextBtn.disabled = !showNext;
+                                }
                                 if (leftBlur) leftBlur.classList.toggle('edge-hidden', !hasScrollableContent || scrollLeft <= 2);
                                 if (rightBlur) rightBlur.classList.toggle('edge-hidden', !hasScrollableContent || scrollLeft >= maxScroll - 2);
                             }, { passive: true });
@@ -1171,8 +1328,16 @@
                     for (let i = 0; i < items.length; i++) {
                         const it = items[i];
                         const hasScrollableContent = it.maxScroll > 4;
-                        if (it.prevBtn) it.prevBtn.classList.toggle('is-visible', hasScrollableContent && it.scrollLeft > 6);
-                        if (it.nextBtn) it.nextBtn.classList.toggle('is-visible', hasScrollableContent && it.scrollLeft < it.maxScroll - 6);
+                        const showPrev = hasScrollableContent && it.scrollLeft > 6;
+                        const showNext = hasScrollableContent && it.scrollLeft < it.maxScroll - 6;
+                        if (it.prevBtn) {
+                            it.prevBtn.classList.toggle('is-visible', showPrev);
+                            it.prevBtn.disabled = !showPrev;
+                        }
+                        if (it.nextBtn) {
+                            it.nextBtn.classList.toggle('is-visible', showNext);
+                            it.nextBtn.disabled = !showNext;
+                        }
                         if (it.leftBlur) it.leftBlur.classList.toggle('edge-hidden', !hasScrollableContent || it.scrollLeft <= 2);
                         if (it.rightBlur) it.rightBlur.classList.toggle('edge-hidden', !hasScrollableContent || it.scrollLeft >= it.maxScroll - 2);
                     }
@@ -1422,27 +1587,39 @@
                 document.getElementById('profile-dropdown-reviews')?.classList.remove('hidden');
             }
 
-            // Direct deep-link support (?view=reviews or #reviews)
+            // Initialize hash router & direct deep-link support (?view=settings, #library, #/artist/<id>, #/album/<id>, #/playlist/<name>, #/track/<id>)
             try {
+                if (ui.router && typeof ui.router.init === 'function') {
+                    ui.router.init();
+                }
                 const urlParams = new URLSearchParams(window.location.search);
-                const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-                const requestedView = (urlParams.get('view') || (rawHash && !rawHash.includes('=') ? rawHash : '')).toLowerCase();
-                if (requestedView === 'reviews') {
+                const queryView = (urlParams.get('view') || '').trim().toLowerCase();
+                const parsedHash = (ui.router && typeof ui.router.parseHash === 'function')
+                    ? ui.router.parseHash(window.location.hash)
+                    : null;
+
+                if (queryView === 'reviews') {
                     if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews');
+                        ui.switchView('reviews', { fromRouter: true });
                     }
-                } else if (['settings', 'library', 'stats'].includes(requestedView)) {
-                    ui.switchView(requestedView);
+                } else if (['settings', 'library', 'stats', 'search', 'home'].includes(queryView)) {
+                    ui.switchView(queryView, { fromRouter: true });
+                } else if (parsedHash && parsedHash.view && parsedHash.view !== 'home') {
+                    ui.router.applyEntry(parsedHash);
                 }
             } catch (e) {}
 
             window.addEventListener('hashchange', () => {
+                if (ui.router && typeof ui.router.handleHashChange === 'function') {
+                    ui.router.handleHashChange(window.location.hash);
+                    return;
+                }
                 const h = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
                 if (h === 'reviews') {
                     if (window.isAuthorizedDev && window.isAuthorizedDev()) {
                         ui.switchView('reviews');
                     }
-                } else if (['settings', 'library', 'stats', 'home'].includes(h)) {
+                } else if (['settings', 'library', 'stats', 'home', 'search'].includes(h)) {
                     ui.switchView(h);
                 }
             });
