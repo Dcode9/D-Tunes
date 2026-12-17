@@ -504,7 +504,7 @@
       seedSongId,
       seedArtist,
     });
-    const exclusionSig = `${payload.dislikedSongIds.join(',')}|${payload.excludedSongIds.join(',')}`;
+    const exclusionSig = payload.excludedSongIds.join(',');
     const cacheKey = `${type}|${userId}|${limit}|${lang}|${seedSongId}|${seedArtist}|${exclusionSig}`;
 
     if (!options.force) {

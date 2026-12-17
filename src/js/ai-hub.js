@@ -753,9 +753,14 @@
     }
 
     function buildTopArtistsForHome(playlists = []) {
-        const countsMap = state && state.artistPlayCounts && typeof state.artistPlayCounts === 'object'
-            ? state.artistPlayCounts
-            : {};
+        let countsMap = {};
+        try {
+            if (state && state.artistPlayCounts && typeof state.artistPlayCounts === 'object') {
+                countsMap = state.artistPlayCounts;
+            }
+        } catch (_) {
+            countsMap = {};
+        }
         const ranked = Object.entries(countsMap)
             .map(([name, count]) => ({ name: String(name || '').trim(), count: Number(count) || 0 }))
             .filter((entry) => entry.count > 0 && !isPlaceholderArtistName(entry.name))
@@ -1105,7 +1110,7 @@
             const isSaved = Boolean(savedPlaylistName);
 
             return `
-                <article class="home-mix-card scroll-card glass-panel p-3 rounded-2xl transition hover-pause group relative flex flex-col flex-shrink-0 cursor-pointer" data-ai-mix="true" data-daily-mix-card="true" data-playlist-id="${playlistId}" data-daily-mix-id="${playlistId}" tabindex="0" role="button" aria-label="Open ${utils.escapeHtml(titleText)} preview" onclick="window.aiHome.openDailyMixPreview('${playlistId}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();window.aiHome.openDailyMixPreview('${playlistId}');}">
+                <article class="scroll-card sc-card sc-mix-card home-mix-card transition hover-pause group relative flex flex-col flex-shrink-0 cursor-pointer" onclick="window.aiHome.openDailyMixPreview('${playlistId}')" data-ai-mix="true" data-daily-mix-card="true" data-playlist-id="${playlistId}" data-daily-mix-id="${playlistId}" tabindex="0" role="button" aria-label="Open ${utils.escapeHtml(titleText)} preview" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();window.aiHome.openDailyMixPreview('${playlistId}');}">
                     <button type="button" class="scroll-card-menu-btn daily-mix-menu-btn absolute" onclick="event.stopPropagation(); ctxMenu.showDailyMix(event, '${playlistId}')" title="More Options" aria-label="More options for ${utils.escapeHtml(titleText)}">
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
                     </button>
@@ -1268,7 +1273,7 @@
                         <div class="relative group/track">
                             <div class="row-blur-left"></div>
                             <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                                <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-44 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
+                                <div class="scroll-card sc-card sc-mix-card hover-pause group/cover relative flex flex-col flex-shrink-0 cursor-pointer overflow-hidden" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
                                     <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
                                         <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
                                             <img src="${collageArts[0]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
