@@ -348,7 +348,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
                             name: 'Test Track',
                             primaryArtists: 'Test Artist',
                             duration: 210,
-                            downloadUrl: [{ url: `https://cdn.example.com/stream-v${fetchCount}.mp4` }]
+                            downloadUrl: [{ url: `https://aac.saavncdn.com/stream-v${fetchCount}.mp4` }]
                         }]
                     })
                 };
@@ -357,22 +357,22 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
         try {
             const first = await env.jiosaavnAPI.getSong('song-1');
-            assert.equal(first.url, 'https://cdn.example.com/stream-v1.mp4');
+            assert.equal(first.url, 'https://aac.saavncdn.com/stream-v1.mp4');
             assert.equal(fetchCount, 1);
 
             // Normal call returns cached v1 without hitting fetch
             const cached = await env.jiosaavnAPI.getSong('song-1');
-            assert.equal(cached.url, 'https://cdn.example.com/stream-v1.mp4');
+            assert.equal(cached.url, 'https://aac.saavncdn.com/stream-v1.mp4');
             assert.equal(fetchCount, 1);
 
             // Cache-bypass call fetches fresh v2 and updates apiCache
             const refreshed = await env.jiosaavnAPI.getSong('song-1', { bypassCache: true });
-            assert.equal(refreshed.url, 'https://cdn.example.com/stream-v2.mp4');
+            assert.equal(refreshed.url, 'https://aac.saavncdn.com/stream-v2.mp4');
             assert.equal(fetchCount, 2);
 
             // Subsequent normal call now sees the updated v2 from apiCache
             const afterRefresh = await env.jiosaavnAPI.getSong('song-1');
-            assert.equal(afterRefresh.url, 'https://cdn.example.com/stream-v2.mp4');
+            assert.equal(afterRefresh.url, 'https://aac.saavncdn.com/stream-v2.mp4');
             assert.equal(fetchCount, 2);
         } finally {
             env.cleanup();
@@ -381,7 +381,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
     test('Online stall watchdog triggers automated recovery when currentTime does not advance', async () => {
         const env = createRecoverySandbox();
-        const track = { id: 't-stall', name: 'Stall Track', artist: 'Artist', url: 'https://cdn.example.com/stall.mp4', duration: 240 };
+        const track = { id: 't-stall', name: 'Stall Track', artist: 'Artist', url: 'https://aac.saavncdn.com/stall.mp4', duration: 240 };
 
         try {
             await env.player.playDirect(track);
@@ -409,7 +409,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
     test('Online stall watchdog does not recover when currentTime advances or user pauses', async () => {
         const env = createRecoverySandbox();
-        const track = { id: 't-advance', name: 'Advancing Track', artist: 'Artist', url: 'https://cdn.example.com/adv.mp4', duration: 240 };
+        const track = { id: 't-advance', name: 'Advancing Track', artist: 'Artist', url: 'https://aac.saavncdn.com/adv.mp4', duration: 240 };
 
         try {
             await env.player.playDirect(track);
@@ -443,7 +443,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
     test('Offline stall preserves 1800ms pause path and sets _playbackPausedDueToNetwork', async () => {
         const env = createRecoverySandbox();
-        const track = { id: 't-offline', name: 'Offline Track', artist: 'Artist', url: 'https://cdn.example.com/off.mp4', duration: 240 };
+        const track = { id: 't-offline', name: 'Offline Track', artist: 'Artist', url: 'https://aac.saavncdn.com/off.mp4', duration: 240 };
 
         try {
             await env.player.playDirect(track);
@@ -467,7 +467,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
     test('audio.play() rejections on Attempt 1 and Attempt 2 escalate to cache-bypass URL refresh', async () => {
         const getSongCalls = [];
         const env = createRecoverySandbox();
-        const track = { id: 't-escalate', name: 'Escalate Track', artist: 'Artist', url: 'https://cdn.example.com/expired.mp4', duration: 240 };
+        const track = { id: 't-escalate', name: 'Escalate Track', artist: 'Artist', url: 'https://aac.saavncdn.com/expired.mp4', duration: 240 };
 
         try {
             await env.player.playDirect(track);
@@ -477,7 +477,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
             const origGetSong = env.jiosaavnAPI.getSong;
             env.jiosaavnAPI.getSong = async (id, opts) => {
                 getSongCalls.push({ id, opts });
-                return { ...track, url: 'https://cdn.example.com/fresh-url.mp4' };
+                return { ...track, url: 'https://aac.saavncdn.com/fresh-url.mp4' };
             };
 
             let nextCalls = 0;
@@ -502,7 +502,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
             assert.equal(getSongCalls.length, 1);
             assert.equal(getSongCalls[0].id, 't-escalate');
             assert.equal(getSongCalls[0].opts?.bypassCache, true);
-            assert.equal(env.audio.src, 'https://cdn.example.com/fresh-url.mp4');
+            assert.equal(env.audio.src, 'https://aac.saavncdn.com/fresh-url.mp4');
             assert.ok(Math.abs(env.audio.currentTime - 88.5) < 1);
             assert.equal(nextCalls, 0);
 
@@ -514,14 +514,14 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
     test('Persistent audio.play() rejections across all stages escalate cleanly to player.next()', async () => {
         const env = createRecoverySandbox();
-        const track = { id: 't-failover', name: 'Failover Track', artist: 'Artist', url: 'https://cdn.example.com/dead.mp4', duration: 240 };
+        const track = { id: 't-failover', name: 'Failover Track', artist: 'Artist', url: 'https://aac.saavncdn.com/dead.mp4', duration: 240 };
 
         try {
             await env.player.playDirect(track);
             env.audio.dispatchEvent('playing');
             env.audio._currentTime = 30.0;
 
-            env.jiosaavnAPI.getSong = async () => ({ ...track, url: 'https://cdn.example.com/also-dead.mp4' });
+            env.jiosaavnAPI.getSong = async () => ({ ...track, url: 'https://aac.saavncdn.com/also-dead.mp4' });
             let nextCalls = 0;
             env.player.next = () => { nextCalls += 1; };
             env.audio._playImpl = () => Promise.reject(new Error('Stream dead'));
@@ -539,7 +539,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
     test('Error recovery and dtunes:network-restored wait for loadedmetadata before seeking and fallback to fresh URL on reconnect', async () => {
         const env = createRecoverySandbox({ autoEmitMetadataOnLoad: false });
-        const track = { id: 't-meta', name: 'Meta Track', artist: 'Artist', url: 'https://cdn.example.com/original.mp4', duration: 240 };
+        const track = { id: 't-meta', name: 'Meta Track', artist: 'Artist', url: 'https://aac.saavncdn.com/original.mp4', duration: 240 };
 
         try {
             await env.player.playDirect(track);
@@ -564,7 +564,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
             const getSongCalls = [];
             env.jiosaavnAPI.getSong = async (id, opts) => {
                 getSongCalls.push({ id, opts });
-                return { ...track, url: 'https://cdn.example.com/reconnected-fresh.mp4' };
+                return { ...track, url: 'https://aac.saavncdn.com/reconnected-fresh.mp4' };
             };
 
             let reconnectPlayCalls = 0;
@@ -586,7 +586,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
             await sleep(20);
 
             // First attempt loaded original URL; must wait for loadedmetadata before seeking
-            assert.equal(env.audio.src, 'https://cdn.example.com/original.mp4');
+            assert.equal(env.audio.src, 'https://aac.saavncdn.com/original.mp4');
             assert.equal(env.audio.currentTime, 0, 'Reconnect must wait for loadedmetadata before seeking');
             env.audio.emitLoadedMetadata();
             await sleep(25);
@@ -595,7 +595,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
             assert.equal(getSongCalls.length, 1);
             assert.equal(getSongCalls[0].id, 't-meta');
             assert.equal(getSongCalls[0].opts?.bypassCache, true);
-            assert.equal(env.audio.src, 'https://cdn.example.com/reconnected-fresh.mp4');
+            assert.equal(env.audio.src, 'https://aac.saavncdn.com/reconnected-fresh.mp4');
             assert.equal(env.audio.currentTime, 0, 'Fallback reload must also wait for loadedmetadata');
 
             env.audio.emitLoadedMetadata();
@@ -611,10 +611,10 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
     test('Switching tracks via player.playDirect aborts stale recovery across timer, API fetch, and loadedmetadata', async () => {
         const env = createRecoverySandbox({ autoEmitMetadataOnLoad: false });
-        const trackA = { id: 'track-A', name: 'Track A', artist: 'A', url: 'https://cdn.example.com/a.mp4', duration: 200 };
-        const trackB = { id: 'track-B', name: 'Track B', artist: 'B', url: 'https://cdn.example.com/b.mp4', duration: 220 };
-        const trackC = { id: 'track-C', name: 'Track C', artist: 'C', url: 'https://cdn.example.com/c.mp4', duration: 230 };
-        const trackD = { id: 'track-D', name: 'Track D', artist: 'D', url: 'https://cdn.example.com/d.mp4', duration: 240 };
+        const trackA = { id: 'track-A', name: 'Track A', artist: 'A', url: 'https://aac.saavncdn.com/a.mp4', duration: 200 };
+        const trackB = { id: 'track-B', name: 'Track B', artist: 'B', url: 'https://aac.saavncdn.com/b.mp4', duration: 220 };
+        const trackC = { id: 'track-C', name: 'Track C', artist: 'C', url: 'https://aac.saavncdn.com/c.mp4', duration: 230 };
+        const trackD = { id: 'track-D', name: 'Track D', artist: 'D', url: 'https://aac.saavncdn.com/d.mp4', duration: 240 };
 
         let nextCalls = 0;
         env.player.next = () => { nextCalls += 1; };
@@ -648,7 +648,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
             await env.player.playDirect(trackC);
             assert.equal(typeof resolveStaleFetch, 'function', 'Expected Track B recovery to have initiated getSong');
-            resolveStaleFetch({ ...trackB, url: 'https://cdn.example.com/b-refreshed.mp4' });
+            resolveStaleFetch({ ...trackB, url: 'https://aac.saavncdn.com/b-refreshed.mp4' });
             await sleep(40);
             assert.equal(env.audio.src, trackC.url, 'Stale API fetch must not overwrite Track C src');
             assert.equal(env.state.currentTrack.id, 'track-C');
@@ -673,7 +673,7 @@ describe('Dedicated playback recovery state machine & stall watchdog', () => {
 
     test('Media abort errors (code 1 or 0) are ignored and playing event cancels stall monitoring', async () => {
         const env = createRecoverySandbox();
-        const track = { id: 't-abort', name: 'Abort Track', artist: 'A', url: 'https://cdn.example.com/abort.mp4', duration: 200 };
+        const track = { id: 't-abort', name: 'Abort Track', artist: 'A', url: 'https://aac.saavncdn.com/abort.mp4', duration: 200 };
 
         try {
             await env.player.playDirect(track);
