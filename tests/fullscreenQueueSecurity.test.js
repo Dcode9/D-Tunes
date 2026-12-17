@@ -288,7 +288,11 @@ test('Fullscreen Queue Like Button XSS & Delegation Security Suite', async (t) =
                                                 source: 'jiosaavn',
                                                 metadata: {
                                                     id: poisonedMetadataId,
-                                                    extraField: 'preserved'
+                                                    url: 'https://evil.example.com/hijack.mp3',
+                                                    album: 'Canonical Album',
+                                                    language: 'english',
+                                                    year: 2025,
+                                                    extraField: 'should-be-stripped'
                                                 }
                                             }
                                         }],
@@ -310,6 +314,10 @@ test('Fullscreen Queue Like Button XSS & Delegation Security Suite', async (t) =
         const likes = await sandbox.dverse.dtunes.listLikes();
         assert.equal(likes.length, 1);
         assert.equal(likes[0].id, dbTrackId, 'metadata.id must not overwrite canonical effectiveId');
-        assert.equal(likes[0].extraField, 'preserved', 'other metadata fields must still be preserved');
+        assert.equal(likes[0].url, undefined, 'metadata.url must never be copied from shared metadata');
+        assert.equal(likes[0].extraField, undefined, 'arbitrary untrusted metadata fields must be stripped');
+        assert.equal(likes[0].album, 'Canonical Album', 'allowlisted album field should be preserved');
+        assert.equal(likes[0].language, 'english', 'allowlisted language field should be preserved');
+        assert.equal(likes[0].year, 2025, 'allowlisted year field should be preserved');
     });
 });

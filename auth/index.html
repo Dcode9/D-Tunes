@@ -132,6 +132,10 @@
       const allParams = new URLSearchParams();
       searchParams.forEach((val, key) => allParams.set(key, val));
       hashParams.forEach((val, key) => allParams.set(key, val));
+      const stateParam = searchParams.get('state') || hashParams.get('state');
+      if (stateParam) {
+        allParams.set('state', stateParam);
+      }
 
       const qs = allParams.toString();
       const dtunesUrl = 'dtunes://auth' + (qs ? '?' + qs : '');

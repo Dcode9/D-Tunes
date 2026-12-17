@@ -1,12 +1,18 @@
--- PostgreSQL verification test for migrations 005 through 008:
+-- PostgreSQL verification test for migrations 005 through 010:
+--   - Migrations 005 through 010 apply cleanly in sequential order and are idempotent on re-run.
 --   - public.dtunes_tracks RLS allows SELECT and INSERT (including ON CONFLICT DO NOTHING)
 --     for role `authenticated`, and rejects UPDATE and DELETE for `authenticated` and `anon`.
 --   - Six per-user tables referencing public.dtunes_tracks (id) use ON DELETE RESTRICT
 --     so deleting a catalog track cannot cascade-wipe per-user cloud data.
 --   - Migration 008 cleanly upgrades legacy pre-008 schemas and is idempotent on re-run.
+--   - Migration 009 enforces dtunes_playlist_items.user_id + trigger and provides transactional
+--     RPCs public.save_playlist_atomic and public.upsert_playback_state_atomic.
+--   - Migration 010 creates public.dtunes_stream_health_events with write-only RLS,
+--     diagnostic indexes, check constraints, and retention pruning.
 --
 -- Usage (from repo root):
 --   psql -v ON_ERROR_STOP=1 -f db/tests/008_harden_dtunes_tracks_rls.test.sql
+--   npm run test:db
 
 \set ON_ERROR_STOP on
 
@@ -49,11 +55,15 @@ alter default privileges in schema public
 alter default privileges in schema public
   grant usage, select on sequences to anon, authenticated, service_role;
 
--- 2. Apply migrations 005 through 008.
+-- 2. Apply migrations 005 through 012 in sequential order (013 is verified after 008-era INSERT checks).
 \i db/migrations/005_cloud_sync_schema.sql
 \i db/migrations/006_api_persistence.sql
 \i db/migrations/007_mix_feedback.sql
 \i db/migrations/008_harden_dtunes_tracks_rls.sql
+\i db/migrations/009_cloud_sync_hardening.sql
+\i db/migrations/010_stream_health_telemetry.sql
+\i db/migrations/011_harden_stream_health_prune_rpc.sql
+\i db/migrations/012_user_preferences_and_mix_language.sql
 
 -- 3. Simulate a legacy pre-008 state (FOR ALL policy + UPDATE/DELETE grants + ON DELETE CASCADE FKs)
 --    and verify migration 008 cleanly upgrades it.
@@ -86,9 +96,16 @@ end $$;
 
 \i db/migrations/008_harden_dtunes_tracks_rls.sql
 
--- 4. Verify idempotency: re-running 008 and 005 must succeed and not recreate the legacy policy.
-\i db/migrations/008_harden_dtunes_tracks_rls.sql
+-- 4. Verify full-chain idempotency: re-running migrations 005 through 012 a second time
+--    must succeed without errors and must not recreate the legacy policy.
 \i db/migrations/005_cloud_sync_schema.sql
+\i db/migrations/006_api_persistence.sql
+\i db/migrations/007_mix_feedback.sql
+\i db/migrations/008_harden_dtunes_tracks_rls.sql
+\i db/migrations/009_cloud_sync_hardening.sql
+\i db/migrations/010_stream_health_telemetry.sql
+\i db/migrations/011_harden_stream_health_prune_rpc.sql
+\i db/migrations/012_user_preferences_and_mix_language.sql
 
 -- 5. Verify catalog policy metadata and foreign key delete actions.
 do $$
@@ -345,3 +362,233 @@ begin
   exception when foreign_key_violation then null;
   end;
 end $$;
+
+-- 9. Verify migration 009 (cloud sync hardening): dtunes_playlist_items.user_id, trigger,
+--    and atomic RPCs (save_playlist_atomic, upsert_playback_state_atomic).
+do $$
+declare
+  uid uuid := '11111111-2222-4333-8444-555555555555';
+  other_uid uuid := '22222222-3333-4444-8555-666666666666';
+  pid uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  is_nullable text;
+  backfilled_uid uuid;
+begin
+  -- dtunes_playlist_items.user_id must exist and be NOT NULL.
+  select c.is_nullable into is_nullable
+  from information_schema.columns c
+  where c.table_schema = 'public'
+    and c.table_name = 'dtunes_playlist_items'
+    and c.column_name = 'user_id';
+  if is_nullable is distinct from 'NO' then
+    raise exception 'Expected dtunes_playlist_items.user_id to be NOT NULL, got %', is_nullable;
+  end if;
+
+  -- Legacy insert in step 8 omitted user_id; trigger must have populated it from dtunes_playlists.
+  select pi.user_id into backfilled_uid
+  from public.dtunes_playlist_items pi
+  where pi.playlist_id = pid and pi.track_id = 't-pl';
+  if backfilled_uid is distinct from uid then
+    raise exception 'Expected trigger to populate user_id %, got %', uid, backfilled_uid;
+  end if;
+
+  -- Trigger must reject mismatched user_id with insufficient_privilege (42501).
+  insert into auth.users (id) values (other_uid) on conflict (id) do nothing;
+  insert into public.dtunes_tracks (id, title) values ('t-pl-bad', 'Bad Owner Track') on conflict (id) do nothing;
+  begin
+    insert into public.dtunes_playlist_items (playlist_id, user_id, track_id, position)
+    values (pid, other_uid, 't-pl-bad', 1);
+    raise exception 'Expected mismatched user_id insert to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end;
+
+  -- Verify index and function privileges.
+  if to_regclass('public.dtunes_playlist_items_user_playlist_idx') is null then
+    raise exception 'Missing index public.dtunes_playlist_items_user_playlist_idx';
+  end if;
+
+  if not has_function_privilege('authenticated', 'public.save_playlist_atomic(text, jsonb, jsonb, uuid)', 'execute') then
+    raise exception 'Expected authenticated to have EXECUTE on public.save_playlist_atomic';
+  end if;
+  if has_function_privilege('anon', 'public.save_playlist_atomic(text, jsonb, jsonb, uuid)', 'execute') then
+    raise exception 'Expected anon NOT to have EXECUTE on public.save_playlist_atomic';
+  end if;
+
+  if not has_function_privilege('authenticated', 'public.upsert_playback_state_atomic(jsonb, jsonb, timestamptz)', 'execute') then
+    raise exception 'Expected authenticated to have EXECUTE on public.upsert_playback_state_atomic';
+  end if;
+  if has_function_privilege('anon', 'public.upsert_playback_state_atomic(jsonb, jsonb, timestamptz)', 'execute') then
+    raise exception 'Expected anon NOT to have EXECUTE on public.upsert_playback_state_atomic';
+  end if;
+end $$;
+
+-- Exercise save_playlist_atomic and upsert_playback_state_atomic as role `authenticated`.
+begin;
+  set local role authenticated;
+
+  -- Unauthenticated (missing JWT sub claim) must fail with 42501.
+  do $$
+  begin
+    perform public.save_playlist_atomic('No Auth Mix', '[]'::jsonb, null, null);
+    raise exception 'Expected save_playlist_atomic without auth.uid() to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+
+  do $$
+  begin
+    perform public.upsert_playback_state_atomic('{"id":"t-noauth"}'::jsonb, '{}'::jsonb, null);
+    raise exception 'Expected upsert_playback_state_atomic without auth.uid() to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+
+  -- Set JWT subject to our authenticated test user.
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  do $$
+  declare
+    saved_pl public.dtunes_playlists;
+    item_count integer;
+    saved_state public.dtunes_playback_state;
+  begin
+    select * into saved_pl
+    from public.save_playlist_atomic(
+      'Atomic Verification Mix',
+      '[
+        {"id": "rpc-track-1", "title": "Track One", "artist": "Artist A", "duration_ms": 180000},
+        {"id": "rpc-track-2", "title": "Track Two", "artist": "Artist B", "duration_ms": 200000},
+        {"id": "rpc-track-1", "title": "Duplicate Ignored", "artist": "Artist A"}
+      ]'::jsonb,
+      '{"color": "#ff0066"}'::jsonb,
+      null
+    );
+
+    if saved_pl.id is null or saved_pl.name <> 'Atomic Verification Mix' then
+      raise exception 'save_playlist_atomic returned unexpected playlist row';
+    end if;
+
+    select count(*) into item_count
+    from public.dtunes_playlist_items
+    where playlist_id = saved_pl.id
+      and user_id = '11111111-2222-4333-8444-555555555555'::uuid;
+    if item_count <> 2 then
+      raise exception 'Expected 2 deduplicated playlist items with user_id set, got %', item_count;
+    end if;
+
+    select * into saved_state
+    from public.upsert_playback_state_atomic(
+      '{"id": "rpc-pb-track-1", "title": "Playback Track", "artist": "Artist C", "duration_ms": 210000}'::jsonb,
+      '{"positionMs": 42000, "playing": true}'::jsonb,
+      '2026-12-16T00:00:00Z'::timestamptz
+    );
+
+    if saved_state.track_id <> 'rpc-pb-track-1' or (saved_state.playback_state->>'positionMs')::integer <> 42000 then
+      raise exception 'upsert_playback_state_atomic returned unexpected playback state row';
+    end if;
+  end $$;
+commit;
+
+-- 10. Verify migration 010 (stream health telemetry): table, indexes, RLS, check constraints,
+--     and retention pruning helper.
+do $$
+declare
+  rls_enabled boolean;
+  idx text;
+  pruned bigint;
+  remaining integer;
+begin
+  if to_regclass('public.dtunes_stream_health_events') is null then
+    raise exception 'Missing table public.dtunes_stream_health_events';
+  end if;
+
+  select c.relrowsecurity into rls_enabled
+  from pg_class c
+  where c.oid = 'public.dtunes_stream_health_events'::regclass;
+  if not rls_enabled then
+    raise exception 'Expected RLS to be enabled on public.dtunes_stream_health_events';
+  end if;
+
+  foreach idx in array array[
+    'dtunes_stream_health_created_idx',
+    'dtunes_stream_health_event_type_created_idx',
+    'dtunes_stream_health_error_code_created_idx',
+    'dtunes_stream_health_upstream_host_created_idx',
+    'dtunes_stream_health_track_created_idx'
+  ] loop
+    if to_regclass(format('public.%I', idx)) is null then
+      raise exception 'Missing telemetry index public.%', idx;
+    end if;
+  end loop;
+
+  -- Check constraint must reject unknown event types.
+  begin
+    insert into public.dtunes_stream_health_events (event_type) values ('invalid_event_type');
+    raise exception 'Expected invalid event_type to fail check constraint';
+  exception
+    when check_violation then
+      null;
+  end;
+
+  -- Verify retention pruning removes rows older than 30 days and keeps recent rows.
+  insert into public.dtunes_stream_health_events (event_type, track_id, created_at)
+  values
+    ('media_error', 'old-track', timezone('utc', now()) - interval '45 days'),
+    ('time_to_first_audio', 'fresh-track', timezone('utc', now()));
+
+  select public.prune_dtunes_stream_health_events(30) into pruned;
+  if pruned < 1 then
+    raise exception 'Expected prune_dtunes_stream_health_events(30) to delete at least 1 row, deleted %', pruned;
+  end if;
+
+  select count(*) into remaining
+  from public.dtunes_stream_health_events
+  where track_id = 'fresh-track';
+  if remaining <> 1 then
+    raise exception 'Expected fresh telemetry row to survive pruning, found %', remaining;
+  end if;
+end $$;
+
+-- Verify write-only RLS on public.dtunes_stream_health_events for anon and authenticated.
+begin;
+  set local role anon;
+  insert into public.dtunes_stream_health_events (event_type, track_id, client_platform, session_type)
+  values ('buffer_stall', 'anon-track-1', 'web', 'anonymous');
+
+  do $$
+  declare
+    visible_count integer;
+  begin
+    select count(*) into visible_count from public.dtunes_stream_health_events;
+    if visible_count <> 0 then
+      raise exception 'Expected anon SELECT on dtunes_stream_health_events to return 0 rows, got %', visible_count;
+    end if;
+  end $$;
+commit;
+
+begin;
+  set local role authenticated;
+  insert into public.dtunes_stream_health_events (event_type, track_id, client_platform, session_type)
+  values ('time_to_first_audio', 'auth-track-1', 'pwa', 'authenticated');
+
+  do $$
+  declare
+    visible_count integer;
+  begin
+    select count(*) into visible_count from public.dtunes_stream_health_events;
+    if visible_count <> 0 then
+      raise exception 'Expected authenticated SELECT on dtunes_stream_health_events to return 0 rows, got %', visible_count;
+    end if;
+  end $$;
+commit;
+
+-- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
+\i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+\i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+
+-- Apply migration 014 (behavioral events pipeline) and verify idempotency.
+\i db/migrations/014_behavioral_events.sql
+\i db/migrations/014_behavioral_events.sql

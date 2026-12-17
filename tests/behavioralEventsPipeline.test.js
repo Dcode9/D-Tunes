@@ -103,9 +103,9 @@ function httpRequest(url, { method = 'GET', headers = {}, body = null } = {}) {
   });
 }
 
-test('SQL migration 008_behavioral_events.sql defines table, indexes, and RLS idempotently', () => {
+test('SQL migration 014_behavioral_events.sql defines table, indexes, and RLS idempotently', () => {
   const sql = fs.readFileSync(
-    path.join(__dirname, '..', 'db', 'migrations', '008_behavioral_events.sql'),
+    path.join(__dirname, '..', 'db', 'migrations', '014_behavioral_events.sql'),
     'utf8'
   );
   assert.match(sql, /create table if not exists public\.dtunes_behavioral_events/i);
