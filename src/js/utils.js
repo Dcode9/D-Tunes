@@ -26,6 +26,10 @@
             /\b(?:hits|mix|collection|jukebox|party)\s*(?:vol(?:ume)?\.?\s*\d+|#\d+)\b/i,
             /\b\w+\s+hits\b/i
         ];
+        const _COMPILATION_ALBUM_RE = new RegExp(
+            _COMPILATION_ALBUM_PATTERNS.map((re) => `(?:${re.source})`).join('|'),
+            'i'
+        );
         const _FALLBACK_ART_RE = /(?:^|\/)(?:dtunes\.svg|icon\.png|dtunes_logo\.png)$/i;
         const _ALBUM_REGEX_CACHE_MAX = 256;
         const _albumRegexCache = new Map();
@@ -101,6 +105,280 @@
             }
             _albumRegexCache.set(albClean, pair);
             return pair;
+        }
+
+        function _cleanNormalizedTitle(normalizedLowerTitle, album = '') {
+            let t = normalizedLowerTitle;
+            const hasBracket = t.includes('(') || t.includes('[') || t.includes('{');
+            const hasDash = t.includes('-');
+            if (hasBracket || hasDash) {
+                if (album) {
+                    const albClean = _normalizeDashes(utils.decodeHtml(album)).toLowerCase().replace(_NON_ALNUM_SPACE_RE, ' ').trim();
+                    if (albClean.length > 2 && t.includes(albClean)) {
+                        const [bracketRe, dashRe] = _getAlbumRegexPair(albClean);
+                        if (hasBracket) t = t.replace(bracketRe, ' ');
+                        if (hasDash) t = t.replace(dashRe, ' ');
+                    }
+                }
+                if (hasBracket) t = t.replace(_PACKAGING_BRACKET_RE, ' ');
+                if (hasDash) t = t.replace(_PACKAGING_DASH_RE, ' ');
+            }
+            t = t.replace(_FEAT_RE, ' ');
+            return t.replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim();
+        }
+
+        function _getTitleRootFromNormalized(normalizedLowerTitle) {
+            let t = normalizedLowerTitle;
+            const idx = t.search(_TITLE_ROOT_SPLIT_RE);
+            if (idx > 0) t = t.slice(0, idx);
+            return t.replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim();
+        }
+
+        function _hasValidArtworkUrl(raw) {
+            const img = String(raw || '').trim();
+            if (!img || img === 'undefined' || img === 'null') return false;
+            if (_FALLBACK_ART_RE.test(img)) return false;
+            return img.startsWith('http://') || img.startsWith('https://');
+        }
+
+        function _isVariousArtists(rawArtist = '') {
+            const cleaned = utils.decodeHtml(rawArtist || '').trim();
+            if (!cleaned) return false;
+            return _VARIOUS_ARTISTS_RE.test(cleaned);
+        }
+
+        function _isCompilationAlbum(rawAlbum = '') {
+            const album = _normalizeDashes(utils.decodeHtml(rawAlbum || '')).trim();
+            if (!album) return false;
+            return _COMPILATION_ALBUM_RE.test(album);
+        }
+
+        function _evaluateReleaseInfo(song, currentYear = new Date().getFullYear() + 1, precomputedMeta = null, overrideImg = null) {
+            if (!song || typeof song !== 'object') {
+                return { score: -1000, isCompilation: false, variousArtists: false, hasValidArt: false };
+            }
+            const rawAlbum = song.album?.name || song.album || song.album_name || '';
+            const album = rawAlbum ? _normalizeDashes(utils.decodeHtml(rawAlbum)).trim() : '';
+            const compAlbum = album || (song.albumTitle ? _normalizeDashes(utils.decodeHtml(song.albumTitle)).trim() : '');
+            const artist = song.artist || song.primary_artists || song.primaryArtists || '';
+            const variousArtists = precomputedMeta !== null && precomputedMeta !== undefined && precomputedMeta.variousArtists !== undefined
+                ? precomputedMeta.variousArtists
+                : _isVariousArtists(artist);
+            const isCompilation = variousArtists || (compAlbum ? _COMPILATION_ALBUM_RE.test(compAlbum) : false);
+
+            let score = 0;
+            const rawTitle = song.name || song.title || '';
+
+            if (isCompilation) {
+                score -= 120;
+            } else if (album) {
+                score += 45;
+                const canReuseClean = precomputedMeta && precomputedMeta.clean !== undefined && (!song.album_name || Boolean(song.album?.name || song.album));
+                const cleanT = canReuseClean
+                    ? precomputedMeta.clean
+                    : _cleanNormalizedTitle(_normalizeDashes(utils.decodeHtml(rawTitle || '')).toLowerCase(), album);
+                const cleanAlb = album.toLowerCase().replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim();
+                if (cleanT && cleanAlb && cleanAlb === cleanT) {
+                    score += 15;
+                }
+            }
+
+            if (variousArtists) {
+                score -= 60;
+            }
+
+            const hasUrl = Boolean(song.url || song.play_url);
+            if (hasUrl) score += 35;
+            else score -= 45;
+
+            const img = String(overrideImg !== null ? overrideImg : (song.img || song.image_url || song.artwork_url || ''));
+            const hasValidArt = _hasValidArtworkUrl(img);
+            if (!hasValidArt) score -= 30;
+            else if (img.includes('500x500')) score += 8;
+            else if (img.includes('150x150')) score += 3;
+            else score += 5;
+
+            const year = Number(song.year || 0);
+            if (!isCompilation && Number.isFinite(year) && year >= 1950 && year <= currentYear) {
+                score += Math.max(0, Math.min(25, Math.round((currentYear - year) * 0.5)));
+            }
+
+            if (rawTitle) {
+                const hasBracket = rawTitle.includes('(') || rawTitle.includes('[') || rawTitle.includes('{');
+                const hasDash = rawTitle.includes('-');
+                let hasPackaging = false;
+                if (hasBracket) {
+                    _PACKAGING_BRACKET_RE.lastIndex = 0;
+                    hasPackaging = _PACKAGING_BRACKET_RE.test(rawTitle);
+                    _PACKAGING_BRACKET_RE.lastIndex = 0;
+                }
+                if (!hasPackaging && hasDash) {
+                    hasPackaging = _PACKAGING_DASH_RE.test(rawTitle);
+                }
+                if (!hasPackaging) {
+                    score += 4;
+                }
+            }
+
+            return { score, isCompilation, variousArtists, hasValidArt };
+        }
+
+        function _applyCanonicalImgToSong(song, canonicalImg) {
+            if (!canonicalImg || !_hasValidArtworkUrl(canonicalImg)) return song;
+            const needsArtUpdate = song.img !== canonicalImg
+                || ('artwork_url' in song && song.artwork_url !== canonicalImg)
+                || ('image_url' in song && song.image_url !== canonicalImg);
+            if (!needsArtUpdate) return song;
+            const updated = { ...song, img: canonicalImg };
+            if ('artwork_url' in updated) updated.artwork_url = canonicalImg;
+            if ('image_url' in updated) updated.image_url = canonicalImg;
+            return updated;
+        }
+
+        function _registerCanonicalTrackInternal(song, precomputed = null, currentYear = undefined) {
+            if (!song || typeof song !== 'object') return null;
+            _loadCanonicalArtCache();
+            const rawImg = song.img || song.image_url || song.artwork_url || '';
+            if (!_hasValidArtworkUrl(rawImg)) return null;
+            const safeImg = typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(rawImg) : rawImg;
+            if (!_hasValidArtworkUrl(safeImg)) return null;
+
+            const id = precomputed && precomputed.id !== undefined
+                ? precomputed.id.trim()
+                : String(song.id || song.saavn_id || '').trim();
+            const identityKey = precomputed && precomputed.identityKey !== undefined
+                ? precomputed.identityKey
+                : utils.getTrackIdentityKey(song);
+            const lookupKey = identityKey || (id ? `id:${id}` : '');
+            if (!lookupKey) return null;
+
+            const existing = _canonicalArtByKey.get(lookupKey);
+
+            let isCompilation;
+            if (precomputed && precomputed._release) {
+                isCompilation = precomputed._release.isCompilation;
+            } else if (precomputed && precomputed.isCompilation !== undefined) {
+                isCompilation = precomputed.isCompilation;
+            } else {
+                const rawAlbum = song.album?.name || song.album || song.album_name || song.albumTitle || '';
+                const rawArtist = song.artist || song.primary_artists || song.primaryArtists || '';
+                const va = precomputed && precomputed.variousArtists !== undefined
+                    ? precomputed.variousArtists
+                    : _isVariousArtists(rawArtist);
+                isCompilation = va || _isCompilationAlbum(rawAlbum);
+                if (precomputed) precomputed.isCompilation = isCompilation;
+            }
+
+            // Never downgrade an original release cover to a compilation cover (skip scoring)
+            if (existing && !existing.isCompilation && isCompilation) {
+                if (id && !_canonicalArtById.has(id)) {
+                    _canonicalArtById.set(id, lookupKey);
+                }
+                return existing;
+            }
+
+            const releaseInfo = (precomputed && precomputed._release && safeImg === rawImg)
+                ? precomputed._release
+                : _evaluateReleaseInfo(song, currentYear, precomputed, safeImg);
+            if (precomputed && !precomputed._release && safeImg === rawImg) {
+                precomputed._release = releaseInfo;
+                precomputed.isCompilation = releaseInfo.isCompilation;
+            }
+            const score = releaseInfo.score;
+
+            let shouldUpdate = false;
+            if (!existing) {
+                shouldUpdate = true;
+            } else if (existing.isCompilation && !isCompilation) {
+                // Always upgrade compilation cover to original release cover
+                shouldUpdate = true;
+            } else if (score > (existing.score || 0) + 10) {
+                // Strictly better release (e.g. significantly earlier original album or much higher resolution)
+                shouldUpdate = true;
+            }
+
+            if (shouldUpdate) {
+                const album = song.album?.name || song.album || song.album_name || '';
+                const year = Number(song.year || 0) || null;
+                const entry = { id, img: safeImg, album: album || existing?.album || '', year: year || existing?.year || null, isCompilation, score };
+                if (_canonicalArtByKey.has(lookupKey)) _canonicalArtByKey.delete(lookupKey);
+                _canonicalArtByKey.set(lookupKey, entry);
+                while (_canonicalArtByKey.size > _CANONICAL_ART_MAX_ENTRIES) {
+                    const oldest = _canonicalArtByKey.keys().next().value;
+                    if (oldest === undefined) break;
+                    _canonicalArtByKey.delete(oldest);
+                }
+                if (id) _canonicalArtById.set(id, lookupKey);
+                _scheduleCanonicalArtSave();
+                return entry;
+            }
+
+            if (id && !_canonicalArtById.has(id)) {
+                _canonicalArtById.set(id, lookupKey);
+            }
+            return existing;
+        }
+
+        function _mergeDuplicateTracksInternal(existing, incoming, existingRelease = null, incomingRelease = null, currentYear = undefined) {
+            if (!existing) return incoming;
+            if (!incoming) return existing;
+
+            const existingInfo = existingRelease || _evaluateReleaseInfo(existing, currentYear);
+            const incomingInfo = incomingRelease || _evaluateReleaseInfo(incoming, currentYear);
+            const incomingWins = incomingInfo.score > existingInfo.score;
+
+            const winner = incomingWins ? incoming : existing;
+            const loser = incomingWins ? existing : incoming;
+            const winnerInfo = incomingWins ? incomingInfo : existingInfo;
+            const loserInfo = incomingWins ? existingInfo : incomingInfo;
+
+            const winnerIsComp = winnerInfo.isCompilation;
+            const loserIsComp = loserInfo.isCompilation;
+
+            let merged = null;
+            const ensureClone = () => {
+                if (!merged) merged = { ...winner };
+                return merged;
+            };
+
+            if (!winnerInfo.hasValidArt && loserInfo.hasValidArt) {
+                const loserArt = loser.img || loser.image_url || loser.artwork_url || '';
+                if (loserArt) {
+                    const m = ensureClone();
+                    m.img = loserArt;
+                    if ('image_url' in m || 'image_url' in loser) m.image_url = loserArt;
+                    if ('artwork_url' in m || 'artwork_url' in loser) m.artwork_url = loserArt;
+                }
+            } else if (winnerIsComp && !loserIsComp && loserInfo.hasValidArt) {
+                const loserArt = loser.img || loser.image_url || loser.artwork_url || '';
+                if (loserArt) {
+                    const m = ensureClone();
+                    m.img = loserArt;
+                    if ('image_url' in m || 'image_url' in loser) m.image_url = loserArt;
+                    if ('artwork_url' in m || 'artwork_url' in loser) m.artwork_url = loserArt;
+                }
+                if (loser.album) {
+                    const m = ensureClone();
+                    m.album = loser.album;
+                }
+                if (loser.year) {
+                    const m = ensureClone();
+                    m.year = loser.year;
+                }
+            }
+
+            for (const [key, value] of Object.entries(loser)) {
+                if (value === undefined || value === null || value === '') continue;
+                if (key === 'img' || key === 'image_url' || key === 'artwork_url') continue;
+                if (key === 'album' && !winnerIsComp && loserIsComp) continue;
+                const target = merged || winner;
+                const curVal = target[key];
+                if (curVal === undefined || curVal === null || curVal === '') {
+                    ensureClone()[key] = value;
+                }
+            }
+
+            return merged || winner;
         }
 
         const utils = {
@@ -181,29 +459,12 @@
                 return `${m}:${s.toString().padStart(2, '0')}`;
             },
             cleanTitle: (rawTitle = '', album = '') => {
-                let t = _normalizeDashes(utils.decodeHtml(rawTitle || '')).toLowerCase();
-                const hasBracket = t.includes('(') || t.includes('[') || t.includes('{');
-                const hasDash = t.includes('-');
-                if (hasBracket || hasDash) {
-                    if (album) {
-                        const albClean = _normalizeDashes(utils.decodeHtml(album)).toLowerCase().replace(_NON_ALNUM_SPACE_RE, ' ').trim();
-                        if (albClean.length > 2 && t.includes(albClean)) {
-                            const [bracketRe, dashRe] = _getAlbumRegexPair(albClean);
-                            if (hasBracket) t = t.replace(bracketRe, ' ');
-                            if (hasDash) t = t.replace(dashRe, ' ');
-                        }
-                    }
-                    if (hasBracket) t = t.replace(_PACKAGING_BRACKET_RE, ' ');
-                    if (hasDash) t = t.replace(_PACKAGING_DASH_RE, ' ');
-                }
-                t = t.replace(_FEAT_RE, ' ');
-                return t.replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim();
+                const normalized = _normalizeDashes(utils.decodeHtml(rawTitle || '')).toLowerCase();
+                return _cleanNormalizedTitle(normalized, album);
             },
             getTitleRoot: (rawTitle = '') => {
-                let t = _normalizeDashes(utils.decodeHtml(rawTitle || '')).toLowerCase();
-                const idx = t.search(_TITLE_ROOT_SPLIT_RE);
-                if (idx > 0) t = t.slice(0, idx);
-                return t.replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim();
+                const normalized = _normalizeDashes(utils.decodeHtml(rawTitle || '')).toLowerCase();
+                return _getTitleRootFromNormalized(normalized);
             },
             getArtistTokens: (rawArtist = '') => {
                 let a = utils.decodeHtml(rawArtist || '').toLowerCase();
@@ -211,147 +472,42 @@
                     .map((p) => p.replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim())
                     .filter((p) => p.length > 1);
             },
-            isVariousArtists: (rawArtist = '') => {
-                const cleaned = utils.decodeHtml(rawArtist || '').trim();
-                if (!cleaned) return false;
-                return _VARIOUS_ARTISTS_RE.test(cleaned);
-            },
-            isCompilationAlbum: (rawAlbum = '') => {
-                const album = _normalizeDashes(utils.decodeHtml(rawAlbum || '')).trim();
-                if (!album) return false;
-                for (let i = 0; i < _COMPILATION_ALBUM_PATTERNS.length; i++) {
-                    if (_COMPILATION_ALBUM_PATTERNS[i].test(album)) return true;
-                }
-                return false;
-            },
+            isVariousArtists: (rawArtist = '') => _isVariousArtists(rawArtist),
+            isCompilationAlbum: (rawAlbum = '') => _isCompilationAlbum(rawAlbum),
             isCompilationRelease: (song = {}) => {
                 if (!song || typeof song !== 'object') return false;
                 const album = song.album?.name || song.album || song.album_name || song.albumTitle || '';
                 const artist = song.artist || song.primary_artists || song.primaryArtists || '';
-                if (utils.isVariousArtists(artist)) return true;
-                if (utils.isCompilationAlbum(album)) return true;
+                if (_isVariousArtists(artist)) return true;
+                if (_isCompilationAlbum(album)) return true;
                 return false;
             },
             hasValidArtwork: (songOrUrl) => {
                 const raw = typeof songOrUrl === 'string'
                     ? songOrUrl
                     : (songOrUrl && (songOrUrl.img || songOrUrl.image_url || songOrUrl.artwork_url || ''));
-                const img = String(raw || '').trim();
-                if (!img || img === 'undefined' || img === 'null') return false;
-                if (_FALLBACK_ART_RE.test(img)) return false;
-                return img.startsWith('http://') || img.startsWith('https://');
+                return _hasValidArtworkUrl(raw);
             },
-            scoreTrackRelease: (song = {}) => {
-                if (!song || typeof song !== 'object') return -1000;
-                let score = 0;
-                const album = _normalizeDashes(utils.decodeHtml(song.album?.name || song.album || song.album_name || '')).trim();
-                const artist = song.artist || song.primary_artists || song.primaryArtists || '';
-                const rawTitle = song.name || song.title || '';
-                const cleanT = utils.cleanTitle(rawTitle, album);
-                const compilation = utils.isCompilationRelease(song);
-
-                if (compilation) {
-                    score -= 120;
-                } else if (album) {
-                    score += 45;
-                    const cleanAlb = album.toLowerCase().replace(_NON_ALNUM_SPACE_RE, ' ').replace(_MULTI_SPACE_RE, ' ').trim();
-                    if (cleanT && cleanAlb && cleanAlb === cleanT) {
-                        score += 15;
-                    }
-                }
-
-                if (utils.isVariousArtists(artist)) {
-                    score -= 60;
-                }
-
-                const hasUrl = Boolean(song.url || song.play_url);
-                if (hasUrl) score += 35;
-                else score -= 45;
-
-                const img = String(song.img || song.image_url || song.artwork_url || '');
-                if (!utils.hasValidArtwork(img)) score -= 30;
-                else if (img.includes('500x500')) score += 8;
-                else if (img.includes('150x150')) score += 3;
-                else score += 5;
-
-                const year = Number(song.year || 0);
-                const currentYear = new Date().getFullYear() + 1;
-                if (!compilation && Number.isFinite(year) && year >= 1950 && year <= currentYear) {
-                    score += Math.max(0, Math.min(25, Math.round((currentYear - year) * 0.5)));
-                }
-
-                if (rawTitle && !_PACKAGING_BRACKET_RE.test(rawTitle) && !_PACKAGING_DASH_RE.test(rawTitle)) {
-                    score += 4;
-                }
-                _PACKAGING_BRACKET_RE.lastIndex = 0;
-
-                return score;
-            },
+            scoreTrackRelease: (song = {}) => _evaluateReleaseInfo(song).score,
             getTrackIdentityKey: (song = {}) => {
                 if (!song || typeof song !== 'object') return '';
                 const rawTitle = song.name || song.title || '';
                 if (!rawTitle) return '';
                 const normalizedTitle = _normalizeDashes(utils.decodeHtml(rawTitle)).toLowerCase();
-                const title = utils.cleanTitle(rawTitle, song.album?.name || song.album || '');
+                const title = _cleanNormalizedTitle(normalizedTitle, song.album?.name || song.album || '');
                 if (!title) return '';
                 const altTag = _getAltVersionTag(normalizedTitle);
-                const artists = utils.getArtistTokens(song.artist || song.primary_artists || song.primaryArtists || '')
-                    .filter((token) => !_VARIOUS_ARTISTS_RE.test(token));
-                const primaryArtist = artists[0] || '';
+                const artists = utils.getArtistTokens(song.artist || song.primary_artists || song.primaryArtists || '');
+                let primaryArtist = '';
+                for (let k = 0; k < artists.length; k++) {
+                    if (!_VARIOUS_ARTISTS_RE.test(artists[k])) {
+                        primaryArtist = artists[k];
+                        break;
+                    }
+                }
                 return `${title}|${primaryArtist}|${altTag}`;
             },
-            registerCanonicalTrack: (song) => {
-                if (!song || typeof song !== 'object') return null;
-                _loadCanonicalArtCache();
-                const rawImg = song.img || song.image_url || song.artwork_url || '';
-                if (!utils.hasValidArtwork(rawImg)) return null;
-                const safeImg = typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(rawImg) : rawImg;
-                if (!utils.hasValidArtwork(safeImg)) return null;
-
-                const id = String(song.id || song.saavn_id || '').trim();
-                const identityKey = utils.getTrackIdentityKey(song);
-                const lookupKey = identityKey || (id ? `id:${id}` : '');
-                if (!lookupKey) return null;
-
-                const album = song.album?.name || song.album || song.album_name || '';
-                const year = Number(song.year || 0) || null;
-                const isCompilation = utils.isCompilationRelease(song);
-                const score = utils.scoreTrackRelease({ ...song, img: safeImg });
-
-                const existing = _canonicalArtByKey.get(lookupKey);
-                let shouldUpdate = false;
-                if (!existing) {
-                    shouldUpdate = true;
-                } else if (existing.isCompilation && !isCompilation) {
-                    // Always upgrade compilation cover to original release cover
-                    shouldUpdate = true;
-                } else if (!existing.isCompilation && isCompilation) {
-                    // Never downgrade an original release cover to a compilation cover
-                    shouldUpdate = false;
-                } else if (score > (existing.score || 0) + 10) {
-                    // Strictly better release (e.g. significantly earlier original album or much higher resolution)
-                    shouldUpdate = true;
-                }
-
-                if (shouldUpdate) {
-                    const entry = { id, img: safeImg, album: album || existing?.album || '', year: year || existing?.year || null, isCompilation, score };
-                    if (_canonicalArtByKey.has(lookupKey)) _canonicalArtByKey.delete(lookupKey);
-                    _canonicalArtByKey.set(lookupKey, entry);
-                    while (_canonicalArtByKey.size > _CANONICAL_ART_MAX_ENTRIES) {
-                        const oldest = _canonicalArtByKey.keys().next().value;
-                        if (oldest === undefined) break;
-                        _canonicalArtByKey.delete(oldest);
-                    }
-                    if (id) _canonicalArtById.set(id, lookupKey);
-                    _scheduleCanonicalArtSave();
-                    return entry;
-                }
-
-                if (id && !_canonicalArtById.has(id)) {
-                    _canonicalArtById.set(id, lookupKey);
-                }
-                return existing;
-            },
+            registerCanonicalTrack: (song) => _registerCanonicalTrackInternal(song),
             getCanonicalArtwork: (song) => {
                 if (!song || typeof song !== 'object') return '';
                 _loadCanonicalArtCache();
@@ -362,42 +518,50 @@
                     || (id ? _canonicalArtByKey.get(`id:${id}`) : null);
 
                 const songImg = song.img || song.image_url || song.artwork_url || '';
-                const songValid = utils.hasValidArtwork(songImg);
-                const songComp = utils.isCompilationRelease(song);
+                const songValid = _hasValidArtworkUrl(songImg);
 
-                if (entry && utils.hasValidArtwork(entry.img)) {
+                if (entry && _hasValidArtworkUrl(entry.img)) {
                     if (!entry.isCompilation) {
                         return entry.img;
                     }
+                    const rawAlbum = song.album?.name || song.album || song.album_name || song.albumTitle || '';
+                    const rawArtist = song.artist || song.primary_artists || song.primaryArtists || '';
+                    const songComp = _isVariousArtists(rawArtist) || _isCompilationAlbum(rawAlbum);
                     if (songValid && !songComp) {
-                        utils.registerCanonicalTrack(song);
+                        _registerCanonicalTrackInternal(song, { id, identityKey, isCompilation: false });
                         return typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(songImg) : songImg;
                     }
                     return entry.img;
                 }
 
                 if (songValid) {
-                    utils.registerCanonicalTrack(song);
+                    _registerCanonicalTrackInternal(song, { id, identityKey });
                     return typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(songImg) : songImg;
                 }
                 return songImg;
             },
             applyCanonicalArtwork: (song) => {
                 if (!song || typeof song !== 'object') return song;
-                utils.registerCanonicalTrack(song);
-                const canonicalImg = utils.getCanonicalArtwork(song);
-                if (!canonicalImg || !utils.hasValidArtwork(canonicalImg)) return song;
+                _loadCanonicalArtCache();
+                const id = String(song.id || song.saavn_id || '').trim();
+                const identityKey = utils.getTrackIdentityKey(song);
+                const rawAlbum = song.album?.name || song.album || song.album_name || song.albumTitle || '';
+                const rawArtist = song.artist || song.primary_artists || song.primaryArtists || '';
+                const isCompilation = _isVariousArtists(rawArtist) || _isCompilationAlbum(rawAlbum);
 
-                const needsArtUpdate = song.img !== canonicalImg
-                    || ('artwork_url' in song && song.artwork_url !== canonicalImg)
-                    || ('image_url' in song && song.image_url !== canonicalImg);
-
-                if (!needsArtUpdate) return song;
-
-                const updated = { ...song, img: canonicalImg };
-                if ('artwork_url' in updated) updated.artwork_url = canonicalImg;
-                if ('image_url' in updated) updated.image_url = canonicalImg;
-                return updated;
+                const entry = _registerCanonicalTrackInternal(song, { id, identityKey, isCompilation });
+                let canonicalImg = '';
+                if (entry && _hasValidArtworkUrl(entry.img)) {
+                    canonicalImg = entry.img;
+                } else {
+                    const cached = (identityKey && _canonicalArtByKey.get(identityKey))
+                        || (id && _canonicalArtById.has(id) ? _canonicalArtByKey.get(_canonicalArtById.get(id)) : null)
+                        || (id ? _canonicalArtByKey.get(`id:${id}`) : null);
+                    if (cached && _hasValidArtworkUrl(cached.img)) {
+                        canonicalImg = cached.img;
+                    }
+                }
+                return _applyCanonicalImgToSong(song, canonicalImg);
             },
             mergeTrackPreservingArtwork: (baseTrack, incomingDetails) => {
                 if (!baseTrack) return incomingDetails ? utils.applyCanonicalArtwork(incomingDetails) : incomingDetails;
@@ -453,45 +617,7 @@
             mergeDuplicateTracks: (existing, incoming) => {
                 if (!existing) return incoming;
                 if (!incoming) return existing;
-
-                const existingScore = utils.scoreTrackRelease(existing);
-                const incomingScore = utils.scoreTrackRelease(incoming);
-                const incomingWins = incomingScore > existingScore;
-
-                const winner = incomingWins ? incoming : existing;
-                const loser = incomingWins ? existing : incoming;
-
-                const merged = { ...winner };
-                const winnerIsComp = utils.isCompilationRelease(winner);
-                const loserIsComp = utils.isCompilationRelease(loser);
-
-                if (!utils.hasValidArtwork(winner) && utils.hasValidArtwork(loser)) {
-                    const loserArt = loser.img || loser.image_url || loser.artwork_url || '';
-                    if (loserArt) {
-                        merged.img = loserArt;
-                        if ('image_url' in merged || 'image_url' in loser) merged.image_url = loserArt;
-                        if ('artwork_url' in merged || 'artwork_url' in loser) merged.artwork_url = loserArt;
-                    }
-                } else if (winnerIsComp && !loserIsComp && utils.hasValidArtwork(loser)) {
-                    const loserArt = loser.img || loser.image_url || loser.artwork_url || '';
-                    if (loserArt) {
-                        merged.img = loserArt;
-                        if ('image_url' in merged || 'image_url' in loser) merged.image_url = loserArt;
-                        if ('artwork_url' in merged || 'artwork_url' in loser) merged.artwork_url = loserArt;
-                    }
-                    if (loser.album) merged.album = loser.album;
-                    if (loser.year) merged.year = loser.year;
-                }
-
-                for (const [key, value] of Object.entries(loser)) {
-                    if (value === undefined || value === null || value === '') continue;
-                    if (key === 'img' || key === 'image_url' || key === 'artwork_url') continue;
-                    if (key === 'album' && !winnerIsComp && loserIsComp) continue;
-                    if (merged[key] === undefined || merged[key] === null || merged[key] === '') {
-                        merged[key] = value;
-                    }
-                }
-
+                const merged = _mergeDuplicateTracksInternal(existing, incoming);
                 return utils.applyCanonicalArtwork(merged);
             },
             areDuplicateTracks: (songA, songB) => {
@@ -515,10 +641,10 @@
                 const durB = Number(songB.duration || songB.duration_seconds || 0);
                 const durationMatches = durA === 0 || durB === 0 || Math.abs(durA - durB) <= 8;
 
-                const titleA = utils.cleanTitle(rawTitleA, songA.album?.name || songA.album);
-                const titleB = utils.cleanTitle(rawTitleB, songB.album?.name || songB.album);
-                const rootA = utils.getTitleRoot(rawTitleA);
-                const rootB = utils.getTitleRoot(rawTitleB);
+                const titleA = _cleanNormalizedTitle(normA, songA.album?.name || songA.album);
+                const titleB = _cleanNormalizedTitle(normB, songB.album?.name || songB.album);
+                const rootA = _getTitleRootFromNormalized(normA);
+                const rootB = _getTitleRootFromNormalized(normB);
 
                 const isExactTitle = Boolean(titleA && titleB && titleA === titleB);
                 const isRootMatch = durationMatches && Boolean(
@@ -530,8 +656,8 @@
 
                 const rawArtistA = songA.artist || songA.primary_artists || songA.primaryArtists || '';
                 const rawArtistB = songB.artist || songB.primary_artists || songB.primaryArtists || '';
-                const vaA = utils.isVariousArtists(rawArtistA);
-                const vaB = utils.isVariousArtists(rawArtistB);
+                const vaA = _isVariousArtists(rawArtistA);
+                const vaB = _isVariousArtists(rawArtistB);
                 if (vaA || vaB) {
                     return isExactTitle && durationMatches;
                 }
@@ -546,29 +672,60 @@
             },
             deduplicateSongs: (songs = [], options = {}) => {
                 if (!Array.isArray(songs) || songs.length === 0) return [];
+                _loadCanonicalArtCache();
                 const result = [];
                 const idToIndex = new Map();
                 const rootBuckets = new Map();
                 const cleanBuckets = new Map();
                 const entries = [];
+                const currentYear = new Date().getFullYear() + 1;
 
                 const buildMeta = (song) => {
                     const id = String(song.id || song.saavn_id || '');
                     const rawTitle = song.name || song.title || '';
-                    const normTitle = _normalizeDashes(utils.decodeHtml(rawTitle)).toLowerCase();
-                    const altTag = _getAltVersionTag(normTitle);
+                    let altTag = '';
+                    let clean = '';
+                    let root = '';
+                    if (rawTitle) {
+                        const normTitle = _normalizeDashes(utils.decodeHtml(rawTitle)).toLowerCase();
+                        altTag = _getAltVersionTag(normTitle);
+                        clean = _cleanNormalizedTitle(normTitle, song.album?.name || song.album || '');
+                        root = _getTitleRootFromNormalized(normTitle);
+                    }
                     const rawArtist = song.artist || song.primary_artists || song.primaryArtists || '';
-                    const variousArtists = utils.isVariousArtists(rawArtist);
+                    const variousArtists = _isVariousArtists(rawArtist);
+                    const artists = variousArtists ? [] : utils.getArtistTokens(rawArtist);
+                    let primaryArtist = '';
+                    for (let k = 0; k < artists.length; k++) {
+                        if (!_VARIOUS_ARTISTS_RE.test(artists[k])) {
+                            primaryArtist = artists[k];
+                            break;
+                        }
+                    }
+                    const identityKey = clean ? `${clean}|${primaryArtist}|${altTag}` : '';
                     return {
                         id,
                         isAlt: Boolean(altTag),
                         altTag,
                         dur: Number(song.duration || song.duration_seconds || 0),
-                        clean: rawTitle ? utils.cleanTitle(rawTitle, song.album?.name || song.album) : '',
-                        root: rawTitle ? utils.getTitleRoot(rawTitle) : '',
-                        artists: variousArtists ? [] : utils.getArtistTokens(rawArtist),
-                        variousArtists
+                        clean,
+                        root,
+                        artists,
+                        variousArtists,
+                        identityKey,
+                        isCompilation: undefined,
+                        _release: null
                     };
+                };
+
+                const getReleaseInfo = (song, meta) => {
+                    if (meta && meta._release) return meta._release;
+                    const info = _evaluateReleaseInfo(song, currentYear, meta);
+                    if (meta) {
+                        meta._release = info;
+                        meta.isCompilation = info.isCompilation;
+                    }
+                    return info;
                 };
 
                 const indexEntry = (meta, idx) => {
@@ -609,7 +766,7 @@
                         if (!strId || idToIndex.has(strId)) continue;
                         const newIdx = result.length;
                         result.push(strId);
-                        entries.push({ id: strId, isAlt: false, altTag: '', dur: 0, clean: '', root: '', artists: [], variousArtists: false });
+                        entries.push({ id: strId, isAlt: false, altTag: '', dur: 0, clean: '', root: '', artists: [], variousArtists: false, identityKey: '', isCompilation: false, _release: null });
                         idToIndex.set(strId, newIdx);
                         continue;
                     }
@@ -652,34 +809,57 @@
 
                     if (existingIndex === -1) {
                         const newIdx = result.length;
-                        const canonicalSong = utils.applyCanonicalArtwork(song);
-                        result.push(canonicalSong);
-                        const finalMeta = meta || buildMeta(canonicalSong);
+                        const finalMeta = meta || buildMeta(song);
+                        _registerCanonicalTrackInternal(song, finalMeta, currentYear);
+                        result.push(song);
                         entries.push(finalMeta);
                         indexEntry(finalMeta, newIdx);
                     } else {
                         const existing = result[existingIndex];
                         if (typeof existing === 'string') {
-                            const canonicalSong = utils.applyCanonicalArtwork(song);
-                            result[existingIndex] = canonicalSong;
-                            const finalMeta = meta || buildMeta(canonicalSong);
+                            const finalMeta = meta || buildMeta(song);
+                            _registerCanonicalTrackInternal(song, finalMeta, currentYear);
+                            result[existingIndex] = song;
                             entries[existingIndex] = finalMeta;
                             indexEntry(finalMeta, existingIndex);
                         } else {
-                            const merged = utils.mergeDuplicateTracks(existing, song);
-                            result[existingIndex] = merged;
-                            const mergedMeta = buildMeta(merged);
-                            entries[existingIndex] = mergedMeta;
-                            indexEntry(mergedMeta, existingIndex);
-                            if (id && !idToIndex.has(id)) idToIndex.set(id, existingIndex);
+                            const existingMeta = entries[existingIndex];
+                            const incomingMeta = meta || buildMeta(song);
+                            _registerCanonicalTrackInternal(song, incomingMeta, currentYear);
+                            const existingRelease = getReleaseInfo(existing, existingMeta);
+                            const incomingRelease = getReleaseInfo(song, incomingMeta);
+                            const merged = _mergeDuplicateTracksInternal(existing, song, existingRelease, incomingRelease, currentYear);
+                            if (merged === existing) {
+                                if (id && !idToIndex.has(id)) idToIndex.set(id, existingIndex);
+                            } else if (merged === song) {
+                                result[existingIndex] = merged;
+                                entries[existingIndex] = incomingMeta;
+                                indexEntry(incomingMeta, existingIndex);
+                                if (id && !idToIndex.has(id)) idToIndex.set(id, existingIndex);
+                            } else {
+                                result[existingIndex] = merged;
+                                const mergedMeta = buildMeta(merged);
+                                _registerCanonicalTrackInternal(merged, mergedMeta, currentYear);
+                                entries[existingIndex] = mergedMeta;
+                                indexEntry(mergedMeta, existingIndex);
+                                if (id && !idToIndex.has(id)) idToIndex.set(id, existingIndex);
+                            }
                         }
                     }
                 }
 
-                // Second pass: ensure all surviving songs have the latest canonical artwork discovered in this batch
+                // Second pass: apply latest canonical artwork discovered in this batch via direct cache lookup
                 for (let i = 0; i < result.length; i++) {
-                    if (result[i] && typeof result[i] === 'object') {
-                        result[i] = utils.applyCanonicalArtwork(result[i]);
+                    const item = result[i];
+                    if (!item || typeof item !== 'object') continue;
+                    const m = entries[i];
+                    const identityKey = m ? m.identityKey : '';
+                    const itemId = m && m.id ? m.id.trim() : '';
+                    const entry = (identityKey && _canonicalArtByKey.get(identityKey))
+                        || (itemId && _canonicalArtById.has(itemId) ? _canonicalArtByKey.get(_canonicalArtById.get(itemId)) : null)
+                        || (itemId ? _canonicalArtByKey.get(`id:${itemId}`) : null);
+                    if (entry && _hasValidArtworkUrl(entry.img)) {
+                        result[i] = _applyCanonicalImgToSong(item, entry.img);
                     }
                 }
 
@@ -687,10 +867,19 @@
                     const originals = [];
                     const compilations = [];
                     for (let i = 0; i < result.length; i++) {
-                        if (typeof result[i] === 'object' && utils.isCompilationRelease(result[i])) {
-                            compilations.push(result[i]);
+                        const item = result[i];
+                        if (item && typeof item === 'object') {
+                            const m = entries[i];
+                            const isComp = (m && m.isCompilation !== undefined)
+                                ? m.isCompilation
+                                : ((m && m.variousArtists) || _isCompilationAlbum(item.album?.name || item.album || item.album_name || item.albumTitle || ''));
+                            if (isComp) {
+                                compilations.push(item);
+                            } else {
+                                originals.push(item);
+                            }
                         } else {
-                            originals.push(result[i]);
+                            originals.push(item);
                         }
                     }
                     if (originals.length > 0 && compilations.length > 0) {
