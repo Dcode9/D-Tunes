@@ -471,7 +471,7 @@ test('All Home shelf builders in ai-hub.js register shelfStore and pass shelfCon
     assert.equal(bareCreateCardCalls.length, 0, 'All Home ui.createCard calls in ai-hub.js must pass shelfContext');
 });
 
-test('Active playing card CSS adds persistent border highlight and visible Pause overlay', () => {
-    assert.match(stylesSource, /\.scroll-card\.sc-card\.is-playing\s*\{[^}]*border-color:/, 'Active playing card must have persistent border-color');
+test('Active playing card CSS adds persistent tonal glow and visible Pause overlay', () => {
+    assert.match(stylesSource, /\.scroll-card\.sc-card\.is-playing\s*\{[^}]*box-shadow:/, 'Active playing card must have persistent tonal glow box-shadow');
     assert.match(stylesSource, /\.sc-card\.is-playing\s+\.sc-play\s*\{[^}]*display:\s*block/, 'Active playing card must display Pause icon persistently');
 });

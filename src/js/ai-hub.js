@@ -679,7 +679,7 @@
 
         container.innerHTML = `
             <div class="pt-2 animate-fade-in">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2">
                     <div>
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">Playlists personalized to your taste and favorites, updated daily.</p>
@@ -714,9 +714,9 @@
         renderPlaylistView(container, [], {
             prependHtml: `
                 <div class="animate-fade-in px-4 md:px-8">
-                    <div data-daily-mixes-signin-strip="true" class="flex flex-col items-start justify-between gap-3.5 rounded-2xl border border-white/10 bg-[#121212]/95 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4 md:px-6 md:py-4">
+                    <div data-daily-mixes-signin-strip="true" class="flex flex-col items-start justify-between gap-3.5 rounded-2xl bg-[#121214] px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4 md:px-6 md:py-4">
                         <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
-                            <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-300 shrink-0">
+                            <span class="rounded-full bg-[#1c1c20] px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-300 shrink-0">
                                 DAILY MIXES
                             </span>
                             <p class="text-xs sm:text-sm text-neutral-300 leading-snug">
@@ -834,9 +834,12 @@
                     <div class="relative group/track">
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                            <!-- 2x2 Collage Playlist Cover: click opens preview in #view-playlist -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-44 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
-                                <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
+                            <!-- 2x2 Collage Playlist Cover: unified bezel-less .sc-card, click opens preview in #view-playlist -->
+                            <div class="scroll-card sc-card sc-mix-card hover-pause group/cover relative flex flex-col flex-shrink-0 cursor-pointer overflow-hidden" onclick="window.aiHome.openDailyMixPreview('${playlistId}')">
+                                <div class="sc-bg" aria-hidden="true">
+                                    <img src="${collageArts[0]}" class="sc-l0" alt="" loading="lazy" decoding="async" />
+                                </div>
+                                <div class="sc-art relative">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
                                         <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
                                         <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
@@ -845,13 +848,13 @@
                                     </div>
                                     <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
                                     <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
-                                    <div class="absolute inset-0 p-2.5 flex flex-col ${style.textPos} z-10">
+                                    <div class="absolute inset-0 p-3 flex flex-col ${style.textPos} z-10">
                                         <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${utils.escapeHtml(playlist.title || 'Mix')}</h4>
                                     </div>
                                 </div>
-                                <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
-                                    <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
-                                    ${offline ? '' : `<div class="flex flex-col gap-1.5">
+                                <div class="sc-meta w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
+                                    <p class="sc-artist text-[11px] text-zinc-300 font-medium truncate">${validSongs.length} Tracks</p>
+                                    ${offline ? '' : `<div class="flex flex-col gap-1.5 w-full">
                                         <div class="flex items-center gap-1.5">
                                             <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
                                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
@@ -862,7 +865,7 @@
                                                 <span>Queue</span>
                                             </button>
                                         </div>
-                                        <button type="button" data-daily-mix-save="${playlistId}" data-saved="${isSaved ? 'true' : 'false'}" onclick="event.stopPropagation(); window.aiHome.savePlaylistToLibrary('${playlistId}')" class="w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer ${isSaved ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35' : 'bg-white/5 hover:bg-white/15 text-zinc-200 border border-white/15'}" title="${isSaved ? 'Saved to your Library' : 'Save mix to your Library'}" aria-label="${isSaved ? 'Saved to Library' : 'Save to Library'}">
+                                        <button type="button" data-daily-mix-save="${playlistId}" data-saved="${isSaved ? 'true' : 'false'}" onclick="event.stopPropagation(); window.aiHome.savePlaylistToLibrary('${playlistId}')" class="w-full py-1.5 px-2.5 rounded-full text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer ${isSaved ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 hover:bg-white/20 text-zinc-200'}" title="${isSaved ? 'Saved to your Library' : 'Save mix to your Library'}" aria-label="${isSaved ? 'Saved to Library' : 'Save to Library'}">
                                             ${isSaved
                                                 ? '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>'
                                                 : '<svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg><span>Save</span>'}
@@ -893,7 +896,7 @@
             ${(playlists && playlists.length > 0) ? `
             <div class="pt-2 animate-fade-in">
                 <!-- Clean Made For You header with inline top-right Refresh button -->
-                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2">
                     <div class="min-w-0">
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">${utils.escapeHtml(description)}</p>
@@ -1334,7 +1337,7 @@ async function renderOfflineHome(container) {
         const text = message || "Couldn't load your Daily Mixes right now. Tap Retry to try again.";
         container.innerHTML = `
             <div class="pt-2 animate-fade-in">
-                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2">
                     <div class="min-w-0">
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">Playlists tailored to your taste and favorites, updated daily.</p>
@@ -1346,7 +1349,7 @@ async function renderOfflineHome(container) {
                     </div>
                 </div>
                 <div class="px-4 md:px-8 mb-10">
-                    <div data-daily-mix-error="true" class="glass-panel rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div data-daily-mix-error="true" class="glass-panel rounded-2xl bg-[#121214] px-5 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div class="min-w-0">
                             <p class="text-sm font-semibold text-white">Daily Mixes unavailable</p>
                             <p class="text-xs text-zinc-400 mt-1 leading-relaxed">${utils.escapeHtml(text)}</p>
