@@ -336,3 +336,309 @@ test('Frontend utils.deduplicateSongs handles mixed string IDs and song objects 
   assert.equal(res[1].id, 'song-id-3');
   assert.equal(res[1].img, 'https://cdn.example.com/orig.jpg');
 });
+
+test('Backend & frontend deduplicateSongs preserve unchanged-winner object references and clone only when merging fields', () => {
+  const original = {
+    id: 'orig-ref',
+    title: 'Blinding Lights',
+    name: 'Blinding Lights',
+    artist: 'The Weeknd',
+    album: 'After Hours',
+    year: '2020',
+    duration: 200,
+    img: 'https://cdn.example.com/after-hours-500x500.jpg',
+    url: 'https://cdn.example.com/orig.mp4',
+  };
+  const compilation = {
+    id: 'comp-ref',
+    title: 'Blinding Lights',
+    name: 'Blinding Lights',
+    artist: 'The Weeknd',
+    album: '2026 Hits',
+    year: '2026',
+    duration: 200,
+    img: 'https://cdn.example.com/2026-hits-500x500.jpg',
+    url: 'https://cdn.example.com/comp.mp4',
+  };
+
+  // Backend: existing wins unchanged -> exact reference preserved
+  const be1 = dedup.deduplicateSongs([original, compilation]);
+  assert.equal(be1.length, 1);
+  assert.equal(be1[0], original);
+
+  // Backend: incoming wins unchanged -> exact reference preserved
+  const be2 = dedup.deduplicateSongs([compilation, original]);
+  assert.equal(be2.length, 1);
+  assert.equal(be2[0], original);
+
+  // Backend: missing field on winner -> clones and fills without mutating original
+  const originalNoUrl = { ...original, url: '' };
+  const be3 = dedup.deduplicateSongs([originalNoUrl, compilation]);
+  assert.equal(be3.length, 1);
+  assert.notEqual(be3[0], originalNoUrl);
+  assert.equal(be3[0].url, 'https://cdn.example.com/comp.mp4');
+  assert.equal(be3[0].album, 'After Hours');
+  assert.equal(originalNoUrl.url, '');
+
+  // Frontend: existing wins unchanged & incoming wins unchanged -> exact references preserved
+  const { utils } = loadFrontendUtils();
+  utils.clearCanonicalArtworkCache();
+  const fe1 = utils.deduplicateSongs([original, compilation]);
+  assert.equal(fe1.length, 1);
+  assert.equal(fe1[0], original);
+
+  utils.clearCanonicalArtworkCache();
+  const fe2 = utils.deduplicateSongs([compilation, original]);
+  assert.equal(fe2.length, 1);
+  assert.equal(fe2[0], original);
+});
+
+test('Backend & frontend handle multi-collision compilation upgrades and deprioritizeCompilations consistently', () => {
+  const comp1 = {
+    id: 'mc-1',
+    title: 'Tum Hi Ho',
+    name: 'Tum Hi Ho',
+    artist: 'Arijit Singh',
+    album: '2025 Hits',
+    year: '2025',
+    duration: 262,
+    img: 'https://cdn.example.com/2025-hits.jpg',
+    url: 'https://cdn.example.com/mc1.mp4',
+  };
+  const comp2 = {
+    id: 'mc-2',
+    title: 'Tum Hi Ho',
+    name: 'Tum Hi Ho',
+    artist: 'Various Artists',
+    album: 'Top Bollywood Hits 2026',
+    year: '2026',
+    duration: 262,
+    img: 'https://cdn.example.com/bollywood-2026.jpg',
+    url: 'https://cdn.example.com/mc2.mp4',
+  };
+  const original = {
+    id: 'mc-orig',
+    title: 'Tum Hi Ho',
+    name: 'Tum Hi Ho',
+    artist: 'Arijit Singh',
+    album: 'Aashiqui 2',
+    year: '2013',
+    duration: 262,
+    img: 'https://cdn.example.com/aashiqui-2-500x500.jpg',
+    url: 'https://cdn.example.com/orig.mp4',
+  };
+  const comp3 = {
+    id: 'mc-3',
+    title: 'Tum Hi Ho',
+    name: 'Tum Hi Ho',
+    artist: 'Arijit Singh',
+    album: 'Greatest Hits Collection',
+    year: '2026',
+    duration: 262,
+    img: 'https://cdn.example.com/greatest-hits.jpg',
+    url: 'https://cdn.example.com/mc3.mp4',
+  };
+  const standaloneComp = {
+    id: 'mc-standalone-comp',
+    title: 'Other Track',
+    name: 'Other Track',
+    artist: 'Other Artist',
+    album: 'Summer Hits 2026',
+    year: '2026',
+    duration: 210,
+    img: 'https://cdn.example.com/summer-2026.jpg',
+    url: 'https://cdn.example.com/other.mp4',
+  };
+
+  const beRes = dedup.deduplicateSongs([standaloneComp, comp1, comp2, original, comp3], { deprioritizeCompilations: true });
+  assert.equal(beRes.length, 2);
+  assert.equal(beRes[0].id, 'mc-orig');
+  assert.equal(beRes[0].img, 'https://cdn.example.com/aashiqui-2-500x500.jpg');
+  assert.equal(beRes[1].id, 'mc-standalone-comp');
+
+  const { utils } = loadFrontendUtils();
+  utils.clearCanonicalArtworkCache();
+  const feRes = utils.deduplicateSongs([standaloneComp, comp1, comp2, original, comp3], { deprioritizeCompilations: true });
+  assert.equal(feRes.length, 2);
+  assert.equal(feRes[0].id, 'mc-orig');
+  assert.equal(feRes[0].img, 'https://cdn.example.com/aashiqui-2-500x500.jpg');
+  assert.equal(feRes[1].id, 'mc-standalone-comp');
+});
+
+test('Frontend pass 2 upgrades artwork for non-merged duplicates and tracks lacking valid artwork', () => {
+  const { utils } = loadFrontendUtils();
+  utils.clearCanonicalArtworkCache();
+
+  // Duration differs by > 8s so these two do not merge, but share identityKey
+  const compEarly = {
+    id: 'nm-1',
+    name: 'Starboy',
+    artist: 'The Weeknd',
+    album: '2026 Hits',
+    year: '2026',
+    duration: 230,
+    img: 'https://cdn.example.com/2026-hits.jpg',
+    url: 'https://cdn.example.com/nm1.mp4',
+  };
+  const missingArtTrack = {
+    id: 'nm-missing',
+    name: 'Starboy',
+    artist: 'The Weeknd',
+    album: 'Unknown',
+    duration: 260,
+    img: 'DTunes.svg',
+    url: 'https://cdn.example.com/nm-missing.mp4',
+  };
+  const origLater = {
+    id: 'nm-2',
+    name: 'Starboy',
+    artist: 'The Weeknd',
+    album: 'Starboy',
+    year: '2016',
+    duration: 290,
+    img: 'https://cdn.example.com/starboy-orig-500x500.jpg',
+    url: 'https://cdn.example.com/nm2.mp4',
+  };
+
+  const res = utils.deduplicateSongs([compEarly, missingArtTrack, origLater]);
+  assert.equal(res.length, 3);
+  assert.equal(res[0].img, 'https://cdn.example.com/starboy-orig-500x500.jpg');
+  assert.equal(res[1].img, 'https://cdn.example.com/starboy-orig-500x500.jpg');
+  assert.equal(res[2].img, 'https://cdn.example.com/starboy-orig-500x500.jpg');
+
+  // Direct applyCanonicalArtwork on a track lacking valid artwork adopts cached canonical artwork
+  const noArtLater = {
+    id: 'nm-no-art-2',
+    name: 'Starboy',
+    artist: 'The Weeknd',
+    img: 'DTunes.svg',
+    artwork_url: 'DTunes.svg',
+  };
+  const applied = utils.applyCanonicalArtwork(noArtLater);
+  assert.equal(applied.img, 'https://cdn.example.com/starboy-orig-500x500.jpg');
+  assert.equal(applied.artwork_url, 'https://cdn.example.com/starboy-orig-500x500.jpg');
+});
+
+test('Various Artists mixed artist-token filtering matches getTrackIdentityKey in buildMeta and canonical artwork', () => {
+  const { utils } = loadFrontendUtils();
+  utils.clearCanonicalArtworkCache();
+
+  const mixedArtistComp = {
+    id: 'va-mix-1',
+    name: 'Kesariya',
+    artist: 'Various Artists, Arijit Singh',
+    album: 'Top Bollywood Hits 2026',
+    year: '2026',
+    duration: 268,
+    img: 'https://cdn.example.com/hits-2026.jpg',
+  };
+  const namedArtistOrig = {
+    id: 'va-mix-2',
+    name: 'Kesariya',
+    artist: 'Arijit Singh',
+    album: 'Brahmastra',
+    year: '2022',
+    duration: 300, // > 8s difference so they don't merge, testing pass-2 identityKey match
+    img: 'https://cdn.example.com/brahmastra-orig.jpg',
+  };
+
+  assert.equal(utils.getTrackIdentityKey(mixedArtistComp), 'kesariya|arijit singh|');
+  assert.equal(utils.getTrackIdentityKey(namedArtistOrig), 'kesariya|arijit singh|');
+  assert.equal(dedup.getTrackIdentityKey(mixedArtistComp), 'kesariya|arijit singh|');
+
+  const res = utils.deduplicateSongs([mixedArtistComp, namedArtistOrig]);
+  assert.equal(res.length, 2);
+  assert.equal(res[0].img, 'https://cdn.example.com/brahmastra-orig.jpg');
+  assert.equal(res[1].img, 'https://cdn.example.com/brahmastra-orig.jpg');
+});
+
+test('Optimization regression guard: call-count ceilings on isCompilationRelease, scoreTrackRelease, and cached backend release scoring', () => {
+  // Frontend call-count ceiling
+  const { utils } = loadFrontendUtils();
+  utils.clearCanonicalArtworkCache();
+
+  let compCalls = 0;
+  let scoreCalls = 0;
+  let cleanCalls = 0;
+  const origComp = utils.isCompilationRelease;
+  const origScore = utils.scoreTrackRelease;
+  const origClean = utils.cleanTitle;
+
+  utils.isCompilationRelease = (...args) => { compCalls++; return origComp(...args); };
+  utils.scoreTrackRelease = (...args) => { scoreCalls++; return origScore(...args); };
+  utils.cleanTitle = (...args) => { cleanCalls++; return origClean(...args); };
+
+  const batch = [];
+  for (let i = 0; i < 40; i++) {
+    batch.push({
+      id: `orig-${i}`,
+      name: `Song Title ${i}`,
+      artist: `Artist ${i}`,
+      album: `Studio Album ${i}`,
+      year: String(2015 + (i % 10)),
+      duration: 200 + i,
+      img: `https://cdn.example.com/orig-${i}-500x500.jpg`,
+      url: `https://cdn.example.com/orig-${i}.mp4`,
+    });
+    if (i < 20) {
+      batch.push({
+        id: `comp-${i}`,
+        name: `Song Title ${i}`,
+        artist: `Artist ${i}`,
+        album: '2026 Hits',
+        year: '2026',
+        duration: 200 + i,
+        img: `https://cdn.example.com/comp-${i}-500x500.jpg`,
+        url: `https://cdn.example.com/comp-${i}.mp4`,
+      });
+    }
+  }
+
+  const feOut = utils.deduplicateSongs(batch, { deprioritizeCompilations: true });
+  assert.equal(feOut.length, 40);
+  // Before optimization, 60 tracks triggered >300 calls each to cleanTitle and isCompilationRelease and >100 to scoreTrackRelease.
+  assert.ok(compCalls <= batch.length, `Expected <= ${batch.length} utils.isCompilationRelease calls, got ${compCalls}`);
+  assert.ok(scoreCalls <= batch.length, `Expected <= ${batch.length} utils.scoreTrackRelease calls, got ${scoreCalls}`);
+  assert.ok(cleanCalls <= batch.length, `Expected <= ${batch.length} utils.cleanTitle calls, got ${cleanCalls}`);
+
+  // Backend release-score caching guard: existing winner is scored once across 6 collisions (not re-scored every collision)
+  let scoreEvalReads = 0;
+  const winnerTrack = {
+    id: 'cache-winner',
+    title: 'Cached Track',
+    artist: 'Cached Artist',
+    album: 'Studio Release',
+    year: '2018',
+    duration: 210,
+    img: 'https://cdn.example.com/studio-500x500.jpg',
+    url: 'https://cdn.example.com/studio.mp4',
+  };
+  Object.defineProperty(winnerTrack, 'play_url', {
+    enumerable: true,
+    get() {
+      scoreEvalReads++;
+      return 'https://cdn.example.com/studio.mp4';
+    },
+  });
+
+  const beInput = [winnerTrack];
+  for (let i = 0; i < 6; i++) {
+    beInput.push({
+      id: `cache-loser-${i}`,
+      title: 'Cached Track',
+      artist: 'Cached Artist',
+      album: '2026 Hits',
+      year: '2026',
+      duration: 210,
+      img: 'https://cdn.example.com/hits-500x500.jpg',
+      url: 'https://cdn.example.com/hits.mp4',
+    });
+  }
+
+  const beOut = dedup.deduplicateSongs(beInput, { deprioritizeCompilations: true });
+  assert.equal(beOut.length, 1);
+  assert.equal(beOut[0], winnerTrack);
+  // Cached release scoring evaluates winnerTrack only once on the first collision (instead of 6 times without caching)
+  assert.equal(scoreEvalReads, 1, `Expected winnerTrack.play_url to be read once via cached release info, got ${scoreEvalReads}`);
+});
+
