@@ -63,7 +63,7 @@ function createFakeClock(startMs = 1700000000000) {
     return clock;
 }
 
-function createPlaybackSandbox({ clock = null, supabaseMock = null } = {}) {
+function createPlaybackSandbox({ clock = null, supabaseMock = null, fetchMock = null } = {}) {
     const env = createTestEnvironment();
     const sandbox = env.window;
     sandbox.window = sandbox;
@@ -71,7 +71,7 @@ function createPlaybackSandbox({ clock = null, supabaseMock = null } = {}) {
     sandbox.localStorage = env.localStorage;
     sandbox.sessionStorage = env.sessionStorage;
     sandbox.navigator = env.navigator;
-    sandbox.fetch = env.fetch;
+    sandbox.fetch = fetchMock || env.fetch;
     sandbox.location = {
         origin: 'https://tunes.d-verse.in',
         pathname: '/',
@@ -279,9 +279,31 @@ function createMockSupabase({ session, onRealtimeTrigger } = {}) {
         }
     };
 
+    const fetchMock = async (url, options = {}) => {
+        if (String(url).includes('/api/catalog/tracks/register')) {
+            calls.trackUpserts += 1;
+            if (failNextTrackUpsert) {
+                failNextTrackUpsert = false;
+                return {
+                    ok: false,
+                    status: 500,
+                    json: async () => ({ ok: false, error: 'transient error' })
+                };
+            }
+            const body = options.body ? JSON.parse(options.body) : {};
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({ ok: true, registeredIds: body.trackIds || [] })
+            };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+    };
+
     return {
         client,
         calls,
+        fetchMock,
         channelHandlers,
         setFailNextTrackUpsert: (val) => { failNextTrackUpsert = val; },
         emitRealtime: (table, payload) => {
@@ -368,7 +390,7 @@ test('Playback Cloud Sync & Realtime Echo Suppression Suite', async (t) => {
     await t.test('Req 3: upsertTrack caches confirmed track IDs per session and savePlaybackState omits .select().single()', async () => {
         const session = { user: { id: 'user-cache-1' }, access_token: 'tok' };
         const supa = createMockSupabase({ session });
-        const { sandbox } = createPlaybackSandbox({ supabaseMock: supa.client });
+        const { sandbox } = createPlaybackSandbox({ supabaseMock: supa.client, fetchMock: supa.fetchMock });
 
         await sandbox.dverse.getSession();
         const song = makeSong(42);
@@ -393,8 +415,9 @@ test('Playback Cloud Sync & Realtime Echo Suppression Suite', async (t) => {
         await sandbox.dverse.dtunes.upsertTrack(makeSong(43));
         assert.equal(supa.calls.trackUpserts, 3);
 
-        // Sign out clears confirmed track cache
+        // Sign out clears confirmed track cache (re-authenticate before re-testing upsertTrack)
         await sandbox.dverse.signOut();
+        await sandbox.dverse.getSession();
         await sandbox.dverse.dtunes.upsertTrack(song);
         assert.equal(supa.calls.trackUpserts, 4, 'signOut must clear confirmedTrackIds cache');
     });
@@ -542,7 +565,7 @@ test('Playback Cloud Sync & Realtime Echo Suppression Suite', async (t) => {
             }
         });
 
-        const { sandbox, persist, state, cloudLibrary, audio } = createPlaybackSandbox({ clock, supabaseMock: supaRef.client });
+        const { sandbox, persist, state, cloudLibrary, audio } = createPlaybackSandbox({ clock, supabaseMock: supaRef.client, fetchMock: supaRef.fetchMock });
         await sandbox.dverse.getSession();
         cloudLibrary.session = session;
         cloudLibrary.connectRealtime(session.user.id);
