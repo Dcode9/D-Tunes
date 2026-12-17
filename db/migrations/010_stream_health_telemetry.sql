@@ -91,6 +91,7 @@ create or replace function public.prune_dtunes_stream_health_events(retention_da
 returns bigint
 language plpgsql
 security definer
+set search_path = public, pg_temp
 as $$
 declare
   deleted_count bigint;
@@ -103,6 +104,9 @@ begin
   return deleted_count;
 end;
 $$;
+
+revoke all on function public.prune_dtunes_stream_health_events(integer) from public, anon, authenticated;
+grant execute on function public.prune_dtunes_stream_health_events(integer) to service_role;
 
 -- Schedule daily automated retention pruning when pg_cron is enabled.
 do $$
