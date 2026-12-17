@@ -293,7 +293,8 @@ test('Playback Request-Token Guards & Atomic Shuffle Append', async (t) => {
             }
         });
 
-        // Boot desktop.js in the same VM context so patchPlayback wraps window.player.playDirect
+        // Boot desktop.js in Electron Desktop mode so patchPlayback wraps window.player.playDirect
+        sb.env.window.electronAPI = { isDesktopApp: true };
         sb.env.document.readyState = 'complete';
         vm.runInContext(desktopSource, sb.context);
 

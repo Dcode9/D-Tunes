@@ -434,7 +434,7 @@
     window.player.__dtunesOfflinePatched = true;
 
     const originalPlayDirect = window.player.playDirect;
-    window.player.playDirect = function (track) {
+    window.player.playDirect = function (track, ...args) {
       if (track && track.id && offlineIds.has(String(track.id))) {
         const meta = offlineMeta.get(String(track.id));
         const art = (meta && meta.img) || track.img || "DTunes.svg";
@@ -443,14 +443,14 @@
           url: trackUrl,
           img: art,
           isOffline: true
-        }));
+        }), ...args);
       }
       if (track && track.id && window.offlineStore && offlineStore.isDownloaded(track.id)) {
         return originalPlayDirect.call(window.player, Object.assign({}, track, {
           isOffline: true
-        }));
+        }), ...args);
       }
-      return originalPlayDirect.call(window.player, track);
+      return originalPlayDirect.call(window.player, track, ...args);
     };
 
     const japi = window.jiosaavnAPI;
@@ -657,10 +657,11 @@
   }
 
   function boot() {
-    patchPlayback();
     patchVolume();
     initConnectivity();
     if (!isDesktop) return;
+
+    patchPlayback();
 
     let initialOffline = (typeof navigator !== 'undefined' && !navigator.onLine);
     if (!initialOffline && api.checkNetwork) {
