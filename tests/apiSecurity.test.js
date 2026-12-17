@@ -9,6 +9,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const {
+  ALLOWED_CORS_METHODS,
   ALLOWED_CORS_HEADERS,
   CONTENT_SECURITY_POLICY,
   getAllowedOrigins,
@@ -29,6 +30,7 @@ const {
 
 const serverHandler = require('../server');
 const vercelApiHandler = require('../api/index');
+const { STREAM_FETCH_TIMEOUT_MS } = require('../lib/streamProxy');
 
 const {
   buildAutoplay,
@@ -36,6 +38,7 @@ const {
   buildMixes,
   recordFeedback,
 } = require('../lib/recommendationRoutes');
+const { ALLOWED_AUDIO_CDN_SUFFIXES } = require('../lib/streamProxy');
 
 const VALID_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEyMyJ9.c2lnbmF0dXJlLXBhcnQ';
 
@@ -365,7 +368,10 @@ test('buildCorsHeaders and mergeVaryHeader omit wildcard ACAO and never reflect 
   });
   assert.equal(untrusted['access-control-allow-origin'], undefined);
   assert.equal(untrusted['access-control-allow-headers'], ALLOWED_CORS_HEADERS);
-  assert.equal(untrusted['access-control-allow-methods'], 'GET,POST,OPTIONS');
+  assert.equal(untrusted['access-control-allow-methods'], ALLOWED_CORS_METHODS);
+  assert.ok(ALLOWED_CORS_METHODS.split(',').map((m) => m.trim()).includes('HEAD'));
+  assert.ok(ALLOWED_CORS_HEADERS.split(',').map((h) => h.trim()).includes('Range'));
+  assert.ok(ALLOWED_CORS_HEADERS.split(',').map((h) => h.trim()).includes('If-Range'));
   assert.equal(untrusted.vary, 'Origin');
 
   const trusted = buildCorsHeaders('https://tunes.d-verse.in', {
@@ -420,8 +426,22 @@ test('server.js enforces CORS allowlist on API routes and security headers on HT
   });
   assert.equal(optTrusted.statusCode, 204);
   assert.equal(optTrusted.headers['access-control-allow-origin'], 'https://tunes.d-verse.in');
+  assert.equal(optTrusted.headers['access-control-allow-methods'], ALLOWED_CORS_METHODS);
   assert.equal(optTrusted.headers['access-control-allow-headers'], ALLOWED_CORS_HEADERS);
   assert.match(String(optTrusted.headers.vary || ''), /\bOrigin\b/i);
+
+  const optStreamProxy = await sendHttpRequest(port, 'OPTIONS', '/api/catalog/stream-proxy', {
+    Origin: 'https://tunes.d-verse.in',
+    'Access-Control-Request-Method': 'HEAD',
+    'Access-Control-Request-Headers': 'Range, If-Range',
+  });
+  assert.equal(optStreamProxy.statusCode, 204);
+  assert.equal(optStreamProxy.headers['access-control-allow-origin'], 'https://tunes.d-verse.in');
+  assert.notEqual(optStreamProxy.headers['access-control-allow-origin'], '*');
+  assert.ok(String(optStreamProxy.headers['access-control-allow-methods'] || '').includes('HEAD'));
+  assert.ok(String(optStreamProxy.headers['access-control-allow-headers'] || '').includes('Range'));
+  assert.ok(String(optStreamProxy.headers['access-control-allow-headers'] || '').includes('If-Range'));
+  assert.match(String(optStreamProxy.headers.vary || ''), /\bOrigin\b/i);
 
   const lyricsUntrusted = await sendHttpRequest(port, 'GET', '/api/music/lyrics', {
     Origin: 'https://untrusted.example',
@@ -489,8 +509,30 @@ test('api/index.js wrapper applies allowlist CORS headers without wildcards', as
     }, optRes);
     assert.equal(optRes.statusCode, 204);
     assert.equal(optRes.headers['access-control-allow-origin'], undefined);
+    assert.equal(optRes.headers['access-control-allow-methods'], ALLOWED_CORS_METHODS);
     assert.equal(optRes.headers['access-control-allow-headers'], ALLOWED_CORS_HEADERS);
     assert.match(String(optRes.headers.vary || ''), /\bOrigin\b/i);
+
+    const optStreamProxyRes = createMockRes();
+    await vercelApiHandler({
+      method: 'OPTIONS',
+      url: '/api/catalog/stream-proxy',
+      headers: {
+        host: 'tunes.d-verse.in',
+        origin: 'https://tunes.d-verse.in',
+        'access-control-request-method': 'HEAD',
+        'access-control-request-headers': 'Range, If-Range',
+      },
+    }, optStreamProxyRes);
+    assert.equal(optStreamProxyRes.statusCode, 204);
+    assert.equal(optStreamProxyRes.headers['access-control-allow-origin'], 'https://tunes.d-verse.in');
+    assert.notEqual(optStreamProxyRes.headers['access-control-allow-origin'], '*');
+    assert.equal(optStreamProxyRes.headers['access-control-allow-methods'], ALLOWED_CORS_METHODS);
+    assert.equal(optStreamProxyRes.headers['access-control-allow-headers'], ALLOWED_CORS_HEADERS);
+    assert.ok(String(optStreamProxyRes.headers['access-control-allow-methods'] || '').includes('HEAD'));
+    assert.ok(String(optStreamProxyRes.headers['access-control-allow-headers'] || '').includes('Range'));
+    assert.ok(String(optStreamProxyRes.headers['access-control-allow-headers'] || '').includes('If-Range'));
+    assert.match(String(optStreamProxyRes.headers.vary || ''), /\bOrigin\b/i);
 
     const trustedRes = createMockRes();
     await vercelApiHandler({
@@ -546,6 +588,46 @@ test('vercel.json omits wildcard Access-Control-Allow-Origin and enforces global
   assert.ok(String(globalMap.get('strict-transport-security')).includes('max-age=31536000'));
   assert.equal(globalMap.get('cross-origin-opener-policy'), 'same-origin-allow-popups');
   assert.ok(String(globalMap.get('permissions-policy')).includes('identity-credentials-get='));
+
+  const apiRule = (vercelConfig.headers || []).find((rule) => rule.source === '/api/(.*)');
+  assert.ok(apiRule, '/api/(.*) header rule must exist');
+  const apiMap = new Map(apiRule.headers.map((h) => [String(h.key).toLowerCase(), h.value]));
+  assert.equal(apiMap.get('access-control-allow-origin'), undefined);
+  assert.equal(apiMap.get('access-control-allow-methods'), ALLOWED_CORS_METHODS);
+  assert.equal(apiMap.get('access-control-allow-headers'), ALLOWED_CORS_HEADERS);
+  assert.ok(String(apiMap.get('access-control-allow-methods')).split(',').map((m) => m.trim()).includes('HEAD'));
+  assert.ok(String(apiMap.get('access-control-allow-headers')).split(',').map((h) => h.trim()).includes('Range'));
+  assert.ok(String(apiMap.get('access-control-allow-headers')).split(',').map((h) => h.trim()).includes('If-Range'));
+
+  const apiFnConfig = vercelConfig.functions && vercelConfig.functions['api/index.js'];
+  assert.ok(apiFnConfig && typeof apiFnConfig.maxDuration === 'number', 'vercel.json must configure functions["api/index.js"].maxDuration');
+  assert.ok(
+    apiFnConfig.maxDuration * 1000 > STREAM_FETCH_TIMEOUT_MS,
+    `functions["api/index.js"].maxDuration (${apiFnConfig.maxDuration}s) must exceed STREAM_FETCH_TIMEOUT_MS (${STREAM_FETCH_TIMEOUT_MS}ms)`
+  );
+});
+
+test('CONTENT_SECURITY_POLICY connect-src allows Cloudflare probe and all allowlisted audio CDN hosts', () => {
+  const directives = CONTENT_SECURITY_POLICY.split(';').map((part) => part.trim());
+  const connectSrcDirective = directives.find((part) => part.startsWith('connect-src '));
+  assert.ok(connectSrcDirective, 'connect-src directive must exist');
+
+  const connectSrcTokens = new Set(connectSrcDirective.split(/\s+/).slice(1));
+  assert.ok(
+    connectSrcTokens.has('https://www.cloudflare.com'),
+    'connect-src must allow https://www.cloudflare.com for connectivity fallback probes'
+  );
+
+  for (const suffix of ALLOWED_AUDIO_CDN_SUFFIXES) {
+    assert.ok(
+      connectSrcTokens.has(`https://${suffix}`),
+      `connect-src must allow apex origin https://${suffix}`
+    );
+    assert.ok(
+      connectSrcTokens.has(`https://*.${suffix}`),
+      `connect-src must allow wildcard subdomain origin https://*.${suffix}`
+    );
+  }
 });
 
 function getEphemeralPort() {
