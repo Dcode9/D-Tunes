@@ -483,4 +483,132 @@ test('Static contracts: build pipeline, index.html initial ARIA attributes, and 
     assert.match(STYLES_CSS, /\.control-icon-btn\[aria-pressed="true"\],\s*\.control-icon-btn\[aria-expanded="true"\]/);
     assert.match(STYLES_CSS, /\.control-icon-btn\[aria-pressed="true"\]::after,\s*\.control-icon-btn\[aria-expanded="true"\]::after/);
     assert.match(STYLES_CSS, /#p-like-btn\[aria-pressed="true"\]/);
+
+    // Route announcer live region and tabindex="-1" on all 9 SPA view <h1> headings
+    assert.match(
+        INDEX_HTML,
+        /<div\b[^>]*id="route-announcer"[^>]*class="[^"]*\bsr-only\b[^"]*"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/,
+        'index.html must include visually hidden polite live region #route-announcer'
+    );
+    const spaViews = [
+        { id: 'view-home', nextId: 'view-library' },
+        { id: 'view-library', nextId: 'view-search' },
+        { id: 'view-search', nextId: 'view-playlist' },
+        { id: 'view-playlist', nextId: 'view-album' },
+        { id: 'view-album', nextId: 'view-artist' },
+        { id: 'view-artist', nextId: 'view-stats' },
+        { id: 'view-stats', nextId: 'view-settings' },
+        { id: 'view-settings', nextId: 'view-reviews' },
+        { id: 'view-reviews', nextId: '</main>' },
+    ];
+    for (const { id, nextId } of spaViews) {
+        const start = INDEX_HTML.indexOf(`id="${id}"`);
+        const end = nextId === '</main>' ? INDEX_HTML.indexOf('</main>', start) : INDEX_HTML.indexOf(`id="${nextId}"`, start);
+        assert.ok(start !== -1 && end > start, `SPA view #${id} must exist in index.html`);
+        const h1Match = INDEX_HTML.slice(start, end).match(/<h1\b[^>]*>/i);
+        assert.ok(h1Match, `SPA view #${id} must contain an <h1>`);
+        assert.match(h1Match[0], /\btabindex="-1"/, `SPA view #${id} <h1> must include tabindex="-1", got: ${h1Match[0]}`);
+    }
+});
+
+test('Route a11y primitives: formatRouteTitle, announceRoute deduplication, and syncRouteA11y focus/announcement coordination', () => {
+    // formatRouteTitle
+    assert.equal(a11yState.formatRouteTitle('Your Library'), "Your Library - D'Tunes");
+    assert.equal(a11yState.formatRouteTitle('Settings - D\'Tunes'), "Settings - D'Tunes");
+    assert.equal(a11yState.formatRouteTitle("D'Tunes"), "D'Tunes");
+    assert.equal(a11yState.formatRouteTitle(''), "D'Tunes");
+    assert.equal(a11yState.formatRouteTitle('  Listening   Stats  '), "Listening Stats - D'Tunes");
+
+    // Mock document with announcer, main-container, visible heading view, sr-only heading view, and headingless view
+    const announcer = new MockElement('div', 'route-announcer');
+    const mainContainer = new MockElement('main', 'main-container');
+    mainContainer.setAttribute('tabindex', '-1');
+
+    const viewLibrary = new MockElement('div', 'view-library');
+    const libHeading = new MockElement('h1');
+    libHeading.setAttribute('tabindex', '-1');
+    libHeading.textContent = 'Your Library';
+    viewLibrary.appendChild(libHeading);
+
+    const viewHome = new MockElement('div', 'view-home');
+    const homeHeading = new MockElement('h1');
+    homeHeading.setAttribute('class', 'sr-only');
+    homeHeading.setAttribute('tabindex', '-1');
+    homeHeading.textContent = "D'Tunes Home";
+    viewHome.appendChild(homeHeading);
+
+    const viewEmpty = new MockElement('div', 'view-empty');
+
+    const focusLog = [];
+    const doc = {
+        title: "D'Tunes",
+        activeElement: null,
+        getElementById(id) {
+            if (id === 'route-announcer') return announcer;
+            if (id === 'main-container') return mainContainer;
+            if (id === 'view-library') return viewLibrary;
+            if (id === 'view-home') return viewHome;
+            if (id === 'view-empty') return viewEmpty;
+            return null;
+        }
+    };
+    for (const el of [libHeading, homeHeading, mainContainer]) {
+        el.focus = (opts) => {
+            focusLog.push({ el, opts });
+            doc.activeElement = el;
+        };
+    }
+
+    // 1. Visible <h1>: updates document.title, focuses h1 with preventScroll, skips duplicate live-region announcement
+    const libRes = a11yState.syncRouteA11y({ doc, title: 'Your Library', viewEl: viewLibrary });
+    assert.equal(doc.title, "Your Library - D'Tunes");
+    assert.equal(doc.activeElement, libHeading);
+    assert.deepEqual(focusLog[focusLog.length - 1].opts, { preventScroll: true });
+    assert.equal(libRes.announced, false);
+    assert.equal(announcer.textContent, '');
+
+    // 2. sr-only <h1> (#view-home): focuses sr-only h1 AND announces politely
+    const homeRes = a11yState.syncRouteA11y({ doc, title: 'Home', viewEl: viewHome });
+    assert.equal(doc.title, "Home - D'Tunes");
+    assert.equal(doc.activeElement, homeHeading);
+    assert.equal(homeRes.announced, true);
+    assert.equal(announcer.textContent, 'Home');
+
+    // 3. Deduplication: repeating the same announcement is a no-op unless force is true
+    assert.equal(a11yState.announceRoute('Home', { doc }), '');
+    assert.equal(a11yState.announceRoute('Home', { doc, force: true }), 'Home');
+
+    // 4. Fallback to #main-container when view has no <h1>
+    const emptyRes = a11yState.syncRouteA11y({ doc, title: 'Custom View', viewEl: viewEmpty });
+    assert.equal(doc.title, "Custom View - D'Tunes");
+    assert.equal(doc.activeElement, mainContainer);
+    assert.equal(emptyRes.announced, true);
+    assert.equal(announcer.textContent, 'Custom View');
+
+    // 5. preserveFocus: true updates title and announces without moving focus
+    const prevFocusCount = focusLog.length;
+    const asyncRes = a11yState.syncRouteA11y({
+        doc,
+        title: 'Brahmastra',
+        preserveFocus: true,
+        announce: true,
+        announcement: 'Loaded album Brahmastra'
+    });
+    assert.equal(doc.title, "Brahmastra - D'Tunes");
+    assert.equal(focusLog.length, prevFocusCount);
+    assert.equal(asyncRes.announced, true);
+    assert.equal(announcer.textContent, 'Loaded album Brahmastra');
+
+    // 6. Fallback to plain focus() when focus({ preventScroll: true }) throws
+    let plainFocusCalled = false;
+    const legacyHeading = new MockElement('h1');
+    legacyHeading.setAttribute('tabindex', '-1');
+    legacyHeading.focus = (opts) => {
+        if (opts && opts.preventScroll) throw new TypeError('Options not supported');
+        plainFocusCalled = true;
+        doc.activeElement = legacyHeading;
+    };
+    a11yState.syncRouteA11y({ doc, title: 'Legacy', focusTarget: legacyHeading });
+    assert.equal(plainFocusCalled, true);
+    assert.equal(doc.activeElement, legacyHeading);
 });

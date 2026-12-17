@@ -1590,12 +1590,12 @@
 
                 if (queryView === 'reviews') {
                     if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews', { fromRouter: true });
+                        ui.switchView('reviews', { fromRouter: true, preserveFocus: true, announce: false });
                     }
                 } else if (['settings', 'library', 'stats', 'search', 'home'].includes(queryView)) {
-                    ui.switchView(queryView, { fromRouter: true });
+                    ui.switchView(queryView, { fromRouter: true, preserveFocus: true, announce: false });
                 } else if (parsedHash && parsedHash.view && parsedHash.view !== 'home') {
-                    ui.router.applyEntry(parsedHash);
+                    ui.router.applyEntry(parsedHash, { preserveFocus: true, announce: false });
                 }
             } catch (e) {}
 
