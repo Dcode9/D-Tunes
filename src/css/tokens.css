@@ -6,6 +6,11 @@
   --faint: #8b919d;
   --focus: #8fc4ff;
   --focus-halo: #000000;
+  /* WCAG 2.2 AA SC 2.4.11 (C43): shared scroll-padding offsets for fixed chrome */
+  --scroll-focus-buffer: 1rem;
+  --scroll-safe-top: calc(88px + var(--scroll-focus-buffer));
+  --scroll-safe-bottom: calc(152px + var(--scroll-focus-buffer));
+  --brand-nav-scroll-top: calc(80px + var(--scroll-focus-buffer));
 }
 
 :focus-visible {
