@@ -233,6 +233,75 @@
       flowType: 'pkce'
     }
   }) : null;
+  let handoffClient = null;
+  let handoffTokenConsumed = false;
+
+  function dbClient() {
+    return handoffClient || client;
+  }
+
+  function extractHandoffFromHash() {
+    if (handoffTokenConsumed || typeof window === 'undefined') return null;
+    handoffTokenConsumed = true;
+    try {
+      const rawHash = String(window.location.hash || '').replace(/^#/, '');
+      if (!rawHash || !rawHash.includes('dtunes_handoff_token=')) return null;
+      const hashParams = new URLSearchParams(rawHash);
+      const token = (hashParams.get('dtunes_handoff_token') || '').trim();
+      const srcParam = (hashParams.get('src') || '').trim();
+      if (srcParam) {
+        window.__dtunesHandoffSource = srcParam;
+      }
+      // Immediately strip the access token from the URL bar & history before any async work.
+      hashParams.delete('dtunes_handoff_token');
+      const remaining = hashParams.toString();
+      const cleanUrl = window.location.pathname + window.location.search + (remaining ? `#${remaining}` : '');
+      try {
+        window.history.replaceState(null, '', cleanUrl);
+      } catch (_) {}
+      return token || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function adoptAccessTokenHandoff(accessToken) {
+    if (!client || !accessToken) return null;
+    try {
+      const { data, error } = await client.auth.getUser(accessToken);
+      if (error || !data?.user?.id) {
+        console.warn('[DVerse] Handoff token rejected:', error?.message || 'missing user');
+        return null;
+      }
+      handoffClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false
+        },
+        global: {
+          headers: {
+            Authorization: `Bearer ${accessToken}`
+          }
+        }
+      });
+      currentSession = {
+        access_token: accessToken,
+        user: data.user,
+        expires_at: 0,
+        isHandoff: true
+      };
+      return currentSession;
+    } catch (err) {
+      console.warn('[DVerse] Failed to adopt handoff access token:', err);
+      handoffClient = null;
+      return null;
+    }
+  }
+
+  // Capture & scrub any Android/app handoff token from the URL fragment immediately on script load.
+  const pendingHandoffToken = extractHandoffFromHash();
+
   const PORTAL_ORIGIN = (window.DVERSE_PORTAL_ORIGIN || 'https://d-verse.in').replace(/\/$/, '');
   const AUTH_BRIDGE_URL = `${PORTAL_ORIGIN}/auth-bridge.html`;
   const authRedirectUrl = () => `${window.location.origin}/`;
@@ -907,14 +976,18 @@
     if (activeGetSessionPromise) {
       return activeGetSessionPromise;
     }
-    activeGetSessionPromise = bootstrapFromPortal()
-      .then((session) => {
-        if (session) {
-          currentSession = session;
-          persistTokens(session);
-        }
-        return session;
-      })
+    activeGetSessionPromise = (async () => {
+      if (pendingHandoffToken && !handoffClient) {
+        const adopted = await adoptAccessTokenHandoff(pendingHandoffToken);
+        if (adopted) return adopted;
+      }
+      const session = await bootstrapFromPortal();
+      if (session) {
+        currentSession = session;
+        persistTokens(session);
+      }
+      return session;
+    })()
       .finally(() => {
         activeGetSessionPromise = null;
       });
@@ -1792,7 +1865,7 @@
     if (options?.existing?.id) {
       rpcParams.p_playlist_id = options.existing.id;
     }
-    const { data, error } = await client.rpc('save_playlist_atomic', rpcParams);
+    const { data, error } = await dbClient().rpc('save_playlist_atomic', rpcParams);
     if (error) throw error;
     return data;
   }
@@ -2106,7 +2179,7 @@
       for (let page = 0; page < 5; page++) {
         const from = page * pageSize;
         const to = from + pageSize - 1;
-        const { data, error } = await client
+        const { data, error } = await dbClient()
           .from('dtunes_history')
           .select('played_at, duration_ms, track_id, dtunes_tracks(*)')
           .eq('user_id', userId)
@@ -2124,13 +2197,13 @@
 
     const [historyRes, statsRes, dailyRes, likesRes, playlistsRes, profileRes] = await Promise.allSettled([
       fetchYearHistory(),
-      client
+      dbClient()
         .from('dtunes_listening_stats')
         .select('play_count, total_duration_ms, last_played_at, track_id, dtunes_tracks(*)')
         .eq('user_id', userId)
         .order('play_count', { ascending: false })
         .limit(500),
-      client
+      dbClient()
         .from('dtunes_listening_daily')
         .select('day, play_count, total_duration_ms')
         .eq('user_id', userId)
@@ -2138,11 +2211,11 @@
         .lte('day', endDay)
         .order('day', { ascending: true })
         .limit(370),
-      client
+      dbClient()
         .from('dtunes_likes')
         .select('track_id', { count: 'exact', head: true })
         .eq('user_id', userId),
-      client
+      dbClient()
         .from('dtunes_playlists')
         .select('id', { count: 'exact', head: true })
         .eq('user_id', userId),
@@ -2165,7 +2238,7 @@
     const effectiveUserId = userId || session?.user?.id;
     if (!effectiveUserId) return null;
     try {
-      const { data, error } = await client
+      const { data, error } = await dbClient()
         .from('profiles')
         .select('id, display_name, avatar_url, email, updated_at')
         .eq('id', effectiveUserId)
