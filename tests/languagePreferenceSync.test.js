@@ -447,10 +447,10 @@ test('buildVibeMix and buildMixes(your-mix) inject explicit language instruction
 });
 
 test('GET /api/music/similar and /api/music/artist-radio pass language and keep /api/music/similar CDN-safe', async () => {
-  // Verify server.js source routes read language and pass it to recommendationDeps & getRecommendations
+  // Verify server.js source routes delegate through the shared curation handler with language & seed parameters
   const serverSource = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-  assert.match(serverSource, /pathname === '\/api\/music\/similar'[\s\S]*?recommendationDeps\(\{ seedSongId, language \}(?:\s*,\s*\{[^}]*\})?\)[\s\S]*?getRecommendations\('anonymous', \{ limit, playlistType: PLAYLIST_TYPES\.SIMILAR, seedSongId, language \}, deps\)/);
-  assert.match(serverSource, /pathname === '\/api\/music\/artist-radio'[\s\S]*?recommendationDeps\(\{ seedArtist, language \}(?:\s*,\s*\{[^}]*\})?\)[\s\S]*?getRecommendations\(userId, \{ limit, playlistType: PLAYLIST_TYPES\.ARTIST_RADIO, seedArtist, language \}, deps\)/);
+  assert.match(serverSource, /pathname === '\/api\/music\/similar'[\s\S]*?handleRecommendationCuration\(req, res, \{[\s\S]*?type: PLAYLIST_TYPES\.SIMILAR,[\s\S]*?seedSongId:[\s\S]*?language:/);
+  assert.match(serverSource, /pathname === '\/api\/music\/artist-radio'[\s\S]*?handleRecommendationCuration\(req, res, \{[\s\S]*?type: PLAYLIST_TYPES\.ARTIST_RADIO,[\s\S]*?seedArtist:[\s\S]*?language:/);
 
   // Live invocation check via vercelHandler (api/index.js) for CDN cache-control rules
   const { req: reqSimPublic, res: resSimPublic } = createMockReqRes({
@@ -500,8 +500,8 @@ test('recommendationClient appends language to similar & artist-radio URLs and u
     setTimeout, clearTimeout,
     crypto: { randomUUID: () => 'uuid-1' },
     console: { warn: () => {}, log: () => {}, error: () => {} },
-    fetch: async (url) => {
-      fetchUrls.push(String(url));
+    fetch: async (url, init) => {
+      fetchUrls.push({ url: String(url), method: init && init.method, body: init && init.body ? JSON.parse(init.body) : null });
       if (failNetwork) throw new Error('network down');
       return { ok: true, json: async () => ({ songs: [makeSong(1)] }) };
     }
@@ -521,9 +521,17 @@ test('recommendationClient appends language to similar & artist-radio URLs and u
   await env.window.recommendationClient.fetchPlaylist('similar', { songId: 'seed-1', limit: 15, force: true });
   await env.window.recommendationClient.fetchPlaylist('artist-radio', { artist: 'Anirudh', limit: 15, force: true });
 
-  assert.ok(fetchUrls[0].startsWith('/api/music/similar?songId=seed-1&limit=15&language=telugu'), `Unexpected similar URL: ${fetchUrls[0]}`);
-  assert.equal(fetchUrls[0].includes('userId='), false, '/api/music/similar must not pass userId');
-  assert.ok(fetchUrls[1].includes('/api/music/artist-radio?artist=Anirudh') && fetchUrls[1].includes('&language=telugu'), `Unexpected artist-radio URL: ${fetchUrls[1]}`);
+  assert.equal(fetchUrls[0].url, '/api/music/recommendations');
+  assert.equal(fetchUrls[0].method, 'POST');
+  assert.equal(fetchUrls[0].body.type, 'similar');
+  assert.equal(fetchUrls[0].body.seedSongId, 'seed-1');
+  assert.equal(fetchUrls[0].body.limit, 15);
+  assert.equal(fetchUrls[0].body.language, 'telugu');
+  assert.equal(fetchUrls[1].url, '/api/music/recommendations');
+  assert.equal(fetchUrls[1].method, 'POST');
+  assert.equal(fetchUrls[1].body.type, 'artist-radio');
+  assert.equal(fetchUrls[1].body.seedArtist, 'Anirudh');
+  assert.equal(fetchUrls[1].body.language, 'telugu');
 
   // Client fallback when server is unreachable
   failNetwork = true;
