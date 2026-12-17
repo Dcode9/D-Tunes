@@ -616,3 +616,7 @@ begin;
     when insufficient_privilege then null;
   end $$;
 commit;
+
+-- Apply migration 015 (dtunes_dislikes table + RLS) and verify idempotency.
+\i db/migrations/015_dtunes_dislikes.sql
+\i db/migrations/015_dtunes_dislikes.sql

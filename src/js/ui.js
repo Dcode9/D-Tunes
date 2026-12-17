@@ -638,6 +638,7 @@
 
                 if (view === 'stats') statsView.render();
                 if (view === 'library') ui.renderLibrary();
+                if (view === 'settings' && typeof ui.renderHiddenTracks === 'function') ui.renderHiddenTracks();
                 if (view === 'reviews' && window.reviewsManager) reviewsManager.render();
                 if (view === 'search') {
                     const input = document.getElementById('search-input');
@@ -1486,6 +1487,56 @@
                         }
                     }
                 }
+            },
+            renderHiddenTracks: () => {
+                const listEl = document.getElementById('settings-hidden-tracks-list');
+                const countEl = document.getElementById('settings-hidden-tracks-count');
+                const clearBtn = document.getElementById('settings-clear-hidden-tracks');
+                const items = Array.isArray(state.dislikedSongs) ? state.dislikedSongs.filter(Boolean) : [];
+                if (countEl) countEl.textContent = String(items.length);
+                if (clearBtn) {
+                    clearBtn.classList.toggle('hidden', items.length === 0);
+                }
+                if (!listEl) return;
+                if (items.length === 0) {
+                    listEl.innerHTML = `
+                        <div class="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-zinc-400">
+                            No hidden tracks yet. Choose "Don't recommend this" from any track menu to hide a song.
+                        </div>
+                    `;
+                    return;
+                }
+                const esc = (val) => (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function')
+                    ? utils.escapeHtml(String(val ?? ''))
+                    : String(val ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+                const escJs = (val) => String(val ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                const safeArt = (url) => {
+                    if (!url || typeof url !== 'string') return 'DTunes.svg';
+                    if (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function') {
+                        return utils.sanitizeImageUrl(url);
+                    }
+                    return url;
+                };
+                listEl.innerHTML = items.map((entry) => {
+                    const id = typeof entry === 'object' ? (entry.id || entry.saavn_id || '') : String(entry);
+                    const name = typeof entry === 'object' ? (entry.name || entry.title || 'Unknown Track') : String(entry);
+                    const artist = typeof entry === 'object' ? (entry.artist || entry.primary_artists || '') : '';
+                    const img = typeof entry === 'object' ? safeArt(entry.img || entry.image_url) : 'DTunes.svg';
+                    const idAttr = esc(id);
+                    const jsArg = esc(escJs(id));
+                    return `
+                        <div class="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 transition hover:border-white/20 hover:bg-white/[0.08]" data-hidden-track-id="${idAttr}">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <img src="${esc(img)}" alt="" class="w-10 h-10 rounded-xl object-cover flex-shrink-0 border border-white/10 bg-white/5" loading="lazy" onerror="this.src='DTunes.svg'">
+                                <div class="min-w-0">
+                                    <div class="text-sm font-medium text-white truncate">${esc(name)}</div>
+                                    <div class="text-xs text-zinc-400 truncate">${esc(artist || 'Hidden from recommendations')}</div>
+                                </div>
+                            </div>
+                            <button type="button" data-restore-hidden-track="${idAttr}" onclick="player.restoreDislikedSong('${jsArg}')" class="flex-shrink-0 rounded-full border border-white/15 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-zinc-100 transition active:scale-95 cursor-pointer" aria-label="Restore ${esc(name)}">Restore</button>
+                        </div>
+                    `;
+                }).join('');
             },
             renderEqualizerSettings: () => {
                 const containers = [

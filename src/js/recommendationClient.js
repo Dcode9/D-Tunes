@@ -442,6 +442,55 @@
     return [];
   }
 
+  function clearPlaylistCache() {
+    playlistCache.clear();
+  }
+
+  function normalizeTextKey(value) {
+    return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  function getDislikedSongsList() {
+    if (typeof window !== 'undefined' && window.state && Array.isArray(window.state.dislikedSongs)) {
+      return window.state.dislikedSongs;
+    }
+    return [];
+  }
+
+  function isTrackDisliked(song, dislikedList) {
+    if (!song || !Array.isArray(dislikedList) || dislikedList.length === 0) return false;
+    const songId = String(song.id || song.saavn_id || '').trim();
+    const songName = normalizeTextKey(song.name || song.title);
+    const songArtist = normalizeTextKey(song.artist || song.primary_artists || song.primaryArtists);
+    const dupCheck = (typeof window !== 'undefined' && window.utils && typeof window.utils.areDuplicateTracks === 'function')
+      ? window.utils.areDuplicateTracks
+      : null;
+
+    return dislikedList.some((entry) => {
+      if (entry === null || entry === undefined) return false;
+      if (typeof entry !== 'object') {
+        const entryId = String(entry).trim();
+        return Boolean(songId && entryId && entryId === songId);
+      }
+      const entryId = String(entry.id || entry.saavn_id || '').trim();
+      if (songId && entryId && entryId === songId) return true;
+      const entryName = normalizeTextKey(entry.name || entry.title);
+      const entryArtist = normalizeTextKey(entry.artist || entry.primary_artists || entry.primaryArtists);
+      if (songName && entryName && songName === entryName && (!entryArtist || !songArtist || songArtist === entryArtist)) {
+        return true;
+      }
+      if (dupCheck && dupCheck(song, entry)) return true;
+      return false;
+    });
+  }
+
+  function filterDislikedSongs(songs) {
+    if (!Array.isArray(songs) || songs.length === 0) return [];
+    const dislikedList = getDislikedSongsList();
+    if (!dislikedList.length) return songs;
+    return songs.filter((song) => !isTrackDisliked(song, dislikedList));
+  }
+
   async function fetchPlaylist(type, options = {}) {
     const limit = normalizeLimit(options.limit);
     const seedSongId = options.songId || options.seedSongId || '';
@@ -461,7 +510,7 @@
     if (!options.force) {
       const cached = playlistCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
-        return cached.songs;
+        return filterDislikedSongs(cached.songs);
       }
       if (inFlightPlaylists.has(cacheKey)) {
         return inFlightPlaylists.get(cacheKey);
@@ -470,7 +519,7 @@
 
     const requestPromise = (async () => {
       if (isOffline()) {
-        const fallbackSongs = await generateClientFallback(type, {
+        const rawFallback = await generateClientFallback(type, {
           ...options,
           userId,
           songId: seedSongId,
@@ -480,6 +529,7 @@
           dislikedSongIds: payload.dislikedSongIds,
           excludedSongIds: payload.excludedSongIds,
         });
+        const fallbackSongs = filterDislikedSongs(rawFallback).slice(0, limit);
         if (fallbackSongs.length > 0) {
           playlistCache.set(cacheKey, { songs: fallbackSongs, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
         }
@@ -510,7 +560,7 @@
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json().catch(() => null);
-        const songs = normalizeSongs(data && data.songs);
+        const songs = filterDislikedSongs(normalizeSongs(data && data.songs));
         if (songs.length > 0) {
           const result = songs.slice(0, limit);
           if (data && data.degraded) {
@@ -524,7 +574,7 @@
       } catch (_) {
         // Offline/static hosting fallback (e.g. Vercel static, timeout, server error)
       }
-      const fallbackSongs = await generateClientFallback(type, {
+      const rawFallback = await generateClientFallback(type, {
         ...options,
         userId,
         songId: seedSongId,
@@ -534,6 +584,7 @@
         dislikedSongIds: payload.dislikedSongIds,
         excludedSongIds: payload.excludedSongIds,
       });
+      const fallbackSongs = filterDislikedSongs(rawFallback).slice(0, limit);
       if (fallbackSongs.length > 0) {
         playlistCache.set(cacheKey, { songs: fallbackSongs, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
       }
@@ -550,6 +601,8 @@
     getUserId,
     recordEvent,
     fetchPlaylist,
+    clearPlaylistCache,
+    filterDislikedSongs,
     toAppSong,
     toApiSong,
     normalizeLimit,

@@ -307,7 +307,7 @@
                 const reportAiBtn = document.getElementById('cm-report-ai');
                 const reportAiLabel = document.getElementById('cm-report-ai-label');
                 if (recDivider) { recDivider.classList.remove('hidden'); recDivider.style.display = ''; }
-                if (dislikeBtn) { dislikeBtn.classList.toggle('hidden', !isAiMixSong); dislikeBtn.style.display = isAiMixSong ? '' : 'none'; }
+                if (dislikeBtn) { dislikeBtn.classList.remove('hidden'); dislikeBtn.style.display = ''; }
                 if (reportAiBtn) { reportAiBtn.classList.remove('hidden'); reportAiBtn.style.display = ''; }
                 if (reportAiLabel) { reportAiLabel.textContent = isAiMixSong ? 'Report AI output' : 'Report broken stream'; }
                 const dislikeLabel = document.getElementById('cm-dislike-song-label');

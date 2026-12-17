@@ -632,6 +632,58 @@
         _cachedDailyPlaylistsExpiresAt = 0;
     }
 
+    function removeTrackFromRenderedMixes(targetSong) {
+        if (!targetSong) return false;
+        const targetId = String(typeof targetSong === 'object' ? (targetSong.id || targetSong.saavn_id || '') : targetSong).trim();
+        const targetName = String(typeof targetSong === 'object' ? (targetSong.name || targetSong.title || '') : '').trim().toLowerCase();
+        const targetArtist = String(typeof targetSong === 'object' ? (targetSong.artist || targetSong.primary_artists || '') : '').trim().toLowerCase();
+        const matches = (song) => {
+            if (!song) return false;
+            const sId = String(song.id || song.saavn_id || '').trim();
+            if (targetId && sId && sId === targetId) return true;
+            const sName = String(song.name || song.title || '').trim().toLowerCase();
+            const sArtist = String(song.artist || song.primary_artists || '').trim().toLowerCase();
+            if (targetName && sName && sName === targetName && (!targetArtist || !sArtist || sArtist === targetArtist)) return true;
+            if (typeof targetSong === 'object' && typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                return Boolean(utils.areDuplicateTracks(song, targetSong));
+            }
+            return false;
+        };
+
+        let removed = false;
+        const nextPlaylists = [];
+        for (const [, playlist] of aiPlaylistsStore.entries()) {
+            const songs = Array.isArray(playlist?.songs) ? playlist.songs : [];
+            const filtered = songs.filter((s) => {
+                const hit = matches(s);
+                if (hit) removed = true;
+                return !hit;
+            });
+            if (filtered.length > 0) {
+                nextPlaylists.push({ ...playlist, songs: filtered });
+            }
+        }
+
+        if (Array.isArray(_cachedDailyPlaylists)) {
+            _cachedDailyPlaylists = _cachedDailyPlaylists
+                .map((playlist) => {
+                    const songs = Array.isArray(playlist?.songs) ? playlist.songs : [];
+                    const filtered = songs.filter((s) => !matches(s));
+                    if (filtered.length !== songs.length) removed = true;
+                    return { ...playlist, songs: filtered };
+                })
+                .filter((playlist) => playlist.songs.length > 0);
+        }
+
+        if (removed) {
+            const container = document.getElementById('ai-hub-container');
+            if (container && nextPlaylists.length > 0) {
+                renderPlaylistView(container, nextPlaylists, { offline: isOfflineMode() });
+            }
+        }
+        return removed;
+    }
+
     async function refreshDailyMixesFromCloud() {
         if (Date.now() - _lastLocalMixWriteAt < 10000) return;
         invalidateDailyMixCache();
@@ -2103,6 +2155,7 @@ async function renderOfflineHome(container) {
         getMixRating,
         refreshDailyMixesFromCloud,
         invalidateDailyMixCache,
+        removeTrackFromRenderedMixes,
         syncHomeSectionOrder,
         toggleShelfExpand,
         buildTopArtistsForHome
@@ -2122,6 +2175,7 @@ async function renderOfflineHome(container) {
             if (ui.syncAutoplayToggle) ui.syncAutoplayToggle();
 
             if (ui.renderEqualizerSettings) ui.renderEqualizerSettings();
+            if (ui.renderHiddenTracks) ui.renderHiddenTracks();
             if (ui.renderPlaylists) ui.renderPlaylists();
             if (ui.renderLibraryLists) ui.renderLibraryLists();
 

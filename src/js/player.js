@@ -2033,44 +2033,219 @@
                 return index.hasMatch(targetStr, targetObj);
             },
             isDisliked: (songId) => {
-                if (!state.dislikedSongs) return false;
-                return state.dislikedSongs.some(item => (typeof item === 'object' ? item.id : item) === songId);
+                if (!state.dislikedSongs || songId === undefined || songId === null || songId === '') return false;
+                const targetId = typeof songId === 'object' ? (songId.id || songId.saavn_id) : songId;
+                const targetStr = targetId !== undefined && targetId !== null ? String(targetId) : '';
+                if (targetStr && state.dislikedSongs.some(item => String(typeof item === 'object' && item !== null ? (item.id || item.saavn_id) : item) === targetStr)) {
+                    return true;
+                }
+                if (typeof utils === 'undefined' || typeof utils.areDuplicateTracks !== 'function') return false;
+                const targetObj = typeof songId === 'object'
+                    ? songId
+                    : (state.currentTrack && String(state.currentTrack.id) === targetStr ? state.currentTrack : (typeof songStore !== 'undefined' && songStore.getByTrackId ? songStore.getByTrackId(targetId) : null));
+                if (!targetObj) return false;
+                return state.dislikedSongs.some(item => typeof item === 'object' && item && utils.areDuplicateTracks(item, targetObj));
             },
             dislikeSong: (songId = null) => {
                 let song = null;
                 if (!songId) {
                     if (!state.currentTrack) return;
                     song = state.currentTrack;
+                } else if (typeof songId === 'object') {
+                    song = songId;
                 } else {
-                    song = (songStore && songStore.get) ? songStore.get(songId) : null;
+                    const targetIdStr = String(songId);
+                    song = (typeof songStore !== 'undefined' && songStore && songStore.get) ? songStore.get(songId) : null;
+                    if (!song && typeof songStore !== 'undefined' && songStore && songStore.getByTrackId) {
+                        song = songStore.getByTrackId(songId);
+                    }
                     if (!song) {
-                        song = state.currentTrack?.id === songId ? state.currentTrack :
-                            state.queue.find(s => s.id === songId) ||
-                            state.userQueue.find(s => s.id === songId) ||
-                            state.playHistory.find(s => s.id === songId);
+                        song = (state.currentTrack && String(state.currentTrack.id) === targetIdStr ? state.currentTrack : null) ||
+                            (state.queue || []).find(s => s && String(s.id) === targetIdStr) ||
+                            (state.userQueue || []).find(s => s && String(s.id) === targetIdStr) ||
+                            (state.playHistory || []).find(s => s && String(s.id) === targetIdStr) ||
+                            (state.dislikedSongs || []).find(s => s && typeof s === 'object' && String(s.id) === targetIdStr) ||
+                            null;
                     }
                 }
                 if (!song) return;
 
-                if (!state.dislikedSongs) state.dislikedSongs = [];
-                const sId = song.id;
+                if (!Array.isArray(state.dislikedSongs)) state.dislikedSongs = [];
+                const sId = song.id || song.saavn_id;
+                const sIdStr = sId !== undefined && sId !== null ? String(sId) : '';
                 const sName = song.name || song.title || 'Unknown';
                 const sArtist = song.artist || song.primary_artists || '';
+                const sImg = song.img || song.image_url || '';
 
-                const idx = state.dislikedSongs.findIndex(item => {
-                    const id = typeof item === 'object' ? item.id : item;
-                    return id === sId || (item.name === sName && item.artist === sArtist);
-                });
+                const matchesTarget = (item) => {
+                    if (item === null || item === undefined) return false;
+                    if (typeof item !== 'object') return Boolean(sIdStr && String(item) === sIdStr);
+                    const itemId = item.id || item.saavn_id;
+                    if (sIdStr && itemId !== undefined && itemId !== null && String(itemId) === sIdStr) return true;
+                    const itemName = item.name || item.title || '';
+                    const itemArtist = item.artist || item.primary_artists || '';
+                    if (sName && itemName && itemName === sName && itemArtist === sArtist) return true;
+                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function' && utils.areDuplicateTracks(item, song)) return true;
+                    return false;
+                };
 
-                if (idx === -1) {
-                    state.dislikedSongs.push({ id: sId, name: sName, artist: sArtist });
-                    if (ui.showToast) ui.showToast(`We won't recommend "${sName}" anymore`);
+                const idx = state.dislikedSongs.findIndex(matchesTarget);
+                const nextDisliked = idx === -1;
+
+                if (nextDisliked) {
+                    const entry = { id: sId, name: sName, artist: sArtist };
+                    if (sImg) entry.img = sImg;
+                    state.dislikedSongs.push(entry);
+                    if (typeof ui !== 'undefined' && ui.showToast) ui.showToast(`We won't recommend "${sName}" anymore`);
                 } else {
-                    state.dislikedSongs.splice(idx, 1);
-                    if (ui.showToast) ui.showToast(`Removed "${sName}" from hidden songs`);
+                    state.dislikedSongs = state.dislikedSongs.filter(item => !matchesTarget(item));
+                    if (typeof ui !== 'undefined' && ui.showToast) ui.showToast(`Removed "${sName}" from hidden songs`);
                 }
 
-                localStorage.setItem('dislikedSongs', JSON.stringify(state.dislikedSongs));
+                try { localStorage.setItem('dislikedSongs', JSON.stringify(state.dislikedSongs)); } catch (_) {}
+
+                if (typeof cloudLibrary !== 'undefined' && typeof cloudLibrary.setDisliked === 'function') {
+                    cloudLibrary.setDisliked(song, nextDisliked);
+                }
+
+                if (nextDisliked) {
+                    if (typeof recommendationEvents !== 'undefined' && typeof recommendationEvents.record === 'function') {
+                        recommendationEvents.record('dislike', song, { context: { source: 'manual' } });
+                    }
+
+                    const wasCurrentTrack = Boolean(state.currentTrack && matchesTarget(state.currentTrack));
+
+                    // Prune from manual userQueue
+                    if (Array.isArray(state.userQueue)) {
+                        state.userQueue = state.userQueue.filter(item => !matchesTarget(item));
+                    }
+
+                    // Prune from main queue while preserving state.idx accurately
+                    let nextTrackIdxAfterPrune = state.idx;
+                    if (Array.isArray(state.queue) && state.queue.length > 0) {
+                        const prevIdx = state.idx;
+                        let removedBeforeOrAtCurrent = 0;
+                        const nextQueue = [];
+                        for (let i = 0; i < state.queue.length; i++) {
+                            const item = state.queue[i];
+                            if (matchesTarget(item)) {
+                                if (i <= prevIdx) removedBeforeOrAtCurrent++;
+                            } else {
+                                nextQueue.push(item);
+                            }
+                        }
+                        state.queue = nextQueue;
+                        if (state.queue.length === 0) {
+                            state.idx = -1;
+                        } else if (wasCurrentTrack) {
+                            // Position state.idx right before the next track so player.next(true) lands on it
+                            nextTrackIdxAfterPrune = Math.max(0, prevIdx - removedBeforeOrAtCurrent + 1);
+                            state.idx = nextTrackIdxAfterPrune - 1;
+                        } else {
+                            state.idx = Math.max(-1, Math.min(prevIdx - removedBeforeOrAtCurrent, state.queue.length - 1));
+                        }
+                        if (state.shuffle && typeof generateShuffledQueue === 'function') {
+                            generateShuffledQueue();
+                        }
+                    } else if (wasCurrentTrack) {
+                        state.idx = -1;
+                    }
+
+                    if (wasCurrentTrack) {
+                        const hasNextTrack = (Array.isArray(state.userQueue) && state.userQueue.length > 0)
+                            || (Array.isArray(state.queue) && state.queue.length > 0 && (state.idx + 1 < state.queue.length || state.repeat === 1));
+                        if (hasNextTrack) {
+                            player.next(true);
+                        } else {
+                            if (typeof audio !== 'undefined' && audio) {
+                                try {
+                                    audio.pause();
+                                    audio.currentTime = 0;
+                                } catch (_) {}
+                            }
+                            state.playing = false;
+                            state.loading = false;
+                            if (!Array.isArray(state.queue) || state.queue.length === 0) {
+                                state.currentTrack = null;
+                                state.idx = -1;
+                            }
+                            if (typeof ui !== 'undefined') {
+                                if (typeof ui.setPlayerLoading === 'function') ui.setPlayerLoading(false);
+                                if (typeof ui.updatePlayBtn === 'function') ui.updatePlayBtn();
+                            }
+                        }
+                    }
+
+                    if (typeof ui !== 'undefined' && typeof ui.renderQueue === 'function') ui.renderQueue();
+                    if (typeof primeNextTrack === 'function') primeNextTrack();
+                    if (typeof persist !== 'undefined' && typeof persist.save === 'function') persist.save();
+
+                    // Remove from rendered Daily Mixes
+                    if (typeof window !== 'undefined' && window.aiHome && typeof window.aiHome.removeTrackFromRenderedMixes === 'function') {
+                        window.aiHome.removeTrackFromRenderedMixes(song);
+                    }
+
+                    // Remove from in-memory For You and Discover shelves
+                    if (Array.isArray(state.forYouSongs) && state.forYouSongs.length > 0) {
+                        const nextForYou = state.forYouSongs.filter(item => !matchesTarget(item));
+                        if (nextForYou.length !== state.forYouSongs.length) {
+                            state.forYouSongs = nextForYou;
+                            const forYouGrid = document.getElementById('for-you-grid');
+                            if (forYouGrid && typeof ui !== 'undefined' && typeof ui.createForYouCard === 'function') {
+                                forYouGrid.innerHTML = state.forYouSongs.slice(0, 18).map(s => ui.createForYouCard(s)).join('');
+                            }
+                            const forYouCount = document.getElementById('for-you-count');
+                            if (forYouCount) forYouCount.textContent = `${state.forYouSongs.length} songs ready for autoplay`;
+                        }
+                    }
+                    if (state.discoverMixes && typeof state.discoverMixes === 'object') {
+                        for (const key of Object.keys(state.discoverMixes)) {
+                            if (Array.isArray(state.discoverMixes[key])) {
+                                state.discoverMixes[key] = state.discoverMixes[key].filter(item => !matchesTarget(item));
+                            }
+                        }
+                    }
+                }
+
+                // Invalidate Daily Mixes cache and recommendation playlist cache
+                if (typeof window !== 'undefined' && window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+                    window.aiHome.invalidateDailyMixCache();
+                } else {
+                    try { localStorage.removeItem('dtunes_daily_mixes_cache_v1'); } catch (_) {}
+                }
+                if (typeof window !== 'undefined' && window.recommendationClient && typeof window.recommendationClient.clearPlaylistCache === 'function') {
+                    window.recommendationClient.clearPlaylistCache();
+                }
+
+                if (typeof ui !== 'undefined' && typeof ui.renderHiddenTracks === 'function') {
+                    ui.renderHiddenTracks();
+                }
+            },
+            restoreDislikedSong: (songId) => {
+                if (songId === undefined || songId === null || songId === '') return;
+                if (!player.isDisliked(songId)) return;
+                player.dislikeSong(songId);
+            },
+            clearDislikedSongs: () => {
+                const count = Array.isArray(state.dislikedSongs) ? state.dislikedSongs.length : 0;
+                if (count === 0) return;
+                state.dislikedSongs = [];
+                try { localStorage.setItem('dislikedSongs', JSON.stringify([])); } catch (_) {}
+                if (typeof cloudLibrary !== 'undefined' && typeof cloudLibrary.clearDisliked === 'function') {
+                    cloudLibrary.clearDisliked();
+                }
+                if (typeof window !== 'undefined' && window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+                    window.aiHome.invalidateDailyMixCache();
+                } else {
+                    try { localStorage.removeItem('dtunes_daily_mixes_cache_v1'); } catch (_) {}
+                }
+                if (typeof window !== 'undefined' && window.recommendationClient && typeof window.recommendationClient.clearPlaylistCache === 'function') {
+                    window.recommendationClient.clearPlaylistCache();
+                }
+                if (typeof ui !== 'undefined') {
+                    if (typeof ui.renderHiddenTracks === 'function') ui.renderHiddenTracks();
+                    if (typeof ui.showToast === 'function') ui.showToast('Cleared all hidden tracks', 'info');
+                }
             },
             isInLibrary: (songId) => {
                 if (!songId) return false;
