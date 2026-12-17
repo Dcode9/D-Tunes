@@ -180,10 +180,40 @@
   <script>
     (function () {
       var PACKAGE = 'com.dcode9.dtunes';
+      var DEFAULT_AUTH_ORIGIN = 'https://tunes.d-verse.in';
       var SUPABASE_URL = window.DVERSE_SUPABASE_URL || 'https://gmwieijbrrztukqpfwkg.supabase.co';
       var SUPABASE_ANON_KEY = window.DVERSE_SUPABASE_ANON_KEY || 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE';
       var DVERSE_TOKENS_COOKIE = 'dverse_auth_tokens';
       var OAUTH_STATE_STORAGE_KEY = 'dverse_oauth_state';
+
+      function isAllowedAuthOrigin(origin) {
+        if (typeof origin !== 'string' || !origin.trim()) return false;
+        try {
+          var parsed = new URL(origin.trim());
+          var host = parsed.hostname.toLowerCase();
+          if (parsed.protocol === 'https:') {
+            if (host === 'tunes.d-verse.in') return true;
+            if (/^d-?tunes(?:-[a-z0-9-]+)*\.vercel\.app$/i.test(host)) return true;
+            return false;
+          }
+          if (parsed.protocol === 'http:') {
+            return host === 'localhost' || host === '127.0.0.1';
+          }
+          return false;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function resolveSafeAuthOrigin(candidate) {
+        var raw = (typeof candidate === 'string' && candidate.trim())
+          ? candidate.trim()
+          : ((window.location && window.location.origin) ? window.location.origin : '');
+        if (isAllowedAuthOrigin(raw)) {
+          try { return new URL(raw).origin; } catch (_) {}
+        }
+        return DEFAULT_AUTH_ORIGIN;
+      }
 
       var searchParams = new URLSearchParams(window.location.search);
       var hash = window.location.hash ? window.location.hash.replace(/^#\/?/, '') : '';
@@ -192,12 +222,16 @@
       var desktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
       var desktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
       var switchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
+      var returnToParam = searchParams.get('return_to') || hashParams.get('return_to') || '';
+      var safeOrigin = resolveSafeAuthOrigin(window.location.origin);
+      var safeReturnOrigin = resolveSafeAuthOrigin(returnToParam || window.location.origin);
       var isAndroid = /Android/i.test(navigator.userAgent || '');
 
-      var AUTH_START_URL = window.location.origin + '/auth.html?start=1'
+      var AUTH_START_URL = safeOrigin + '/auth.html?start=1'
         + (desktopAuth ? '&desktop_auth=1' : '')
         + (desktopNonce ? '&nonce=' + encodeURIComponent(desktopNonce) : '')
-        + (switchAccount ? '&switch_account=1' : '');
+        + (switchAccount ? '&switch_account=1' : '')
+        + (returnToParam ? '&return_to=' + encodeURIComponent(safeReturnOrigin) : '');
 
       function generateOAuthState() {
         try {
@@ -272,6 +306,7 @@
       allParams.delete('desktop_auth');
       allParams.delete('nonce');
       allParams.delete('switch_account');
+      allParams.delete('return_to');
 
       var card = document.getElementById('card') || document.getElementById('main-content');
       var btn = document.getElementById('open-app-btn');
@@ -397,7 +432,7 @@
           btn.hidden = true;
           webBtn.hidden = true;
           cleanBrowserUrl();
-          setTimeout(function () { window.location.replace(window.location.origin + '/'); }, 250);
+          setTimeout(function () { window.location.replace(safeReturnOrigin + '/'); }, 250);
           return;
         }
 
@@ -412,7 +447,7 @@
           btn.href = links.primaryUrl;
           btn.textContent = "Open in D'Tunes App";
           webBtn.hidden = false;
-          webBtn.href = window.location.origin + '/';
+          webBtn.href = safeReturnOrigin + '/';
           hintEl.textContent = 'Tapping Open in D\'Tunes App sends your sign-in directly to the installed app.';
           cleanBrowserUrl();
           return;
@@ -484,11 +519,12 @@
               redirectParams.set('state', oauthState);
               if (desktopAuth) redirectParams.set('desktop_auth', '1');
               if (desktopAuth && desktopNonce) redirectParams.set('nonce', desktopNonce);
+              if (returnToParam) redirectParams.set('return_to', safeReturnOrigin);
               supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
                   queryParams: { prompt: 'select_account', access_type: 'online' },
-                  redirectTo: window.location.origin + '/auth.html?' + redirectParams.toString(),
+                  redirectTo: safeOrigin + '/auth.html?' + redirectParams.toString(),
                   skipBrowserRedirect: false
                 }
               }).then(function (result) {

@@ -861,6 +861,7 @@ Requirements:
         fetchServerAutoplay,
         fetchServerVibeMix,
         didServerRequestTimeout,
+        getFallbackPlaylists,
         getLocalYourMix
     };
 })();

@@ -903,35 +903,254 @@
         }
     }
 
-    // Render compact single-row Daily Mixes sign-in strip when user is not signed in
+    const GUEST_USER_ID = 'guest';
+
+    function buildGuestSignInStripHtml() {
+        return `
+            <div class="animate-fade-in px-4 md:px-8 mb-6">
+                <div data-daily-mixes-signin-strip="true" class="flex flex-col items-start justify-between gap-3.5 rounded-2xl border border-white/10 bg-[#121212]/90 backdrop-blur-md px-5 py-3 sm:flex-row sm:items-center sm:gap-4 md:px-6 md:py-3.5">
+                    <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+                        <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-300 shrink-0">
+                            PERSONALIZE
+                        </span>
+                        <p class="text-xs sm:text-sm text-neutral-300 leading-snug">
+                            <span class="font-semibold text-white">Your Music, Tailored For You</span>
+                            <span class="mx-1.5 text-neutral-500">&mdash;</span>
+                            <span class="text-neutral-400">Sign in to personalize daily mixes and sync your library across devices.</span>
+                        </p>
+                    </div>
+                    <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="inline-flex w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] hover:bg-neutral-200 active:scale-[0.98] cursor-pointer">
+                        <span>Sign In to D'Tunes</span>
+                        <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 24 24">
+                            <line x1="5" x2="19" y1="12" y2="12"></line>
+                            <polyline points="12 5 19 12 12 19"></polyline>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        `;
+    }
+
+    // Render compact single-row Daily Mixes sign-in strip (fallback when no guest mixes can load)
     function renderSignedOutState(container) {
         syncHomeSectionOrder(false);
         renderPlaylistView(container, [], {
-            prependHtml: `
-                <div class="animate-fade-in px-4 md:px-8">
-                    <div data-daily-mixes-signin-strip="true" class="flex flex-col items-start justify-between gap-3.5 rounded-2xl border border-white/10 bg-[#121212]/95 px-5 py-3.5 sm:flex-row sm:items-center sm:gap-4 md:px-6 md:py-4">
-                        <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
-                            <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-300 shrink-0">
-                                DAILY MIXES
-                            </span>
-                            <p class="text-xs sm:text-sm text-neutral-300 leading-snug">
-                                <span class="font-semibold text-white">Your Music, Tailored For You</span>
-                                <span class="mx-1.5 text-neutral-500">&mdash;</span>
-                                <span class="text-neutral-400">Sign in to unlock personalized daily mixes and cloud sync.</span>
-                            </p>
-                        </div>
-                        <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="inline-flex w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] hover:bg-neutral-200 active:scale-[0.98] cursor-pointer">
-                            <span>Sign In to D'Tunes</span>
-                            <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 24 24">
-                                <line x1="5" x2="19" y1="12" y2="12"></line>
-                                <polyline points="12 5 19 12 12 19"></polyline>
-                            </svg>
-                        </button>
-                    </div>
-                </div>
-            `,
+            userId: GUEST_USER_ID,
+            prependHtml: buildGuestSignInStripHtml(),
             description: "Sign in to unlock your full personal daily mixes."
         });
+    }
+
+    async function buildGuestPlaylists(preferredLanguage = '') {
+        const api = (typeof window !== 'undefined' && window.jiosaavnAPI) ? window.jiosaavnAPI : jiosaavnAPI;
+        const langPrefix = preferredLanguage ? `${preferredLanguage} ` : '';
+        const dedupeList = (list) => {
+            const valid = (Array.isArray(list) ? list : []).filter(isPlayableApiSong);
+            return (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                ? utils.deduplicateSongs(valid, { deprioritizeCompilations: true })
+                : valid;
+        };
+
+        // 1. Gather public trending tracks (from cache or public catalog endpoint)
+        let trendingPool = dedupeList(readTrendingCache()?.songs || []);
+        if (trendingPool.length < 6 && api && typeof api.getTrending === 'function') {
+            try {
+                const fetched = await api.getTrending(24);
+                const validTrending = dedupeList(fetched);
+                if (validTrending.length > 0) {
+                    trendingPool = validTrending;
+                    writeTrendingCache(validTrending);
+                }
+            } catch (e) {
+                console.warn('[Guest Mixes] Trending fetch failed:', e);
+            }
+        }
+
+        // 2. Fetch curated mood shelves in parallel from public catalog search
+        const blueprints = [
+            {
+                key: 'guest-top-mix',
+                categoryTitle: "Today's Top Mix",
+                title: "Today's Top Mix",
+                description: 'Chart-topping hits and viral favorites playing right now.',
+                styleIndex: 0,
+                useTrending: true,
+                query: `${langPrefix}Top Hits 2026`.trim()
+            },
+            {
+                key: 'guest-midnight-velvet',
+                categoryTitle: 'Midnight Velvet',
+                title: 'Midnight Velvet',
+                description: 'Deep nocturnal rhythms, chill indie, and atmospheric melodies.',
+                styleIndex: 1,
+                query: `${langPrefix}Chill Indie Lo-Fi Hits`.trim()
+            },
+            {
+                key: 'guest-acoustic-soulful',
+                categoryTitle: 'Acoustic & Soulful',
+                title: 'Acoustic & Soulful',
+                description: 'Intimate vocals, warm acoustic guitar, and piano warmth.',
+                styleIndex: 2,
+                query: `${langPrefix}Acoustic Unplugged Hits`.trim()
+            },
+            {
+                key: 'guest-peak-energy',
+                categoryTitle: 'Peak Energy & Flow',
+                title: 'Peak Energy & Flow',
+                description: 'High-octane beats to fuel your focus, drive, and pace.',
+                styleIndex: 3,
+                query: `${langPrefix}Upbeat Dance Pop Hits`.trim()
+            }
+        ];
+
+        const searchPromises = blueprints.map((bp) => {
+            if (bp.useTrending && trendingPool.length >= 6) {
+                return Promise.resolve(trendingPool.slice(0, 10));
+            }
+            if (api && typeof api.searchSongs === 'function') {
+                return api.searchSongs(bp.query, 8)
+                    .then((res) => dedupeList(res))
+                    .catch(() => []);
+            }
+            return Promise.resolve([]);
+        });
+
+        const searchResults = await Promise.all(searchPromises);
+
+        const playlists = [];
+        const usedKeys = new Set();
+        const songKey = (s) => String(s?.saavn_id || s?.id || s?.url || `${s?.name || ''}::${s?.artist || ''}`).toLowerCase();
+
+        // Optional: if guest has local listening history or likes, lead with a personal-feeling mix
+        const localGuestSongs = dedupeList([
+            ...(Array.isArray(state.playHistory) ? state.playHistory : []),
+            ...((Array.isArray(state.likedIds) ? state.likedIds : []).map(resolveTasteSong).filter(Boolean))
+        ]);
+        if (localGuestSongs.length >= 3) {
+            const pickedLocal = localGuestSongs.slice(0, 8);
+            pickedLocal.forEach((s) => usedKeys.add(songKey(s)));
+            playlists.push({
+                key: 'guest-recent-vibe',
+                categoryTitle: 'Your Recent Vibe',
+                title: 'Your Recent Vibe',
+                description: 'Inspired by tracks you recently played and liked on this device.',
+                styleIndex: 5,
+                songs: pickedLocal
+            });
+        }
+
+        for (let i = 0; i < blueprints.length; i++) {
+            const bp = blueprints[i];
+            const candidates = Array.isArray(searchResults[i]) ? searchResults[i] : [];
+            const uniqueSongs = [];
+            for (const s of candidates) {
+                const k = songKey(s);
+                if (!usedKeys.has(k)) {
+                    usedKeys.add(k);
+                    uniqueSongs.push(s);
+                }
+                if (uniqueSongs.length >= 8) break;
+            }
+            // If trending has unused tracks and this mix is sparse, backfill cleanly
+            if (uniqueSongs.length < 3 && trendingPool.length > 0) {
+                for (const s of trendingPool) {
+                    const k = songKey(s);
+                    if (!usedKeys.has(k)) {
+                        usedKeys.add(k);
+                        uniqueSongs.push(s);
+                    }
+                    if (uniqueSongs.length >= 6) break;
+                }
+            }
+            const finalSongs = uniqueSongs.length > 0 ? uniqueSongs : candidates.slice(0, 8);
+            if (finalSongs.length > 0) {
+                playlists.push({
+                    key: bp.key,
+                    categoryTitle: bp.categoryTitle,
+                    title: bp.title,
+                    description: bp.description,
+                    styleIndex: bp.styleIndex,
+                    songs: finalSongs
+                });
+            }
+        }
+
+        // 3. Fallback: hydrate static fallback mixes if catalog queries returned nothing
+        if (playlists.length === 0 && window.ai && typeof window.ai.getFallbackPlaylists === 'function') {
+            const fallbackDefs = window.ai.getFallbackPlaylists() || [];
+            for (let i = 0; i < fallbackDefs.length; i++) {
+                const pl = fallbackDefs[i];
+                const hydrated = await hydrateApiSongs(pl.songs || []);
+                if (hydrated.length === 0) continue;
+                playlists.push({
+                    key: pl.key || `guest-fallback-${i + 1}`,
+                    categoryTitle: pl.categoryTitle || pl.title || 'Mix',
+                    title: pl.title || pl.categoryTitle || 'Mix',
+                    description: pl.description || '',
+                    styleIndex: pl.styleIndex !== undefined ? pl.styleIndex : i,
+                    songs: hydrated
+                });
+            }
+        }
+
+        return playlists;
+    }
+
+    async function renderGuestHome(container, forceRefresh = false) {
+        syncHomeSectionOrder(false);
+        const todayKey = localDateKey();
+        const activeLanguage = getPreferredLanguage();
+        const guestDescription = 'Curated mixes ready to play — sign in anytime to personalize to your taste.';
+
+        const hasExistingCards = Boolean(container.querySelector('.home-mix-card, .home-shortcuts-grid, .scroll-card'));
+        if (!forceRefresh && _lastRenderedUserId === GUEST_USER_ID && _lastRenderedDateKey === todayKey && _lastRenderedLanguage === activeLanguage && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards) {
+            return;
+        }
+
+        const localCache = readDailyMixCache();
+        const cacheIsFromToday = localCache?.dateKey === todayKey;
+        const cacheMatchesLanguage = normalizeLanguage(localCache?.language) === activeLanguage;
+        if (!forceRefresh && cacheIsFromToday && cacheMatchesLanguage && localCache.userId === GUEST_USER_ID && localCache.playlists?.length) {
+            renderPlaylistView(container, localCache.playlists, {
+                userId: GUEST_USER_ID,
+                todayKey: localCache.dateKey || todayKey,
+                language: activeLanguage,
+                expiresAt: localCache.expiresAt,
+                prependHtml: buildGuestSignInStripHtml(),
+                description: guestDescription
+            });
+            return;
+        }
+
+        if (_isRenderingAIHome) return;
+        _isRenderingAIHome = true;
+        renderSkeletons(container);
+
+        try {
+            const guestPlaylists = await buildGuestPlaylists(activeLanguage);
+            if (!guestPlaylists || guestPlaylists.length === 0) {
+                renderSignedOutState(container);
+                return;
+            }
+            const cachePayload = writeDailyMixCache(GUEST_USER_ID, guestPlaylists, {
+                language: activeLanguage,
+                degraded: false,
+                source: 'guest'
+            });
+            renderPlaylistView(container, guestPlaylists, {
+                userId: GUEST_USER_ID,
+                todayKey,
+                language: activeLanguage,
+                expiresAt: cachePayload?.expiresAt || null,
+                prependHtml: buildGuestSignInStripHtml(),
+                description: guestDescription
+            });
+        } catch (err) {
+            console.warn('[Guest Mixes] Render error:', err);
+            renderSignedOutState(container);
+        } finally {
+            _isRenderingAIHome = false;
+        }
     }
 
     function renderPlaylistView(container, playlists, options = {}) {
@@ -1733,16 +1952,12 @@ async function renderOfflineHome(container) {
             return;
         }
 
-        // 1. Session check: only work if signed in
+        // 1. Session check: render guest curated recommendations when signed out
         const session = (window.cloudLibrary && window.cloudLibrary.session) ||
                         (window.dverse && window.dverse.getSession ? await window.dverse.getSession() : null);
 
         if (!session || !session.user || !session.user.id) {
-            _lastRenderedUserId = null;
-            _lastRenderedDateKey = null;
-            _lastRenderedLanguage = null;
-            _cachedDailyPlaylists = null;
-            renderSignedOutState(container);
+            await renderGuestHome(container, forceRefresh);
             return;
         }
 
@@ -2508,8 +2723,7 @@ async function renderOfflineHome(container) {
                 _lastRenderedLanguage = null;
                 _cachedDailyPlaylists = null;
                 clearDailyMixCache();
-                const container = document.getElementById('ai-hub-container');
-                if (container) renderSignedOutState(container);
+                renderAIHome(false);
                 return;
             }
             // Ignore focus-triggered token refresh or identical user events!

@@ -233,9 +233,42 @@
       flowType: 'pkce'
     }
   }) : null;
+  const DEFAULT_AUTH_ORIGIN = 'https://tunes.d-verse.in';
+
+  function isAllowedAuthOrigin(origin) {
+    if (typeof origin !== 'string' || !origin.trim()) return false;
+    try {
+      const parsed = new URL(origin.trim());
+      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol === 'https:') {
+        if (host === 'tunes.d-verse.in') return true;
+        if (/^d-?tunes(?:-[a-z0-9-]+)*\.vercel\.app$/i.test(host)) return true;
+        return false;
+      }
+      if (parsed.protocol === 'http:') {
+        return host === 'localhost' || host === '127.0.0.1';
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function resolveAuthOrigin(candidateOrigin) {
+    const candidate = typeof candidateOrigin === 'string' && candidateOrigin.trim()
+      ? candidateOrigin.trim()
+      : (typeof window !== 'undefined' && window.location && window.location.origin ? window.location.origin : '');
+    if (isAllowedAuthOrigin(candidate)) {
+      try {
+        return new URL(candidate).origin;
+      } catch (_) {}
+    }
+    return DEFAULT_AUTH_ORIGIN;
+  }
+
   const PORTAL_ORIGIN = (window.DVERSE_PORTAL_ORIGIN || 'https://d-verse.in').replace(/\/$/, '');
   const AUTH_BRIDGE_URL = `${PORTAL_ORIGIN}/auth-bridge.html`;
-  const authRedirectUrl = () => `${window.location.origin}/`;
+  const authRedirectUrl = () => `${resolveAuthOrigin()}/`;
 
   function newUuid() {
     try {
@@ -988,6 +1021,7 @@
     }
     
     // 2. Localhost web dev flow:
+    const safeOrigin = resolveAuthOrigin();
     const isLocalhost = Boolean(
       typeof window !== 'undefined' &&
       window.location &&
@@ -997,7 +1031,7 @@
       try {
         const oauthState = newUuid();
         try { sessionStorage.setItem(OAUTH_STATE_STORAGE_KEY, oauthState); } catch (_) {}
-        const redirectUrl = `${window.location.origin}${window.location.pathname}?state=${encodeURIComponent(oauthState)}`;
+        const redirectUrl = `${safeOrigin}${window.location.pathname}?state=${encodeURIComponent(oauthState)}`;
         const { data, error } = await client.auth.signInWithOAuth({
           provider: 'google',
           options: {
@@ -1015,10 +1049,10 @@
       }
     }
 
-    // 3. Production Web Browser flow:
-    // A single hand-off to auth.html, which always opens the Google account
-    // picker (prompt=select_account) and returns tokens to the web/app client.
-    window.location.href = `${window.location.origin}/auth.html?start=1`;
+    // 3. Web Browser flow (production tunes.d-verse.in or allowed Vercel preview origin):
+    // Hand off to auth.html on the validated origin and preserve return_to so OAuth returns here.
+    const authParams = new URLSearchParams({ start: '1', return_to: safeOrigin });
+    window.location.href = `${safeOrigin}/auth.html?${authParams.toString()}`;
   }
 
   function disableGoogleAutoSelect() {
@@ -2400,6 +2434,9 @@
     bootstrapFromPortal,
     onAuthStateChange,
     signInWithGoogle,
+    isAllowedAuthOrigin,
+    resolveAuthOrigin,
+    authRedirectUrl,
     signOut,
     openInAndroidApp,
     recordSearch,

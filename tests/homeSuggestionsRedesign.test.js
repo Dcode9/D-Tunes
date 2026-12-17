@@ -234,3 +234,239 @@ test('Home redesign CSS and index.html headers include responsive Mezzotint clas
     assert.ok(indexHtml.includes('class="home-section-eyebrow">CHARTS</span>'), 'index.html Trending header must use contextual eyebrow');
     assert.ok(indexHtml.includes('class="home-section-eyebrow">JUMP BACK IN</span>'), 'index.html Recently Played header must use contextual eyebrow');
 });
+
+test('Guest/unauthenticated visitors immediately see full redesigned Home recommendations with subtle sign-in strip', async () => {
+    const env = createTestEnvironment();
+    const songStore = createSongStore();
+    env.window.songStore = songStore;
+    const cloudLibrary = { session: null };
+    env.window.dverse = { getSession: async () => null };
+    env.window.cloudLibrary = cloudLibrary;
+    env.window.ai = {};
+
+    const trendingSongs = [
+        makeSong('g1', 'Starboy', 'The Weeknd', 'Starboy', '2016'),
+        makeSong('g2', 'Levitating', 'Dua Lipa', 'Future Nostalgia', '2020'),
+        makeSong('g3', 'Kesariya', 'Arijit Singh', 'Brahmastra', '2022'),
+        makeSong('g4', 'Heat Waves', 'Glass Animals', 'Dreamland', '2020'),
+        makeSong('g5', 'Midnight City', 'M83', 'Hurry Up', '2011'),
+        makeSong('g6', 'Get Lucky', 'Daft Punk', 'RAM', '2013')
+    ];
+
+    const searchMap = {
+        chill: [
+            makeSong('c1', 'Sunset Lover', 'Petit Biscuit', 'Presence', '2017'),
+            makeSong('c2', 'Snowfall', 'Oneheart', 'Snowfall', '2022'),
+            makeSong('c3', 'Apocalypse', 'Cigarettes After Sex', 'CAS', '2017')
+        ],
+        acoustic: [
+            makeSong('a1', 'Riptide', 'Vance Joy', 'Dream Your Life Away', '2014'),
+            makeSong('a2', 'Shallow', 'Lady Gaga', 'A Star Is Born', '2018'),
+            makeSong('a3', 'Yellow', 'Coldplay', 'Parachutes', '2000')
+        ],
+        dance: [
+            makeSong('d1', 'One More Time', 'Daft Punk', 'Discovery', '2001'),
+            makeSong('d2', 'Titanium', 'David Guetta', 'Nothing but the Beat', '2011'),
+            makeSong('d3', 'Wake Me Up', 'Avicii', 'True', '2013')
+        ]
+    };
+
+    const jiosaavnAPI = {
+        getTrending: async () => trendingSongs,
+        searchSongs: async (query) => {
+            const q = String(query || '').toLowerCase();
+            if (q.includes('chill') || q.includes('lo-fi')) return searchMap.chill;
+            if (q.includes('acoustic')) return searchMap.acoustic;
+            return searchMap.dance;
+        }
+    };
+    env.window.jiosaavnAPI = jiosaavnAPI;
+
+    const ui = {
+        createCard: (song) => `<div class="scroll-card sc-card"><img src="${song.img}" class="w-full h-full object-cover sc-art-img" /><div class="marquee-container w-full"><h3 class="marquee-text">${song.name}</h3></div></div>`,
+        openGeneratedPlaylist: () => {},
+        showToast: () => {}
+    };
+    env.window.ui = ui;
+
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        cloudLibrary,
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Set,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        FALLBACK_ART: 'assets/DTunes.svg',
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], queue: [] },
+        songStore,
+        ui,
+        utils: {
+            escapeHtml: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'),
+            escapeJs: (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+        },
+        player: { playDirect: () => {} },
+        jiosaavnAPI
+    });
+
+    vm.runInContext(aiHubSource, context);
+    await context.window.aiHome.renderAIHome(false);
+
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('data-daily-mixes-signin-strip="true"'), 'Subtle non-blocking sign-in strip must be present for guests');
+    assert.ok(html.includes('data-home-section="shortcuts"'), 'Guest Home must render Shortcuts grid');
+    assert.ok(html.includes('data-home-section="mixes"'), 'Guest Home must render Made For You editorial mix cards');
+    assert.ok(html.includes('home-mix-card'), 'Guest Home must render editorial mix cards');
+    assert.ok(html.includes('data-home-section="spotlight"'), 'Guest Home must render Today Spotlight Hero');
+    assert.ok(html.includes('data-home-section="quick-picks"'), 'Guest Home must render Quick Picks compact columns');
+    assert.ok(html.includes('data-home-section="artists"'), 'Guest Home must render Circular Artist Cards');
+    assert.ok(html.includes('data-home-section="featured-tracks"'), 'Guest Home must render Mezzotint Track Shelves');
+    assert.ok(html.includes('data-home-section="releases"'), 'Guest Home must render Releases For You');
+});
+
+test('dverseClient and auth.html preserve safe Vercel preview origins for sign-in redirects and reject untrusted origins', async () => {
+    const dverseSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'dverseClient.js'), 'utf8');
+    const authHtml = fs.readFileSync(path.join(ROOT, 'auth.html'), 'utf8');
+    const scriptMatches = [...authHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    const authHtmlScript = scriptMatches[scriptMatches.length - 1][1];
+
+    const previewOrigin = 'https://d-tunes-git-stitch-redesign-dcode9.vercel.app';
+    const env = createTestEnvironment();
+    env.window.dispatchEvent = () => true;
+    env.window.location = {
+        origin: previewOrigin,
+        hostname: 'd-tunes-git-stitch-redesign-dcode9.vercel.app',
+        protocol: 'https:',
+        pathname: '/',
+        search: '',
+        hash: '',
+        href: `${previewOrigin}/`
+    };
+    env.window.supabase = {
+        createClient: () => ({
+            auth: {
+                getSession: async () => ({ data: { session: null }, error: null }),
+                onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+                signInWithOAuth: async () => ({ data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null })
+            }
+        })
+    };
+
+    const dverseCtx = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        sessionStorage: env.sessionStorage,
+        URL,
+        URLSearchParams,
+        CustomEvent: typeof CustomEvent !== 'undefined' ? CustomEvent : function CustomEvent(name, init) { this.type = name; this.detail = init?.detail; },
+        Date,
+        Map,
+        Set,
+        JSON,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        Promise,
+        setTimeout,
+        clearTimeout,
+        console: { warn: () => {}, log: () => {}, error: () => {} }
+    });
+    vm.runInContext(dverseSource, dverseCtx);
+
+    const dverse = dverseCtx.window.dverse;
+    assert.equal(dverse.isAllowedAuthOrigin('https://tunes.d-verse.in'), true);
+    assert.equal(dverse.isAllowedAuthOrigin(previewOrigin), true);
+    assert.equal(dverse.isAllowedAuthOrigin('https://dtunes-preview-123.vercel.app'), true);
+    assert.equal(dverse.isAllowedAuthOrigin('http://localhost:3000'), true);
+    assert.equal(dverse.isAllowedAuthOrigin('http://127.0.0.1:49200'), true);
+    assert.equal(dverse.isAllowedAuthOrigin('https://evil.example.com'), false);
+    assert.equal(dverse.isAllowedAuthOrigin('https://other-app.vercel.app'), false);
+    assert.equal(dverse.isAllowedAuthOrigin('https://tunes.d-verse.in.evil.com'), false);
+
+    assert.equal(dverse.resolveAuthOrigin(previewOrigin), previewOrigin);
+    assert.equal(dverse.resolveAuthOrigin('https://evil.example.com'), 'https://tunes.d-verse.in');
+    assert.equal(dverse.authRedirectUrl(), `${previewOrigin}/`);
+
+    await dverse.signInWithGoogle();
+    assert.equal(
+        env.window.location.href,
+        `${previewOrigin}/auth.html?start=1&return_to=${encodeURIComponent(previewOrigin)}`,
+        'signInWithGoogle on Vercel preview must navigate to preview /auth.html with return_to'
+    );
+
+    // Verify auth.html uses preview origin in Supabase OAuth redirectTo
+    const makeEl = () => ({ textContent: '', href: '', hidden: false, classList: { add() {}, remove() {}, contains: () => false } });
+    const els = {
+        card: makeEl(), 'main-content': makeEl(), icon: makeEl(),
+        title: makeEl(), desc: makeEl(), 'open-app-btn': makeEl(),
+        'continue-web-btn': makeEl(), hint: makeEl()
+    };
+    let capturedRedirectTo = null;
+    const authEnv = createTestEnvironment();
+    const authWin = {
+        location: {
+            origin: previewOrigin,
+            hostname: 'd-tunes-git-stitch-redesign-dcode9.vercel.app',
+            pathname: '/auth.html',
+            search: `?start=1&return_to=${encodeURIComponent(previewOrigin)}`,
+            hash: '',
+            href: `${previewOrigin}/auth.html?start=1&return_to=${encodeURIComponent(previewOrigin)}`,
+            replace: () => {}
+        },
+        history: { replaceState: () => {} },
+        supabase: {
+            createClient: () => ({
+                auth: {
+                    signInWithOAuth: async ({ options }) => {
+                        capturedRedirectTo = options.redirectTo;
+                        return { data: { url: 'https://accounts.google.com/o/oauth2/auth' }, error: null };
+                    }
+                }
+            })
+        }
+    };
+    authWin.window = authWin;
+    const authCtx = vm.createContext({
+        window: authWin,
+        document: {
+            cookie: '',
+            title: 'Signing in',
+            readyState: 'complete',
+            getElementById: (id) => els[id] || makeEl(),
+            addEventListener: () => {}
+        },
+        navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+        localStorage: authEnv.localStorage,
+        sessionStorage: authEnv.sessionStorage,
+        URL,
+        URLSearchParams,
+        TextEncoder,
+        btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+        Date,
+        Math,
+        JSON,
+        setTimeout,
+        clearTimeout,
+        console: { warn: () => {}, log: () => {}, error: () => {} }
+    });
+    vm.runInContext(authHtmlScript, authCtx);
+    assert.ok(capturedRedirectTo && capturedRedirectTo.startsWith(`${previewOrigin}/auth.html?`), 'auth.html must set Supabase redirectTo to the Vercel preview origin');
+    assert.ok(capturedRedirectTo.includes(`return_to=${encodeURIComponent(previewOrigin)}`), 'auth.html must preserve return_to for the Vercel preview origin');
+});
