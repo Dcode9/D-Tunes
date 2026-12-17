@@ -30,11 +30,14 @@ const streamHealthClientSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 's
 const playerSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'player.js'), 'utf8');
 const migrationSource = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '010_stream_health_telemetry.sql'), 'utf8');
 
-function createMockReqRes({ method = 'POST', url = '/api/telemetry/stream-health', headers = {}, body = null } = {}) {
+function createMockReqRes({ method = 'POST', url = '/api/telemetry/stream-health', headers = {}, body = null, remoteAddress = null } = {}) {
   const req = new EventEmitter();
   req.method = method;
   req.url = url;
   req.headers = { host: 'localhost:3000', ...headers };
+  if (remoteAddress) {
+    req.socket = { remoteAddress };
+  }
   req.resume = () => {};
   if (body !== null && typeof body === 'object' && !Buffer.isBuffer(body)) {
     req.body = body;
@@ -68,8 +71,8 @@ function createMockReqRes({ method = 'POST', url = '/api/telemetry/stream-health
   return { req, res };
 }
 
-async function invokeHandler(handler, { method = 'POST', url = '/api/telemetry/stream-health', headers = {}, rawBody = null, body = null } = {}) {
-  const { req, res } = createMockReqRes({ method, url, headers, body });
+async function invokeHandler(handler, { method = 'POST', url = '/api/telemetry/stream-health', headers = {}, rawBody = null, body = null, remoteAddress = null } = {}) {
+  const { req, res } = createMockReqRes({ method, url, headers, body, remoteAddress });
   const promise = handler(req, res);
   if (rawBody !== null) {
     setImmediate(() => {
@@ -1141,7 +1144,7 @@ test('POST /api/telemetry/stream-health enforces configurable per-IP rate limit 
     // First 3 requests from IP A succeed with 202
     for (let i = 0; i < 3; i++) {
       const res = await invokeHandler(serverHandler, {
-        headers: { 'x-forwarded-for': '198.51.100.77' },
+        remoteAddress: '198.51.100.77',
         rawBody: payload,
       });
       assert.equal(res.statusCode, 202, `Expected request ${i + 1} to return 202`);
@@ -1149,7 +1152,7 @@ test('POST /api/telemetry/stream-health enforces configurable per-IP rate limit 
 
     // 4th request from IP A returns 429 with Retry-After header
     const res429 = await invokeHandler(serverHandler, {
-      headers: { 'x-forwarded-for': '198.51.100.77' },
+      remoteAddress: '198.51.100.77',
       rawBody: payload,
     });
     assert.equal(res429.statusCode, 429);
@@ -1160,7 +1163,7 @@ test('POST /api/telemetry/stream-health enforces configurable per-IP rate limit 
 
     // 429 also propagates Retry-After through Vercel wrapper
     const resVercel429 = await invokeHandler(vercelHandler, {
-      headers: { 'x-forwarded-for': '198.51.100.77' },
+      remoteAddress: '198.51.100.77',
       body: { events: [{ eventType: 'buffer_stall', trackId: 'rl-track-1', stallDurationMs: 200 }] },
     });
     assert.equal(resVercel429.statusCode, 429);
@@ -1168,7 +1171,7 @@ test('POST /api/telemetry/stream-health enforces configurable per-IP rate limit 
 
     // Independent IP B is unaffected
     const resOtherIp = await invokeHandler(serverHandler, {
-      headers: { 'x-forwarded-for': '203.0.113.88' },
+      remoteAddress: '203.0.113.88',
       rawBody: payload,
     });
     assert.equal(resOtherIp.statusCode, 202);
