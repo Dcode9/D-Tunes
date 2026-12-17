@@ -171,7 +171,7 @@ test('dverseClient: songFromTrack strips metadata.url and unknown fields while k
     return {
       ok: true,
       status: 200,
-      json: async () => ({ ok: true, registeredIds: ['track-safe-1'] }),
+      json: async () => ({ ok: true, registeredIds: ['track-unhydrated-1'] }),
     };
   };
 
@@ -242,12 +242,12 @@ test('dverseClient: songFromTrack strips metadata.url and unknown fields while k
   assert.equal(likes[0].play_url, undefined, 'metadata.play_url must be stripped');
   assert.equal(likes[0].arbitraryUntrusted, undefined, 'untrusted metadata keys must be stripped');
 
-  await sandbox.dverse.dtunes.upsertTrack({ id: 'track-safe-1', title: 'Ignored Client Title' });
+  await sandbox.dverse.dtunes.upsertTrack({ id: 'track-unhydrated-1', title: 'Ignored Client Title' });
   assert.equal(directTrackUpsertCalled, false, 'upsertTrack must not write directly to dtunes_tracks');
   assert.equal(fetchCalls.length, 1);
   assert.equal(fetchCalls[0].url, '/api/catalog/tracks/register');
   assert.equal(fetchCalls[0].opts.method, 'POST');
-  assert.deepEqual(JSON.parse(fetchCalls[0].opts.body), { trackIds: ['track-safe-1'] });
+  assert.deepEqual(JSON.parse(fetchCalls[0].opts.body), { trackIds: ['track-unhydrated-1'] });
 });
 
 test('jiosaavnAPI.isStreamingUrl enforces audio CDN host allowlist', () => {
@@ -434,4 +434,347 @@ test('player.js refuses non-allowlisted track.url and resolves canonical stream 
     url: 'https://evil.example.com/fallback-hijack.mp3',
   });
   assert.equal(audioSrcAssigned.length, 0, 'non-allowlisted fallback URL must never be played');
+});
+
+test('trackCatalogService: pre-check skips upstream and upsert for 100 existing track IDs', async () => {
+  const trackIds = Array.from({ length: 100 }, (_, i) => `existing-track-${i}`);
+  let precheckQueries = 0;
+  let upsertQueries = 0;
+  let upstreamCalls = 0;
+
+  const mockFetch = async (url, opts = {}) => {
+    const method = (opts.method || 'GET').toUpperCase();
+    if (method === 'GET' && String(url).includes('/rest/v1/dtunes_tracks?select=id&id=in.(')) {
+      precheckQueries += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => trackIds.map((id) => ({ id })),
+      };
+    }
+    if (method === 'POST' && String(url).includes('/rest/v1/dtunes_tracks')) {
+      upsertQueries += 1;
+      return { ok: true, status: 201 };
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  };
+
+  const res = await trackCatalogService.registerCatalogTracks(
+    { trackIds },
+    {
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'service-role-test-key',
+      fetch: mockFetch,
+      fetchCatalogSong: async () => {
+        upstreamCalls += 1;
+        throw new Error('Upstream should not be called for existing tracks');
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 200);
+  assert.equal(precheckQueries, 1);
+  assert.equal(upstreamCalls, 0);
+  assert.equal(upsertQueries, 0);
+  assert.equal(res.registeredIds.length, 100);
+  assert.deepEqual(res.registeredIds, trackIds);
+});
+
+test('trackCatalogService: mixed batch fetches and upserts only missing track IDs while returning all valid IDs', async () => {
+  const precheckCalls = [];
+  const upstreamFetched = [];
+  const upsertedRows = [];
+
+  const mockFetch = async (url, opts = {}) => {
+    const method = (opts.method || 'GET').toUpperCase();
+    if (method === 'GET' && String(url).includes('/rest/v1/dtunes_tracks?select=id&id=in.(')) {
+      precheckCalls.push(String(url));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 'exist-1' }, { id: 'exist-2' }],
+      };
+    }
+    if (method === 'POST' && String(url).includes('/rest/v1/dtunes_tracks?on_conflict=id')) {
+      upsertedRows.push(...JSON.parse(opts.body));
+      return { ok: true, status: 201 };
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  };
+
+  const res = await trackCatalogService.registerCatalogTracks(
+    { trackIds: ['exist-1', 'new-1', 'exist-2', 'new-2'] },
+    {
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'service-role-test-key',
+      fetch: mockFetch,
+      fetchCatalogSong: async (id) => {
+        upstreamFetched.push(id);
+        return {
+          id,
+          title: `Canonical ${id}`,
+          artist: 'Artist',
+          duration_seconds: 180,
+          img: 'https://c.saavncdn.com/cover.jpg',
+        };
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 200);
+  assert.equal(precheckCalls.length, 1);
+  assert.deepEqual(upstreamFetched, ['new-1', 'new-2']);
+  assert.deepEqual(upsertedRows.map((r) => r.id), ['new-1', 'new-2']);
+  assert.deepEqual(res.registeredIds, ['exist-1', 'new-1', 'exist-2', 'new-2']);
+});
+
+test('trackCatalogService: returns retryable 503 when pre-check query fails without upstream calls or writes', async () => {
+  let upstreamCalls = 0;
+  let upsertCalls = 0;
+
+  const mockFetch = async (url, opts = {}) => {
+    if ((opts.method || 'GET').toUpperCase() === 'GET') {
+      return { ok: false, status: 500 };
+    }
+    upsertCalls += 1;
+    return { ok: true, status: 201 };
+  };
+
+  const res = await trackCatalogService.registerCatalogTracks(
+    { trackIds: ['song-a', 'song-b'] },
+    {
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'service-role-test-key',
+      fetch: mockFetch,
+      fetchCatalogSong: async () => {
+        upstreamCalls += 1;
+        return { id: 'song-a', title: 'Song A' };
+      },
+    }
+  );
+
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 503);
+  assert.equal(res.retryable, true);
+  assert.equal(upstreamCalls, 0);
+  assert.equal(upsertCalls, 0);
+});
+
+test('trackCatalogService: aborting signal mid-batch stops subsequent concurrency waves and avoids partial upsert', async () => {
+  const controller = new AbortController();
+  const trackIds = Array.from({ length: 18 }, (_, i) => `wave-track-${i}`);
+  let upstreamCalls = 0;
+  let upsertCalled = false;
+
+  const res = await trackCatalogService.registerCatalogTracks(
+    { trackIds },
+    {
+      concurrency: 3,
+      signal: controller.signal,
+      fetchExistingTrackIds: async () => new Set(),
+      fetchCatalogSong: async (id, { signal } = {}) => {
+        upstreamCalls += 1;
+        if (upstreamCalls === 2) {
+          controller.abort(new Error('Client disconnected'));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (signal && signal.aborted) {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          throw err;
+        }
+        return { id, title: `Track ${id}` };
+      },
+      upsertTracks: async () => {
+        upsertCalled = true;
+      },
+    }
+  );
+
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 503);
+  assert.equal(res.retryable, true);
+  assert.equal(res.aborted, true);
+  assert.equal(upsertCalled, false, 'must not persist partial rows when aborted');
+  assert.ok(upstreamCalls <= 6, `expected subsequent waves to stop after abort, got ${upstreamCalls} calls`);
+});
+
+test('POST /api/catalog/tracks/register propagates client disconnect abort signal', async () => {
+  const { EventEmitter } = require('node:events');
+  const origAuth = trackCatalogService.authenticateRequest;
+  const origRegister = trackCatalogService.registerCatalogTracks;
+  let observedSignal = null;
+  let abortedObserved = false;
+
+  try {
+    trackCatalogService.authenticateRequest = async () => 'user-abort-test';
+    trackCatalogService.registerCatalogTracks = async (_body, deps = {}) => {
+      observedSignal = deps.signal || null;
+      await new Promise((resolve) => {
+        if (observedSignal && observedSignal.aborted) {
+          abortedObserved = true;
+          resolve();
+          return;
+        }
+        if (observedSignal) {
+          observedSignal.addEventListener('abort', () => {
+            abortedObserved = true;
+            resolve();
+          }, { once: true });
+        } else {
+          setTimeout(resolve, 50);
+        }
+      });
+      return { ok: false, status: 503, retryable: true, aborted: true, error: 'Aborted' };
+    };
+
+    const emitter = new EventEmitter();
+    const res = Object.assign(emitter, createMockRes(), { writableEnded: false });
+    const req = {
+      method: 'POST',
+      url: '/api/catalog/tracks/register',
+      headers: { host: 'localhost:3000', authorization: 'Bearer test-token' },
+      body: { trackIds: ['song-abort-1'] },
+    };
+
+    const handlerPromise = serverHandler(req, res);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    res.emit('close');
+    await handlerPromise;
+
+    assert.ok(observedSignal, 'registerCatalogTracks must receive an AbortSignal');
+    assert.equal(observedSignal.aborted, true, 'AbortSignal must abort when response closes');
+    assert.equal(abortedObserved, true);
+  } finally {
+    trackCatalogService.authenticateRequest = origAuth;
+    trackCatalogService.registerCatalogTracks = origRegister;
+  }
+});
+
+test('dverseClient: session registration set deduplicates hydrated/confirmed tracks and clears on signOut or user change', async () => {
+  const env = createTestEnvironment();
+  const sandbox = env.window;
+  sandbox.window = sandbox;
+  sandbox.document = env.document;
+  sandbox.localStorage = env.localStorage;
+  sandbox.sessionStorage = env.sessionStorage;
+  sandbox.navigator = env.navigator;
+  sandbox.URLSearchParams = URLSearchParams;
+  sandbox.location = {
+    origin: 'https://tunes.d-verse.in',
+    pathname: '/',
+    search: '',
+    hash: '',
+    href: 'https://tunes.d-verse.in/',
+  };
+  sandbox.console = console;
+  sandbox.setTimeout = setTimeout;
+  sandbox.clearTimeout = clearTimeout;
+  sandbox.CustomEvent = globalThis.CustomEvent || class CustomEvent {
+    constructor(type, opts = {}) { this.type = type; this.detail = opts.detail; }
+  };
+
+  let activeSession = { access_token: 'token-user-1', user: { id: 'user-1' } };
+  let authChangeListener = null;
+  const registerBodies = [];
+
+  sandbox.fetch = async (url, opts = {}) => {
+    if (url === '/api/catalog/tracks/register' && opts.method === 'POST') {
+      const parsed = JSON.parse(opts.body);
+      registerBodies.push(parsed.trackIds);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, registeredIds: parsed.trackIds }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  sandbox.supabase = {
+    createClient: () => ({
+      auth: {
+        getSession: async () => ({ data: { session: activeSession }, error: null }),
+        signOut: async () => {
+          activeSession = null;
+          if (authChangeListener) authChangeListener('SIGNED_OUT', null);
+          return { error: null };
+        },
+        onAuthStateChange: (cb) => {
+          authChangeListener = cb;
+          return { data: { subscription: { unsubscribe() {} } } };
+        },
+      },
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            order: async () => ({
+              data: [
+                {
+                  track_id: 'hydrated-1',
+                  created_at: '2026-01-01T00:00:00Z',
+                  dtunes_tracks: {
+                    id: 'hydrated-1',
+                    title: 'Hydrated Track',
+                    artist: 'Hydrated Artist',
+                  },
+                },
+              ],
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    }),
+  };
+
+  const dverseCode = fs.readFileSync(path.join(ROOT, 'src', 'js', 'dverseClient.js'), 'utf8');
+  vm.runInNewContext(dverseCode, sandbox);
+  sandbox.dverse.onAuthStateChange(() => {});
+
+  // 1. Hydrate from cloud read
+  const likes = await sandbox.dverse.dtunes.listLikes();
+  assert.equal(likes.length, 1);
+  assert.equal(likes[0].id, 'hydrated-1');
+
+  // 2. Upserting an already-hydrated track triggers 0 POST requests
+  await sandbox.dverse.dtunes.upsertTrack({ id: 'hydrated-1', title: 'Hydrated Track' });
+  assert.equal(registerBodies.length, 0);
+
+  // 3. Upserting a new track registers it once; repeating triggers 0 extra POSTs
+  await sandbox.dverse.dtunes.upsertTrack({ id: 'new-1', title: 'New Track 1' });
+  assert.deepEqual(registerBodies, [['new-1']]);
+  await sandbox.dverse.dtunes.upsertTrack({ id: 'new-1', title: 'New Track 1' });
+  assert.equal(registerBodies.length, 1);
+
+  // 4. Batch upsert sends only unconfirmed IDs; repeating sends 0 POSTs
+  await sandbox.dverse.dtunes.upsertTracksBatch([
+    { id: 'hydrated-1', title: 'Hydrated Track' },
+    { id: 'new-1', title: 'New Track 1' },
+    { id: 'new-2', title: 'New Track 2' },
+  ]);
+  assert.deepEqual(registerBodies, [['new-1'], ['new-2']]);
+  await sandbox.dverse.dtunes.upsertTracksBatch([
+    { id: 'hydrated-1', title: 'Hydrated Track' },
+    { id: 'new-1', title: 'New Track 1' },
+    { id: 'new-2', title: 'New Track 2' },
+  ]);
+  assert.equal(registerBodies.length, 2);
+
+  // 5. Signing out clears the session set
+  await sandbox.dverse.signOut();
+  activeSession = { access_token: 'token-user-1-relogin', user: { id: 'user-1' } };
+  authChangeListener('SIGNED_IN', activeSession);
+  await sandbox.dverse.dtunes.upsertTrack({ id: 'new-1', title: 'New Track 1' });
+  assert.equal(registerBodies.length, 3);
+  assert.deepEqual(registerBodies[2], ['new-1']);
+
+  // 6. Switching to a different user also clears the session set
+  activeSession = { access_token: 'token-user-2', user: { id: 'user-2' } };
+  authChangeListener('SIGNED_IN', activeSession);
+  await sandbox.dverse.dtunes.upsertTrack({ id: 'new-1', title: 'New Track 1' });
+  assert.equal(registerBodies.length, 4);
+  assert.deepEqual(registerBodies[3], ['new-1']);
 });

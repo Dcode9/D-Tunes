@@ -826,9 +826,38 @@ async function handleApi(req, res, url) {
       }
       return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
     }
-    const result = await trackCatalogService.registerCatalogTracks(body);
-    const { status, ...payload } = result;
-    return sendJson(res, status || (result.ok ? 200 : 500), payload);
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        controller.abort(new Error('Client disconnected'));
+      }
+    };
+    if (typeof res.on === 'function') {
+      res.on('close', onClose);
+    }
+    const deadlineMs = Number(process.env.TRACK_REGISTER_DEADLINE_MS) > 0
+      ? Number(process.env.TRACK_REGISTER_DEADLINE_MS)
+      : 20000;
+    const deadlineTimer = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        controller.abort(new Error('Track registration deadline exceeded'));
+      }
+    }, deadlineMs);
+    try {
+      const result = await trackCatalogService.registerCatalogTracks(body, {
+        signal: controller.signal,
+      });
+      if (res.writableEnded) return;
+      const { status, ...payload } = result;
+      return sendJson(res, status || (result.ok ? 200 : 500), payload);
+    } finally {
+      clearTimeout(deadlineTimer);
+      if (typeof res.off === 'function') {
+        res.off('close', onClose);
+      } else if (typeof res.removeListener === 'function') {
+        res.removeListener('close', onClose);
+      }
+    }
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/catalog/')) {
