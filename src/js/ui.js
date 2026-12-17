@@ -1931,6 +1931,9 @@
                 const plPlayNext = document.getElementById('playlist-play-next');
                 const plAddQueue = document.getElementById('playlist-add-queue');
                 const saveBtn = document.getElementById('playlist-save-library');
+                const mixFeedbackEl = document.getElementById('playlist-mix-feedback');
+                const mixLikeBtn = document.getElementById('playlist-mix-like');
+                const mixDislikeBtn = document.getElementById('playlist-mix-dislike');
                 const customActions = document.getElementById('playlist-custom-actions');
                 const aiReportBtn = document.getElementById('playlist-ai-report-btn');
                 const listEl = document.getElementById('playlist-songs-list');
@@ -2074,6 +2077,35 @@
                         };
                     }
 
+                    if (mixFeedbackEl) {
+                        if (mix.playlistId && window.aiHome && typeof window.aiHome.rateMix === 'function') {
+                            const rating = typeof window.aiHome.getMixRating === 'function' ? window.aiHome.getMixRating(mix.playlistId) : null;
+                            const isLiked = Boolean(rating && rating.isLiked === true);
+                            const isDisliked = Boolean(rating && rating.isLiked === false);
+                            mixFeedbackEl.classList.remove('hidden');
+                            mixFeedbackEl.classList.add('flex');
+                            if (mixLikeBtn) {
+                                mixLikeBtn.setAttribute('data-playlist-id', mix.playlistId);
+                                mixLikeBtn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+                                mixLikeBtn.className = 'p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ' + (isLiked ? 'text-emerald-300 bg-emerald-500/20 border border-emerald-400/30' : 'text-gray-300 bg-white/10 hover:bg-white/20 hover:text-white border border-transparent');
+                                const svg = mixLikeBtn.querySelector && mixLikeBtn.querySelector('svg');
+                                if (svg && svg.setAttribute) svg.setAttribute('fill', isLiked ? 'currentColor' : 'none');
+                                mixLikeBtn.onclick = () => window.aiHome.rateMix(mix.playlistId);
+                            }
+                            if (mixDislikeBtn) {
+                                mixDislikeBtn.setAttribute('data-playlist-id', mix.playlistId);
+                                mixDislikeBtn.setAttribute('aria-pressed', isDisliked ? 'true' : 'false');
+                                mixDislikeBtn.className = 'p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ' + (isDisliked ? 'text-rose-300 bg-rose-500/20 border border-rose-400/30' : 'text-gray-300 bg-white/10 hover:bg-white/20 hover:text-white border border-transparent');
+                                const svg = mixDislikeBtn.querySelector && mixDislikeBtn.querySelector('svg');
+                                if (svg && svg.setAttribute) svg.setAttribute('fill', isDisliked ? 'currentColor' : 'none');
+                                mixDislikeBtn.onclick = () => window.aiHome.openMixFeedback(mix.playlistId);
+                            }
+                        } else {
+                            mixFeedbackEl.classList.add('hidden');
+                            mixFeedbackEl.classList.remove('flex');
+                        }
+                    }
+
                     if (listEl) {
                         listEl.setAttribute('data-ai-mix', 'true');
                         const mixListKey = ui.registerCollection('mix', songs);
@@ -2128,6 +2160,10 @@
                     saveBtn.classList.add('hidden');
                     saveBtn.classList.remove('flex');
                     saveBtn.removeAttribute('data-playlist-id');
+                }
+                if (mixFeedbackEl) {
+                    mixFeedbackEl.classList.add('hidden');
+                    mixFeedbackEl.classList.remove('flex');
                 }
                 document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
                 const offlineNow = (typeof isNetworkOffline === 'function')
