@@ -161,3 +161,53 @@ test('Toggle switch #vibe-infuse-taste uses peer-focus-visible two-color focus r
     assert.doesNotMatch(read(rel), /#71717a/i, `${rel} must not contain low-contrast #71717a`);
   }
 });
+
+test('Desktop hover-only controls reveal on keyboard focus and disable inactive shelf arrows', () => {
+  const uiJs = read('src/js/ui.js');
+  const stylesCss = read('src/css/styles.css');
+  const mainJs = read('src/js/main.js');
+  const distCss = read('dist/app.min.css');
+
+  // 1. Song list row action buttons
+  assert.match(
+    uiJs,
+    /opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 md:group-focus-within:opacity-100/,
+    'ui.createListRow must include md:focus-within:opacity-100 and md:group-focus-within:opacity-100'
+  );
+  assert.match(distCss, /md\\:focus-within\\:opacity-100:focus-within/, 'dist/app.min.css must include md:focus-within:opacity-100');
+  assert.match(distCss, /group:focus-within\s+\.md\\:group-focus-within\\:opacity-100/, 'dist/app.min.css must include md:group-focus-within:opacity-100');
+
+  // 2. Shelf navigation arrows
+  assert.match(
+    stylesCss,
+    /\.group\\\/track:focus-within\s+\.shelf-nav-btn\.is-visible,\s*\.shelf-nav-btn\.is-visible:focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto;/,
+    'styles.css must reveal .shelf-nav-btn.is-visible on focus-within and focus-visible'
+  );
+  assert.match(
+    stylesCss,
+    /@media\s*\(hover:\s*none\)\s*or\s*\(pointer:\s*coarse\)\s*\{\s*\.shelf-nav-btn\s*\{\s*display:\s*none\s*!important;\s*\}/,
+    'styles.css must keep hiding .shelf-nav-btn on touch/coarse pointers'
+  );
+  assert.match(mainJs, /prevBtn\.disabled\s*=\s*!showPrev;/, 'main.js must disable non-scrollable prev shelf button');
+  assert.match(mainJs, /nextBtn\.disabled\s*=\s*!showNext;/, 'main.js must disable non-scrollable next shelf button');
+
+  // 3. Player island expand queue button
+  assert.match(
+    stylesCss,
+    /#info-island:focus-within\s+#btn-expand-queue\.np-expand,[\s\S]*?#btn-expand-queue\.np-expand:focus-visible[\s\S]*?width:\s*40px;[\s\S]*?opacity:\s*1;[\s\S]*?margin-inline:\s*2px;/,
+    'styles.css must expand #btn-expand-queue.np-expand on focus-within and focus-visible'
+  );
+
+  // 4. Album art fullscreen button with inset two-color focus ring
+  assert.match(
+    stylesCss,
+    /#album-art-wrapper:focus-within\s+\.art-fullscreen-btn,\s*\.art-fullscreen-btn:focus-visible\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto;/,
+    'styles.css must reveal .art-fullscreen-btn on focus-within and focus-visible'
+  );
+  assert.match(
+    stylesCss,
+    /#btn-art-fullscreen\.art-fullscreen-btn:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus[^}]*outline-offset:\s*-4px;[^}]*box-shadow:\s*inset 0 0 0 2px var\(--focus-halo/,
+    'styles.css must render an unclipped inset two-color focus ring on #btn-art-fullscreen'
+  );
+});
+
