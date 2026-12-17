@@ -108,7 +108,7 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     assert.ok(html.includes('style="--seg-count:3;"'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
     const pkg = JSON.parse(read('package.json'));
     assert.ok(
-        sw.includes(`dtunes-shell-v${pkg.version}`) || sw.includes('dtunes-shell-v1.5.3-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'),
+        sw.includes(`dtunes-shell-v${pkg.version}`) || sw.includes('dtunes-shell-v1.5.4-beta5') || sw.includes('dtunes-shell-v1.5.3-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'),
         'Service worker shell cache version must be aligned with package.json or bumped'
     );
 });

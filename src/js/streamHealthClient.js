@@ -124,9 +124,9 @@
     }
   }
 
-  function deliverPayload(payloadString, preferBeacon) {
+  function trySendBeacon(payloadString) {
     try {
-      if (preferBeacon && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
         let beaconBody = payloadString;
         if (typeof Blob === 'function') {
           try {
@@ -135,15 +135,16 @@
             beaconBody = payloadString;
           }
         }
-        const sent = navigator.sendBeacon(ENDPOINT, beaconBody);
-        if (sent) return true;
+        return Boolean(navigator.sendBeacon(ENDPOINT, beaconBody));
       }
     } catch (_) {}
+    return false;
+  }
 
+  function tryFetchKeepalive(payloadString, token) {
     try {
       if (typeof fetch !== 'function') return false;
       const headers = { 'Content-Type': 'application/json' };
-      const token = getAuthToken();
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }
@@ -161,6 +162,17 @@
     }
   }
 
+  function deliverPayload(payloadString, preferBeacon) {
+    const token = getAuthToken();
+    if (preferBeacon && !token) {
+      if (trySendBeacon(payloadString)) return true;
+      return tryFetchKeepalive(payloadString, null);
+    }
+
+    if (tryFetchKeepalive(payloadString, token)) return true;
+    return trySendBeacon(payloadString);
+  }
+
   function flush(options = {}) {
     try {
       if (options && options.runHooks) {
@@ -176,7 +188,7 @@
       const batch = queue.splice(0, MAX_BATCH_SIZE);
       stopFlushTimerIfEmpty();
       const payloadString = JSON.stringify({ events: batch });
-      const preferBeacon = options.preferBeacon !== false;
+      const preferBeacon = options.preferBeacon === true;
       return deliverPayload(payloadString, preferBeacon);
     } catch (_) {
       return false;
@@ -210,7 +222,7 @@
       queue.push(event);
 
       if (queue.length >= MAX_BATCH_SIZE) {
-        flush({ preferBeacon: true });
+        flush();
       } else {
         ensureFlushTimer();
       }
@@ -242,8 +254,8 @@
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('pagehide', flushOnUnload);
     window.addEventListener('beforeunload', flushOnUnload);
-    window.addEventListener('online', () => flush({ preferBeacon: true }));
-    window.addEventListener('dtunes:network-restored', () => flush({ preferBeacon: true }));
+    window.addEventListener('online', () => flush());
+    window.addEventListener('dtunes:network-restored', () => flush());
   }
 
   const api = {
