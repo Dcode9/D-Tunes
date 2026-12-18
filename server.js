@@ -13,8 +13,10 @@ const {
   buildCorsHeaders,
   buildSecurityHeaders,
   STREAM_HEALTH_MAX_BODY_BYTES,
+  FEEDBACK_MAX_BODY_BYTES,
 } = require('./lib/apiSecurity');
 const { ingestStreamHealthBatch } = require('./lib/streamHealthTelemetry');
+const feedbackService = require('./lib/feedbackService');
 const lyricsService = require('./lib/lyricsService');
 const saavnClient = require('./lib/saavnClient');
 const { handleStreamProxy } = require('./lib/streamProxy');
@@ -95,6 +97,7 @@ const DEFAULT_REFRESH_RATE_LIMIT_MAX = 30;
 const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
 const refreshRateLimitByIp = new Map();
+const feedbackRateLimiter = feedbackService.createFeedbackRateLimiter();
 
 function isRefreshableCatalogSongPath(pathname) {
   return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
@@ -473,6 +476,44 @@ async function handleApi(req, res, url) {
       return sendJson(res, result.status || 400, { error: result.error });
     }
     return sendJson(res, 202, { accepted: result.accepted, persisted: result.persisted });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/feedback') {
+    const declaredLength = Number(req.headers && req.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > FEEDBACK_MAX_BODY_BYTES) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+    }
+    const rateCheck = feedbackRateLimiter.check(getClientIp(req));
+    if (!rateCheck.allowed) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(
+        res,
+        429,
+        { ok: false, error: 'Too many feedback submissions. Please try again later.' },
+        undefined,
+        undefined,
+        undefined,
+        { 'retry-after': String(rateCheck.retryAfterSeconds) }
+      );
+    }
+    let body;
+    try {
+      body = await parseBody(req, FEEDBACK_MAX_BODY_BYTES);
+    } catch (error) {
+      if (error && error.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON payload' });
+    }
+    const result = await feedbackService.submitFeedback(body, {
+      authorization: req.headers && req.headers.authorization,
+      userAgent: req.headers && req.headers['user-agent'],
+    });
+    if (!result.ok) {
+      return sendJson(res, result.status || 400, { ok: false, error: result.error });
+    }
+    return sendJson(res, result.status || 201, { ok: true, authenticated: Boolean(result.authenticated) });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/event') {
@@ -1147,4 +1188,5 @@ const apiHandler = async (req, res) => {
 apiHandler.sendJson = sendJson;
 apiHandler.apiCacheControl = apiCacheControl;
 apiHandler.createAppServer = createAppServer;
+apiHandler.resetFeedbackRateLimit = () => feedbackRateLimiter.reset();
 module.exports = apiHandler;
