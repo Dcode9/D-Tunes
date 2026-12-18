@@ -1,7 +1,7 @@
 /*
  * D'Tunes desktop integration (Windows).
  * Loaded as a classic script after main.js so window.player / state / ui exist.
- * Handles: offline (encrypted) downloads, offline
+ * Handles: service-worker app shell, offline (encrypted) downloads, offline
  * playback routing, taskbar media state, and system-level volume sync.
  */
 (function () {
@@ -18,6 +18,15 @@
   let systemVolumeEnabled = false;
 
   function audioEl() { return document.getElementById('audio-el'); }
+
+  // ----- Service worker: offline app shell (web + desktop) -----
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
 
   // ----- Offline library -----
   function offlineUrl(id) {
@@ -83,75 +92,54 @@
     return (typeof song.img === 'string' ? song.img : '') || (typeof song.image === 'string' ? song.image : '');
   }
 
-  window.dtunesDownloadTrack = async function (song, options = {}) {
-    if (!isDesktop) return { success: false, unsupported: true };
-    if (!song || !song.id) return { success: false, error: 'Missing track id' };
-    const silent = Boolean(options && options.silent);
+  window.dtunesDownloadTrack = async function (song) {
+    if (!isDesktop) return;
+    if (!song || !song.id) return;
     const id = String(song.id);
     if (offlineIds.has(id) || (window.offlineStore && offlineStore.isDownloaded(id))) {
-      if (!silent && window.ui && ui.showToast) ui.showToast("Already available offline");
-      return { success: true, id, alreadyDownloaded: true };
+      if (window.ui && ui.showToast) ui.showToast("Already available offline");
+      return;
     }
     const streamUrl = await resolveStreamUrl(song);
     if (!streamUrl) {
-      if (!silent && window.ui && ui.showToast) ui.showToast("Could not resolve audio for download", "error");
-      return { success: false, error: 'Could not resolve audio for download' };
+      if (window.ui && ui.showToast) ui.showToast("Could not resolve audio for download", "error");
+      return;
     }
-    if (!silent && window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
+    if (window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
     try {
       if (api && api.downloadTrack) {
-        const rawAlbum = (song.album && typeof song.album === 'object')
-          ? (song.album.name || song.album.title || '')
-          : (song.album || song.albumName || '');
-        const rawAlbumId = (song.album && typeof song.album === 'object' ? song.album.id : null)
-          || song.albumId || song.album_id || '';
-        const artistIds = Array.isArray(song.artistIds)
-          ? song.artistIds.map(String).filter(Boolean)
-          : (Array.isArray(song.artists?.primary)
-            ? song.artists.primary.map(a => a && a.id ? String(a.id) : '').filter(Boolean)
-            : (song.artistId ? [String(song.artistId)] : []));
-        const artistId = String(song.artistId || artistIds[0] || '');
         const res = await api.downloadTrack({
           id,
           name: song.name || song.title,
           artist: song.artist || song.primary_artists || "",
-          album: rawAlbum,
-          albumId: rawAlbumId ? String(rawAlbumId) : "",
-          artistId,
-          artistIds,
+          album: song.album || "",
           img: resolveArtUrl(song),
           duration: song.duration,
           url: streamUrl
         });
         if (res && res.success) {
           await refreshOfflineList();
-          if (!silent && window.ui && ui.showToast) ui.showToast(`Saved "${res.name || song.name || "track"}" for offline`);
-          return res;
+          if (window.ui && ui.showToast) ui.showToast(`Saved "${res.name || song.name || "track"}" for offline`);
+          return;
         }
       }
       if (window.offlineStore) {
         await offlineStore.download({ ...song, url: streamUrl });
         await refreshOfflineList();
-        if (!silent && window.ui && ui.showToast) ui.showToast(`Saved "${song.name || song.title || "track"}" for offline`);
-        return { success: true, id };
+        if (window.ui && ui.showToast) ui.showToast(`Saved "${song.name || song.title || "track"}" for offline`);
       }
-      return { success: false, error: 'No offline store available' };
     } catch (err) {
-      if (!silent && window.ui && ui.showToast) ui.showToast("Download failed", "error");
-      return { success: false, error: (err && err.message) || 'Download failed' };
+      if (window.ui && ui.showToast) ui.showToast("Download failed", "error");
     }
   };
 
-  window.dtunesDeleteOffline = async function (id, options = {}) {
-    if (!isDesktop || !api.deleteOfflineTrack) return { success: false };
-    const silent = Boolean(options && options.silent);
+  window.dtunesDeleteOffline = async function (id) {
+    if (!isDesktop || !api.deleteOfflineTrack) return;
     const res = await api.deleteOfflineTrack(String(id));
     if (res && res.success) {
       await refreshOfflineList();
-      if (!silent && window.ui && ui.showToast) ui.showToast('Removed offline download');
-      return { success: true, id: String(id) };
+      if (window.ui && ui.showToast) ui.showToast('Removed offline download');
     }
-    return { success: false, id: String(id) };
   };
 
   window.isWindowsApp = () => isDesktop;
@@ -179,9 +167,6 @@
         title: song.name || 'Unknown Track',
         artist: song.artist || 'Unknown Artist',
         album: song.album || '',
-        albumId: song.albumId ? String(song.albumId) : '',
-        artistId: song.artistId ? String(song.artistId) : '',
-        artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
         img: song.img || '',
         duration: song.duration || 0,
         url: offlineUrl(song.id),
@@ -228,9 +213,6 @@
         title: song.name || 'Unknown Track',
         artist: song.artist || 'Unknown Artist',
         album: song.album || '',
-        albumId: song.albumId ? String(song.albumId) : '',
-        artistId: song.artistId ? String(song.artistId) : '',
-        artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
         img: song.img || '',
         duration: song.duration || 0,
         url: offlineUrl(song.id),
@@ -259,9 +241,6 @@
       title: song.name || 'Unknown Track',
       artist: song.artist || 'Unknown Artist',
       album: song.album || '',
-      albumId: song.albumId ? String(song.albumId) : '',
-      artistId: song.artistId ? String(song.artistId) : '',
-      artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
       img: song.img || '',
       duration: song.duration || 0,
       url: offlineUrl(song.id),
@@ -441,7 +420,7 @@
     window.player.__dtunesOfflinePatched = true;
 
     const originalPlayDirect = window.player.playDirect;
-    window.player.playDirect = function (track, ...args) {
+    window.player.playDirect = function (track) {
       if (track && track.id && offlineIds.has(String(track.id))) {
         const meta = offlineMeta.get(String(track.id));
         const art = (meta && meta.img) || track.img || "DTunes.svg";
@@ -450,14 +429,18 @@
           url: trackUrl,
           img: art,
           isOffline: true
-        }), ...args);
+        }));
       }
       if (track && track.id && window.offlineStore && offlineStore.isDownloaded(track.id)) {
-        return originalPlayDirect.call(window.player, Object.assign({}, track, {
-          isOffline: true
-        }), ...args);
+        return (async () => {
+          const playUrl = await offlineStore.getPlayUrl(track.id);
+          return originalPlayDirect.call(window.player, Object.assign({}, track, {
+            url: playUrl || track.url,
+            isOffline: true
+          }));
+        })();
       }
-      return originalPlayDirect.call(window.player, track, ...args);
+      return originalPlayDirect.call(window.player, track);
     };
 
     const japi = window.jiosaavnAPI;
@@ -546,9 +529,6 @@
       if (!fromSystem || !slider._dtunesUserDragging) {
         slider.value = v;
       }
-    }
-    if (typeof window.updateVolumeUI === 'function' && (!fromSystem || !slider || !slider._dtunesUserDragging)) {
-      window.updateVolumeUI(v);
     }
     const el = audioEl();
     if (isDesktop && api && api.setSystemVolume) {
@@ -664,11 +644,11 @@
   }
 
   function boot() {
+    registerServiceWorker();
+    patchPlayback();
     patchVolume();
     initConnectivity();
     if (!isDesktop) return;
-
-    patchPlayback();
 
     let initialOffline = (typeof navigator !== 'undefined' && !navigator.onLine);
     if (!initialOffline && api.checkNetwork) {
