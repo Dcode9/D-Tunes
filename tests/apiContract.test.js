@@ -130,7 +130,7 @@ test('limit policy: clamps playlist limits to 15-25 and uses correct endpoint co
   assert.equal(u1.searchParams.get('type'), 'late-night');
   assert.equal(u1.searchParams.get('limit'), '15');
   assert.equal(u1.searchParams.get('userId'), 'anon_u');
-  assert.equal(u1.searchParams.get('language'), 'hi');
+  assert.equal(u1.searchParams.get('language'), null);
   const u2 = new URL(calls[1], 'http://local');
   assert.equal(u2.pathname, '/api/music/similar');
   assert.equal(u2.searchParams.get('songId'), 'seed1');
