@@ -50,12 +50,6 @@
             document.documentElement.setAttribute('data-ui-mode', initialUiMode.mode);
             document.documentElement.setAttribute('data-ui-preference', initialUiMode.preference);
             document.documentElement.setAttribute('data-ui-detected-mobile', initialUiMode.detectedMobile ? '1' : '0');
-            try {
-                if (localStorage.getItem('reduceMotion') === 'true') {
-                    document.documentElement.setAttribute('data-reduced-motion', 'true');
-                }
-            } catch (_) {}
-
             // Shared idempotent classic-script chunk loader for on-demand feature bundles.
             const CHUNK_VERSION = '1.5.7';
             const CHUNK_URLS = {

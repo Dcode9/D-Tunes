@@ -60,10 +60,6 @@
                 }
                 return;
             }
-            const currentSrc = String(audio?.src || audio?.currentSrc || '');
-            if (/^https?:\/\//i.test(currentSrc) && !audio?.crossOrigin) {
-                return;
-            }
             try {
                 const AudioCtx = window.AudioContext || window.webkitAudioContext;
                 if (!AudioCtx) return;
