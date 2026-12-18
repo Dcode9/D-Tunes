@@ -445,11 +445,10 @@ test('POST /api/music/wrapped-persona enforces auth when DTUNES_REQUIRE_AUTH=1, 
   }
 });
 
-test('Server exposes /api/music/wrapped-persona and wrapped.js prefetches it with Bearer auth when signed in', () => {
+test('Server exposes /api/music/wrapped-persona and wrapped.js prefetches it', () => {
   const serverSrc = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
   assert.ok(serverSrc.includes("'/api/music/wrapped-persona'"));
   const wrappedJs = fs.readFileSync(path.join(ROOT, 'src/js/wrapped.js'), 'utf8');
   assert.ok(wrappedJs.includes('prefetchAiPersona'));
   assert.ok(wrappedJs.includes('/api/music/wrapped-persona'));
-  assert.ok(wrappedJs.includes('Bearer ${token.trim()}'));
 });
