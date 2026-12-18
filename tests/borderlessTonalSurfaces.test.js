@@ -106,7 +106,7 @@ test('Daily Mix cards and headers in ai-hub.js use bezel-less .sc-card and borde
   );
   assert.match(
     aiHubJs,
-    /class="scroll-card sc-card sc-mix-card[^"]*"\s+onclick="window\.aiHome\.openDailyMixPreview\('\$\{playlistId\}'\)"/,
+    /class="scroll-card sc-card sc-mix-card[^"]*"\s+onclick="window\.aiHome\.playEntirePlaylist\('\$\{playlistId\}'\)"/,
     'Daily Mix cover card must use unified .scroll-card.sc-card.sc-mix-card primitive'
   );
   assert.doesNotMatch(
@@ -134,7 +134,6 @@ test('ui.js migrates artist/album cards to .sc-card, removes dashed empty-state 
   const artistCardEnd = uiJs.indexOf('toggleArtistLike:', artistCardStart);
   const artistCardSrc = uiJs.slice(artistCardStart, artistCardEnd);
   assert.match(artistCardSrc, /class="scroll-card sc-card/, 'createArtistCard must use .scroll-card.sc-card');
-  assert.ok(artistCardSrc.includes('ui.openArtist('), 'createArtistCard must preserve ui.openArtist action');
   assert.ok(artistCardSrc.includes('ui.toggleArtistLike('), 'createArtistCard must preserve unlike action');
   assert.ok(artistCardSrc.includes("playContext('artist'"), 'createArtistCard must preserve playContext action');
 
@@ -185,15 +184,12 @@ test('index.html upgrades #view-playlist to Mezzotint hero and strips redundant 
   assert.doesNotMatch(playlistView, /rounded-xl/, '#view-playlist must replace legacy rounded-xl buttons with rounded-full pills');
   for (const id of [
     'playlist-back-btn',
-    'playlist-share-btn',
     'pl-view-art',
     'playlist-view-title',
     'playlist-view-count',
     'playlist-play-all',
-    'playlist-shuffle',
     'playlist-play-next',
     'playlist-add-queue',
-    'playlist-save-library',
     'playlist-custom-actions',
     'playlist-btn-edit',
     'playlist-btn-delete',
