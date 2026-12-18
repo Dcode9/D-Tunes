@@ -19,19 +19,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
-  <script>
-    (function () {
-      try {
-        if (localStorage.getItem('reduceMotion') === 'true') {
-          document.documentElement.setAttribute('data-reduced-motion', 'true');
-        }
-      } catch (_) {}
-    })();
-  </script>
   <link rel="stylesheet" href="../dist/wrapped.min.css?v=2.0.1">
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
   <!-- True SVG Mezzotint Noise Filter -->
   <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
     <filter id="wrapped-noise">
@@ -40,7 +30,7 @@
     </filter>
   </svg>
 
-  <main id="main-content" tabindex="-1" class="wrapped-stage" data-theme="intro">
+  <main class="wrapped-stage" data-theme="intro">
     <button type="button" id="nav-prev" class="side-nav prev hidden" aria-label="Previous slide">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
     </button>
