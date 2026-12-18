@@ -28,7 +28,7 @@
                 sleepTimer.mode = 'duration';
                 sleepTimer.durationMs = mins * 60 * 1000;
                 sleepTimer.targetEndTime = Date.now() + sleepTimer.durationMs;
-                sleepTimer.originalVolume = (typeof audio !== 'undefined' && audio && Number.isFinite(audio.volume)) ? audio.volume : 1;
+                sleepTimer.originalVolume = (typeof audio !== 'undefined' && audio) ? (audio.volume || 1) : 1;
                 sleepTimer.isFading = false;
 
                 sleepTimer.intervalId = setInterval(sleepTimer.tick, 1000);
@@ -37,9 +37,9 @@
                 ui.toggleSleepTimerModal(false);
             },
 
-            cancel: ({ restoreVolume = true } = {}) => {
+            cancel: () => {
                 if (sleepTimer.intervalId) clearInterval(sleepTimer.intervalId);
-                if (restoreVolume && sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
+                if (sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
                     audio.volume = sleepTimer.originalVolume;
                 }
                 sleepTimer.intervalId = null;
@@ -87,16 +87,16 @@
             },
 
             finish: () => {
-                if (typeof player !== 'undefined' && typeof player.pause === 'function') player.pause();
-                sleepTimer.cancel({ restoreVolume: false });
+                sleepTimer.cancel();
+                if (typeof player !== 'undefined' && player.pause) player.pause();
                 if (typeof audio !== 'undefined' && audio) audio.volume = sleepTimer.originalVolume;
                 if (ui.showToast) ui.showToast('Sleep timer finished: Playback paused', 'info');
             },
 
             onTrackEnded: () => {
                 if (sleepTimer.mode === 'end-of-track') {
-                    if (typeof player !== 'undefined' && typeof player.pause === 'function') player.pause();
                     sleepTimer.cancel();
+                    if (typeof player !== 'undefined' && player.pause) player.pause();
                     if (ui.showToast) ui.showToast('Sleep timer finished: End of track reached', 'info');
                     return true;
                 }
