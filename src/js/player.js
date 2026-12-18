@@ -16,6 +16,7 @@
         }
         let isPlaybackPending = false;
         let isAudioRecoveryPending = false;
+        let isAutoplayInFlight = false;
         let playRequestId = 0;
 
 
@@ -392,6 +393,47 @@
                 // truthy, but nothing in the app ever sets that field, so Next silently did nothing.
                 player.next();
             },
+            isPlaybackActive: () => {
+                const audioPlaying = Boolean(audio && !audio.paused && !audio.ended);
+                return Boolean(
+                    state.playing
+                    || state.loading
+                    || audioPlaying
+                    || isPlaybackPending
+                    || isAudioRecoveryPending
+                    || isAutoplayInFlight
+                );
+            },
+            triggerQueueEndAutoplay: async () => {
+                if (isAutoplayInFlight) return;
+                isAutoplayInFlight = true;
+                try {
+                    const success = await homeView.autoplayNextIntelligentTracks();
+                    if (success && state.idx + 1 < state.queue.length) {
+                        state.idx = state.idx + 1;
+                        player.playDirect(state.queue[state.idx]);
+                    } else {
+                        audio.pause();
+                        audio.currentTime = 0;
+                        state.playing = false;
+                        state.loading = false;
+                        ui.setPlayerLoading(false);
+                        ui.updatePlayBtn();
+                        persist.save();
+                    }
+                } catch (err) {
+                    console.warn('[DTunes] Queue-end autoplay failed:', err);
+                    audio.pause();
+                    audio.currentTime = 0;
+                    state.playing = false;
+                    state.loading = false;
+                    ui.setPlayerLoading(false);
+                    ui.updatePlayBtn();
+                    persist.save();
+                } finally {
+                    isAutoplayInFlight = false;
+                }
+            },
             smoothGlideToStart: () => {
                 audio.currentTime = 0;
             },
@@ -656,20 +698,7 @@
                                 generateShuffledQueue();
                                 state.shufflePointer = 0;
                             } else {
-                                homeView.autoplayNextIntelligentTracks().then(success => {
-                                    if (success && state.idx + 1 < state.queue.length) {
-                                        state.idx = state.idx + 1;
-                                        player.playDirect(state.queue[state.idx]);
-                                    } else {
-                                        audio.pause();
-                                        audio.currentTime = 0;
-                                        state.playing = false;
-                                        state.loading = false;
-                                        ui.setPlayerLoading(false);
-                                        ui.updatePlayBtn();
-                                        persist.save();
-                                    }
-                                });
+                                player.triggerQueueEndAutoplay();
                                 return;
                             }
                         }
@@ -680,20 +709,7 @@
                             if (state.repeat === 1 || force) {
                                 nextIdx = 0;
                             } else {
-                                homeView.autoplayNextIntelligentTracks().then(success => {
-                                    if (success && state.idx + 1 < state.queue.length) {
-                                        state.idx = state.idx + 1;
-                                        player.playDirect(state.queue[state.idx]);
-                                    } else {
-                                        audio.pause();
-                                        audio.currentTime = 0;
-                                        state.playing = false;
-                                        state.loading = false;
-                                        ui.setPlayerLoading(false);
-                                        ui.updatePlayBtn();
-                                        persist.save();
-                                    }
-                                });
+                                player.triggerQueueEndAutoplay();
                                 return;
                             }
                         }
@@ -1096,8 +1112,10 @@
                 state.wasPlayingBeforeHidden = false;
             }
             if (window.listeningSession) listeningSession.setPlaying(false);
-            state.loading = false;
-            ui.setPlayerLoading(false);
+            if (!isPlaybackPending && !isAudioRecoveryPending) {
+                state.loading = false;
+                ui.setPlayerLoading(false);
+            }
             ui.updatePlayBtn();
             if (document.visibilityState !== 'hidden') {
                 persist.save();
