@@ -2,7 +2,7 @@
   const ANON_USER_KEY = 'dtunesAnonymousUserId';
   const LOCAL_EVENTS_KEY = 'dtunesRecommendationEvents';
   const DUPLICATE_WINDOW_MS = 3500;
-  const API_TIMEOUT_MS = 18000;
+  const API_TIMEOUT_MS = 12000;
   const EVENT_TIMEOUT_MS = 4000;
   const DEFAULT_LIMIT = 20;
   const MIN_LIMIT = 15;
@@ -63,22 +63,16 @@
 
   function toAppSong(song) {
     if (!song) return null;
-    const normalized = {
+    return {
       ...song,
       id: song.saavn_id || song.id || null,
       name: song.name || song.title || '',
       artist: song.artist || song.primary_artists || song.primaryArtists || 'Unknown Artist',
-      album: song.album?.name || (typeof song.album === 'string' ? song.album : '') || song.album_name || '',
-      year: Number(song.year || 0) || null,
       img: song.img || song.image_url || 'DTunes.svg',
       url: song.url || song.play_url || null,
       duration: song.duration || song.duration_seconds || 0,
       source: song.source || 'recommendation',
     };
-    if (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function') {
-      return utils.applyCanonicalArtwork(normalized);
-    }
-    return normalized;
   }
 
   function isPlayableUrl(url) {
@@ -93,21 +87,12 @@
 
   function normalizeSongs(list) {
     if (!Array.isArray(list)) return [];
-    const mapped = [];
+    const seen = new Set();
+    const out = [];
     for (const item of list) {
       const appSong = toAppSong(item);
       const id = appSong && appSong.id != null ? String(appSong.id) : '';
-      if (!id || !isPlayableUrl(appSong.url)) continue;
-      mapped.push(appSong);
-    }
-    if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
-      return utils.deduplicateSongs(mapped, { deprioritizeCompilations: true });
-    }
-    const seen = new Set();
-    const out = [];
-    for (const appSong of mapped) {
-      const id = String(appSong.id);
-      if (seen.has(id)) continue;
+      if (!id || seen.has(id) || !isPlayableUrl(appSong.url)) continue;
       seen.add(id);
       out.push(appSong);
     }
@@ -185,25 +170,12 @@
 
     if (isOffline()) return;
     try {
-      const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
-      const reqInit = {
+      const response = await fetch('/api/music/event', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
         signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
-      };
-      let response;
-      if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
-        response = await musicAuth.fetchWithAuth('/api/music/event', reqInit, {
-          createSignal: () => makeTimeoutSignal(EVENT_TIMEOUT_MS),
-        });
-      } else {
-        const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
-        if (typeof token === 'string' && token.trim()) {
-          reqInit.headers.Authorization = `Bearer ${token.trim()}`;
-        }
-        response = await fetch('/api/music/event', reqInit);
-      }
+      });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
@@ -212,33 +184,12 @@
     }
   }
 
-  function getPreferredLanguage() {
-    try {
-      const el = typeof document !== 'undefined' ? document.getElementById('preferred-language-select') : null;
-      const fromDom = el && typeof el.value === 'string' ? el.value.trim().toLowerCase() : '';
-      if (fromDom) return fromDom;
-    } catch (_) {}
-    try {
-      const fromStorage = typeof localStorage !== 'undefined' ? localStorage.getItem('preferredLanguage') : '';
-      return typeof fromStorage === 'string' ? fromStorage.trim().toLowerCase() : '';
-    } catch (_) {
-      return '';
-    }
-  }
-
-  function resolveLanguage(value) {
-    if (typeof value === 'string') return value.trim().toLowerCase();
-    return getPreferredLanguage();
-  }
-
   async function generateClientFallback(type, options = {}) {
     const limit = normalizeLimit(options.limit);
-    const lang = resolveLanguage(options.language);
     try {
       if (typeof window !== 'undefined' && window.jiosaavnAPI) {
         if (type === 'artist-radio' && options.artist) {
-          const query = `${options.artist}${lang ? ` ${lang}` : ''}`.trim();
-          const res = await window.jiosaavnAPI.searchSongs(query, limit);
+          const res = await window.jiosaavnAPI.searchSongs(options.artist, limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
         }
@@ -246,7 +197,7 @@
           const song = await window.jiosaavnAPI.getSong(options.songId);
           if (song && (song.artist || song.name || song.primary_artists || song.title)) {
             const artist = (song.artist || song.primary_artists || '').split(',')[0].trim();
-            const query = `${artist} ${song.name || song.title || ''}${lang ? ` ${lang}` : ''}`.trim();
+            const query = `${artist} ${song.name || song.title || ''}`.trim();
             if (query) {
               const res = await window.jiosaavnAPI.searchSongs(query, limit);
               const songs = normalizeSongs(res).filter((s) => String(s.id) !== String(options.songId)).slice(0, limit);
@@ -255,11 +206,13 @@
           }
         }
         if (type === 'late-night') {
+          const lang = options.language || '';
           const res = await window.jiosaavnAPI.searchSongs(`${lang} acoustic romantic songs`.trim(), limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
         }
         if (type === 'discovery') {
+          const lang = options.language || '';
           const res = await window.jiosaavnAPI.searchSongs(`${lang} indie songs`.trim(), limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
@@ -271,13 +224,7 @@
           if (topArtist && topArtist[0]) seed = topArtist[0];
         } catch (_) {}
         if (seed) {
-          const query = `${seed}${lang ? ` ${lang}` : ''}`.trim();
-          const res = await window.jiosaavnAPI.searchSongs(query, limit);
-          const songs = normalizeSongs(res).slice(0, limit);
-          if (songs.length > 0) return songs;
-        }
-        if (lang) {
-          const res = await window.jiosaavnAPI.searchSongs(`top ${lang} hits`, limit);
+          const res = await window.jiosaavnAPI.searchSongs(seed, limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
         }
@@ -300,7 +247,7 @@
     const seedSongId = options.songId || options.seedSongId || '';
     const seedArtist = options.artist || options.seedArtist || '';
     const userId = options.userId || getUserId();
-    const lang = resolveLanguage(options.language);
+    const lang = options.language || '';
     const cacheKey = `${type}|${userId}|${limit}|${lang}|${seedSongId}|${seedArtist}`;
 
     if (!options.force) {
@@ -318,52 +265,33 @@
       if (lang) params.set('language', lang);
 
       if (isOffline()) {
-        const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit, language: lang });
+        const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit });
         if (fallbackSongs.length > 0) {
           playlistCache.set(cacheKey, { songs: fallbackSongs, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
         }
         return fallbackSongs;
       }
 
-      const langQuery = lang ? `&language=${encodeURIComponent(lang)}` : '';
       const endpoint = type === 'similar'
-        ? `/api/music/similar?songId=${encodeURIComponent(seedSongId)}&limit=${encodeURIComponent(String(limit))}${langQuery}`
+        ? `/api/music/similar?songId=${encodeURIComponent(seedSongId)}&limit=${encodeURIComponent(String(limit))}`
         : type === 'artist-radio'
-          ? `/api/music/artist-radio?artist=${encodeURIComponent(seedArtist)}&userId=${encodeURIComponent(userId)}&limit=${encodeURIComponent(String(limit))}${langQuery}`
+          ? `/api/music/artist-radio?artist=${encodeURIComponent(seedArtist)}&userId=${encodeURIComponent(userId)}&limit=${encodeURIComponent(String(limit))}`
           : `/api/music/playlist?${params.toString()}`;
 
       try {
-        const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
-        const reqInit = { signal: makeTimeoutSignal(API_TIMEOUT_MS) };
-        let response;
-        if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
-          response = await musicAuth.fetchWithAuth(endpoint, reqInit, {
-            createSignal: () => makeTimeoutSignal(API_TIMEOUT_MS),
-          });
-        } else {
-          const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
-          if (typeof token === 'string' && token.trim()) {
-            reqInit.headers = { Authorization: `Bearer ${token.trim()}` };
-          }
-          response = await fetch(endpoint, reqInit);
-        }
+        const response = await fetch(endpoint, { signal: makeTimeoutSignal(API_TIMEOUT_MS) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json().catch(() => null);
         const songs = normalizeSongs(data && data.songs);
         if (songs.length > 0) {
           const result = songs.slice(0, limit);
-          if (data && data.degraded) {
-            result.degraded = true;
-            result.degradationReason = data.degradationReason || null;
-          } else {
-            playlistCache.set(cacheKey, { songs: result, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
-          }
+          playlistCache.set(cacheKey, { songs: result, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
           return result;
         }
       } catch (_) {
         // Offline/static hosting fallback (e.g. Vercel static, timeout, server error)
       }
-      const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit, language: lang });
+      const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit });
       if (fallbackSongs.length > 0) {
         playlistCache.set(cacheKey, { songs: fallbackSongs, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
       }
