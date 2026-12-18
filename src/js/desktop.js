@@ -1,7 +1,7 @@
 /*
  * D'Tunes desktop integration (Windows).
  * Loaded as a classic script after main.js so window.player / state / ui exist.
- * Handles: offline (encrypted) downloads, offline
+ * Handles: service-worker app shell, offline (encrypted) downloads, offline
  * playback routing, taskbar media state, and system-level volume sync.
  */
 (function () {
@@ -18,6 +18,15 @@
   let systemVolumeEnabled = false;
 
   function audioEl() { return document.getElementById('audio-el'); }
+
+  // ----- Service worker: offline app shell (web + desktop) -----
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
 
   // ----- Offline library -----
   function offlineUrl(id) {
@@ -168,25 +177,11 @@
       try {
         if (controller.signal.aborted) return;
         if (api && api.downloadTrack) {
-          const rawAlbum = (effectiveSong.album && typeof effectiveSong.album === 'object')
-            ? (effectiveSong.album.name || effectiveSong.album.title || '')
-            : (effectiveSong.album || effectiveSong.albumName || '');
-          const rawAlbumId = (effectiveSong.album && typeof effectiveSong.album === 'object' ? effectiveSong.album.id : null)
-            || effectiveSong.albumId || effectiveSong.album_id || '';
-          const artistIds = Array.isArray(effectiveSong.artistIds)
-            ? effectiveSong.artistIds.map(String).filter(Boolean)
-            : (Array.isArray(effectiveSong.artists?.primary)
-              ? effectiveSong.artists.primary.map(a => a && a.id ? String(a.id) : '').filter(Boolean)
-              : (effectiveSong.artistId ? [String(effectiveSong.artistId)] : []));
-          const artistId = String(effectiveSong.artistId || artistIds[0] || '');
           const res = await api.downloadTrack({
             id,
             name: effectiveSong.name || effectiveSong.title,
             artist: effectiveSong.artist || effectiveSong.primary_artists || "",
-            album: rawAlbum,
-            albumId: rawAlbumId ? String(rawAlbumId) : "",
-            artistId,
-            artistIds,
+            album: effectiveSong.album || "",
             img: resolveArtUrl(effectiveSong),
             duration: effectiveSong.duration,
             quality: resolvedQuality,
@@ -251,9 +246,6 @@
         title: song.name || 'Unknown Track',
         artist: song.artist || 'Unknown Artist',
         album: song.album || '',
-        albumId: song.albumId ? String(song.albumId) : '',
-        artistId: song.artistId ? String(song.artistId) : '',
-        artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
         img: song.img || '',
         duration: song.duration || 0,
         url: offlineUrl(song.id),
@@ -300,9 +292,6 @@
         title: song.name || 'Unknown Track',
         artist: song.artist || 'Unknown Artist',
         album: song.album || '',
-        albumId: song.albumId ? String(song.albumId) : '',
-        artistId: song.artistId ? String(song.artistId) : '',
-        artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
         img: song.img || '',
         duration: song.duration || 0,
         url: offlineUrl(song.id),
@@ -331,9 +320,6 @@
       title: song.name || 'Unknown Track',
       artist: song.artist || 'Unknown Artist',
       album: song.album || '',
-      albumId: song.albumId ? String(song.albumId) : '',
-      artistId: song.artistId ? String(song.artistId) : '',
-      artistIds: Array.isArray(song.artistIds) ? song.artistIds.map(String).filter(Boolean) : (song.artistId ? [String(song.artistId)] : []),
       img: song.img || '',
       duration: song.duration || 0,
       url: offlineUrl(song.id),
@@ -525,9 +511,13 @@
         }));
       }
       if (track && track.id && window.offlineStore && offlineStore.isDownloaded(track.id)) {
-        return originalPlayDirect.call(window.player, Object.assign({}, track, {
-          isOffline: true
-        }));
+        return (async () => {
+          const playUrl = await offlineStore.getPlayUrl(track.id);
+          return originalPlayDirect.call(window.player, Object.assign({}, track, {
+            url: playUrl || track.url,
+            isOffline: true
+          }));
+        })();
       }
       return originalPlayDirect.call(window.player, track);
     };
@@ -618,9 +608,6 @@
       if (!fromSystem || !slider._dtunesUserDragging) {
         slider.value = v;
       }
-    }
-    if (typeof window.updateVolumeUI === 'function' && (!fromSystem || !slider || !slider._dtunesUserDragging)) {
-      window.updateVolumeUI(v);
     }
     const el = audioEl();
     if (isDesktop && api && api.setSystemVolume) {
@@ -736,6 +723,7 @@
   }
 
   function boot() {
+    registerServiceWorker();
     patchPlayback();
     patchVolume();
     initConnectivity();
