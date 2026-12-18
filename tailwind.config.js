@@ -9,17 +9,7 @@ module.exports = {
     './downloads/index.html',
   ],
   theme: {
-    extend: {
-      borderColor: {
-        control: 'var(--control-border)',
-      },
-      colors: {
-        muted: 'var(--muted, #9ca0a8)',
-        soft: 'var(--soft, #8a92a3)',
-        faint: 'var(--faint, #8b919d)',
-        focus: 'var(--focus, #8fc4ff)',
-      },
-    },
+    extend: {},
   },
   plugins: [],
 };
