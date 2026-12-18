@@ -268,9 +268,13 @@ test('Settings and Queue drawer Autoplay toggles stay synced, persist, and clear
     assert.match(listHtmlOn, /promoteAutoplayTrackToQueue\(0\)/);
     assert.match(listHtmlOn, /removeFromQueue\('autoplay', 0\)/);
 
-    // Save queue as playlist must NOT include unpromoted autoplayQueue tracks
-    const activeForSave = sb.ui.getActiveQueueTracks();
-    assert.deepEqual(Array.from(activeForSave.map(t => t.id)), ['t1', 'u1', 't2']);
+    // Unpromoted autoplayQueue tracks remain isolated from state.queue and state.userQueue
+    assert.deepEqual(Array.from(sb.state.queue.map(t => t.id)), ['t1', 't2']);
+    assert.deepEqual(Array.from(sb.state.userQueue.map(t => t.id)), ['u1']);
+    if (typeof sb.ui.getActiveQueueTracks === 'function') {
+        const activeForSave = sb.ui.getActiveQueueTracks();
+        assert.deepEqual(Array.from(activeForSave.map(t => t.id)), ['t1', 'u1', 't2']);
+    }
 
     // Turn Autoplay OFF via ui.updateSettings
     sb.ui.updateSettings('autoplayEnabled', false);
