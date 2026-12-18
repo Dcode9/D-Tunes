@@ -80,14 +80,7 @@
                     };
 
                     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => worker()));
-                    const seenIds = new Set();
-                    const jioSongs = matchedResults.filter((song) => {
-                        if (!song || !song.id) return false;
-                        const id = String(song.id);
-                        if (seenIds.has(id)) return false;
-                        seenIds.add(id);
-                        return true;
-                    });
+                    const jioSongs = matchedResults.filter(Boolean);
                     
                     // Ensure unique name if conflict exists
                     let baseName = playlistName;
