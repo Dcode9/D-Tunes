@@ -1281,6 +1281,18 @@
 
                 updateMarquees();
             },
+            safeArtUrl: (rawUrl) => {
+                if (typeof sanitizeImageUrl === 'function') return sanitizeImageUrl(rawUrl);
+                if (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function') return utils.sanitizeImageUrl(rawUrl);
+                return FALLBACK_ART;
+            },
+            safeCssUrl: (rawUrl) => {
+                if (typeof safeCssUrl === 'function') return safeCssUrl(rawUrl);
+                if (typeof utils !== 'undefined' && typeof utils.safeCssUrl === 'function') return utils.safeCssUrl(rawUrl);
+                const safe = ui.safeArtUrl(rawUrl);
+                const escaped = String(safe || FALLBACK_ART).replace(/[\\'"()]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+                return `url('${escaped}')`;
+            },
             openAlbum: async (albumId) => {
                 ui.switchView('album');
                 const titleEl = document.getElementById('album-view-title');
@@ -1302,7 +1314,8 @@
                     const artist = albumData.artist || albumData.primaryArtists || 'Artist';
                     const artistId = albumData.artistId || albumData.primaryArtistsId || '';
                     const year = albumData.year || '';
-                    const img = albumData.image ? (Array.isArray(albumData.image) ? albumData.image[albumData.image.length - 1]?.url || albumData.image[0]?.url : albumData.image) : FALLBACK_ART;
+                    const rawImg = albumData.image ? (Array.isArray(albumData.image) ? albumData.image[albumData.image.length - 1]?.url || albumData.image[0]?.url : albumData.image) : FALLBACK_ART;
+                    const img = ui.safeArtUrl(rawImg);
                     const songs = (albumData.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
 
                     if (titleEl) titleEl.textContent = title;
@@ -1362,6 +1375,7 @@
                 if (nameEl) nameEl.textContent = fallbackName;
                 if (subtitleEl) subtitleEl.textContent = 'Loading artist...';
                 if (avatarEl) avatarEl.src = FALLBACK_ART;
+                if (heroBgEl) heroBgEl.style.backgroundImage = '';
                 if (topSongsEl) topSongsEl.innerHTML = '<div class="text-gray-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading top songs...</div>';
                 if (albumsGridEl) albumsGridEl.innerHTML = '';
 
@@ -1384,14 +1398,15 @@
                     }
 
                     const name = artistData?.name || fallbackName;
-                    const img = artistData?.image ? (Array.isArray(artistData.image) ? artistData.image[artistData.image.length - 1]?.url || artistData.image[0]?.url : artistData.image) : FALLBACK_ART;
+                    const rawImg = artistData?.image ? (Array.isArray(artistData.image) ? artistData.image[artistData.image.length - 1]?.url || artistData.image[0]?.url : artistData.image) : FALLBACK_ART;
+                    const img = ui.safeArtUrl(rawImg);
                     const topSongs = (artistData?.topSongs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                     const topAlbums = artistData?.topAlbums || [];
 
                     if (nameEl) nameEl.textContent = name;
                     if (subtitleEl) subtitleEl.textContent = artistData?.fanCount ? `${parseInt(artistData.fanCount).toLocaleString()} Monthly Listeners` : 'Top Artist';
                     if (avatarEl) avatarEl.src = img;
-                    if (heroBgEl) heroBgEl.style.backgroundImage = `url('${img}')`;
+                    if (heroBgEl) heroBgEl.style.backgroundImage = ui.safeCssUrl(img);
 
                     if (followBtn) {
                         followBtn.onclick = () => {
@@ -1439,7 +1454,8 @@
                     } else {
                         if (albumsGridEl) {
                             albumsGridEl.innerHTML = topAlbums.map(alb => {
-                                const albImg = alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART;
+                                const rawAlbImg = alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART;
+                                const albImg = ui.safeArtUrl(rawAlbImg);
                                 const albId = utils.escapeJs(alb.id || alb.albumId || '');
                                 return `
                                 <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
@@ -1817,11 +1833,12 @@
             },
             createArtistCard: (artist) => {
                 const id = utils.escapeJs(artist.id || artist.name);
+                const artistImg = ui.safeArtUrl(artist.img);
                 return `
                 <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
                     <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
-                        <img src="${artist.img || FALLBACK_ART}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artist.img || FALLBACK_ART)}', type: 'artist' })" title="Unlike artist">
+                        <img src="${artistImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
+                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artistImg)}', type: 'artist' })" title="Unlike artist">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                         </button>
                     </div>
