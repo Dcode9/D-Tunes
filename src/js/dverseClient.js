@@ -787,21 +787,52 @@
 
     const overlay = document.createElement('div');
     overlay.id = 'dtunes-desktop-handoff-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999999;background:rgba(9,9,11,0.94);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);display:flex;align-items:center;justify-content:center;padding:1.5rem;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#f4f4f5;cursor:pointer;';
+    overlay.className = 'dtunes-handoff-screen';
 
-    overlay.innerHTML = `
-      <div style="background:rgba(24,24,30,0.96);border:1px solid rgba(255,255,255,0.14);border-radius:1.5rem;padding:2.5rem 2.25rem;max-width:440px;width:100%;text-align:center;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);cursor:default;">
-        <div style="width:60px;height:60px;border-radius:50%;background:rgba(34,211,238,0.15);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;font-size:30px;margin-bottom:1.25rem;border:1px solid rgba(34,211,238,0.3);">✓</div>
-        <h2 style="font-size:1.4rem;font-weight:700;margin:0 0 0.5rem;color:#ffffff;">Signed In Successfully</h2>
-        <p style="color:#a1a1aa;font-size:0.95rem;margin:0 0 1.75rem;line-height:1.5;">
-          Redirecting back to your <strong>D'Tunes app</strong>. Your library, playlists, and history are now syncing...
-        </p>
-        <div style="display:flex;flex-direction:column;gap:0.75rem;">
-          <a id="dtunes-open-app-btn" href="${primaryUrl}" style="display:block;background:#22d3ee;color:#09090b;font-weight:700;font-size:0.95rem;padding:0.8rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 4px 20px rgba(34,211,238,0.35);cursor:pointer;">Open D'Tunes App</a>
-          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:#71717a;border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
-        </div>
-      </div>
-    `;
+    const card = document.createElement('div');
+    card.className = 'dtunes-handoff-card';
+
+    const icon = document.createElement('div');
+    icon.className = 'dtunes-handoff-icon';
+    icon.textContent = '✓';
+
+    const heading = document.createElement('h2');
+    heading.className = 'dtunes-handoff-title';
+    heading.textContent = 'Signed In Successfully';
+
+    const desc = document.createElement('p');
+    desc.className = 'dtunes-handoff-desc';
+    desc.textContent = "Redirecting back to your D'Tunes app. Your library, playlists, and history are now syncing...";
+
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.flexDirection = 'column';
+    actions.style.gap = '0.75rem';
+
+    const openLink = document.createElement('a');
+    openLink.id = 'dtunes-open-app-btn';
+    openLink.href = primaryUrl;
+    openLink.className = 'dtunes-handoff-btn';
+    openLink.textContent = "Open D'Tunes App";
+
+    const dismissButton = document.createElement('button');
+    dismissButton.id = 'dtunes-dismiss-handoff-btn';
+    dismissButton.type = 'button';
+    dismissButton.style.background = 'transparent';
+    dismissButton.style.color = '#71717a';
+    dismissButton.style.border = 'none';
+    dismissButton.style.fontSize = '0.85rem';
+    dismissButton.style.cursor = 'pointer';
+    dismissButton.style.padding = '0.5rem';
+    dismissButton.textContent = 'Continue in Web Player';
+
+    actions.appendChild(openLink);
+    actions.appendChild(dismissButton);
+    card.appendChild(icon);
+    card.appendChild(heading);
+    card.appendChild(desc);
+    card.appendChild(actions);
+    overlay.appendChild(card);
 
     document.body.appendChild(overlay);
 

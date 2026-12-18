@@ -192,7 +192,7 @@
 
                 if (lyrics.parsedLines && lyrics.parsedLines.length > 0) {
                     const markup = lyrics.parsedLines.map((line, idx) => `
-                        <div class="lyric-line" data-index="${idx}" data-time="${line.time}" onclick="player.seek(${line.time})">
+                        <div class="lyric-line" data-index="${idx}" data-time="${line.time}" data-action="player.seek" data-arg="${line.time}">
                             ${utils.escapeHtml(line.text)}
                         </div>
                     `).join('');
