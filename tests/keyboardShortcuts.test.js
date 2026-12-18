@@ -268,7 +268,7 @@ test('global keydown fires single-character shortcuts (including Shift combos) w
         ['ui.toggleEqualizerModal', undefined],
         ['search.focus'],
         ['search.select'],
-        ['player.toggleMute']
+        ['player.setVolume', 0]
     ]);
 });
 
