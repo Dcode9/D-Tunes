@@ -1281,39 +1281,93 @@
 
                 updateMarquees();
             },
+            _activeAlbumId: null,
+            _activeArtistId: null,
+            _activeArtistName: '',
             safeArtUrl: (rawUrl) => {
                 if (typeof sanitizeImageUrl === 'function') return sanitizeImageUrl(rawUrl);
                 if (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function') return utils.sanitizeImageUrl(rawUrl);
-                return FALLBACK_ART;
+                return typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
             },
             safeCssUrl: (rawUrl) => {
                 if (typeof safeCssUrl === 'function') return safeCssUrl(rawUrl);
                 if (typeof utils !== 'undefined' && typeof utils.safeCssUrl === 'function') return utils.safeCssUrl(rawUrl);
                 const safe = ui.safeArtUrl(rawUrl);
-                const escaped = String(safe || FALLBACK_ART).replace(/[\\'"()]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+                const escaped = String(safe || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg')).replace(/[\\'"()]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
                 return `url('${escaped}')`;
+            },
+            safeArtAttr: (url) => utils.escapeHtml(ui.safeArtUrl(url)),
+            isAlbumSaved: (albumId) => {
+                const id = String(albumId || '').trim();
+                if (!id) return false;
+                return (state.savedAlbums || []).some((a) => String(a?.id || a?.album_id || '').trim() === id);
+            },
+            updateAlbumSaveButton: (albumId) => {
+                const saveBtn = document.getElementById('album-save-btn');
+                const saveText = document.getElementById('album-save-text');
+                const saveIcon = document.getElementById('album-save-icon');
+                if (!saveBtn) return;
+                const saved = ui.isAlbumSaved(albumId);
+                saveBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+                if (saveText) saveText.textContent = saved ? 'Saved' : 'Save Album';
+                if (saveIcon) saveIcon.setAttribute('fill', saved ? 'currentColor' : 'none');
+                saveBtn.className = saved
+                    ? 'w-full py-2.5 px-4 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-[0.98] transition flex items-center justify-center gap-2 cursor-pointer shadow-md'
+                    : 'w-full py-2.5 px-4 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs font-semibold active:scale-[0.98] transition flex items-center justify-center gap-2 cursor-pointer';
+            },
+            syncActiveAlbumSaveButton: () => {
+                if (ui._activeAlbumId) ui.updateAlbumSaveButton(ui._activeAlbumId);
+            },
+            isArtistFollowed: (artistId, artistName = '') => {
+                const id = String(artistId || '').trim();
+                const nameKey = String(artistName || '').trim().toLowerCase();
+                return (state.likedArtists || []).some((a) => {
+                    if (!a) return false;
+                    const itemId = String(a.id || a.artist_id || a.name || '').trim();
+                    const itemNameKey = String(a.name || '').trim().toLowerCase();
+                    if (id && itemId === id) return true;
+                    if (nameKey && itemNameKey === nameKey) {
+                        const isLegacyEntry = itemId.toLowerCase() === itemNameKey;
+                        if (isLegacyEntry || !id || id.toLowerCase() === nameKey) return true;
+                    }
+                    return false;
+                });
+            },
+            syncActiveArtistFollowButton: () => {
+                const followBtn = document.getElementById('artist-follow-btn');
+                const followText = document.getElementById('artist-follow-text');
+                if (!followBtn) return;
+                const isFollowing = ui.isArtistFollowed(ui._activeArtistId, ui._activeArtistName);
+                followBtn.setAttribute('aria-pressed', isFollowing ? 'true' : 'false');
+                if (followText) followText.textContent = isFollowing ? 'Following' : 'Follow';
+                followBtn.className = isFollowing
+                    ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs transition flex items-center gap-1.5 cursor-pointer'
+                    : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5 cursor-pointer';
             },
             openAlbum: async (albumId) => {
                 ui.switchView('album');
+                ui._activeAlbumId = String(albumId || '').trim();
                 const titleEl = document.getElementById('album-view-title');
                 const artistEl = document.getElementById('album-view-artist');
                 const metaEl = document.getElementById('album-view-meta');
                 const artEl = document.getElementById('album-view-art');
                 const listEl = document.getElementById('album-songs-list');
+                const saveBtn = document.getElementById('album-save-btn');
 
                 if (titleEl) titleEl.textContent = 'Loading album...';
                 if (artistEl) artistEl.textContent = '';
                 if (metaEl) metaEl.textContent = '';
                 if (artEl) artEl.src = FALLBACK_ART;
                 if (listEl) listEl.innerHTML = '<div class="text-gray-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading tracks...</div>';
+                ui.updateAlbumSaveButton(ui._activeAlbumId);
 
                 try {
                     const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${albumId}`);
                     const albumData = data.data || {};
-                    const title = albumData.name || albumData.title || 'Album';
-                    const artist = albumData.artist || albumData.primaryArtists || 'Artist';
+                    const title = utils.decodeHtml(albumData.name || albumData.title || 'Album');
+                    const artist = utils.decodeHtml(albumData.artist || albumData.primaryArtists || 'Artist');
                     const artistId = albumData.artistId || albumData.primaryArtistsId || '';
-                    const year = albumData.year || '';
+                    const year = albumData.year ? String(albumData.year) : '';
                     const rawImg = albumData.image ? (Array.isArray(albumData.image) ? albumData.image[albumData.image.length - 1]?.url || albumData.image[0]?.url : albumData.image) : FALLBACK_ART;
                     const img = ui.safeArtUrl(rawImg);
                     const songs = (albumData.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
@@ -1321,7 +1375,11 @@
                     if (titleEl) titleEl.textContent = title;
                     if (artistEl) {
                         artistEl.textContent = artist;
-                        artistEl.onclick = () => { if (artistId) ui.openArtist(artistId, artist); };
+                        artistEl.onclick = () => {
+                            const firstArtist = String(artist || '').split(',')[0].trim();
+                            if (artistId) ui.openArtist(artistId, firstArtist || artist);
+                            else if (firstArtist) ui.openArtist('', firstArtist);
+                        };
                     }
                     
                     let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration) || 0), 0);
@@ -1330,6 +1388,26 @@
                     if (artEl) artEl.src = img;
                     const ambientEl = document.getElementById('album-hero-ambient');
                     if (ambientEl) ambientEl.src = img;
+
+                    const albumRecord = {
+                        id: String(albumData.id || albumId || '').trim(),
+                        title,
+                        name: title,
+                        artist,
+                        img,
+                        artwork_url: img,
+                        year,
+                        trackCount: songs.length,
+                        track_count: songs.length,
+                        type: 'album'
+                    };
+                    ui._activeAlbumId = albumRecord.id;
+                    ui.updateAlbumSaveButton(albumRecord.id);
+                    if (saveBtn) {
+                        saveBtn.onclick = () => {
+                            ui.toggleAlbumSave(albumRecord);
+                        };
+                    }
 
                     if (songs.length === 0) {
                         if (listEl) listEl.innerHTML = '<p class="text-gray-400 py-4">No songs found in this album.</p>';
@@ -1370,7 +1448,6 @@
                 const topSongsEl = document.getElementById('artist-top-songs-list');
                 const albumsGridEl = document.getElementById('artist-albums-grid');
                 const followBtn = document.getElementById('artist-follow-btn');
-                const followText = document.getElementById('artist-follow-text');
 
                 if (nameEl) nameEl.textContent = fallbackName;
                 if (subtitleEl) subtitleEl.textContent = 'Loading artist...';
@@ -1379,29 +1456,37 @@
                 if (topSongsEl) topSongsEl.innerHTML = '<div class="text-gray-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading top songs...</div>';
                 if (albumsGridEl) albumsGridEl.innerHTML = '';
 
-                const isFollowing = state.likedArtists.some(a => (a.id || a.name) === artistId || a.name === fallbackName);
-                if (followText) followText.textContent = isFollowing ? 'Following' : 'Follow';
-                if (followBtn) followBtn.className = isFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs font-bold transition flex items-center gap-1.5' : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5';
+                ui._activeArtistId = String(artistId || '').trim();
+                ui._activeArtistName = String(fallbackName || 'Artist').trim();
+                ui.syncActiveArtistFollowButton();
 
                 try {
                     let artistData = null;
-                    if (artistId) {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${artistId}`);
+                    let resolvedArtistId = String(artistId || '').trim();
+                    if (resolvedArtistId) {
+                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${resolvedArtistId}`);
                         artistData = data.data || {};
                     } else {
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/artists?query=${encodeURIComponent(fallbackName)}`);
                         const first = data.data?.results?.[0];
                         if (first?.id) {
+                            resolvedArtistId = String(first.id).trim();
                             const full = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${first.id}`);
                             artistData = full.data || {};
                         }
                     }
 
-                    const name = artistData?.name || fallbackName;
+                    if (artistData?.id) resolvedArtistId = String(artistData.id).trim();
+                    const name = utils.decodeHtml(artistData?.name || fallbackName);
+                    const canonicalArtistId = resolvedArtistId || name;
                     const rawImg = artistData?.image ? (Array.isArray(artistData.image) ? artistData.image[artistData.image.length - 1]?.url || artistData.image[0]?.url : artistData.image) : FALLBACK_ART;
                     const img = ui.safeArtUrl(rawImg);
                     const topSongs = (artistData?.topSongs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                     const topAlbums = artistData?.topAlbums || [];
+
+                    ui._activeArtistId = canonicalArtistId;
+                    ui._activeArtistName = name;
+                    ui.syncActiveArtistFollowButton();
 
                     if (nameEl) nameEl.textContent = name;
                     if (subtitleEl) subtitleEl.textContent = artistData?.fanCount ? `${parseInt(artistData.fanCount).toLocaleString()} Monthly Listeners` : 'Top Artist';
@@ -1410,10 +1495,8 @@
 
                     if (followBtn) {
                         followBtn.onclick = () => {
-                            ui.toggleArtistLike({ id: artistId || name, name, img, type: 'artist' });
-                            const nowFollowing = state.likedArtists.some(a => (a.id || a.name) === (artistId || name));
-                            if (followText) followText.textContent = nowFollowing ? 'Following' : 'Follow';
-                            followBtn.className = nowFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs font-bold transition flex items-center gap-1.5' : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5';
+                            ui.toggleArtistLike({ id: canonicalArtistId, name, img, artwork_url: img, type: 'artist' });
+                            ui.syncActiveArtistFollowButton();
                         };
                     }
 
@@ -1456,18 +1539,25 @@
                             albumsGridEl.innerHTML = topAlbums.map(alb => {
                                 const rawAlbImg = alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART;
                                 const albImg = ui.safeArtUrl(rawAlbImg);
-                                const albId = utils.escapeJs(alb.id || alb.albumId || '');
+                                const albIdRaw = String(alb.id || alb.albumId || '').trim();
+                                const albId = utils.escapeJs(albIdRaw);
+                                const albTitle = utils.decodeHtml(alb.name || alb.title || 'Album');
+                                const albYear = alb.year ? String(alb.year) : '';
+                                const saved = ui.isAlbumSaved(albIdRaw);
                                 return `
-                                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
-                                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
-                                        <img src="${albImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                                        <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
+                                <div class="album-card scroll-card bg-white/[0.04] hover:bg-white/[0.08] p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
+                                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-zinc-900 shadow-md">
+                                        <img src="${ui.safeArtAttr(albImg)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy" decoding="async" alt="${utils.escapeHtml(albTitle)}">
+                                        <button type="button" data-album-save-id="${utils.escapeHtml(albIdRaw)}" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/65 backdrop-blur-md flex items-center justify-center ${saved ? 'text-white' : 'text-zinc-300 opacity-0 group-hover:opacity-100'} hover:scale-105 transition" onclick="event.stopPropagation(); ui.toggleAlbumSave({ id: '${albId}', title: '${utils.escapeJs(albTitle)}', name: '${utils.escapeJs(albTitle)}', artist: '${utils.escapeJs(name)}', img: '${utils.escapeJs(albImg)}', year: '${utils.escapeJs(albYear)}', type: 'album' })" title="${saved ? 'Remove Saved Album' : 'Save Album'}" aria-label="${saved ? 'Remove Saved Album' : 'Save Album'}">
+                                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="${saved ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                                        </button>
+                                        <div class="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition pointer-events-none">
                                             <span class="bg-white text-black font-bold p-3 rounded-full shadow-xl transform scale-75 group-hover:scale-100 transition"><svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
                                         </div>
                                     </div>
                                     <div class="w-full min-w-0 flex-1">
-                                        <div class="marquee-container w-full"><h4 class="font-bold text-white text-xs marquee-text">${utils.escapeHtml(alb.name || alb.title || 'Album')}</h4></div>
-                                        <p class="text-[11px] text-gray-400 mt-1">${alb.year ? alb.year : 'Album'}</p>
+                                        <div class="marquee-container w-full"><h4 class="font-bold text-white text-xs marquee-text">${utils.escapeHtml(albTitle)}</h4></div>
+                                        <p class="text-[11px] text-zinc-400 mt-1">${albYear ? utils.escapeHtml(albYear) : 'Album'}</p>
                                     </div>
                                 </div>`;
                             }).join('');
@@ -1498,7 +1588,7 @@
                 const q = (query || '').trim().toLowerCase();
                 const activePanel = document.getElementById(`library-tab-content-${ui.activeLibraryTab || 'all'}`);
                 if (!activePanel) return;
-                const items = activePanel.querySelectorAll('.scroll-card, .np-row, .swipe-song');
+                const items = activePanel.querySelectorAll('.scroll-card, .album-card, .np-row, .swipe-song');
                 items.forEach(el => {
                     if (!q) {
                         el.style.display = '';
@@ -1630,10 +1720,39 @@
             renderLibraryLists: () => {
                 const librarySongs = document.getElementById('library-songs');
                 const fullLikedList = document.getElementById('full-liked-list');
+                const savedAlbumsEl = document.getElementById('library-saved-albums');
+                const fullAlbumsGrid = document.getElementById('full-albums-grid');
+                const albumsSyncStatus = document.getElementById('library-albums-sync-status');
                 const likedArtists = document.getElementById('library-liked-artists');
                 const fullArtistsGrid = document.getElementById('full-artists-grid');
                 const history = document.getElementById('library-history');
                 const goSearch = "ui.switchView('search'); setTimeout(() => document.getElementById('search-input')?.focus(), 60)";
+                if (albumsSyncStatus) {
+                    albumsSyncStatus.textContent = (typeof cloudLibrary !== 'undefined' && cloudLibrary.session)
+                        ? "Synced with D'Verse Cloud"
+                        : 'Saved locally';
+                }
+                if (savedAlbumsEl || fullAlbumsGrid) {
+                    const albums = Array.isArray(state.savedAlbums) ? state.savedAlbums : [];
+                    const emptyAlbumsHtml = ui.libraryEmptyState({
+                        icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="1.8"/><circle cx="12" cy="12" r="2.5" stroke-width="1.8"/></svg>',
+                        title: 'No saved albums yet',
+                        message: 'Save albums from any album page or song menu to build your collection.',
+                        actionLabel: 'Discover albums',
+                        action: goSearch,
+                        wrapClass: 'col-span-full'
+                    });
+                    if (savedAlbumsEl) {
+                        savedAlbumsEl.innerHTML = albums.length
+                            ? albums.slice(0, 5).map(album => ui.createAlbumCard(album)).join('')
+                            : emptyAlbumsHtml;
+                    }
+                    if (fullAlbumsGrid) {
+                        fullAlbumsGrid.innerHTML = albums.length
+                            ? albums.map(album => ui.createAlbumCard(album)).join('')
+                            : emptyAlbumsHtml;
+                    }
+                }
                 if (librarySongs || fullLikedList) {
                     const liked = ui.resolveStoredSongList(state.likedIds);
                     let songsHtml = liked.songs.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'library')).join('');
@@ -1688,6 +1807,8 @@
                 updateMarquees();
                 ui.updateLibraryStats();
                 ui.renderDownloads();
+                const filterInput = document.getElementById('library-filter-input');
+                if (filterInput && filterInput.value) ui.filterLibraryContent(filterInput.value);
             },
             renderDownloads: () => {
                 const container = document.getElementById('library-downloads');
@@ -1779,6 +1900,7 @@
             updateLibraryStats: () => {
                 const statEl = document.getElementById('library-stats-text');
                 const playlistCount = Object.keys(state.playlists).length;
+                const albumCount = (state.savedAlbums || []).length;
                 const likedCount = state.likedIds.length;
                 const artistCount = state.likedArtists.length;
                 let downloadCount = 0;
@@ -1791,10 +1913,12 @@
 
                 // Update tab badges
                 const bP = document.getElementById('lib-count-playlists');
+                const bAlb = document.getElementById('lib-count-albums');
                 const bL = document.getElementById('lib-count-liked');
                 const bA = document.getElementById('lib-count-artists');
                 const bD = document.getElementById('lib-count-downloads');
                 if (bP) bP.textContent = playlistCount;
+                if (bAlb) bAlb.textContent = albumCount;
                 if (bL) bL.textContent = likedCount;
                 if (bA) bA.textContent = artistCount;
                 if (bD) bD.textContent = downloadCount;
@@ -1811,47 +1935,179 @@
 
                 // Update section badges
                 const sP = document.getElementById('section-playlists-count');
+                const sAlb = document.getElementById('section-albums-count');
                 const sL = document.getElementById('section-liked-count');
                 const sA = document.getElementById('section-artists-count');
                 if (sP) sP.textContent = `${playlistCount} playlists`;
+                if (sAlb) sAlb.textContent = `${albumCount} album${albumCount === 1 ? '' : 's'}`;
                 if (sL) sL.textContent = `${likedCount} songs`;
                 if (sA) sA.textContent = `${artistCount} artists`;
 
                 if (statEl) {
-                    if (playlistCount + likedCount + artistCount + downloadCount === 0) {
-                        statEl.textContent = 'Playlists, liked songs and artists all live here once you start collecting.';
+                    if (playlistCount + albumCount + likedCount + artistCount + downloadCount === 0) {
+                        statEl.textContent = 'Playlists, saved albums, liked songs and artists all live here once you start collecting.';
                     } else {
                         const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-                        statEl.textContent = [
+                        const parts = [
                             plural(playlistCount, 'playlist'),
+                            plural(albumCount, 'album'),
                             plural(likedCount, 'liked song'),
-                            plural(artistCount, 'artist'),
-                            plural(downloadCount, 'offline track')
-                        ].join('  •  ');
+                            plural(artistCount, 'artist')
+                        ];
+                        if (downloadCount > 0) parts.push(plural(downloadCount, 'offline track'));
+                        statEl.textContent = parts.join('  •  ');
                     }
                 }
             },
-            createArtistCard: (artist) => {
-                const id = utils.escapeJs(artist.id || artist.name);
-                const artistImg = ui.safeArtUrl(artist.img);
+            createAlbumCard: (album) => {
+                const rawId = String(album?.id || album?.album_id || '').trim();
+                const id = utils.escapeJs(rawId);
+                const title = String(album?.title || album?.name || 'Unknown Album');
+                const artist = String(album?.artist || '').trim();
+                const year = album?.year ? String(album.year).trim() : '';
+                const subtitle = [artist, year].filter(Boolean).join(' · ') || 'Album';
+                const imgUrl = ui.safeArtUrl(album?.img || album?.artwork_url || album?.image || FALLBACK_ART);
+                const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
                 return `
-                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
-                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
-                        <img src="${artistImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artistImg)}', type: 'artist' })" title="Unlike artist">
+                <article class="album-card scroll-card group bg-white/[0.04] hover:bg-white/[0.08] rounded-xl p-3.5 transition-colors duration-200 cursor-pointer flex flex-col w-full" onclick="ui.openAlbum('${id}')">
+                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-zinc-900 shadow-md">
+                        <img src="${ui.safeArtAttr(imgUrl)}" onerror="this.onerror=null;this.src='${fallbackArt}'" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" loading="lazy" decoding="async" alt="${utils.escapeHtml(title)}">
+                        <button type="button" data-album-save-id="${utils.escapeHtml(rawId)}" class="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-black/70 backdrop-blur-md text-white flex items-center justify-center hover:scale-105 active:scale-95 transition" onclick="event.stopPropagation(); ui.toggleAlbumSave({ id: '${id}', title: '${utils.escapeJs(title)}', name: '${utils.escapeJs(title)}', artist: '${utils.escapeJs(artist)}', img: '${utils.escapeJs(imgUrl)}', year: '${utils.escapeJs(year)}', type: 'album' })" title="Remove Saved Album" aria-label="Remove Saved Album">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                        </button>
+                        <button type="button" class="absolute bottom-2.5 right-2.5 w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-lg opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all duration-200 hover:scale-105" onclick="event.stopPropagation(); playContext('album', '${id}')" title="Play album" aria-label="Play ${utils.escapeHtml(title)}">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                        </button>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="marquee-container"><h3 class="text-sm font-semibold text-white truncate marquee-text">${utils.escapeHtml(title)}</h3></div>
+                        <p class="text-xs text-zinc-400 truncate mt-0.5">${utils.escapeHtml(subtitle)}</p>
+                    </div>
+                </article>`;
+            },
+            toggleAlbumSave: (album) => {
+                if (!album) return false;
+                const id = String(typeof album === 'string' ? album : (album.id || album.album_id || album.albumId || '')).trim();
+                if (!id) return false;
+                if (!Array.isArray(state.savedAlbums)) state.savedAlbums = [];
+                const idx = state.savedAlbums.findIndex((item) => String(item?.id || item?.album_id || '').trim() === id);
+                let nowSaved = false;
+                let normalized = null;
+                if (idx === -1) {
+                    const title = String(typeof album === 'object' ? (album.title || album.name || 'Unknown Album') : 'Unknown Album').trim() || 'Unknown Album';
+                    const artist = typeof album === 'object' ? String(album.artist || '').trim() : '';
+                    const img = ui.safeArtUrl(typeof album === 'object' ? (album.img || album.artwork_url || album.image || '') : '');
+                    const year = typeof album === 'object' && album.year != null ? String(album.year).trim() : '';
+                    const rawCount = typeof album === 'object' ? (album.trackCount ?? album.track_count) : null;
+                    const parsedCount = rawCount !== null && rawCount !== undefined && rawCount !== '' ? Number(rawCount) : NaN;
+                    const trackCount = Number.isFinite(parsedCount) && parsedCount >= 0 ? Math.round(parsedCount) : null;
+                    normalized = {
+                        id,
+                        title,
+                        name: title,
+                        artist,
+                        img,
+                        artwork_url: img,
+                        year,
+                        trackCount,
+                        track_count: trackCount,
+                        created_at: new Date().toISOString(),
+                        type: 'album'
+                    };
+                    state.savedAlbums.unshift(normalized);
+                    nowSaved = true;
+                } else {
+                    normalized = state.savedAlbums[idx];
+                    state.savedAlbums.splice(idx, 1);
+                    nowSaved = false;
+                }
+                try { localStorage.setItem('savedAlbums', JSON.stringify(state.savedAlbums)); } catch (_) {}
+                if (typeof cloudLibrary !== 'undefined' && typeof cloudLibrary.setSavedAlbum === 'function') {
+                    cloudLibrary.setSavedAlbum(normalized || { id }, nowSaved);
+                }
+                ui.renderLibraryLists();
+                ui.syncActiveAlbumSaveButton();
+                document.querySelectorAll('[data-album-save-id]').forEach((btn) => {
+                    if (btn.getAttribute('data-album-save-id') !== id) return;
+                    btn.title = nowSaved ? 'Remove Saved Album' : 'Save Album';
+                    btn.setAttribute('aria-label', nowSaved ? 'Remove Saved Album' : 'Save Album');
+                    const svg = btn.querySelector('svg');
+                    if (svg) svg.setAttribute('fill', nowSaved ? 'currentColor' : 'none');
+                    if (btn.classList.contains('scroll-card-menu-btn') && svg) {
+                        svg.classList.toggle('text-red-500', nowSaved);
+                        svg.classList.toggle('fill-current', nowSaved);
+                    }
+                });
+                if (ui.showToast) {
+                    const label = normalized?.title || normalized?.name || 'Album';
+                    ui.showToast(nowSaved ? `Saved "${label}" to Library` : `Removed "${label}" from Saved Albums`);
+                }
+                return nowSaved;
+            },
+            createArtistCard: (artist) => {
+                const rawId = String(artist.id || artist.artist_id || artist.name || '').trim();
+                const id = utils.escapeJs(rawId);
+                const imgUrl = ui.safeArtUrl(artist.img || artist.artwork_url || FALLBACK_ART);
+                const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+                return `
+                <div class="scroll-card bg-white/[0.04] hover:bg-white/[0.08] p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openArtist('${id}', '${utils.escapeJs(artist.name)}')">
+                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-zinc-900 shadow-md">
+                        <img src="${ui.safeArtAttr(imgUrl)}" onerror="this.onerror=null;this.src='${fallbackArt}'" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy" decoding="async" alt="${utils.escapeHtml(artist.name)}">
+                        <button type="button" class="absolute top-2 right-2 p-2 rounded-full bg-black/70 backdrop-blur-md text-white shadow-lg hover:scale-105 transition" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(imgUrl)}', type: 'artist' })" title="Unfollow artist" aria-label="Unfollow artist">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                         </button>
                     </div>
-                    <div class="min-w-0"><div class="marquee-container"><h4 class="text-sm font-bold text-white marquee-text">${utils.escapeHtml(artist.name)}</h4></div><p class="text-xs text-gray-400">Artist</p></div>
+                    <div class="min-w-0"><div class="marquee-container"><h4 class="text-sm font-bold text-white marquee-text">${utils.escapeHtml(artist.name)}</h4></div><p class="text-xs text-zinc-400">Artist</p></div>
                 </div>`;
             },
             toggleArtistLike: (artist) => {
-                const id = artist.id || artist.name;
-                const idx = state.likedArtists.findIndex(item => (item.id || item.name) === id);
-                if (idx === -1) state.likedArtists.push(artist);
-                else state.likedArtists.splice(idx, 1);
-                localStorage.setItem('likedArtists', JSON.stringify(state.likedArtists));
+                if (!artist) return false;
+                const id = String(typeof artist === 'string' ? artist : (artist.id || artist.artist_id || artist.name || '')).trim();
+                const name = String(typeof artist === 'object' ? (artist.name || id) : artist).trim() || id;
+                if (!id) return false;
+                const nameKey = name.toLowerCase();
+                const img = ui.safeArtUrl(typeof artist === 'object' ? (artist.img || artist.artwork_url || artist.image || '') : '');
+                const normalized = {
+                    id,
+                    name,
+                    artist: 'Artist',
+                    img,
+                    artwork_url: img,
+                    type: 'artist'
+                };
+                if (!Array.isArray(state.likedArtists)) state.likedArtists = [];
+                const isMatch = (item) => {
+                    if (!item) return false;
+                    const itemId = String(item.id || item.artist_id || item.name || '').trim();
+                    const itemNameKey = String(item.name || '').trim().toLowerCase();
+                    if (itemId === id) return true;
+                    const isLegacyItem = itemId.toLowerCase() === itemNameKey;
+                    const isLegacyTarget = id.toLowerCase() === nameKey;
+                    if (nameKey && itemNameKey === nameKey && (isLegacyItem || isLegacyTarget)) return true;
+                    return false;
+                };
+                const existingMatches = state.likedArtists.filter(isMatch);
+                let nowFollowed = false;
+                if (existingMatches.length === 0) {
+                    state.likedArtists.unshift(normalized);
+                    nowFollowed = true;
+                } else {
+                    state.likedArtists = state.likedArtists.filter((item) => !isMatch(item));
+                    nowFollowed = false;
+                }
+                try { localStorage.setItem('likedArtists', JSON.stringify(state.likedArtists)); } catch (_) {}
+                if (typeof cloudLibrary !== 'undefined' && typeof cloudLibrary.setFollowedArtist === 'function') {
+                    if (nowFollowed) {
+                        cloudLibrary.setFollowedArtist(normalized, true);
+                    } else {
+                        const removedIds = new Set(existingMatches.map((m) => String(m.id || m.artist_id || m.name || '').trim()).filter(Boolean));
+                        removedIds.add(id);
+                        removedIds.forEach((removedId) => cloudLibrary.setFollowedArtist({ id: removedId, name }, false));
+                    }
+                }
                 ui.renderLibraryLists();
+                ui.syncActiveArtistFollowButton();
+                return nowFollowed;
             },
             isOfflineUnavailable: (song) => {
                 if (!song) return false;
@@ -1906,12 +2162,16 @@
                 }
                 const clickHandler = item.type === 'album' ? `ui.openAlbum('${utils.escapeJs(item.id)}')` : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : `playSongById('${storeId}')`);
                 const dblClickHandler = isContext ? "" : `ondblclick="player.likeSong('${utils.escapeJs(item.id)}')"`;
-                const artistLiked = item.type === 'artist' && state.likedArtists.some(artist => (artist.id || artist.name) === item.id);
+                const artistLiked = item.type === 'artist' && ui.isArtistFollowed(item.id, item.name);
+                const albumSaved = item.type === 'album' && ui.isAlbumSaved(item.id);
                 
                 // Three-dot menu button at bottom-right corner beside song name, ONLY appears on hover
                 const bottomMenuBtn = isContext && item.type === 'artist' ? `
-                    <button class="scroll-card-menu-btn sc-menu-btn" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${utils.escapeJs(item.id)}', name: '${utils.escapeJs(item.name)}', artist: '${utils.escapeJs(item.artist || 'Artist')}', img: '${utils.escapeJs(item.img || FALLBACK_ART)}', type: 'artist' })" title="${artistLiked ? 'Unlike artist' : 'Like artist'}" aria-label="Like artist">
+                    <button type="button" class="scroll-card-menu-btn sc-menu-btn" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${utils.escapeJs(item.id)}', name: '${utils.escapeJs(item.name)}', artist: '${utils.escapeJs(item.artist || 'Artist')}', img: '${utils.escapeJs(ui.safeArtUrl(item.img || FALLBACK_ART))}', type: 'artist' })" title="${artistLiked ? 'Unfollow artist' : 'Follow artist'}" aria-label="${artistLiked ? 'Unfollow artist' : 'Follow artist'}">
                         <svg class="w-4 h-4 ${artistLiked ? 'text-red-500 fill-current' : ''}" viewBox="0 0 24 24" fill="${artistLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z"/></svg>
+                    </button>` : isContext && item.type === 'album' ? `
+                    <button type="button" data-album-save-id="${utils.escapeHtml(String(item.id || ''))}" class="scroll-card-menu-btn sc-menu-btn" onclick="event.stopPropagation(); ui.toggleAlbumSave({ id: '${utils.escapeJs(item.id)}', title: '${utils.escapeJs(item.name)}', name: '${utils.escapeJs(item.name)}', artist: '${utils.escapeJs(item.artist || '')}', img: '${utils.escapeJs(ui.safeArtUrl(item.img || FALLBACK_ART))}', year: '${utils.escapeJs(item.year || '')}', type: 'album' })" title="${albumSaved ? 'Remove Saved Album' : 'Save Album'}" aria-label="${albumSaved ? 'Remove Saved Album' : 'Save Album'}">
+                        <svg class="w-4 h-4 ${albumSaved ? 'text-red-500 fill-current' : ''}" viewBox="0 0 24 24" fill="${albumSaved ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z"/></svg>
                     </button>` : `
                     <button type="button" class="scroll-card-menu-btn sc-menu-btn" onclick="event.stopPropagation(); ctxMenu.showSong(event, '${storeId}')" title="More Options" aria-label="More Options">
                         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>

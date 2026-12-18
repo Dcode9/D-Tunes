@@ -864,3 +864,72 @@ begin;
       null;
   end $$;
 commit;
+
+-- Apply migration 016 (saved albums and followed artists) and verify idempotency + RLS.
+\i db/migrations/016_saved_albums_and_followed_artists.sql
+\i db/migrations/016_saved_albums_and_followed_artists.sql
+
+do $$
+declare
+  t text;
+  rls_enabled boolean;
+  policy_count integer;
+begin
+  foreach t in array array['dtunes_saved_albums', 'dtunes_followed_artists'] loop
+    if to_regclass(format('public.%I', t)) is null then
+      raise exception 'Missing table public.%', t;
+    end if;
+
+    select c.relrowsecurity into rls_enabled
+    from pg_class c
+    where c.oid = format('public.%I', t)::regclass;
+    if not rls_enabled then
+      raise exception 'Expected RLS to be enabled on public.%', t;
+    end if;
+
+    select count(*) into policy_count
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = t
+      and policyname = 'Users manage own ' || t || ' rows'
+      and 'authenticated' = any(roles);
+    if policy_count <> 1 then
+      raise exception 'Expected 1 authenticated policy on public.%, found %', t, policy_count;
+    end if;
+  end loop;
+end $$;
+
+-- Verify per-user RLS isolation on dtunes_saved_albums and dtunes_followed_artists.
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  insert into public.dtunes_saved_albums (user_id, album_id, title, artist, year, track_count)
+  values ('11111111-2222-4333-8444-555555555555', 'alb-1', 'Midnight Echoes', 'Aria Vance', '2024', 10)
+  on conflict (user_id, album_id) do update set title = excluded.title;
+
+  insert into public.dtunes_followed_artists (user_id, artist_id, name)
+  values ('11111111-2222-4333-8444-555555555555', 'art-1', 'Aria Vance')
+  on conflict (user_id, artist_id) do update set name = excluded.name;
+
+  -- Inserting for another user_id must fail RLS check.
+  do $$
+  begin
+    insert into public.dtunes_saved_albums (user_id, album_id, title)
+    values ('22222222-3333-4444-8555-666666666666', 'alb-other', 'Forbidden Album');
+    raise exception 'Expected cross-user INSERT on dtunes_saved_albums to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+
+  do $$
+  begin
+    insert into public.dtunes_followed_artists (user_id, artist_id, name)
+    values ('22222222-3333-4444-8555-666666666666', 'art-other', 'Forbidden Artist');
+    raise exception 'Expected cross-user INSERT on dtunes_followed_artists to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+commit;
