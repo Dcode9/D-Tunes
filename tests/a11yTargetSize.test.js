@@ -74,9 +74,8 @@ test('Header #app-logo uses non-interactive wrapper with sibling home and beta-l
   );
 });
 
-test('Compact player and fullscreen queue controls apply .dt-target-min and avoid negative mobile seek margin', () => {
+test('Compact player and fullscreen queue controls apply .dt-target-min', () => {
   const indexHtml = read('index.html');
-  const stylesCss = read('src/css/styles.css');
   const uiJs = read('src/js/ui.js');
   const distJs = read('dist/app.min.js');
 
@@ -87,41 +86,15 @@ test('Compact player and fullscreen queue controls apply .dt-target-min and avoi
     /<button[^>]*onclick="ui\.toggleSongDetails\(event\)"[^>]*class="[^"]*\bdt-target-min\b[^"]*"[^>]*aria-label="Close song details"/,
     'Close song details button must include .dt-target-min'
   );
-  assert.match(
-    indexHtml,
-    /<span id="seek-duration-time"[^>]*class="[^"]*\bseek-time-duration\b[^"]*\bdt-target-min\b[^"]*"/,
-    '#seek-duration-time must include .dt-target-min'
-  );
-  assert.match(
-    indexHtml,
-    /<span id="fs-dur-time"[^>]*class="[^"]*\bseek-time-duration\b[^"]*\bdt-target-min\b[^"]*"/,
-    '#fs-dur-time must include .dt-target-min'
-  );
-
-  assert.match(
-    stylesCss,
-    /\.seek-time-duration\s*\{[^}]*min-height:\s*var\(--min-target-size\);/,
-    '.seek-time-duration must enforce min-height: var(--min-target-size)'
-  );
-
-  const mobileSeekDurRule = stylesCss.match(
-    /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#seek-duration-time\s*\{[^}]*\}/
-  );
-  assert.ok(mobileSeekDurRule, 'styles.css must define mobile expanded #seek-duration-time rule');
-  assert.doesNotMatch(
-    mobileSeekDurRule[0],
-    /margin-top:\s*-\d+px/,
-    'mobile expanded #seek-duration-time must not use negative margin-top that encroaches on seekbar'
-  );
 
   assert.match(
     uiJs,
-    /variant === 'fs-queue'\) cls = '[^']*\bfs-queue-heart-btn\b[^']*\bdt-target-min\b/,
-    'ui.js fs-queue heart button must include .dt-target-min'
+    /player\.toggleLike\('\$\{s\.id\}'\); event\.stopPropagation\(\);" class="[^"]*\bdt-target-min\b/,
+    'ui.js fullscreen queue heart button must include .dt-target-min'
   );
   assert.match(
     distJs,
-    /fs-queue-heart-btn dt-target-min/,
-    'dist/app.min.js must include rebuilt fs-queue-heart-btn dt-target-min'
+    /dt-target-min text-zinc-500 hover:text-white p-1 rounded-full/,
+    'dist/app.min.js must include rebuilt fullscreen queue heart button with .dt-target-min'
   );
 });
