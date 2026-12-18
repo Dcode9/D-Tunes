@@ -124,9 +124,9 @@ The engine strongly penalizes repeatedly skipped songs and limits artist repetit
 
 - `POST /api/music/event` — body: `userId` (non-empty string), `eventType` (one of the nine types listed above), and `songSaavnId` or `song.id`/`song.saavn_id` (string). Invalid payloads return `400`; oversized bodies return `413`.
 - `POST /api/music/recalculate-profile`
-- `POST /api/music/autoplay` (also `GET` with the same parameters as query strings) — `seedSongId` (or `songId`), `userId`, `language`, `currentQueueIds`, `excludedSongIds`, `limit` (8–25, default 10; clamped server-side). A seed is optional; without one, autoplay falls back to trending/popular candidates. Uses server-side AI curation when a seed is available, with an algorithmic fallback. Returns `{ songs: [...] }`.
-- `POST /api/music/recommendations` — body: `userId`, `type`, `language`, `limit` (15–25), `currentQueueIds`, `sessionHistory`, `dislikedSongIds`, `negativeTitles`. Returns `{ songs: [...] }`.
-- `POST /api/music/mixes` — body: `userId`, `language`, `limit` (15–25 per mix), `currentQueueIds`, `sessionHistory`, `dislikedSongIds`, `negativeTitles`. Returns `{ mixes: [...] }` with five mixes (`daily-mix-1`, `daily-mix-2`, `discover-weekly`, `chill-vibes`, `mood`), each holding 15–25 songs.
+- `POST /api/music/autoplay` (also `GET` with the same parameters as query strings) — `seedSongId` (or `songId`), `userId`, `currentQueueIds`, `excludedSongIds`, `limit` (8–25, default 10; clamped server-side). A seed is optional; without one, autoplay falls back to trending/popular candidates. Uses server-side AI curation when a seed is available, with an algorithmic fallback. Returns `{ songs: [...] }`.
+- `POST /api/music/recommendations` — body: `userId`, `type`, `limit` (15–25), `currentQueueIds`, `sessionHistory`, `dislikedSongIds`, `negativeTitles`. Returns `{ songs: [...] }`.
+- `POST /api/music/mixes` — body: `userId`, `limit` (15–25 per mix), `currentQueueIds`, `sessionHistory`, `dislikedSongIds`, `negativeTitles`. Returns `{ mixes: [...] }` with five mixes (`daily-mix-1`, `daily-mix-2`, `discover-weekly`, `chill-vibes`, `mood`), each holding 15–25 songs.
 - `POST /api/music/feedback` — body: `userId`, `mixKey`, `isLiked`, `reason`, `songId`, `eventType`. Best-effort persistence; returns `{ ok: true }`.
 - `GET /api/music/recommendations?userId=...&type=for-you&limit=25`
 - `GET /api/music/similar?songId=...&limit=25`
@@ -144,4 +144,4 @@ The home page includes:
 - `Autoplay For You` and `Add to Queue` actions so generated songs are visible in the queue before/while playing
 - player buttons for Similar Songs and Artist/Song Radio
 
-The Library view is kept focused on playlists, liked songs, liked artists, and listening history. Search artist cards can be liked and later reopened from Library. Settings now include bass/mid/treble equalizer controls stored locally. Cold-start users can choose a preferred language and still see JioSaavn trending songs; after the first few plays, behavior events begin personalizing the generated playlists.
+The Library view is kept focused on playlists, liked songs, liked artists, and listening history. Search artist cards can be liked and later reopened from Library. Settings now include bass/mid/treble equalizer controls stored locally. Cold-start users still see JioSaavn trending songs; after the first few plays, behavior events begin personalizing the generated playlists.

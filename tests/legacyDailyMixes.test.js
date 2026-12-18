@@ -158,16 +158,16 @@ test('validateMixesBody sanitizes client taste context and drops unknown fields'
   assert.equal(value.taste.history[0].extra, undefined);
 });
 
-test('buildPrompt includes preferred language guidance only when language is provided', () => {
+test('buildPrompt omits preferred language constraints even if language is passed', () => {
   const withoutLang = buildPrompt(tasteFixture());
   assert.ok(!withoutLang.prompt.includes('PREFERRED LANGUAGE'));
 
   const withLang = buildPrompt(tasteFixture(), { language: 'tamil' });
-  assert.ok(withLang.prompt.includes('8. PREFERRED LANGUAGE:\ntamil'));
-  assert.ok(withLang.prompt.includes('Prioritize songs in tamil'));
+  assert.ok(!withLang.prompt.includes('PREFERRED LANGUAGE'));
+  assert.ok(!withLang.prompt.includes('Prioritize songs in'));
 });
 
-test('generateLegacyDailyMixes forwards input.language into the AI curation prompt', async () => {
+test('generateLegacyDailyMixes curates naturally without language scoping even when legacy input.language is provided', async () => {
   let capturedPrompt = '';
   let counter = 0;
   const saavn = { searchSongs: async () => [makeSong(++counter)] };
@@ -183,6 +183,6 @@ test('generateLegacyDailyMixes forwards input.language into the AI curation prom
   );
 
   assert.equal(result.mixes.length, 6);
-  assert.ok(capturedPrompt.includes('8. PREFERRED LANGUAGE:\npunjabi'));
-  assert.ok(capturedPrompt.includes('Prioritize songs in punjabi'));
+  assert.ok(!capturedPrompt.includes('PREFERRED LANGUAGE'));
+  assert.ok(!capturedPrompt.includes('Prioritize songs in'));
 });

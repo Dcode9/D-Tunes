@@ -1309,8 +1309,6 @@ async function renderOfflineHome(container) {
             if (typeof stripTouchHoverClasses === 'function') stripTouchHoverClasses();
             if (ui.updateProfileUI) ui.updateProfileUI();
 
-            const preferredLanguageSelect = document.getElementById('preferred-language-select');
-            if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
             const audioQualitySelect = document.getElementById('setting-audio-quality');
             if (audioQualitySelect) audioQualitySelect.value = state.quality || 'high';
 
