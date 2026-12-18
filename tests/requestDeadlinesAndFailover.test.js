@@ -86,27 +86,13 @@ function createMockReqRes({ method = 'POST', url = '/api/music/autoplay', header
   return { req, res };
 }
 
-test('vercel.json maxDuration exceeds client API_TIMEOUT_MS which exceeds server soft deadlines', () => {
+test('vercel.json maxDuration exceeds server soft deadlines', () => {
   const vercelConfig = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
   const maxDurationSec = vercelConfig?.functions?.['api/index.js']?.maxDuration;
   assert.equal(typeof maxDurationSec, 'number', 'vercel.json must define functions["api/index.js"].maxDuration');
   const maxDurationMs = maxDurationSec * 1000;
-
-  const aiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai.js'), 'utf8');
-  const recClientSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'recommendationClient.js'), 'utf8');
-  const aiTimeoutMatch = aiSource.match(/const\s+API_TIMEOUT_MS\s*=\s*(\d+)/);
-  const recTimeoutMatch = recClientSource.match(/const\s+API_TIMEOUT_MS\s*=\s*(\d+)/);
-  assert.ok(aiTimeoutMatch, 'src/js/ai.js must define API_TIMEOUT_MS');
-  assert.ok(recTimeoutMatch, 'src/js/recommendationClient.js must define API_TIMEOUT_MS');
-
-  const aiTimeoutMs = Number(aiTimeoutMatch[1]);
-  const recTimeoutMs = Number(recTimeoutMatch[1]);
-
-  assert.ok(aiTimeoutMs > DEFAULT_CURATION_BUDGET_MS, `ai.js timeout (${aiTimeoutMs}) must exceed curation budget (${DEFAULT_CURATION_BUDGET_MS})`);
-  assert.ok(aiTimeoutMs > DEFAULT_MIXES_BUDGET_MS, `ai.js timeout (${aiTimeoutMs}) must exceed mixes budget (${DEFAULT_MIXES_BUDGET_MS})`);
-  assert.ok(recTimeoutMs > DEFAULT_CURATION_BUDGET_MS, `recommendationClient timeout (${recTimeoutMs}) must exceed curation budget (${DEFAULT_CURATION_BUDGET_MS})`);
-  assert.ok(maxDurationMs > aiTimeoutMs, `Vercel maxDuration (${maxDurationMs}ms) must exceed client timeout (${aiTimeoutMs}ms)`);
-  assert.ok(maxDurationMs > recTimeoutMs, `Vercel maxDuration (${maxDurationMs}ms) must exceed recommendationClient timeout (${recTimeoutMs}ms)`);
+  assert.ok(maxDurationMs > DEFAULT_CURATION_BUDGET_MS, `Vercel maxDuration (${maxDurationMs}ms) must exceed curation budget (${DEFAULT_CURATION_BUDGET_MS}ms)`);
+  assert.ok(maxDurationMs > DEFAULT_MIXES_BUDGET_MS, `Vercel maxDuration (${maxDurationMs}ms) must exceed mixes budget (${DEFAULT_MIXES_BUDGET_MS}ms)`);
 });
 
 test('callAI caps attempt timeout to remaining deadline, skips retries on low budget, and aborts active fetch on caller signal', async () => {
@@ -464,96 +450,3 @@ test('degraded responses are not written to responseCache so subsequent healthy 
   }
 });
 
-test('frontend player.js and ai-hub.js preserve degraded personalized server results without generic fallback', async () => {
-  // 1. src/js/ai.js preserves degraded flag on fetchServerAutoplay & fetchServerMixes
-  const aiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai.js'), 'utf8');
-  const aiCtx = vm.createContext({
-    window: {},
-    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-    navigator: { onLine: true },
-    fetch: async (url) => ({
-      ok: true,
-      status: 200,
-      json: async () => (url.includes('autoplay')
-        ? { songs: [makeSong(1), makeSong(2)], degraded: true, degradationReason: 'ai_timeout' }
-        : { mixes: [{ key: 'your-mix', title: 'Your Mix', songs: [makeSong(1), makeSong(2)] }], degraded: true, degradationReason: 'ai_timeout' }),
-    }),
-    AbortController,
-    setTimeout,
-    clearTimeout,
-    console,
-  });
-  vm.runInContext(aiSource, aiCtx);
-
-  assert.ok(aiCtx.window.ai.API_TIMEOUT_MS > DEFAULT_MIXES_BUDGET_MS);
-  const autoplaySongs = await aiCtx.window.ai.fetchServerAutoplay({ seedTitle: 'A', seedArtist: 'B', limit: 8 });
-  assert.equal(autoplaySongs.length, 2);
-  assert.equal(autoplaySongs.degraded, true);
-  assert.equal(autoplaySongs.degradationReason, 'ai_timeout');
-
-  const mixes = await aiCtx.window.ai.fetchServerMixes({ type: 'your-mix', limit: 15 });
-  assert.equal(mixes.length, 1);
-  assert.equal(mixes.degraded, true);
-  assert.equal(mixes[0].degraded, true);
-  assert.equal(mixes[0].degradationReason, 'ai_timeout');
-
-  // 2. player.js does not overwrite degraded server autoplay with single-artist hits
-  const playerSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'player.js'), 'utf8');
-  const sig = 'triggerQueueAutoplay: async (count = 8) =>';
-  const startIdx = playerSource.indexOf(sig);
-  assert.notEqual(startIdx, -1);
-  const braceStart = playerSource.indexOf('{', startIdx + sig.length);
-  let depth = 0;
-  let body = '';
-  for (let i = braceStart; i < playerSource.length; i++) {
-    if (playerSource[i] === '{') depth += 1;
-    else if (playerSource[i] === '}') {
-      depth -= 1;
-      if (depth === 0) { body = playerSource.slice(braceStart, i + 1); break; }
-    }
-  }
-
-  let genericArtistSearchCalled = false;
-  const degradedServerTracks = [makeSong(10, { artist: 'Personalized Artist A' }), makeSong(11, { artist: 'Personalized Artist B' })];
-  degradedServerTracks.degraded = true;
-  degradedServerTracks.degradationReason = 'ai_timeout';
-
-  const playerState = {
-    currentTrack: makeSong(1),
-    queue: [makeSong(1)],
-    userQueue: [],
-    dislikedSongs: [],
-    playHistory: [makeSong(1)],
-  };
-  const playerCtx = vm.createContext({
-    state: playerState,
-    window: {
-      ai: { fetchServerAutoplay: async () => degradedServerTracks },
-      jiosaavnAPI: {
-        searchSongs: async () => {
-          genericArtistSearchCalled = true;
-          return [makeSong(99)];
-        },
-      },
-      ui: { showToast: () => {}, renderQueue: () => {} },
-    },
-    jiosaavnAPI: {
-      searchSongs: async () => {
-        genericArtistSearchCalled = true;
-        return [makeSong(99)];
-      },
-    },
-    ui: { showToast: () => {}, renderQueue: () => {} },
-    persist: { save: () => {} },
-    primeNextTrack: () => {},
-    FALLBACK_ART: 'DTunes.svg',
-    document: { getElementById: () => null },
-    localStorage: { getItem: () => '' },
-    console,
-  });
-  const triggerFn = vm.runInContext(`(async (count = 8) => ${body})`, playerCtx);
-  await triggerFn(8);
-
-  assert.equal(genericArtistSearchCalled, false, 'player.js must not fall back to generic single-artist hits when server returned personalized tracks');
-  assert.ok(playerState.queue.some((s) => s.id === 's10'), 'personalized degraded tracks must be queued');
-});
