@@ -133,7 +133,7 @@
       justify-content: center;
       padding: 0.65rem 0.85rem;
       background: var(--panel);
-      border: 1px solid var(--control-border);
+      border: 1px solid var(--border);
       border-radius: 999px;
       color: var(--muted);
       font-size: 0.9rem;
@@ -144,13 +144,13 @@
     }
 
     .chip-label:hover {
-      border-color: var(--control-border-hover);
+      border-color: var(--border-strong);
       color: #fff;
     }
 
     .chip-radio:checked + .chip-label {
       background: rgba(120, 180, 255, 0.14);
-      border-color: var(--control-border-focus);
+      border-color: rgba(120, 180, 255, 0.5);
       color: #fff;
       font-weight: 600;
     }
@@ -160,28 +160,18 @@
       width: 100%;
       padding: 0.85rem 1.1rem;
       background: var(--panel);
-      border: 1px solid var(--control-border);
+      border: 1px solid var(--border);
       border-radius: 14px;
       color: #fff;
       font-family: inherit;
       font-size: 0.98rem;
+      outline: none;
       transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
 
-    input[type="text"]:hover, input[type="email"]:hover, textarea:hover {
-      border-color: var(--control-border-hover);
-    }
-
     input[type="text"]:focus, input[type="email"]:focus, textarea:focus {
-      border-color: var(--control-border-focus);
-      box-shadow: 0 0 0 3px rgba(124, 192, 255, 0.25);
-    }
-
-    input[type="text"]:focus-visible, input[type="email"]:focus-visible, textarea:focus-visible {
       border-color: var(--accent);
-      outline: 2px solid var(--focus, #8fc4ff);
-      outline-offset: 2px;
-      box-shadow: 0 0 0 2px var(--focus-halo, #000000);
+      box-shadow: 0 0 0 3px rgba(120, 180, 255, 0.18);
     }
 
     textarea { resize: vertical; min-height: 120px; }
@@ -300,7 +290,6 @@
   </style>
 </head>
 <body>
-  <a class="skip-link" href="#main-content">Skip to main content</a>
 
   <div class="container">
     <header>
@@ -312,7 +301,7 @@
       <p class="subtitle">Have a suggestion, bug report, or feature request? Let us know below!</p>
     </header>
 
-    <main id="main-content" tabindex="-1">
+    <main>
       <!-- Feedback Form Card -->
       <div class="card" id="formCard">
         <div class="error-banner" id="errorBanner"></div>

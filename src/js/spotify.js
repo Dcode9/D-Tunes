@@ -80,14 +80,7 @@
                     };
 
                     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => worker()));
-                    const seenIds = new Set();
-                    const jioSongs = matchedResults.filter((song) => {
-                        if (!song || !song.id) return false;
-                        const id = String(song.id);
-                        if (seenIds.has(id)) return false;
-                        seenIds.add(id);
-                        return true;
-                    });
+                    const jioSongs = matchedResults.filter(Boolean);
                     
                     // Ensure unique name if conflict exists
                     let baseName = playlistName;
@@ -303,7 +296,7 @@
                 listEl.innerHTML = tracks.map((t, idx) => `
                     <div id="sp-item-${idx}" class="sp-track-item flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5 text-xs">
                         <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="w-5 text-faint font-mono text-[10px] text-center">${idx + 1}</span>
+                            <span class="w-5 text-gray-500 font-mono text-[10px] text-center">${idx + 1}</span>
                             <div class="min-w-0">
                                 <p class="font-bold text-white truncate">${utils.escapeHtml(t.title)}</p>
                                 <p class="text-[11px] text-gray-400 truncate">${utils.escapeHtml(t.artist || 'Searching...')}</p>
@@ -362,16 +355,9 @@
                 };
 
                 await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => matchWorker()));
-                const seenWebIds = new Set();
-                spotifyImporterWeb.matchedSongs = matchedResults.filter((song) => {
-                    if (!song || !song.id) return false;
-                    const id = String(song.id);
-                    if (seenWebIds.has(id)) return false;
-                    seenWebIds.add(id);
-                    return true;
-                });
+                spotifyImporterWeb.matchedSongs = matchedResults.filter(Boolean);
 
-                const completionMsg = `Matched ${spotifyImporterWeb.matchedSongs.length} of ${tracks.length} tracks`;
+                const completionMsg = `Matched ${matchedCount} of ${tracks.length} tracks`;
                 if (counterEl) counterEl.textContent = completionMsg;
                 if (window.announcer) {
                     window.announcer.announce(completionMsg, {
@@ -396,17 +382,8 @@
             },
             saveAsPlaylist: async () => {
                 if (spotifyImporterWeb.matchedSongs.length === 0) return;
-                const seenSaveIds = new Set();
-                const uniqueSongs = spotifyImporterWeb.matchedSongs.filter((song) => {
-                    if (!song || !song.id) return false;
-                    const id = String(song.id);
-                    if (seenSaveIds.has(id)) return false;
-                    seenSaveIds.add(id);
-                    return true;
-                });
-                if (uniqueSongs.length === 0) return;
                 const name = spotifyImporterWeb.playlistTitle || 'Spotify Import';
-                state.playlists[name] = uniqueSongs;
+                state.playlists[name] = [...spotifyImporterWeb.matchedSongs];
                 localStorage.setItem('playlists', JSON.stringify(state.playlists));
                 if (window.cloudLibrary && cloudLibrary.savePlaylist) {
                     cloudLibrary.savePlaylist(name);
