@@ -424,7 +424,6 @@ test('Inactivity timeout closes the loopback auth server and clears nonce', asyn
     cleanup();
   }
 });
-
 test('Web handoff callers forward desktop nonce when posting to loopback /token', () => {
   const root = path.join(__dirname, '..');
   const authHtml = fs.readFileSync(path.join(root, 'auth.html'), 'utf8');
