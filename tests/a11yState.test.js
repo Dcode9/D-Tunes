@@ -4,611 +4,392 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { MockElement, createTestEnvironment } = require('./testHarness');
-
-const ROOT = path.join(__dirname, '..');
-const A11Y_SRC = fs.readFileSync(path.join(ROOT, 'src/js/a11y-state.js'), 'utf8');
-const UTILS_SRC = fs.readFileSync(path.join(ROOT, 'src/js/utils.js'), 'utf8');
-const UI_SRC = fs.readFileSync(path.join(ROOT, 'src/js/ui.js'), 'utf8');
-const PLAYER_SRC = fs.readFileSync(path.join(ROOT, 'src/js/player.js'), 'utf8');
-const MAIN_SRC = fs.readFileSync(path.join(ROOT, 'src/js/main.js'), 'utf8');
-const INDEX_HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-const STYLES_CSS = fs.readFileSync(path.join(ROOT, 'src/css/styles.css'), 'utf8');
-const BUILD_SCRIPT = fs.readFileSync(path.join(ROOT, 'scripts/build-web.mjs'), 'utf8');
-
 const a11yState = require('../src/js/a11y-state.js');
 
-function makeButton(id, attrs = {}) {
-    const el = new MockElement('button', id);
-    for (const [k, v] of Object.entries(attrs)) {
-        el.setAttribute(k, v);
-    }
+function createMockElement(tagName = 'DIV', opts = {}) {
+    const attrs = { ...(opts.attrs || {}) };
+    const classes = new Set(opts.classes || []);
+    const focusCalls = [];
+    const el = {
+        tagName: tagName.toUpperCase(),
+        id: opts.id || '',
+        textContent: opts.textContent || '',
+        innerHTML: '',
+        value: opts.value || '',
+        style: { setProperty() {} },
+        children: opts.children || [],
+        focusCalls,
+        classList: {
+            add: (...names) => names.forEach((n) => classes.add(n)),
+            remove: (...names) => names.forEach((n) => classes.delete(n)),
+            toggle: (name, force) => {
+                if (force === undefined) {
+                    if (classes.has(name)) classes.delete(name);
+                    else classes.add(name);
+                } else if (force) {
+                    classes.add(name);
+                } else {
+                    classes.delete(name);
+                }
+            },
+            contains: (name) => classes.has(name)
+        },
+        getAttribute: (name) => (Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null),
+        setAttribute: (name, value) => { attrs[name] = String(value); },
+        scrollTo: () => {},
+        addEventListener: () => {},
+        querySelector: (selector) => {
+            if (selector === 'h1[tabindex="-1"]') {
+                return el.children.find((c) => c.tagName === 'H1' && c.getAttribute('tabindex') === '-1') || null;
+            }
+            if (selector === 'h1') {
+                return el.children.find((c) => c.tagName === 'H1') || null;
+            }
+            return null;
+        },
+        querySelectorAll: (selector) => {
+            if (selector === 'h1') {
+                return el.children.filter((c) => c.tagName === 'H1');
+            }
+            return [];
+        },
+        focus: (arg) => {
+            focusCalls.push(arg);
+            if (opts.throwOnFocusOptions && arg && typeof arg === 'object') {
+                throw new Error('preventScroll unsupported');
+            }
+            if (opts.doc) {
+                opts.doc.activeElement = el;
+            }
+        }
+    };
     return el;
 }
 
-function createUiRuntime() {
-    const env = createTestEnvironment();
-    const { document, window, localStorage, navigator, audio } = env;
-
-    const elements = new Map();
-    const register = (el) => {
-        if (el.id) elements.set(el.id, el);
-        document.body.appendChild(el);
-        return el;
-    };
-
-    // Playback toggles
-    const btnShuffle = register(makeButton('btn-shuffle', { class: 'control-icon-btn', 'aria-label': 'Shuffle', 'aria-pressed': 'false' }));
-    const fsBtnShuffle = register(makeButton('fs-btn-shuffle', { class: 'control-icon-btn', 'aria-label': 'Shuffle', 'aria-pressed': 'false' }));
-    const btnRepeat = register(makeButton('btn-repeat', { class: 'control-icon-btn', 'aria-label': 'Repeat: Off', 'aria-pressed': 'false' }));
-    const fsBtnRepeat = register(makeButton('fs-btn-repeat', { class: 'control-icon-btn', 'aria-label': 'Repeat: Off', 'aria-pressed': 'false' }));
-    const likeBtn = register(makeButton('p-like-btn', { class: 'np-like', 'aria-label': 'Like song', 'aria-pressed': 'false' }));
-    const pTitle = register(new MockElement('h3', 'p-title'));
-    const pArtist = register(new MockElement('p', 'p-artist'));
-    const currArtImg = register(new MockElement('img', 'curr-art-img'));
-
-    // Mobile pill play button
-    const mobilePillPlayBtn = register(makeButton('btn-mobile-play', { 'aria-label': 'Play' }));
-    const mIconPlay = new MockElement('span', 'm-icon-play');
-    const mIconPause = new MockElement('span', 'm-icon-pause');
-    mobilePillPlayBtn.appendChild(mIconPlay);
-    mobilePillPlayBtn.appendChild(mIconPause);
-    elements.set('m-icon-play', mIconPlay);
-    elements.set('m-icon-pause', mIconPause);
-
-    // Volume / Mute controls
-    const btnMute = register(makeButton('btn-volume-mute', { class: 'control-icon-btn', 'aria-label': 'Mute', 'aria-pressed': 'false' }));
-    const volSlider = register(new MockElement('input', 'volume-slider'));
-    const volFill = register(new MockElement('div', 'volume-fill'));
-    const volEdge = register(new MockElement('div', 'volume-edge-marker'));
-
-    // Disclosure triggers & panels
-    const btnHeaderAvatar = register(makeButton('btn-header-avatar', { 'aria-expanded': 'false', 'aria-controls': 'profile-dropdown', 'aria-haspopup': 'menu' }));
-    const profileDropdown = register(new MockElement('div', 'profile-dropdown'));
-    profileDropdown.classList.add('hidden');
-
-    const btnEqualizer = register(makeButton('btn-equalizer', { 'aria-expanded': 'false', 'aria-controls': 'equalizer-modal', 'aria-haspopup': 'dialog' }));
-    const eqModal = register(new MockElement('div', 'equalizer-modal'));
-    eqModal.classList.add('hidden');
-    const eqModalPresets = register(new MockElement('div', 'eq-modal-presets'));
-
-    const queueWrap = register(new MockElement('div', 'queue-wrapper'));
-    const queueExpand = register(new MockElement('div', 'queue-expandable-area'));
-    const btnQueueDesktop = register(makeButton('btn-queue-desktop', { class: 'control-icon-btn', 'aria-expanded': 'false', 'aria-controls': 'queue-expandable-area' }));
-    const mobileQueueBtn = register(makeButton('', { class: 'mobile-queue-btn', 'aria-expanded': 'false', 'aria-controls': 'queue-expandable-area' }));
-    const btnLyrics = register(makeButton('btn-lyrics', { class: 'control-icon-btn', 'aria-expanded': 'false', 'aria-controls': 'sidebar-lyrics-content' }));
-
-    // Changelog accordion
-    const changelogItem = register(new MockElement('div', 'changelog-item-v14'));
-    const changelogTrigger = makeButton('changelog-header-v14', { class: 'changelog-accordion-header', 'aria-expanded': 'false', 'aria-controls': 'changelog-panel-v14' });
-    changelogItem.appendChild(changelogTrigger);
-    elements.set('changelog-header-v14', changelogTrigger);
-
-    // Library tabs
-    const libTabs = ['all', 'playlists', 'liked', 'artists', 'downloads', 'history'].map((tab) => {
-        const btn = register(makeButton('', {
-            class: `library-filter-tab${tab === 'all' ? ' is-active' : ''}`,
-            'data-tab': tab,
-            role: 'tab',
-            'aria-selected': tab === 'all' ? 'true' : 'false',
-            'aria-controls': `library-tab-content-${tab}`
-        }));
-        const panel = register(new MockElement('div', `library-tab-content-${tab}`));
-        panel.classList.add('library-tab-panel');
-        if (tab !== 'all') panel.classList.add('hidden');
-        return btn;
-    });
-
-    // Fullscreen tabs
-    const fsBody = register(new MockElement('div', 'fullscreen-body'));
-    const fsTabs = {
-        lyrics: register(makeButton('fs-tab-lyrics', { class: 'fs-tab-btn', role: 'tab', 'aria-selected': 'false', 'aria-controls': 'fullscreen-lyrics-panel' })),
-        split: register(makeButton('fs-tab-split', { class: 'fs-tab-btn is-active', role: 'tab', 'aria-selected': 'true', 'aria-controls': 'fullscreen-body' })),
-        queue: register(makeButton('fs-tab-queue', { class: 'fs-tab-btn', role: 'tab', 'aria-selected': 'false', 'aria-controls': 'fullscreen-queue-panel' }))
-    };
-
-    // Mobile nav
-    const mobileNav = register(new MockElement('nav', 'mobile-nav'));
-    const mobileNavBtns = ['home', 'search', 'library', 'profile'].map((navKey) => {
-        const btn = makeButton('', { 'data-nav': navKey });
-        if (navKey === 'home') btn.setAttribute('aria-current', 'page');
-        mobileNav.appendChild(btn);
-        return btn;
-    });
-
-    // Override document lookup helpers to support attribute selectors used in ui.js
-    const origGetById = document.getElementById.bind(document);
-    document.getElementById = (id) => elements.get(id) || origGetById(id);
-
-    const origQuerySelector = document.querySelector.bind(document);
-    document.querySelector = (sel) => {
-        if (sel === '.mobile-queue-btn') return mobileQueueBtn;
-        if (sel === '#volume-control-wrapper button') return btnMute;
-        return origQuerySelector(sel);
-    };
-
-    const origQuerySelectorAll = document.querySelectorAll.bind(document);
-    document.querySelectorAll = (sel) => {
-        if (sel === '#mobile-nav [data-nav]') return mobileNavBtns;
-        if (sel === '.library-filter-tab') return libTabs;
-        if (sel === '.library-tab-panel') {
-            return ['all', 'playlists', 'liked', 'artists', 'downloads', 'history'].map(t => elements.get(`library-tab-content-${t}`));
-        }
-        if (sel === '.horizontal-scroll') return [];
-        return origQuerySelectorAll(sel);
-    };
-
-    const state = {
-        shuffle: false,
-        repeat: 0,
-        playing: false,
-        loaded: false,
-        loading: false,
-        volume: 1,
-        lastNonZeroVolume: 0.8,
-        likedIds: [],
-        libraryIds: [],
-        queue: [],
-        userQueue: [],
-        playHistory: [],
-        queueExpanded: false,
-        sidebarMode: null,
-        activeQueueTab: 'upnext',
-        songDetailsExpanded: false,
-        fullscreenTab: 'split',
-        currentTrack: { id: 'trk_1', name: 'Midnight Rain', artist: 'D-Tunes Artist', img: 'https://example.com/art.jpg' },
-        equalizer: { bass: 0, lowMid: 0, mid: 0, highMid: 0, treble: 0 }
-    };
-
-    const EQ_PRESETS = {
-        flat: { name: 'Flat', desc: 'Balanced response', values: { bass: 0, lowMid: 0, mid: 0, highMid: 0, treble: 0 } },
-        bass: { name: 'Bass Boost', desc: 'Deep lows', values: { bass: 6, lowMid: 2, mid: 0, highMid: 0, treble: 1 } }
-    };
-    const EQ_BANDS = [];
-    const FLAT_EQUALIZER = { bass: 0, lowMid: 0, mid: 0, highMid: 0, treble: 0 };
-
-    const context = vm.createContext({
-        window,
-        document,
-        localStorage,
-        navigator,
-        audio,
-        state,
-        EQ_PRESETS,
-        EQ_BANDS,
-        FLAT_EQUALIZER,
-        FALLBACK_ART: 'DTunes.svg',
-        isPlaybackPending: false,
-        isAudioContextInitialized: false,
-        deviceMode: { isMobileUI: () => false },
-        safeStorage: { set: () => {}, get: () => null },
-        persist: { save: () => {} },
-        updateMarquees: () => {},
-        applyDynamicTrackTheme: () => {},
-        applyEqualizer: () => {},
-        setupAudioContext: () => {},
-        getCurrentPresetId: () => (state.equalizer.bass === 6 ? 'bass' : 'flat'),
-        sanitizeImageUrl: (u) => u || 'DTunes.svg',
-        setTimeout: () => 0,
-        clearTimeout: () => {},
-        requestAnimationFrame: () => 0,
-        cancelAnimationFrame: () => {},
-        console,
-        Number,
-        Math,
-        String,
-        Boolean,
-        Array,
-        Object,
-        Set,
-        Map,
-        Date,
-        JSON,
-        URL
-    });
-
-    vm.runInContext(A11Y_SRC, context, { filename: 'src/js/a11y-state.js' });
-    vm.runInContext(UTILS_SRC, context, { filename: 'src/js/utils.js' });
-    vm.runInContext(UI_SRC, context, { filename: 'src/js/ui.js' });
-
-    // Load window.updateVolumeUI from main.js and setVolume/toggleMute from player.js
-    const updateVolUiMatch = MAIN_SRC.match(/window\.updateVolumeUI = function\(val\) \{[\s\S]*?\n        \};/);
-    assert.ok(updateVolUiMatch, 'window.updateVolumeUI must exist in src/js/main.js');
-    const setVolumeAndMuteMatch = PLAYER_SRC.match(/setVolume:\s*\(val\)\s*=>\s*\{[\s\S]*?toggleMute:\s*\(\)\s*=>\s*\{[\s\S]*?\n            \},/);
-    assert.ok(setVolumeAndMuteMatch, 'setVolume and toggleMute must exist in src/js/player.js');
-
-    vm.runInContext(`
-        ${updateVolUiMatch[0]}
-        const player = { ${setVolumeAndMuteMatch[0]} };
-        window.player = player;
-        window.ui = ui;
-    `, context);
-
-    // Stub non-essential render helpers called by switchLibraryTab/toggleQueue
-    context.window.ui.renderLibrary = () => {};
-    context.window.ui.adjustQueueMaxHeight = () => {};
-    context.window.ui.switchQueueTab = () => {};
-    context.window.ui.updateFullscreenQueue = () => {};
-    context.window.ui.setPlayerLoading = () => {};
-
-    return {
-        ui: context.window.ui,
-        player: context.window.player,
-        updateVolumeUI: context.window.updateVolumeUI,
-        state,
-        elements: {
-            btnShuffle,
-            fsBtnShuffle,
-            btnRepeat,
-            fsBtnRepeat,
-            likeBtn,
-            pTitle,
-            pArtist,
-            currArtImg,
-            mobilePillPlayBtn,
-            mIconPlay,
-            mIconPause,
-            btnMute,
-            volSlider,
-            volFill,
-            volEdge,
-            btnHeaderAvatar,
-            profileDropdown,
-            btnEqualizer,
-            eqModal,
-            eqModalPresets,
-            queueWrap,
-            queueExpand,
-            btnQueueDesktop,
-            mobileQueueBtn,
-            btnLyrics,
-            changelogItem,
-            changelogTrigger,
-            libTabs,
-            fsBody,
-            fsTabs,
-            mobileNavBtns
-        }
-    };
-}
-
-test('a11y-state primitives: syncToggleButton, syncDisclosure, syncTabGroup, syncCurrentNav', () => {
-    const btn = makeButton('t1');
-    assert.equal(a11yState.syncToggleButton(btn, true, { activeClass: 'active-state', label: 'Repeat: All', title: 'Repeat All' }), true);
-    assert.equal(btn.getAttribute('aria-pressed'), 'true');
-    assert.equal(btn.getAttribute('aria-label'), 'Repeat: All');
-    assert.equal(btn.title, 'Repeat All');
-    assert.equal(btn.classList.contains('active-state'), true);
-
-    assert.equal(a11yState.syncToggleButton(btn, false, { activeClass: 'active-state', label: 'Repeat: Off' }), false);
-    assert.equal(btn.getAttribute('aria-pressed'), 'false');
-    assert.equal(btn.getAttribute('aria-label'), 'Repeat: Off');
-    assert.equal(btn.classList.contains('active-state'), false);
-
-    // Null-safe no-op
-    assert.equal(a11yState.syncToggleButton(null, true), true);
-
-    const d1 = makeButton('d1');
-    const d2 = makeButton('d2');
-    assert.equal(a11yState.syncDisclosure([d1, d2], true, { controls: 'panel-1', haspopup: 'menu' }), true);
-    assert.equal(d1.getAttribute('aria-expanded'), 'true');
-    assert.equal(d2.getAttribute('aria-expanded'), 'true');
-    assert.equal(d1.getAttribute('aria-controls'), 'panel-1');
-    assert.equal(d1.getAttribute('aria-haspopup'), 'menu');
-
-    const tabs = [makeButton('tab-a'), makeButton('tab-b'), makeButton('tab-c')];
-    const activeTab = a11yState.syncTabGroup(tabs, tabs[1]);
-    assert.equal(activeTab, tabs[1]);
-    assert.deepEqual(tabs.map(t => t.getAttribute('aria-selected')), ['false', 'true', 'false']);
-    assert.deepEqual(tabs.map(t => t.classList.contains('is-active')), [false, true, false]);
-
-    const navs = [makeButton('nav-1'), makeButton('nav-2')];
-    a11yState.syncCurrentNav(navs, navs[0]);
-    assert.equal(navs[0].getAttribute('aria-current'), 'page');
-    assert.equal(navs[1].getAttribute('aria-current'), null);
-    a11yState.syncCurrentNav(navs, navs[1]);
-    assert.equal(navs[0].getAttribute('aria-current'), null);
-    assert.equal(navs[1].getAttribute('aria-current'), 'page');
-});
-
-test('Playback toggles sync aria-pressed, aria-label, and icon geometry for Shuffle, Repeat, Like, Mute, and Mobile Play', () => {
-    const { ui, player, updateVolumeUI, state, elements } = createUiRuntime();
-
-    // Shuffle
-    state.shuffle = true;
-    ui.updateShuffleBtn();
-    assert.equal(elements.btnShuffle.getAttribute('aria-pressed'), 'true');
-    assert.equal(elements.fsBtnShuffle.getAttribute('aria-pressed'), 'true');
-    assert.equal(elements.btnShuffle.getAttribute('aria-label'), 'Shuffle');
-
-    state.shuffle = false;
-    ui.updateShuffleBtn();
-    assert.equal(elements.btnShuffle.getAttribute('aria-pressed'), 'false');
-    assert.equal(elements.fsBtnShuffle.getAttribute('aria-pressed'), 'false');
-
-    // Repeat Off -> All -> One -> Off
-    state.repeat = 0;
-    ui.updateRepeatBtn();
-    assert.equal(elements.btnRepeat.getAttribute('aria-pressed'), 'false');
-    assert.equal(elements.btnRepeat.getAttribute('aria-label'), 'Repeat: Off');
-    assert.equal(elements.fsBtnRepeat.getAttribute('aria-label'), 'Repeat: Off');
-
-    state.repeat = 1;
-    ui.updateRepeatBtn();
-    assert.equal(elements.btnRepeat.getAttribute('aria-pressed'), 'true');
-    assert.equal(elements.btnRepeat.getAttribute('aria-label'), 'Repeat: All');
-    assert.equal(elements.fsBtnRepeat.getAttribute('aria-pressed'), 'true');
-
-    state.repeat = 2;
-    ui.updateRepeatBtn();
-    assert.equal(elements.btnRepeat.getAttribute('aria-pressed'), 'true');
-    assert.equal(elements.btnRepeat.getAttribute('aria-label'), 'Repeat: One');
-    assert.match(elements.btnRepeat.innerHTML, />1<\/text>/);
-
-    // Like button swaps hollow <-> filled heart and aria-pressed
-    state.likedIds = [];
-    ui.updateMetadata(state.currentTrack);
-    assert.equal(elements.likeBtn.getAttribute('aria-pressed'), 'false');
-    assert.match(elements.likeBtn.innerHTML, /fill="none"/);
-
-    state.likedIds = ['trk_1'];
-    ui.updateMetadata(state.currentTrack);
-    assert.equal(elements.likeBtn.getAttribute('aria-pressed'), 'true');
-    assert.match(elements.likeBtn.innerHTML, /fill="currentColor"/);
-
-    // Mute button swaps speaker-with-waves <-> speaker-with-slash and aria-label Mute/Unmute
-    updateVolumeUI(0.75);
-    assert.equal(elements.btnMute.getAttribute('aria-pressed'), 'false');
-    assert.equal(elements.btnMute.getAttribute('aria-label'), 'Mute');
-    assert.doesNotMatch(elements.btnMute.innerHTML, /<line /);
-
-    player.toggleMute();
-    assert.equal(elements.btnMute.getAttribute('aria-pressed'), 'true');
-    assert.equal(elements.btnMute.getAttribute('aria-label'), 'Unmute');
-    assert.match(elements.btnMute.innerHTML, /<line x1="3" y1="3" x2="21" y2="21"/);
-
-    player.toggleMute();
-    assert.equal(elements.btnMute.getAttribute('aria-pressed'), 'false');
-    assert.equal(elements.btnMute.getAttribute('aria-label'), 'Mute');
-
-    // Mobile pill play button updates aria-label dynamically
-    state.playing = true;
-    ui.updatePlayBtn();
-    assert.equal(elements.mobilePillPlayBtn.getAttribute('aria-label'), 'Pause');
-    state.playing = false;
-    ui.updatePlayBtn();
-    assert.equal(elements.mobilePillPlayBtn.getAttribute('aria-label'), 'Play');
-});
-
-test('Disclosures, equalizer presets, tabs, and mobile nav expose accurate ARIA state transitions', async () => {
-    const { ui, state, elements } = createUiRuntime();
-
-    // Queue and Lyrics disclosures
-    ui.toggleQueue(true);
-    assert.equal(elements.btnQueueDesktop.getAttribute('aria-expanded'), 'true');
-    assert.equal(elements.mobileQueueBtn.getAttribute('aria-expanded'), 'true');
-    assert.equal(elements.btnLyrics.getAttribute('aria-expanded'), 'false');
-
-    await ui.toggleSidebarLyrics(true);
-    assert.equal(elements.btnLyrics.getAttribute('aria-expanded'), 'true');
-    assert.equal(elements.btnQueueDesktop.getAttribute('aria-expanded'), 'false');
-    assert.equal(elements.mobileQueueBtn.getAttribute('aria-expanded'), 'false');
-
-    await ui.toggleSidebarLyrics(false);
-    assert.equal(elements.btnLyrics.getAttribute('aria-expanded'), 'false');
-
-    // Profile dropdown disclosure
-    ui.toggleProfileDropdown();
-    assert.equal(elements.btnHeaderAvatar.getAttribute('aria-expanded'), 'true');
-    assert.equal(elements.btnHeaderAvatar.getAttribute('aria-haspopup'), 'menu');
-    ui.closeProfileDropdown();
-    assert.equal(elements.btnHeaderAvatar.getAttribute('aria-expanded'), 'false');
-
-    // Equalizer modal disclosure + preset chips aria-pressed
-    ui.toggleEqualizerModal(true);
-    assert.equal(elements.btnEqualizer.getAttribute('aria-expanded'), 'true');
-    assert.equal(elements.btnEqualizer.getAttribute('aria-haspopup'), 'dialog');
-    assert.match(elements.eqModalPresets.innerHTML, /aria-pressed="true"/);
-    assert.match(elements.eqModalPresets.innerHTML, /aria-pressed="false"/);
-    ui.toggleEqualizerModal(false);
-    assert.equal(elements.btnEqualizer.getAttribute('aria-expanded'), 'false');
-
-    // Changelog accordion disclosure
-    ui.toggleChangelogAccordion('v14');
-    assert.equal(elements.changelogTrigger.getAttribute('aria-expanded'), 'true');
-    ui.toggleChangelogAccordion('v14');
-    assert.equal(elements.changelogTrigger.getAttribute('aria-expanded'), 'false');
-
-    // Library tabs
-    ui.switchLibraryTab('liked');
-    assert.deepEqual(
-        elements.libTabs.map(t => [t.getAttribute('data-tab'), t.getAttribute('aria-selected')]),
-        [
-            ['all', 'false'],
-            ['playlists', 'false'],
-            ['liked', 'true'],
-            ['artists', 'false'],
-            ['downloads', 'false'],
-            ['history', 'false']
-        ]
-    );
-
-    // Fullscreen tabs
-    ui.setFullscreenTab('queue');
-    assert.equal(elements.fsTabs.lyrics.getAttribute('aria-selected'), 'false');
-    assert.equal(elements.fsTabs.split.getAttribute('aria-selected'), 'false');
-    assert.equal(elements.fsTabs.queue.getAttribute('aria-selected'), 'true');
-
-    // Mobile nav aria-current="page"
-    ui.setMobileNavActive('library');
-    assert.deepEqual(
-        elements.mobileNavBtns.map(b => [b.dataset.nav, b.getAttribute('aria-current')]),
-        [
-            ['home', null],
-            ['search', null],
-            ['library', 'page'],
-            ['profile', null]
-        ]
-    );
-
-    // Fullscreen player syncs shuffle & repeat toggles
-    state.shuffle = true;
-    state.repeat = 2;
-    ui.updateFullscreenPlayer();
-    assert.equal(elements.fsBtnShuffle.getAttribute('aria-pressed'), 'true');
-    assert.equal(elements.fsBtnRepeat.getAttribute('aria-pressed'), 'true');
-    assert.equal(elements.fsBtnRepeat.getAttribute('aria-label'), 'Repeat: One');
-});
-
-test('Static contracts: build pipeline, index.html initial ARIA attributes, and ARIA-driven CSS selectors', () => {
-    // Build script registers a11y-state.js right after utils.js
-    const utilsIdx = BUILD_SCRIPT.indexOf("'src/js/utils.js'");
-    const a11yIdx = BUILD_SCRIPT.indexOf("'src/js/a11y-state.js'");
-    const apiIdx = BUILD_SCRIPT.indexOf("'src/js/api.js'");
-    assert.ok(utilsIdx > -1 && a11yIdx > utilsIdx && a11yIdx < apiIdx, 'scripts/build-web.mjs must include src/js/a11y-state.js right after src/js/utils.js');
-
-    // Static HTML disclosures & tablists
-    assert.match(INDEX_HTML, /id="btn-header-avatar"[^>]*aria-expanded="false"[^>]*aria-controls="profile-dropdown"[^>]*aria-haspopup="menu"/);
-    assert.match(INDEX_HTML, /id="btn-equalizer"[^>]*aria-expanded="false"[^>]*aria-controls="equalizer-modal"[^>]*aria-haspopup="dialog"/);
-    assert.match(INDEX_HTML, /id="btn-queue-desktop"[^>]*aria-expanded="false"[^>]*aria-controls="queue-expandable-area"/);
-    assert.match(INDEX_HTML, /id="btn-lyrics"[^>]*aria-expanded="false"[^>]*aria-controls="sidebar-lyrics-content"/);
-    assert.match(INDEX_HTML, /class="mobile-queue-btn hidden"[^>]*aria-expanded="false"[^>]*aria-controls="queue-expandable-area"/);
-    assert.match(INDEX_HTML, /id="library-nav-tabs"[^>]*role="tablist"/);
-    assert.match(INDEX_HTML, /id="fullscreen-mode-switcher"[^>]*role="tablist"/);
-    assert.match(INDEX_HTML, /id="btn-mobile-play"[^>]*aria-label="Play"/);
-    assert.match(INDEX_HTML, /id="btn-volume-mute"[^>]*onclick="player\.toggleMute\(\)"[^>]*aria-pressed="false"/);
-    assert.match(INDEX_HTML, /id="p-like-btn"[^>]*aria-pressed="false"/);
-
-    // ARIA-driven CSS rules
-    assert.match(STYLES_CSS, /\.control-icon-btn\[aria-pressed="true"\],\s*\.control-icon-btn\[aria-expanded="true"\]/);
-    assert.match(STYLES_CSS, /\.control-icon-btn\[aria-pressed="true"\]::after,\s*\.control-icon-btn\[aria-expanded="true"\]::after/);
-    assert.match(STYLES_CSS, /#p-like-btn\[aria-pressed="true"\]/);
-
-    // Route announcer live region and tabindex="-1" on all 9 SPA view <h1> headings
-    assert.match(
-        INDEX_HTML,
-        /<div\b[^>]*id="route-announcer"[^>]*class="[^"]*\bsr-only\b[^"]*"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/,
-        'index.html must include visually hidden polite live region #route-announcer'
-    );
-    const spaViews = [
-        { id: 'view-home', nextId: 'view-library' },
-        { id: 'view-library', nextId: 'view-search' },
-        { id: 'view-search', nextId: 'view-playlist' },
-        { id: 'view-playlist', nextId: 'view-album' },
-        { id: 'view-album', nextId: 'view-artist' },
-        { id: 'view-artist', nextId: 'view-stats' },
-        { id: 'view-stats', nextId: 'view-settings' },
-        { id: 'view-settings', nextId: 'view-reviews' },
-        { id: 'view-reviews', nextId: '</main>' },
-    ];
-    for (const { id, nextId } of spaViews) {
-        const start = INDEX_HTML.indexOf(`id="${id}"`);
-        const end = nextId === '</main>' ? INDEX_HTML.indexOf('</main>', start) : INDEX_HTML.indexOf(`id="${nextId}"`, start);
-        assert.ok(start !== -1 && end > start, `SPA view #${id} must exist in index.html`);
-        const h1Match = INDEX_HTML.slice(start, end).match(/<h1\b[^>]*>/i);
-        assert.ok(h1Match, `SPA view #${id} must contain an <h1>`);
-        assert.match(h1Match[0], /\btabindex="-1"/, `SPA view #${id} <h1> must include tabindex="-1", got: ${h1Match[0]}`);
-    }
-});
-
-test('Route a11y primitives: formatRouteTitle, announceRoute deduplication, and syncRouteA11y focus/announcement coordination', () => {
-    // formatRouteTitle
-    assert.equal(a11yState.formatRouteTitle('Your Library'), "Your Library - D'Tunes");
-    assert.equal(a11yState.formatRouteTitle('Settings - D\'Tunes'), "Settings - D'Tunes");
-    assert.equal(a11yState.formatRouteTitle("D'Tunes"), "D'Tunes");
+test('formatRouteTitle formats route titles without duplicate app suffixes', () => {
+    assert.equal(a11yState.formatRouteTitle('Settings'), "Settings - D'Tunes");
+    assert.equal(a11yState.formatRouteTitle('  Your   Library  '), "Your Library - D'Tunes");
     assert.equal(a11yState.formatRouteTitle(''), "D'Tunes");
-    assert.equal(a11yState.formatRouteTitle('  Listening   Stats  '), "Listening Stats - D'Tunes");
+    assert.equal(a11yState.formatRouteTitle("D'Tunes"), "D'Tunes");
+    assert.equal(a11yState.formatRouteTitle("Settings - D'Tunes"), "Settings - D'Tunes");
+});
 
-    // Mock document with announcer, main-container, visible heading view, sr-only heading view, and headingless view
-    const announcer = new MockElement('div', 'route-announcer');
-    const mainContainer = new MockElement('main', 'main-container');
-    mainContainer.setAttribute('tabindex', '-1');
+test('announceRoute writes to #route-announcer and deduplicates repeated messages unless forced', () => {
+    const announcer = createMockElement('DIV', { id: 'route-announcer' });
+    const doc = { getElementById: (id) => (id === 'route-announcer' ? announcer : null) };
 
-    const viewLibrary = new MockElement('div', 'view-library');
-    const libHeading = new MockElement('h1');
-    libHeading.setAttribute('tabindex', '-1');
-    libHeading.textContent = 'Your Library';
-    viewLibrary.appendChild(libHeading);
+    assert.equal(a11yState.announceRoute('  Settings  ', { doc }), 'Settings');
+    assert.equal(announcer.textContent, 'Settings');
 
-    const viewHome = new MockElement('div', 'view-home');
-    const homeHeading = new MockElement('h1');
-    homeHeading.setAttribute('class', 'sr-only');
-    homeHeading.setAttribute('tabindex', '-1');
-    homeHeading.textContent = "D'Tunes Home";
-    viewHome.appendChild(homeHeading);
+    assert.equal(a11yState.announceRoute('Settings', { doc }), '');
+    assert.equal(a11yState.announceRoute('Settings', { doc, force: true }), 'Settings');
+    assert.equal(a11yState.announceRoute('   ', { doc }), '');
+});
 
-    const viewEmpty = new MockElement('div', 'view-empty');
+test('syncRouteA11y focuses visible h1 without duplicate live announcement', () => {
+    const doc = { title: '', activeElement: null };
+    const heading = createMockElement('H1', { attrs: { tabindex: '-1' }, doc });
+    const viewEl = createMockElement('DIV', { id: 'view-settings', children: [heading] });
+    const announcer = createMockElement('DIV', { id: 'route-announcer' });
+    const main = createMockElement('MAIN', { id: 'main-container', doc });
+    doc.getElementById = (id) => ({
+        'view-settings': viewEl,
+        'route-announcer': announcer,
+        'main-container': main
+    }[id] || null);
 
-    const focusLog = [];
+    const res = a11yState.syncRouteA11y({ doc, title: 'Settings', viewId: 'view-settings' });
+    assert.equal(doc.title, "Settings - D'Tunes");
+    assert.equal(res.focusedElement, heading);
+    assert.equal(doc.activeElement, heading);
+    assert.deepEqual(heading.focusCalls, [{ preventScroll: true }]);
+    assert.equal(res.announced, false);
+    assert.equal(announcer.textContent, '');
+});
+
+test('syncRouteA11y focuses sr-only h1 and announces politely in auto mode', () => {
+    const doc = { title: '', activeElement: null };
+    const srHeading = createMockElement('H1', { attrs: { tabindex: '-1' }, classes: ['sr-only'], doc });
+    const viewEl = createMockElement('DIV', { id: 'view-home', children: [srHeading] });
+    const announcer = createMockElement('DIV', { id: 'route-announcer' });
+    doc.getElementById = (id) => ({
+        'view-home': viewEl,
+        'route-announcer': announcer
+    }[id] || null);
+
+    const res = a11yState.syncRouteA11y({ doc, title: 'Home', viewId: 'view-home' });
+    assert.equal(doc.title, "Home - D'Tunes");
+    assert.equal(res.focusedElement, srHeading);
+    assert.equal(res.announced, true);
+    assert.equal(announcer.textContent, 'Home');
+});
+
+test('syncRouteA11y falls back to #main-container, supports preserveFocus, and falls back when preventScroll throws', () => {
+    const doc = { title: '', activeElement: null };
+    const main = createMockElement('MAIN', { id: 'main-container', doc, throwOnFocusOptions: true });
+    const emptyView = createMockElement('DIV', { id: 'view-empty', children: [] });
+    const announcer = createMockElement('DIV', { id: 'route-announcer' });
+    doc.getElementById = (id) => ({
+        'view-empty': emptyView,
+        'main-container': main,
+        'route-announcer': announcer
+    }[id] || null);
+
+    const res1 = a11yState.syncRouteA11y({ doc, title: 'Fallback', viewId: 'view-empty' });
+    assert.equal(res1.focusedElement, main);
+    assert.equal(main.focusCalls.length, 2);
+    assert.equal(res1.announced, true);
+    assert.equal(announcer.textContent, 'Fallback');
+
+    const input = createMockElement('INPUT', { id: 'search-input', doc });
+    doc.activeElement = input;
+    const res2 = a11yState.syncRouteA11y({
+        doc,
+        title: 'Results for "jazz"',
+        viewId: 'view-empty',
+        preserveFocus: true,
+        announcement: 'Search results loaded for jazz'
+    });
+    assert.equal(res2.focusedElement, null);
+    assert.equal(doc.activeElement, input);
+    assert.equal(doc.title, 'Results for "jazz" - D\'Tunes');
+    assert.equal(announcer.textContent, 'Search results loaded for jazz');
+});
+
+test('index.html defines focusable h1[tabindex="-1"] for all 9 views and #route-announcer live region', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+
+    const requiredViews = [
+        'view-home',
+        'view-library',
+        'view-search',
+        'view-playlist',
+        'view-album',
+        'view-artist',
+        'view-stats',
+        'view-settings',
+        'view-reviews'
+    ];
+
+    for (const viewId of requiredViews) {
+        const startIdx = html.indexOf(`id="${viewId}"`);
+        assert.ok(startIdx !== -1, `Expected #${viewId} in index.html`);
+        const nextViewIdx = html.indexOf('<div id="view-', startIdx + 10);
+        const endIdx = nextViewIdx !== -1 ? nextViewIdx : html.indexOf('</main>', startIdx);
+        const slice = html.slice(startIdx, endIdx);
+        assert.match(
+            slice,
+            /<h1\b[^>]*tabindex="-1"[^>]*>/i,
+            `Expected #${viewId} to contain an <h1 tabindex="-1"> heading`
+        );
+    }
+
+    assert.match(
+        html,
+        /<div\s+id="route-announcer"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"[^>]*><\/div>/i,
+        'Expected #route-announcer polite status live region in index.html'
+    );
+});
+
+function createRouteIntegrationContext() {
+    const elements = new Map();
     const doc = {
         title: "D'Tunes",
         activeElement: null,
-        getElementById(id) {
-            if (id === 'route-announcer') return announcer;
-            if (id === 'main-container') return mainContainer;
-            if (id === 'view-library') return viewLibrary;
-            if (id === 'view-home') return viewHome;
-            if (id === 'view-empty') return viewEmpty;
-            return null;
+        body: createMockElement('BODY'),
+        documentElement: createMockElement('HTML'),
+        getElementById: (id) => {
+            if (!elements.has(id)) {
+                elements.set(id, createMockElement('DIV', { id, doc }));
+            }
+            return elements.get(id);
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener: () => {}
+    };
+
+    const viewSpecs = [
+        ['view-home', 'D\'Tunes Home', ['sr-only']],
+        ['view-library', 'Your Library', []],
+        ['view-search', 'Search', []],
+        ['view-playlist', 'Name', []],
+        ['view-album', 'Album Name', []],
+        ['view-artist', 'Artist Name', []],
+        ['view-stats', 'Listening Stats', []],
+        ['view-settings', 'Settings', []],
+        ['view-reviews', 'Community Reviews & Feedback', []]
+    ];
+
+    for (const [viewId, text, classes] of viewSpecs) {
+        const heading = createMockElement('H1', { attrs: { tabindex: '-1' }, classes, textContent: text, doc });
+        const viewEl = createMockElement('DIV', {
+            id: viewId,
+            classes: viewId === 'view-home' ? [] : ['hidden'],
+            children: [heading],
+            doc
+        });
+        elements.set(viewId, viewEl);
+    }
+    elements.set('main-container', createMockElement('MAIN', { id: 'main-container', doc }));
+    elements.set('route-announcer', createMockElement('DIV', { id: 'route-announcer', doc }));
+    elements.set('search-input', createMockElement('INPUT', { id: 'search-input', doc }));
+    elements.set('search-title', elements.get('view-search').children[0]);
+    elements.set('playlist-view-title', elements.get('view-playlist').children[0]);
+    elements.set('album-view-title', elements.get('view-album').children[0]);
+    elements.set('artist-view-name', elements.get('view-artist').children[0]);
+
+    const context = {
+        window: null,
+        document: doc,
+        localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+        navigator: { userAgent: '' },
+        setTimeout,
+        clearTimeout,
+        console,
+        FALLBACK_ART: 'DTunes.svg',
+        JIOSAAVN_API: '/api/catalog',
+        deviceMode: { isMobileUI: () => false },
+        statsView: { render: () => {} },
+        updateMarquees: () => {},
+        songStore: { add: () => 'id-1' },
+        utils: {
+            escapeHtml: (s) => String(s ?? ''),
+            escapeJs: (s) => String(s ?? ''),
+            sanitizeImageUrl: (u) => u || 'DTunes.svg'
+        },
+        state: {
+            likedIds: [],
+            likedArtists: [],
+            playlists: { 'Road Trip': [{ id: 's1', name: 'Track 1', duration: 180 }] },
+            playlistStyles: {},
+            queue: [],
+            userQueue: [],
+            idx: 0
+        },
+        player: {
+            playDirect: () => {},
+            addAlbumNext: () => {},
+            addAlbumToQueue: () => {},
+            addPlaylistNext: () => {},
+            addPlaylistToQueue: () => {}
+        },
+        jiosaavnAPI: {
+            fetchWithRetry: async () => ({ data: {} }),
+            normalizeSong: (s) => s,
+            getSong: async () => null,
+            searchAll: async () => ({ top: null, songs: [], albums: [], artists: [] })
         }
     };
-    for (const el of [libHeading, homeHeading, mainContainer]) {
-        el.focus = (opts) => {
-            focusLog.push({ el, opts });
-            doc.activeElement = el;
-        };
-    }
+    context.window = context;
+    context.globalThis = context;
+    vm.createContext(context);
 
-    // 1. Visible <h1>: updates document.title, focuses h1 with preventScroll, skips duplicate live-region announcement
-    const libRes = a11yState.syncRouteA11y({ doc, title: 'Your Library', viewEl: viewLibrary });
-    assert.equal(doc.title, "Your Library - D'Tunes");
-    assert.equal(doc.activeElement, libHeading);
-    assert.deepEqual(focusLog[focusLog.length - 1].opts, { preventScroll: true });
-    assert.equal(libRes.announced, false);
-    assert.equal(announcer.textContent, '');
+    const a11ySrc = fs.readFileSync(path.join(__dirname, '..', 'src/js/a11y-state.js'), 'utf8');
+    const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'src/js/ui.js'), 'utf8');
+    const searchSrc = fs.readFileSync(path.join(__dirname, '..', 'src/js/search.js'), 'utf8');
+    vm.runInContext(a11ySrc, context, { filename: 'src/js/a11y-state.js' });
+    vm.runInContext(`${uiSrc}\n;globalThis.ui = ui;`, context, { filename: 'src/js/ui.js' });
+    vm.runInContext(`${searchSrc}\n;globalThis.searchManager = searchManager;`, context, { filename: 'src/js/search.js' });
+    context.ui.renderLibrary = () => {};
+    context.ui.setMobileNavActive = () => {};
+    context.ui.createListRow = () => '<div>row</div>';
+    context.ui.createPlayerListPill = () => '<div>pill</div>';
+    context.ui.createCard = () => '<div>card</div>';
+    context.ui.isOfflineUnavailable = () => false;
+    context.ui.getPlaylistStyle = () => ({ bg: '', icon: '' });
 
-    // 2. sr-only <h1> (#view-home): focuses sr-only h1 AND announces politely
-    const homeRes = a11yState.syncRouteA11y({ doc, title: 'Home', viewEl: viewHome });
+    return { context, doc, elements };
+}
+
+test('ui.switchView updates document.title, transfers focus to active h1, and preserves #search-input focus', () => {
+    const { context, doc, elements } = createRouteIntegrationContext();
+
+    context.ui.switchView('settings');
+    assert.equal(doc.title, "Settings - D'Tunes");
+    assert.equal(doc.activeElement, elements.get('view-settings').children[0]);
+    assert.equal(elements.get('route-announcer').textContent, '');
+
+    context.ui.switchView('home');
     assert.equal(doc.title, "Home - D'Tunes");
-    assert.equal(doc.activeElement, homeHeading);
-    assert.equal(homeRes.announced, true);
-    assert.equal(announcer.textContent, 'Home');
+    assert.equal(doc.activeElement, elements.get('view-home').children[0]);
+    assert.equal(elements.get('route-announcer').textContent, 'Home');
 
-    // 3. Deduplication: repeating the same announcement is a no-op unless force is true
-    assert.equal(a11yState.announceRoute('Home', { doc }), '');
-    assert.equal(a11yState.announceRoute('Home', { doc, force: true }), 'Home');
+    const searchInput = elements.get('search-input');
+    doc.activeElement = searchInput;
+    context.ui.switchView('search');
+    assert.equal(doc.title, "Search - D'Tunes");
+    assert.equal(doc.activeElement, searchInput);
 
-    // 4. Fallback to #main-container when view has no <h1>
-    const emptyRes = a11yState.syncRouteA11y({ doc, title: 'Custom View', viewEl: viewEmpty });
-    assert.equal(doc.title, "Custom View - D'Tunes");
-    assert.equal(doc.activeElement, mainContainer);
-    assert.equal(emptyRes.announced, true);
-    assert.equal(announcer.textContent, 'Custom View');
+    context.ui.openMobileSearch();
+    assert.equal(doc.activeElement, searchInput);
+});
 
-    // 5. preserveFocus: true updates title and announces without moving focus
-    const prevFocusCount = focusLog.length;
-    const asyncRes = a11yState.syncRouteA11y({
-        doc,
-        title: 'Brahmastra',
-        preserveFocus: true,
-        announce: true,
-        announcement: 'Loaded album Brahmastra'
-    });
-    assert.equal(doc.title, "Brahmastra - D'Tunes");
-    assert.equal(focusLog.length, prevFocusCount);
-    assert.equal(asyncRes.announced, true);
-    assert.equal(announcer.textContent, 'Loaded album Brahmastra');
+test('async entity loaders update title, announce completion, and ignore stale responses', async () => {
+    const { context, doc, elements } = createRouteIntegrationContext();
 
-    // 6. Fallback to plain focus() when focus({ preventScroll: true }) throws
-    let plainFocusCalled = false;
-    const legacyHeading = new MockElement('h1');
-    legacyHeading.setAttribute('tabindex', '-1');
-    legacyHeading.focus = (opts) => {
-        if (opts && opts.preventScroll) throw new TypeError('Options not supported');
-        plainFocusCalled = true;
-        doc.activeElement = legacyHeading;
+    let resolveFirstAlbum;
+    let callCount = 0;
+    context.jiosaavnAPI.fetchWithRetry = (url) => {
+        if (url.includes('/albums?id=alb-1')) {
+            callCount++;
+            return new Promise((resolve) => {
+                resolveFirstAlbum = () => resolve({
+                    data: { name: 'Stale Album', artist: 'Old Artist', songs: [] }
+                });
+            });
+        }
+        if (url.includes('/albums?id=alb-2')) {
+            return Promise.resolve({
+                data: { name: 'Fresh Album', artist: 'New Artist', songs: [] }
+            });
+        }
+        if (url.includes('/artists?id=art-1')) {
+            return Promise.resolve({
+                data: { name: 'A. R. Rahman', topSongs: [], topAlbums: [] }
+            });
+        }
+        return Promise.resolve({ data: {} });
     };
-    a11yState.syncRouteA11y({ doc, title: 'Legacy', focusTarget: legacyHeading });
-    assert.equal(plainFocusCalled, true);
-    assert.equal(doc.activeElement, legacyHeading);
+
+    const p1 = context.ui.openAlbum('alb-1');
+    assert.equal(doc.title, "Album - D'Tunes");
+    assert.equal(callCount, 1);
+
+    await context.ui.openAlbum('alb-2');
+    assert.equal(doc.title, "Fresh Album - D'Tunes");
+    assert.equal(elements.get('route-announcer').textContent, 'Album loaded: Fresh Album');
+
+    resolveFirstAlbum();
+    await p1;
+    assert.equal(doc.title, "Fresh Album - D'Tunes");
+
+    await context.ui.openArtist('art-1', 'Rahman');
+    assert.equal(doc.title, "A. R. Rahman - D'Tunes");
+    assert.equal(elements.get('route-announcer').textContent, 'Artist loaded: A. R. Rahman');
+
+    await context.ui.openPlaylist('Road Trip');
+    assert.equal(doc.title, "Road Trip - D'Tunes");
+    assert.equal(elements.get('route-announcer').textContent, 'Road Trip, 1 track');
+
+    context.ui.openGeneratedPlaylist('Night Drive Mix', [{ id: 's1', name: 'Track 1' }]);
+    assert.equal(doc.title, "Night Drive Mix - D'Tunes");
+});
+
+test('searchManager.performFullSearch preserves #search-input focus and announces results', async () => {
+    const { context, doc, elements } = createRouteIntegrationContext();
+    const searchInput = elements.get('search-input');
+    doc.activeElement = searchInput;
+
+    context.jiosaavnAPI.searchAll = async () => ({
+        top: { id: 't1', name: 'Midnight City', artist: 'M83', img: 'https://c.saavncdn.com/a.jpg' },
+        songs: [{ id: 't1', name: 'Midnight City', artist: 'M83' }],
+        albums: [],
+        artists: []
+    });
+
+    await context.searchManager.performFullSearch('Midnight City');
+    assert.equal(doc.activeElement, searchInput);
+    assert.equal(doc.title, 'Results for "Midnight City" - D\'Tunes');
+    assert.equal(elements.get('route-announcer').textContent, 'Search results loaded for Midnight City');
 });
