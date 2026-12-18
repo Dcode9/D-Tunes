@@ -305,10 +305,13 @@ test('context-menu.js displays #cm-dislike-song on all track rows including non-
   sandbox.__ctxMenu.showSong({ clientX: 100, clientY: 100, currentTarget: { closest: () => null } }, song.id);
 
   const dislikeBtn = elements.get('cm-dislike-song');
+  const recDivider = elements.get('cm-rec-divider');
+  const reportAiBtn = elements.get('cm-report-ai');
+  assert.equal(recDivider.classList.contains('hidden'), false);
   assert.equal(dislikeBtn.classList.contains('hidden'), false);
   assert.equal(dislikeBtn.style.display, '');
   assert.equal(elements.get('cm-dislike-song-label').textContent, "Don't recommend this");
-  assert.equal(elements.get('cm-report-ai-label').textContent, 'Report broken stream');
+  assert.equal(reportAiBtn.classList.contains('hidden'), true);
 });
 
 test('dverseClient exposes setDisliked, listDislikedTracks, clearDislikedTracks and subscribes to dtunes_dislikes', async () => {
