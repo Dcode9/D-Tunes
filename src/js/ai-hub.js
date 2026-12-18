@@ -608,7 +608,7 @@
         const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
         const marqueeTilesHtml = [...SIGNIN_MARQUEE_COVERS, ...SIGNIN_MARQUEE_COVERS].map((cover, idx) => `
             <div class="signin-art-tile w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 shadow-md bg-white/5" ${idx >= SIGNIN_MARQUEE_COVERS.length ? 'aria-hidden="true"' : ''}>
-                <img src="${cover.src}" alt="${utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'" class="w-full h-full object-cover" />
+                <img src="${cover.src}" alt="${utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" data-fallback-src="${fallbackArt}" class="w-full h-full object-cover" />
             </div>
         `).join('');
 
@@ -624,7 +624,7 @@
                                 <h2 class="text-xl sm:text-2xl md:text-3xl font-bold font-display text-white tracking-tight leading-snug">Your Music, Tailored For You</h2>
                                 <p class="text-xs sm:text-sm text-zinc-400 mt-1.5 leading-relaxed">Sign in to unlock personalized daily mixes tuned to your listening history, liked tracks, and custom playlists.</p>
                             </div>
-                            <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="w-full md:w-auto justify-center px-5 py-3 rounded-full bg-white text-black font-bold text-xs sm:text-sm hover:bg-zinc-100 active:scale-[0.97] transition shadow-lg shadow-black/40 flex-shrink-0 cursor-pointer inline-flex items-center gap-2">
+                            <button type="button" data-action="dverse.signInWithGoogle" class="w-full md:w-auto justify-center px-5 py-3 rounded-full bg-white text-black font-bold text-xs sm:text-sm hover:bg-zinc-100 active:scale-[0.97] transition shadow-lg shadow-black/40 flex-shrink-0 cursor-pointer inline-flex items-center gap-2">
                                 <span>Sign In to D'Tunes</span>
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/></svg>
                             </button>
@@ -694,7 +694,7 @@
                 let cardHtml = ui.createCard(song);
                 cardHtml = cardHtml.replace(
                     'class="w-full h-full object-cover sc-art-img"',
-                    'class="w-full h-full object-cover sc-art-img reveal-blur-img" onload="this.classList.add(\'revealed\'); const p=this.closest(\'.scroll-card\'); if(p) p.querySelectorAll(\'.reveal-text\').forEach(el=>el.classList.add(\'revealed\'));"'
+                    'class="w-full h-full object-cover sc-art-img reveal-blur-img" data-reveal-card="1"'
                 );
                 cardHtml = cardHtml.replace(
                     /<div class="marquee-container w-full">/g,
@@ -713,10 +713,10 @@
                             </h3>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
-                            <button data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
+                            <button data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" data-action="aiHome.rateMix" data-arg="${playlistId}" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
                                 <svg width="14" height="14" fill="${mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
                             </button>
-                            <button data-mix-feedback-btn="dislike" data-playlist-id="${playlistId}" aria-pressed="${mixDisliked ? 'true' : 'false'}" onclick="window.aiHome.openMixFeedback('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
+                            <button data-mix-feedback-btn="dislike" data-playlist-id="${playlistId}" aria-pressed="${mixDisliked ? 'true' : 'false'}" data-action="aiHome.openMixFeedback" data-arg="${playlistId}" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
                                 <svg width="14" height="14" fill="${mixDisliked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/></svg>
                             </button>
                         </div>
@@ -726,13 +726,13 @@
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
                             <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
+                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" data-action="aiHome.playEntirePlaylist" data-arg="${playlistId}">
                                 <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
-                                        <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[2]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[3]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                        <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" />
+                                        <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" />
+                                        <img src="${collageArts[2]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" />
+                                        <img src="${collageArts[3]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" />
                                     </div>
                                     <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
                                     <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
@@ -743,11 +743,11 @@
                                 <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
                                     <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
                                     ${offline ? '' : `<div class="flex items-center gap-1.5">
-                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
+                                        <button type="button" data-action="aiHome.playEntirePlaylist" data-arg="${playlistId}" data-stop="1" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                                             <span>Play</span>
                                         </button>
-                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.addPlaylistToQueue('${playlistId}')" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
+                                        <button type="button" data-action="aiHome.addPlaylistToQueue" data-arg="${playlistId}" data-stop="1" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
                                             <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
                                             <span>Queue</span>
                                         </button>
@@ -783,7 +783,7 @@
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">${utils.escapeHtml(description)}</p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                        ${offline ? '' : `<button onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
+                        ${offline ? '' : `<button data-action="aiHome.renderAIHome" data-arg="true" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
                             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                         </button>`}
                     </div>
@@ -826,7 +826,7 @@
                         <h2 class="text-sm font-bold text-white tracking-tight">Offline mode</h2>
                         <p class="text-xs text-amber-100/70 mt-0.5">You're connected to this device only. ${count ? `${count} downloaded ${count === 1 ? 'song' : 'songs'} play without internet — cached content is shown below.` : 'Download songs while online to play them here without internet.'}</p>
                     </div>
-                    <button onclick="ui.switchView('library')" class="px-4 py-2 rounded-full bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 text-xs font-bold transition flex-shrink-0">Open Library</button>
+                    <button data-action="ui.switchView" data-arg="library" class="px-4 py-2 rounded-full bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 text-xs font-bold transition flex-shrink-0">Open Library</button>
                 </div>
             </div>
         `;

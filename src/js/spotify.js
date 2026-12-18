@@ -158,28 +158,7 @@
                         }
                     }
 
-                    // Tier 3: Resilient public CORS proxies
-                    if (!html) {
-                        const proxies = [
-                            `https://api.allorigins.win/raw?url=${encodeURIComponent(embedUrl)}`,
-                            `https://corsproxy.io/?url=${encodeURIComponent(embedUrl)}`,
-                            `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(embedUrl)}`
-                        ];
-                        for (const proxyUrl of proxies) {
-                            try {
-                                const proxyRes = await fetch(proxyUrl, { headers: { 'Accept': 'text/html' } }).catch(() => null);
-                                if (proxyRes && proxyRes.ok) {
-                                    const text = await proxyRes.text();
-                                    if (text && text.includes('__NEXT_DATA__')) {
-                                        html = text;
-                                        break;
-                                    }
-                                }
-                            } catch (_) {}
-                        }
-                    }
-
-                    // Parse JSON from embed HTML
+                    // Parse JSON from embed HTML (when provided via Desktop Electron IPC)
                     if (html) {
                         try {
                             const scriptMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);

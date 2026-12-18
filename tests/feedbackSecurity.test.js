@@ -263,8 +263,12 @@ test('Migration 015 and frontend submission flows enforce RLS hardening and /api
   assert.match(migrationSql, /dtunes_feedback_app_version_length_chk/i);
 
   const feedbackHtml = fs.readFileSync(path.join(ROOT, 'feedback', 'index.html'), 'utf8');
-  assert.ok(feedbackHtml.includes("fetch('/api/feedback'"), 'feedback/index.html must POST to /api/feedback');
+  const feedbackJs = fs.readFileSync(path.join(ROOT, 'feedback', 'feedback.js'), 'utf8');
+  assert.ok(feedbackHtml.includes('/feedback/feedback.js'), 'feedback/index.html must load external /feedback/feedback.js');
+  assert.doesNotMatch(feedbackHtml, /supabase-js/, 'feedback/index.html must not load Supabase CDN script');
+  assert.ok(feedbackJs.includes("fetch('/api/feedback'"), 'feedback/feedback.js must POST to /api/feedback');
   assert.doesNotMatch(feedbackHtml, /\.from\(['"]dtunes_feedback['"]\)/, 'feedback/index.html must not insert directly into Supabase');
+  assert.doesNotMatch(feedbackJs, /\.from\(['"]dtunes_feedback['"]\)/, 'feedback/feedback.js must not insert directly into Supabase');
 
   const uiJs = fs.readFileSync(path.join(ROOT, 'src', 'js', 'ui.js'), 'utf8');
   const postMatches = uiJs.match(/const endpoint = '\/api\/feedback';/g) || [];
