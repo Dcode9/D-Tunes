@@ -428,7 +428,9 @@ test('jiosaavnAPI.searchSongs and jiosaavnAPI.searchAll deprioritize compilation
   };
 
   const { jiosaavnAPI, utils } = loadFrontendApiRuntime(fetchMock);
-  utils.clearCanonicalArtworkCache();
+  if (typeof utils.clearCanonicalArtworkCache === 'function') {
+    utils.clearCanonicalArtworkCache();
+  }
 
   const songs = await jiosaavnAPI.searchSongs('Kesariya', 5);
   assert.equal(songs.length, 2);
