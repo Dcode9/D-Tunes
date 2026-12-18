@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Authenticating | D'Tunes</title>
   <link rel="icon" type="image/svg+xml" href="../DTunes.svg">
   <link rel="stylesheet" href="../src/css/brand.css">
@@ -107,7 +107,7 @@
     .hint {
       margin-top: 1.25rem;
       font-size: 0.78rem;
-      color: var(--faint, #8b919d);
+      color: #71717a;
     }
   </style>
 </head>
@@ -132,10 +132,6 @@
       const allParams = new URLSearchParams();
       searchParams.forEach((val, key) => allParams.set(key, val));
       hashParams.forEach((val, key) => allParams.set(key, val));
-      const stateParam = searchParams.get('state') || hashParams.get('state');
-      if (stateParam) {
-        allParams.set('state', stateParam);
-      }
 
       const qs = allParams.toString();
       const dtunesUrl = 'dtunes://auth' + (qs ? '?' + qs : '');
@@ -145,13 +141,11 @@
       const isAndroid = /Android/i.test(navigator.userAgent);
       const primaryUrl = isAndroid ? intentUrl : dtunesUrl;
 
-      // 1. Post to local desktop port 49200 (only when an active desktop login nonce is present)
-      const desktopNonce = allParams.get('nonce');
-      if (desktopNonce && (allParams.get('code') || (allParams.get('access_token') && allParams.get('refresh_token')))) {
+      // 1. Post to local desktop port 49200 (if running on desktop Electron app)
+      if (allParams.get('code') || (allParams.get('access_token') && allParams.get('refresh_token'))) {
         try {
           const payload = {};
           allParams.forEach((v, k) => { payload[k] = v; });
-          payload.nonce = desktopNonce;
           fetch('http://127.0.0.1:49200/token', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

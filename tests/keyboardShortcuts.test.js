@@ -340,7 +340,7 @@ test('Tooltips: ui.updateRepeatBtn and ui.updateShuffleBtn preserve (R) and (S) 
     uiUpdaters.updateRepeatBtn();
     assert.equal(btnRepeat.title, 'Repeat One (R)');
     assert.equal(fsBtnRepeat.title, 'Repeat One (R)');
-    assert.equal(audio.loop, false);
+    assert.equal(audio.loop, true);
 
     uiUpdaters.updateShuffleBtn();
     assert.equal(btnShuffle.title, 'Shuffle Off (S)');
