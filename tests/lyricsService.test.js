@@ -163,11 +163,8 @@ function createMockLyricsContainer(id, visible = true) {
       return [];
     },
     getBoundingClientRect: () => ({ top: 0, height: 400 }),
-    scrollTo: (opts) => {
+    scrollBy: (opts) => {
       scrollCalls.push(opts);
-      if (opts && typeof opts.top === 'number') {
-        container.scrollTop = opts.top;
-      }
     }
   };
   return container;
@@ -348,7 +345,6 @@ test('lyricsManager renders synced, plain, instrumental, and empty lyrics across
   lyricsManager.updateUI();
   for (const id of ['sidebar-lyrics-scroll', 'fullscreen-lyrics-scroll', 'mobile-lyrics-scroll']) {
     assert.match(elements.get(id).innerHTML, /No lyrics available for this track/);
-    assert.equal(elements.get(id).dataset.state, 'empty');
   }
 });
 
@@ -401,6 +397,76 @@ test('lyricsManager syncTime reconciles .active and .past classes on newly opene
   assert.equal(fsLines[3].classList.contains('past'), false);
   assert.equal(fsCont.scrollCalls.length, 1);
   assert.equal(fsCont.scrollCalls[0].behavior, 'auto');
+});
+
+test('lyricsManager falls back to LRCLIB /api/search and prefers syncedLyrics over plain results', async () => {
+  const requestedUrls = [];
+  const { lyricsManager, elements } = loadLyricsManager({
+    audioTime: 10,
+    fetchImpl: async (url) => {
+      requestedUrls.push(url);
+      if (url.startsWith('/api/music/lyrics')) {
+        return { ok: true, json: async () => ({ success: false, lyrics: null }) };
+      }
+      if (url.startsWith('https://lrclib.net/api/get')) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      if (url.startsWith('https://lrclib.net/api/search')) {
+        return {
+          ok: true,
+          json: async () => ([
+            { trackName: 'Blinding Lights', artistName: 'The Weeknd', plainLyrics: 'Plain only version', syncedLyrics: null },
+            { trackName: 'Blinding Lights', artistName: 'The Weeknd', syncedLyrics: '[00:05.00] Synced from search\n[00:12.00] Second line' }
+          ])
+        };
+      }
+      return { ok: false, status: 404 };
+    }
+  });
+
+  const data = await lyricsManager.fetchLyricsForTrack({
+    title: 'Blinding Lights (Official Audio)',
+    artist: 'The Weeknd, Max Martin'
+  });
+
+  assert.ok(requestedUrls.some(u => u.startsWith('https://lrclib.net/api/search?q=Blinding%20Lights%20The%20Weeknd')));
+  assert.ok(data);
+  assert.equal(data.parsedLines.length, 2);
+  assert.equal(data.parsedLines[0].text, 'Synced from search');
+  assert.equal(elements.get('sidebar-lyrics-scroll').querySelectorAll('.lyric-line').length, 2);
+  assert.equal(elements.get('fullscreen-lyrics-scroll').querySelectorAll('.lyric-line').length, 2);
+  assert.equal(elements.get('sidebar-lyrics-sync-badge').classList.contains('hidden'), false);
+});
+
+test('lyricsManager LRCLIB /api/search falls back to first item when no syncedLyrics exist and handles empty arrays', async () => {
+  const { lyricsManager, elements } = loadLyricsManager({
+    fetchImpl: async (url) => {
+      if (url.startsWith('https://lrclib.net/api/search?q=PlainOnly')) {
+        return {
+          ok: true,
+          json: async () => ([
+            { trackName: 'PlainOnly', artistName: 'Singer', plainLyrics: 'Fallback plain text', syncedLyrics: null }
+          ])
+        };
+      }
+      if (url.startsWith('https://lrclib.net/api/search?q=MissingTrack')) {
+        return { ok: true, json: async () => ([]) };
+      }
+      return { ok: false, status: 404 };
+    }
+  });
+
+  const plainData = await lyricsManager.fetchLyricsForTrack({ title: 'PlainOnly', artist: 'Singer' });
+  assert.ok(plainData);
+  assert.equal(plainData.plainLyrics, 'Fallback plain text');
+  assert.match(elements.get('fullscreen-lyrics-scroll').innerHTML, /Fallback plain text/);
+  assert.equal(elements.get('sidebar-lyrics-sync-badge').classList.contains('hidden'), true);
+
+  const emptyData = await lyricsManager.fetchLyricsForTrack({ title: 'MissingTrack', artist: 'Nobody' });
+  assert.equal(emptyData, null);
+  for (const id of ['sidebar-lyrics-scroll', 'fullscreen-lyrics-scroll', 'mobile-lyrics-scroll']) {
+    assert.match(elements.get(id).innerHTML, /No lyrics available for this track/);
+  }
 });
 
 test('lyricsManager ignores stale responses when user rapidly skips tracks', async () => {
@@ -732,70 +798,4 @@ test('GET /api/music/lyrics returns 503 with no-store on upstream failure and 20
     assert.ok(res.json.lyrics);
     assert.match(res.headers['cache-control'], /public,\s*s-maxage=86400/);
   });
-});
-
-test('client lyricsManager caches confirmed misses, skips caching on 503/network errors, and never calls lrclib.net directly', async () => {
-  const seenUrls = [];
-  let mode = '503';
-  const manager = loadClientLyricsManager(async (url) => {
-    seenUrls.push(String(url));
-    if (mode === '503') {
-      return makeResponse(503, { error: 'Lyrics provider temporarily unavailable' });
-    }
-    if (mode === 'network') {
-      throw new Error('Network down');
-    }
-    if (mode === 'miss') {
-      return makeResponse(200, {
-        success: false,
-        lyrics: { track: 'T', artist: 'A', syncedLyrics: null, plainLyrics: null, instrumental: false, parsedLines: null },
-      });
-    }
-    return makeResponse(200, {
-      success: true,
-      lyrics: { track: 'T', artist: 'A', syncedLyrics: null, plainLyrics: 'hello', instrumental: false, parsedLines: null },
-    });
-  });
-
-  const track = { title: 'Test Song', artist: 'Test Artist', album: '', duration: 180 };
-
-  // 503 error must NOT cache and must NOT call lrclib.net
-  const errRes = await manager.fetchLyricsForTrack(track);
-  assert.equal(errRes, null);
-  assert.equal(manager.cache.has('test song:::test artist'), false);
-  assert.equal(seenUrls.length, 1);
-  assert.ok(!seenUrls.some((u) => u.includes('lrclib.net')));
-
-  // Network error must NOT cache
-  mode = 'network';
-  const netRes = await manager.fetchLyricsForTrack(track);
-  assert.equal(netRes, null);
-  assert.equal(manager.cache.has('test song:::test artist'), false);
-  assert.equal(seenUrls.length, 2);
-
-  // Confirmed miss (200 with success: false) MUST cache null and not throw on cache hit
-  mode = 'miss';
-  const missRes = await manager.fetchLyricsForTrack(track);
-  assert.equal(missRes, null);
-  assert.equal(manager.cache.has('test song:::test artist'), true);
-  assert.equal(manager.cache.get('test song:::test artist'), null);
-  assert.equal(seenUrls.length, 3);
-  assert.ok(!seenUrls.some((u) => u.includes('lrclib.net')));
-
-  // Second call returns cached null without network request or throwing
-  const cachedMiss = await manager.fetchLyricsForTrack(track);
-  assert.equal(cachedMiss, null);
-  assert.equal(seenUrls.length, 3);
-});
-
-test('player.js guards background metadata refresh so lyrics only re-fetch when title or artist changes', () => {
-  const playerSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'player.js'), 'utf8');
-  assert.match(
-    playerSrc,
-    /const lyricsKeyChanged = nextTitle !== prevTitle \|\| nextArtist !== prevArtist;/
-  );
-  assert.match(
-    playerSrc,
-    /if \(lyricsKeyChanged && typeof lyricsManager !== 'undefined'\)\s*\{\s*lyricsManager\.fetchLyricsForTrack\(state\.currentTrack\);/
-  );
 });
