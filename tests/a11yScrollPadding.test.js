@@ -9,20 +9,20 @@ function read(rel) {
   return fs.readFileSync(path.join(ROOT, rel), 'utf8');
 }
 
-test('Shared scroll-padding tokens are defined in src/css/tokens.css and bundled into dist/app.min.css', () => {
-  const tokensCss = read('src/css/tokens.css');
+test('Shared scroll-padding tokens are defined in src/css/styles.css, src/css/brand.css, and bundled into dist/app.min.css', () => {
+  const stylesCss = read('src/css/styles.css');
+  const brandCss = read('src/css/brand.css');
   const distCss = read('dist/app.min.css');
 
   for (const token of [
     '--scroll-focus-buffer',
     '--scroll-safe-top',
     '--scroll-safe-bottom',
-    '--brand-nav-scroll-top',
   ]) {
     assert.match(
-      tokensCss,
+      stylesCss,
       new RegExp(`${token}\\s*:`),
-      `src/css/tokens.css must define ${token}`
+      `src/css/styles.css must define ${token}`
     );
     assert.match(
       distCss,
@@ -32,24 +32,29 @@ test('Shared scroll-padding tokens are defined in src/css/tokens.css and bundled
   }
 
   assert.match(
-    tokensCss,
+    stylesCss,
     /--scroll-focus-buffer\s*:\s*1rem\s*;/,
     '--scroll-focus-buffer should use rem units to scale with text zoom'
   );
   assert.match(
-    tokensCss,
+    stylesCss,
     /--scroll-safe-top\s*:\s*calc\(88px\s*\+\s*var\(--scroll-focus-buffer\)\)\s*;/,
     '--scroll-safe-top must clear desktop header and #search-positioner with focus buffer'
   );
   assert.match(
-    tokensCss,
+    stylesCss,
     /--scroll-safe-bottom\s*:\s*calc\(152px\s*\+\s*var\(--scroll-focus-buffer\)\)\s*;/,
     '--scroll-safe-bottom must default to active-player clearance as safe fallback'
   );
   assert.match(
-    tokensCss,
+    brandCss,
+    /--scroll-focus-buffer\s*:\s*1rem\s*;/,
+    'src/css/brand.css must define --scroll-focus-buffer in rem units'
+  );
+  assert.match(
+    brandCss,
     /--brand-nav-scroll-top\s*:\s*calc\(80px\s*\+\s*var\(--scroll-focus-buffer\)\)\s*;/,
-    '--brand-nav-scroll-top must clear fixed .brand-nav height with focus buffer'
+    'src/css/brand.css must define --brand-nav-scroll-top to clear fixed .brand-nav height with focus buffer'
   );
 });
 
