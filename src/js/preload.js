@@ -85,9 +85,4 @@
             document.documentElement.setAttribute('data-ui-preference', initialUiMode.preference);
             document.documentElement.setAttribute('data-ui-detected-mobile', initialUiMode.detectedMobile ? '1' : '0');
             document.documentElement.setAttribute('data-offline-supported', window.__dtunesSupportsOffline() ? '1' : '0');
-            try {
-                if (localStorage.getItem('reduceMotion') === 'true') {
-                    document.documentElement.setAttribute('data-reduced-motion', 'true');
-                }
-            } catch (_) {}
         })();
