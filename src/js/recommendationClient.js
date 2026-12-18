@@ -2,7 +2,7 @@
   const ANON_USER_KEY = 'dtunesAnonymousUserId';
   const LOCAL_EVENTS_KEY = 'dtunesRecommendationEvents';
   const DUPLICATE_WINDOW_MS = 3500;
-  const API_TIMEOUT_MS = 18000;
+  const API_TIMEOUT_MS = 12000;
   const EVENT_TIMEOUT_MS = 4000;
   const DEFAULT_LIMIT = 20;
   const MIN_LIMIT = 15;
@@ -66,41 +66,26 @@
 
   function toAppSong(song) {
     if (!song) return null;
-    const normalized = {
+    return {
       ...song,
       id: song.saavn_id || song.id || null,
       name: song.name || song.title || '',
       artist: song.artist || song.primary_artists || song.primaryArtists || 'Unknown Artist',
-      album: song.album?.name || (typeof song.album === 'string' ? song.album : '') || song.album_name || '',
-      year: Number(song.year || 0) || null,
       img: song.img || song.image_url || 'DTunes.svg',
       url: song.url || song.play_url || null,
       duration: song.duration || song.duration_seconds || 0,
       source: song.source || 'recommendation',
     };
-    if (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function') {
-      return utils.applyCanonicalArtwork(normalized);
-    }
-    return normalized;
   }
 
   function normalizeSongs(list) {
     if (!Array.isArray(list)) return [];
-    const mapped = [];
+    const seen = new Set();
+    const out = [];
     for (const item of list) {
       const appSong = toAppSong(item);
       const id = appSong && appSong.id != null ? String(appSong.id) : '';
-      if (!id) continue;
-      mapped.push(appSong);
-    }
-    if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
-      return utils.deduplicateSongs(mapped, { deprioritizeCompilations: true });
-    }
-    const seen = new Set();
-    const out = [];
-    for (const appSong of mapped) {
-      const id = String(appSong.id);
-      if (seen.has(id)) continue;
+      if (!id || seen.has(id)) continue;
       seen.add(id);
       out.push(appSong);
     }
@@ -178,25 +163,12 @@
 
     if (isOffline()) return;
     try {
-      const musicAuth = (typeof window !== 'undefined' && window.musicAuth) ? window.musicAuth : null;
-      const reqInit = {
+      const response = await fetch('/api/music/event', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
         signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
-      };
-      let response;
-      if (musicAuth && typeof musicAuth.fetchWithAuth === 'function') {
-        response = await musicAuth.fetchWithAuth('/api/music/event', reqInit, {
-          createSignal: () => makeTimeoutSignal(EVENT_TIMEOUT_MS),
-        });
-      } else {
-        const token = (typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token) || null;
-        if (typeof token === 'string' && token.trim()) {
-          reqInit.headers.Authorization = `Bearer ${token.trim()}`;
-        }
-        response = await fetch('/api/music/event', reqInit);
-      }
+      });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
@@ -513,12 +485,7 @@
         const songs = normalizeSongs(data && data.songs);
         if (songs.length > 0) {
           const result = songs.slice(0, limit);
-          if (data && data.degraded) {
-            result.degraded = true;
-            result.degradationReason = data.degradationReason || null;
-          } else {
-            playlistCache.set(cacheKey, { songs: result, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
-          }
+          playlistCache.set(cacheKey, { songs: result, expiresAt: Date.now() + PLAYLIST_CACHE_TTL_MS });
           return result;
         }
       } catch (_) {
