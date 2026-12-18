@@ -382,12 +382,12 @@ test('ui.createCard wires data-store-id, focusable .sc-art, clickable .sc-meta, 
         artist: 'Mitta Ror, Swara Verma',
         artistId: 'art_mitta',
         img: 'https://cdn.example.com/art.jpg'
-    }, { shelfId: 'home:trending', index: 1 });
+    });
 
     assert.match(songHtml, /data-store-id="song:s1"/, 'Song card must carry data-store-id');
     assert.match(songHtml, /class="sc-art cursor-pointer" tabindex="0" role="button"/, '.sc-art must be keyboard-focusable with role="button"');
-    assert.match(songHtml, /onkeydown="if\(\(event\.key==='Enter'\|\|event\.key===' '\)&&event\.target===this\)\{event\.preventDefault\(\);playSongById\('song:s1', 'home:trending', 1\);\}"/, '.sc-art must activate playback on Enter or Space');
-    assert.match(songHtml, /class="sc-meta cursor-pointer" onclick="playSongById\('song:s1', 'home:trending', 1\)"/, '.sc-meta must play the song on click');
+    assert.match(songHtml, /onkeydown="if\(\(event\.key==='Enter'\|\|event\.key===' '\)&&event\.target===this\)\{event\.preventDefault\(\);playSongById\('song:s1'\);\}"/, '.sc-art must activate playback on Enter or Space');
+    assert.match(songHtml, /class="sc-meta cursor-pointer" onclick="playSongById\('song:s1'\)"/, '.sc-meta must play the song on click');
     assert.match(songHtml, /class="sc-artist sc-artist-link marquee-text" role="link" tabindex="0" onclick="event\.stopPropagation\(\); ui\.openArtist\('art_mitta', 'Mitta Ror'\)"/, '.sc-artist must stopPropagation and open primary artist');
 
     // Song without artist metadata falls back to card playback (no stopPropagation on .sc-artist)
@@ -494,9 +494,11 @@ test('ai-hub Daily Mix card includes overflow button, keyboard preview, and play
     // Verify Daily Mix cover card template in ai-hub.js
     assert.match(aiHubSource, /data-daily-mix-id="\$\{playlistId\}" tabindex="0" role="button"/, 'Daily Mix cover card must include data-daily-mix-id, tabindex="0", and role="button"');
     assert.match(aiHubSource, /class="scroll-card-menu-btn daily-mix-menu-btn absolute" onclick="event\.stopPropagation\(\); ctxMenu\.showDailyMix\(event, '\$\{playlistId\}'\)"/, 'Daily Mix cover card must render More Options button calling ctxMenu.showDailyMix');
-    assert.match(aiHubSource, /onkeydown="if\(\(event\.key==='Enter'\|\|event\.key===' '\)&&event\.target===this\)\{event\.preventDefault\(\);window\.aiHome\.openDailyMixPreview\('\$\{playlistId\}'\);\}"/, 'Daily Mix cover card must open preview on Enter or Space');
+    assert.match(aiHubSource, /onkeydown="if\(\(event\.key==='Enter'\|\|event\.key===' '\)&&event\.target===this\)\{event\.preventDefault\(\);window\.aiHome\.playEntirePlaylist\('\$\{playlistId\}'\);\}"/, 'Daily Mix cover card must activate playback on Enter or Space');
 
     assert.equal(typeof context.window.aiHome.playPlaylistNext, 'function', 'window.aiHome must expose playPlaylistNext');
+    assert.equal(typeof context.window.aiHome.shufflePlayPlaylist, 'function', 'window.aiHome must expose shufflePlayPlaylist');
+    assert.equal(typeof context.window.aiHome.isMixSaved, 'function', 'window.aiHome must expose isMixSaved');
 
     await context.window.aiHome.renderAIHome(true);
     const idMatch = container.innerHTML.match(/data-daily-mix-id="([^"]+)"/);
