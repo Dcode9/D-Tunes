@@ -3,7 +3,6 @@
  * Bold color-blocked themes, sculptural Syne + Instrument Serif typography,
  * vinyl/wave motion graphics, and Mezzotint print texture.
  */
-@import url('./tokens.css');
 
 :root {
   --font-display: 'Syne', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -1188,32 +1187,3 @@ html, body {
 }
 
 .hidden { display: none !important; }
-
-/* Pause sync (WCAG 2.2 SC 2.2.2 Technique G4) */
-#story-shell.is-paused,
-#story-shell.is-paused *,
-#story-shell.is-paused *::before,
-#story-shell.is-paused *::after {
-  animation-play-state: paused !important;
-}
-
-/* Reduced motion suppression (WCAG 2.2 SC 2.2.2 & SC 2.3.3) */
-@media (prefers-reduced-motion: reduce) {
-  .bg-watermark,
-  .bg-ribbon,
-  .bg-rings,
-  .bg-rings::before,
-  .vinyl-disc,
-  .artist-halo-ring {
-    animation: none !important;
-  }
-}
-
-html[data-reduced-motion="true"] .bg-watermark,
-html[data-reduced-motion="true"] .bg-ribbon,
-html[data-reduced-motion="true"] .bg-rings,
-html[data-reduced-motion="true"] .bg-rings::before,
-html[data-reduced-motion="true"] .vinyl-disc,
-html[data-reduced-motion="true"] .artist-halo-ring {
-  animation: none !important;
-}
