@@ -198,7 +198,7 @@
             refresh_token: tokens.refresh_token
           });
           if (!error && data?.session) {
-            currentSession = data.session;
+            setCurrentSession(data.session);
             persistTokens(currentSession);
             return currentSession;
           }
@@ -211,7 +211,7 @@
           refresh_token: tokens.refresh_token
         });
         if (!refreshErr && refreshed?.session) {
-          currentSession = refreshed.session;
+          setCurrentSession(refreshed.session);
           persistTokens(currentSession);
           return currentSession;
         } else if (refreshErr) {
@@ -280,6 +280,42 @@
   let portalSessionPromise = null;
   let currentSession = null;
   let checkedUrlHandoff = false;
+  const registeredTrackIds = new Set();
+  let registeredTrackSessionUserId = null;
+
+  function clearRegisteredTrackIds() {
+    registeredTrackIds.clear();
+    registeredTrackSessionUserId = null;
+  }
+
+  function syncRegisteredTrackSessionUser(userId) {
+    const nextUserId = userId ? String(userId) : null;
+    if (!nextUserId) {
+      clearRegisteredTrackIds();
+      return;
+    }
+    if (registeredTrackSessionUserId && registeredTrackSessionUserId !== nextUserId) {
+      clearRegisteredTrackIds();
+    }
+    registeredTrackSessionUserId = nextUserId;
+  }
+
+  function markRegisteredTrackIds(ids = [], userId = null) {
+    const effectiveUserId = userId || currentSession?.user?.id || null;
+    if (effectiveUserId) {
+      syncRegisteredTrackSessionUser(effectiveUserId);
+    }
+    if (!ids || typeof ids[Symbol.iterator] !== 'function') return;
+    for (const entry of ids) {
+      const id = String(entry ?? '').trim();
+      if (id) registeredTrackIds.add(id);
+    }
+  }
+
+  function setCurrentSession(nextSession) {
+    syncRegisteredTrackSessionUser(nextSession?.user?.id || null);
+    currentSession = nextSession || null;
+  }
 
   // Purge any legacy sticky desktop auth session flag to prevent web sign-in hijacking
   try {
@@ -503,14 +539,14 @@
             }
           } catch (_) {}
           handoffAccessToken = session.access_token;
-          currentSession = {
+          setCurrentSession({
             access_token: session.access_token,
             refresh_token: '',
             token_type: 'bearer',
             expires_at: decodedExp,
             user: data.user,
             is_handoff: true
-          };
+          });
           if (client?.rest?.headers) {
             client.rest.headers['Authorization'] = `Bearer ${session.access_token}`;
           }
@@ -566,7 +602,7 @@
         const expiresAtMs = (existingData.session.expires_at || 0) * 1000;
         const isExpired = expiresAtMs > 0 && expiresAtMs <= Date.now();
         if (!isExpired) {
-          currentSession = existingData.session;
+          setCurrentSession(existingData.session);
           if (client?.rest?.headers && currentSession?.access_token) {
             client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
           }
@@ -594,7 +630,7 @@
           }
           return currentSession;
         } else {
-          currentSession = null;
+          setCurrentSession(null);
           try { universalStorage.removeItem('dverse_session_cache'); } catch (_) {}
         }
       }
@@ -620,7 +656,7 @@
         } catch (_) {}
 
         if (!error && data?.session) {
-          currentSession = data.session;
+          setCurrentSession(data.session);
           if (client?.rest?.headers && currentSession?.access_token) {
             client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
           }
@@ -731,7 +767,7 @@
         const expiresAtMs = (data.session.expires_at || 0) * 1000;
         const isValid = expiresAtMs === 0 || expiresAtMs > (Date.now() + 60000);
         if (isValid) {
-          currentSession = data.session;
+          setCurrentSession(data.session);
           if (client?.rest?.headers && currentSession?.access_token) {
             client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
           }
@@ -943,12 +979,12 @@
         if (currentSession) return currentSession;
         const persisted = readPersistedTokens();
         if (persisted?.user_id) {
-          currentSession = {
+          setCurrentSession({
             access_token: persisted.access_token || '',
             refresh_token: persisted.refresh_token || '',
             expires_at: persisted.expires_at || null,
             user: { id: persisted.user_id, email: persisted.email || null }
-          };
+          });
         }
         return currentSession || null;
       }
@@ -965,7 +1001,7 @@
     activeGetSessionPromise = bootstrapFromPortal()
       .then((session) => {
         if (session) {
-          currentSession = session;
+          setCurrentSession(session);
           persistTokens(session);
         }
         return session;
@@ -983,7 +1019,7 @@
       if (event === 'INITIAL_SESSION' && !session && (activeGetSessionPromise || readPersistedTokens() || currentSession?.is_handoff)) {
         return;
       }
-      currentSession = session || null;
+      setCurrentSession(session || null);
       if (session && client?.rest?.headers && session.access_token) {
         client.rest.headers['Authorization'] = `Bearer ${session.access_token}`;
       }
@@ -993,7 +1029,7 @@
         handleDesktopHandoffIfRequested(session);
       }
       if (event === 'SIGNED_OUT') {
-        currentSession = null;
+        setCurrentSession(null);
         if (isExplicitSignOut) {
           clearPersistedTokens();
         }
@@ -1112,12 +1148,13 @@
 
   async function signOut() {
     disableGoogleAutoSelect();
+    clearRegisteredTrackIds();
     if (!client) return;
     isExplicitSignOut = true;
     clearPersistedTokens();
     universalStorage.clear();
     handoffAccessToken = null;
-    currentSession = null;
+    setCurrentSession(null);
     const { error } = await client.auth.signOut();
     if (error) console.warn('[DVerse] signOut warning:', error);
     await bridgeRequest({ type: 'dverse-auth:sign-out' }, 1500);
@@ -1196,6 +1233,9 @@
         source: 'jiosaavn'
       };
     }
+    if (t.id) {
+      markRegisteredTrackIds([t.id]);
+    }
     return {
       id: effectiveId,
       name: t.metadata?.name || t.metadata?.title || t.title || t.name || 'Unknown Track',
@@ -1209,19 +1249,94 @@
     };
   }
 
+  const TRACK_REGISTER_ENDPOINT = (typeof window !== 'undefined' && window.DVERSE_TRACK_REGISTER_ENDPOINT)
+    || '/api/catalog/tracks/register';
+
+  async function registerCatalogTracks(trackIds = []) {
+    if (!Array.isArray(trackIds) || !trackIds.length) return { ok: true, registeredIds: [] };
+    if (currentSession?.user?.id) {
+      syncRegisteredTrackSessionUser(currentSession.user.id);
+    }
+    const uniqueIds = [];
+    const seen = new Set();
+    for (const rawId of trackIds) {
+      const id = String(rawId ?? '').trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      uniqueIds.push(id);
+    }
+    if (!uniqueIds.length) return { ok: true, registeredIds: [] };
+
+    const alreadyRegistered = [];
+    const pendingIds = [];
+    for (const id of uniqueIds) {
+      if (registeredTrackIds.has(id)) {
+        alreadyRegistered.push(id);
+      } else {
+        pendingIds.push(id);
+      }
+    }
+    if (!pendingIds.length) {
+      return { ok: true, registeredIds: alreadyRegistered };
+    }
+
+    if (typeof fetch !== 'function') return { ok: false, error: 'fetch unavailable' };
+    let accessToken = currentSession?.access_token || null;
+    let activeUserId = currentSession?.user?.id || null;
+    if (!accessToken && client?.auth?.getSession) {
+      try {
+        const { data } = await client.auth.getSession();
+        if (data?.session) {
+          setCurrentSession(data.session);
+          accessToken = data.session.access_token || null;
+          activeUserId = data.session.user?.id || null;
+        }
+      } catch (_) {}
+    }
+    if (!accessToken) {
+      console.warn('[DVerse] Skipping catalog track registration: missing access token');
+      return { ok: false, error: 'Unauthorized' };
+    }
+    try {
+      const response = await fetch(TRACK_REGISTER_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`
+        },
+        body: JSON.stringify({ trackIds: pendingIds })
+      });
+      if (!response || !response.ok) {
+        const status = response ? response.status : 'network';
+        console.warn('[DVerse] Catalog track registration warning:', `HTTP ${status}`);
+        return { ok: false, status };
+      }
+      const data = await response.json().catch(() => ({ ok: true }));
+      if (!data || data.ok !== false) {
+        const confirmed = Array.isArray(data?.registeredIds) ? data.registeredIds : pendingIds;
+        markRegisteredTrackIds(confirmed, activeUserId);
+        const mergedRegistered = Array.from(new Set([...alreadyRegistered, ...confirmed]));
+        return { ...(data || { ok: true }), ok: true, registeredIds: mergedRegistered };
+      }
+      return data;
+    } catch (err) {
+      console.warn('[DVerse] Catalog track registration failed:', err);
+      return { ok: false, error: err?.message || 'Registration failed' };
+    }
+  }
+
   async function upsertTrack(song) {
     if (!client || !song) return null;
     const track = normalizeTrack(song);
     if (!track.id) return null;
-    try {
-      const { error } = await client
-        .from('dtunes_tracks')
-        .upsert(track, { onConflict: 'id', ignoreDuplicates: true });
-      if (error) console.warn('[DVerse] Track upsert warning:', error.message);
-    } catch (_) {}
+    if (currentSession?.user?.id) {
+      syncRegisteredTrackSessionUser(currentSession.user.id);
+    }
+    if (!registeredTrackIds.has(track.id)) {
+      await registerCatalogTracks([track.id]);
+    }
     return track;
   }
-
   async function recordPlay(song, context = {}) {
     if (!client || !song) return;
     const session = currentSession || await getSession();
@@ -1768,7 +1883,14 @@
       .order('total_duration_ms', { ascending: false })
       .limit(limit);
     if (error) throw error;
-    return data || [];
+    const rows = data || [];
+    const hydratedIds = rows
+      .map((row) => (Array.isArray(row?.dtunes_tracks) ? row.dtunes_tracks[0]?.id : row?.dtunes_tracks?.id))
+      .filter(Boolean);
+    if (hydratedIds.length) {
+      markRegisteredTrackIds(hydratedIds, session.user.id);
+    }
+    return rows;
   }
 
   async function fetchListeningDaily(limit = 14) {
@@ -1844,9 +1966,20 @@
       fetchProfile(userId)
     ]);
 
+    const historyRows = historyRes.status === 'fulfilled' ? (historyRes.value || []) : [];
+    const statsRows = statsRes.status === 'fulfilled' ? (statsRes.value?.data || []) : [];
+    const hydratedIds = [];
+    for (const row of [...historyRows, ...statsRows]) {
+      const trackObj = Array.isArray(row?.dtunes_tracks) ? row.dtunes_tracks[0] : row?.dtunes_tracks;
+      if (trackObj?.id) hydratedIds.push(trackObj.id);
+    }
+    if (hydratedIds.length) {
+      markRegisteredTrackIds(hydratedIds, userId);
+    }
+
     return {
-      history: historyRes.status === 'fulfilled' ? (historyRes.value || []) : [],
-      listeningStats: statsRes.status === 'fulfilled' ? (statsRes.value?.data || []) : [],
+      history: historyRows,
+      listeningStats: statsRows,
       listeningDaily: dailyRes.status === 'fulfilled' ? (dailyRes.value?.data || []) : [],
       likesCount: likesRes.status === 'fulfilled' ? (likesRes.value?.count || 0) : 0,
       playlistsCount: playlistsRes.status === 'fulfilled' ? (playlistsRes.value?.count || 0) : 0,
