@@ -43,6 +43,7 @@ const PUBLIC_ROOT_REAL = fs.realpathSync(PUBLIC_ROOT);
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const MAX_STATIC_CACHE_ENTRIES = 100;
 const MIN_COMPRESS_BYTES = 1024;
+const SPOTIFY_EMBED_TIMEOUT_MS = 4500;
 
 const PUBLIC_STATIC_FILES = new Set([
   'index.html',
@@ -283,16 +284,24 @@ function aiResponseHeaders(payload) {
   return headers;
 }
 
-async function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParams = res._dtunesUrl || res._dtunesSearchParams, extraHeaders = null) {
+async function sendJson(res, status, body, req = res._dtunesReq, pathname = res._dtunesPathname, searchParamsOrOptions = res._dtunesUrl || res._dtunesSearchParams, extraHeaders = null) {
   if (!res || res.writableEnded || res.destroyed) return;
+  const isUrlOrSearchParams = !searchParamsOrOptions || typeof searchParamsOrOptions.get === 'function' || searchParamsOrOptions instanceof URL;
+  const effectiveOptions = isUrlOrSearchParams ? {} : searchParamsOrOptions;
+  const effectiveSearchParams = isUrlOrSearchParams
+    ? searchParamsOrOptions
+    : (effectiveOptions.searchParams || res._dtunesUrl || res._dtunesSearchParams);
   const rawBuffer = Buffer.from(JSON.stringify(body), 'utf8');
   const encoding = rawBuffer.length > MIN_COMPRESS_BYTES ? pickEncoding(req) : null;
+  const cacheControl = typeof effectiveOptions.cacheControl === 'string' && effectiveOptions.cacheControl
+    ? effectiveOptions.cacheControl
+    : apiCacheControl(req, pathname, status, effectiveSearchParams);
   const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
     existingVary: 'Accept-Encoding',
   });
   const headers = {
     'content-type': 'application/json; charset=utf-8',
-    'cache-control': apiCacheControl(req, pathname, status, searchParams),
+    'cache-control': cacheControl,
     'x-content-type-options': 'nosniff',
     ...corsHeaders,
     ...(extraHeaders || {}),
@@ -643,9 +652,16 @@ async function handleApi(req, res, url) {
       const limit = Number(url.searchParams.get('limit') || 25);
       const language = (url.searchParams.get('language') || '').trim() || undefined;
       const deps = await recommendationDeps({ seedSongId, language }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
-      const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps);
+      const songs = deduplicateSongs(await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps));
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      return sendJson(
+        res,
+        200,
+        { songs },
+        req,
+        url.pathname,
+        songs.length > 0 ? url : { cacheControl: PRIVATE_API_CACHE_CONTROL }
+      );
     } finally {
       reqCtx.cleanup();
     }
@@ -660,9 +676,16 @@ async function handleApi(req, res, url) {
       const limit = Number(url.searchParams.get('limit') || 25);
       const language = (url.searchParams.get('language') || '').trim() || undefined;
       const deps = await recommendationDeps({ seedArtist, language }, { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
-      const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps);
+      const songs = deduplicateSongs(await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps));
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      return sendJson(
+        res,
+        200,
+        { songs },
+        req,
+        url.pathname,
+        songs.length > 0 ? url : { cacheControl: PRIVATE_API_CACHE_CONTROL }
+      );
     } finally {
       reqCtx.cleanup();
     }
@@ -699,10 +722,8 @@ async function handleApi(req, res, url) {
 
     try {
       const result = await lyricsService.fetchLyrics({ track, artist, album, duration });
-      return sendJson(res, 200, {
-        lyrics: result,
-        success: Boolean(result && (result.syncedLyrics || result.plainLyrics || result.instrumental))
-      });
+      const success = Boolean(result && (result.syncedLyrics || result.plainLyrics || result.instrumental));
+      return sendJson(res, 200, { lyrics: result, success });
     } catch (err) {
       return sendJson(res, err.status || 500, { error: err.message || 'Failed to fetch lyrics' });
     }
@@ -723,11 +744,15 @@ async function handleApi(req, res, url) {
       const id = match[2];
       const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
 
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(SPOTIFY_EMBED_TIMEOUT_MS)
+        : undefined;
       const fetchResponse = await fetch(embedUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-        }
+        },
+        ...(signal ? { signal } : {}),
       });
 
       if (!fetchResponse.ok) {
@@ -739,35 +764,70 @@ async function handleApi(req, res, url) {
       let tracks = [];
 
       const scriptMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-      if (scriptMatch && scriptMatch[1]) {
-        try {
-          const json = JSON.parse(scriptMatch[1]);
-          const pageProps = json.props?.pageProps;
-          const stateData = pageProps?.state?.data;
-          const entity = stateData?.entity || pageProps?.entity || stateData?.[type];
-          if (entity) {
-            title = entity.name || entity.title || title;
-            const trackList = entity.trackList || stateData?.playlist?.trackList || stateData?.album?.trackList;
-            if (Array.isArray(trackList)) {
-              tracks = trackList.map(t => {
-                const songTitle = t.title || t.name || '';
-                const subtitle = t.subtitle || (Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : '');
-                return { title: songTitle, artist: subtitle };
-              }).filter(t => t.title);
-            } else if (type === 'track') {
-              tracks = [{
-                title: entity.name || entity.title || '',
-                artist: entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : '')
-              }];
-            }
-          }
-        } catch (parseErr) {
-          console.warn('[Server Spotify] Parse __NEXT_DATA__ error:', parseErr);
-        }
+      if (!scriptMatch || !scriptMatch[1]) {
+        return sendJson(
+          res,
+          502,
+          { error: 'Failed to parse Spotify embed data' },
+          req,
+          url.pathname,
+          { cacheControl: PRIVATE_API_CACHE_CONTROL }
+        );
       }
 
-      return sendJson(res, 200, { ok: true, title, tracks });
+      try {
+        const json = JSON.parse(scriptMatch[1]);
+        const pageProps = json.props?.pageProps;
+        const stateData = pageProps?.state?.data;
+        const entity = stateData?.entity || pageProps?.entity || stateData?.[type];
+        if (entity) {
+          title = entity.name || entity.title || title;
+          const trackList = entity.trackList || stateData?.playlist?.trackList || stateData?.album?.trackList;
+          if (Array.isArray(trackList)) {
+            tracks = trackList.map(t => {
+              const songTitle = t.title || t.name || '';
+              const subtitle = t.subtitle || (Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : '');
+              return { title: songTitle, artist: subtitle };
+            }).filter(t => t.title);
+          } else if (type === 'track') {
+            tracks = [{
+              title: entity.name || entity.title || '',
+              artist: entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : '')
+            }];
+          }
+        }
+      } catch (parseErr) {
+        console.warn('[Server Spotify] Parse __NEXT_DATA__ error:', parseErr);
+        return sendJson(
+          res,
+          502,
+          { error: 'Failed to parse Spotify embed data' },
+          req,
+          url.pathname,
+          { cacheControl: PRIVATE_API_CACHE_CONTROL }
+        );
+      }
+
+      return sendJson(
+        res,
+        200,
+        { ok: true, title, tracks },
+        req,
+        url.pathname,
+        tracks.length > 0 ? {} : { cacheControl: PRIVATE_API_CACHE_CONTROL }
+      );
     } catch (err) {
+      const isTimeout = Boolean(err && (err.name === 'TimeoutError' || err.name === 'AbortError' || err.code === 'ABORT_ERR'));
+      if (isTimeout) {
+        return sendJson(
+          res,
+          504,
+          { error: 'Spotify embed request timed out' },
+          req,
+          url.pathname,
+          { cacheControl: PRIVATE_API_CACHE_CONTROL }
+        );
+      }
       return sendJson(res, 500, { error: err.message || 'Failed to fetch Spotify playlist' });
     }
   }
