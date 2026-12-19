@@ -77,30 +77,31 @@ test('CHALLENGER M1: Adversarial Stress Test Suite', async (t) => {
         const env = createTestEnvironment();
         const fetchCalls = [];
         let currentFetchImpl = async (url, opts) => {
-            fetchCalls.push({ url: String(url), opts });
-            if (String(url).includes('/api/music/similar')) {
-                return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({
-                        songs: [
-                            { saavn_id: 'rec_s1', title: 'Rec Song 1', artist: 'Rec Artist 1', duration: 200, play_url: 'http://rec1.mp3', image_url: 'http://rec1.jpg' }
-                        ]
-                    })
-                };
-            }
-            if (String(url).includes('/api/music/artist-radio')) {
-                return {
-                    ok: true,
-                    status: 200,
-                    json: async () => ({
-                        songs: [
-                            { saavn_id: 'rad_s1', title: 'Radio Song 1', artist: 'Radio Artist 1', duration: 180, play_url: 'http://rad1.mp3', image_url: 'http://rad1.jpg' }
-                        ]
-                    })
-                };
-            }
-            if (String(url).includes('/api/music/playlist')) {
+            const parsedBody = opts && opts.body ? JSON.parse(opts.body) : null;
+            fetchCalls.push({ url: String(url), opts, body: parsedBody });
+            if (String(url).includes('/api/music/recommendations') && parsedBody) {
+                if (parsedBody.type === 'similar') {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => ({
+                            songs: [
+                                { saavn_id: 'rec_s1', title: 'Rec Song 1', artist: 'Rec Artist 1', duration: 200, play_url: 'http://rec1.mp3', image_url: 'http://rec1.jpg' }
+                            ]
+                        })
+                    };
+                }
+                if (parsedBody.type === 'artist-radio') {
+                    return {
+                        ok: true,
+                        status: 200,
+                        json: async () => ({
+                            songs: [
+                                { saavn_id: 'rad_s1', title: 'Radio Song 1', artist: 'Radio Artist 1', duration: 180, play_url: 'http://rad1.mp3', image_url: 'http://rad1.jpg' }
+                            ]
+                        })
+                    };
+                }
                 return {
                     ok: true,
                     status: 200,
@@ -171,26 +172,26 @@ test('CHALLENGER M1: Adversarial Stress Test Suite', async (t) => {
         const similarRes1 = await recClient.fetchPlaylist('similar', { songId: 'track_alpha', limit: 10 });
         assert.equal(similarRes1.length, 1);
         assert.equal(similarRes1[0].id, 'rec_s1');
-        assert.ok(fetchCalls.some(c => c.url.includes('/api/music/similar?songId=track_alpha&limit=15')));
+        assert.ok(fetchCalls.some(c => c.url === '/api/music/recommendations' && c.opts.method === 'POST' && c.body.type === 'similar' && c.body.seedSongId === 'track_alpha' && c.body.limit === 15));
 
         const similarRes2 = await recClient.fetchPlaylist('similar', { seedSongId: 'track_beta', limit: 15 });
         assert.equal(similarRes2.length, 1);
-        assert.ok(fetchCalls.some(c => c.url.includes('/api/music/similar?songId=track_beta&limit=15')));
+        assert.ok(fetchCalls.some(c => c.url === '/api/music/recommendations' && c.opts.method === 'POST' && c.body.type === 'similar' && c.body.seedSongId === 'track_beta' && c.body.limit === 15));
 
         // Test 2.4: fetchPlaylist with 'artist-radio' (testing both artist and seedArtist parameter styles + Unicode characters)
         const radioRes1 = await recClient.fetchPlaylist('artist-radio', { artist: 'A.R. Rahman & जावेद अली', limit: 20 });
         assert.equal(radioRes1.length, 1);
-        assert.ok(fetchCalls.some(c => c.url.includes('artist-radio?artist=' + encodeURIComponent('A.R. Rahman & जावेद अली'))));
+        assert.ok(fetchCalls.some(c => c.url === '/api/music/recommendations' && c.body.type === 'artist-radio' && c.body.seedArtist === 'A.R. Rahman & जावेद अली'));
 
         const radioRes2 = await recClient.fetchPlaylist('artist-radio', { seedArtist: 'Pritam / KK / 🔥', limit: 12 });
         assert.equal(radioRes2.length, 1);
-        assert.ok(fetchCalls.some(c => c.url.includes('artist-radio?artist=' + encodeURIComponent('Pritam / KK / 🔥'))));
+        assert.ok(fetchCalls.some(c => c.url === '/api/music/recommendations' && c.body.type === 'artist-radio' && c.body.seedArtist === 'Pritam / KK / 🔥'));
 
         // Test 2.5: fetchPlaylist with generic playlist types
         const plRes = await recClient.fetchPlaylist('late-night', { language: 'hindi', limit: 10 });
         assert.equal(plRes.length, 1);
         assert.equal(plRes[0].id, 'pl_s1');
-        assert.ok(fetchCalls.some(c => c.url.includes('/api/music/playlist?') && c.url.includes('type=late-night') && c.url.includes('language=hindi')));
+        assert.ok(fetchCalls.some(c => c.url === '/api/music/recommendations' && c.body.type === 'late-night' && c.body.language === 'hindi'));
 
         // Test 2.6: fetchPlaylist error handling / offline fallback
         currentFetchImpl = async () => { throw new Error('Network Offline'); };
