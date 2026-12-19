@@ -79,14 +79,44 @@
             return null;
         };
 
+        const isTrackDownloaded = (trackOrId) => {
+            if (!trackOrId) return false;
+            const id = typeof trackOrId === 'object' ? (trackOrId.saavn_id || trackOrId.id) : trackOrId;
+            if (typeof trackOrId === 'object' && trackOrId.url) {
+                const u = String(trackOrId.url);
+                if (u.startsWith('dtunes-media://') || u.startsWith('blob:')) return true;
+            }
+            if (!id) return false;
+            if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(id)) {
+                return true;
+            }
+            if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function' && offlineStore.isDownloaded(id)) {
+                return true;
+            }
+            return false;
+        };
+
+        const resolveOfflinePlayUrl = async (track, options = {}) => {
+            if (!track) return null;
+            const offlineId = track.saavn_id || track.id;
+            if (!offlineId) return null;
+            if (typeof window !== 'undefined' && typeof window.dtunesIsNativeOfflineTrack === 'function' && window.dtunesIsNativeOfflineTrack(offlineId)) {
+                return typeof window.dtunesOfflineUrl === 'function'
+                    ? window.dtunesOfflineUrl(offlineId)
+                    : `dtunes-media://track/${encodeURIComponent(String(offlineId))}`;
+            }
+            if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function' && offlineStore.isDownloaded(offlineId)) {
+                return offlineStore.getPlayUrl(offlineId, options).catch(() => null);
+            }
+            return null;
+        };
+
         const primeNextTrack = async () => {
             const nextTrack = getUpcomingTrack();
             if (!nextTrack?.id || state.nextTrackPreloadId === nextTrack.id) return;
             state.nextTrackPreloadId = nextTrack.id;
             try {
-                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextTrack.id))
-                    ? await offlineStore.getPlayUrl(nextTrack.id).catch(() => null)
-                    : null;
+                const offlineUrl = await resolveOfflinePlayUrl(nextTrack);
                 const freshDetails = nextTrack.url || offlineUrl ? null : await jiosaavnAPI.getSong(nextTrack.id);
                 const playUrl = offlineUrl || freshDetails?.url || nextTrack.url;
                 if (!playUrl || state.nextTrackPreloadId !== nextTrack.id) return;
@@ -176,7 +206,21 @@
             const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                 ? window.__dtunesIsOffline()
                 : (typeof navigator !== 'undefined' && !navigator.onLine);
-            const isDownloadedNow = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+            const curTrackId = state.currentTrack.saavn_id || state.currentTrack.id;
+            const curTrackUrl = String(state.currentTrack.url || '');
+            const isNativeOffline = Boolean(
+                curTrackUrl.startsWith('dtunes-media://') ||
+                (typeof window !== 'undefined' && typeof window.dtunesIsNativeOfflineTrack === 'function' && curTrackId && window.dtunesIsNativeOfflineTrack(curTrackId))
+            );
+            const isStoreOffline = Boolean(
+                curTrackUrl.startsWith('blob:') ||
+                (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function' && curTrackId && offlineStore.isDownloaded(curTrackId))
+            );
+            const isDownloadedNow = Boolean(
+                isNativeOffline ||
+                isStoreOffline ||
+                (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && curTrackId && window.dtunesIsOfflineTrack(curTrackId))
+            );
 
             if (isOfflineNow && !isDownloadedNow) {
                 // If offline and current track is an online stream, stop retries and pause gracefully
@@ -193,7 +237,14 @@
                 ui.updatePlayBtn();
                 if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
                 if (window.ui && ui.showToast) {
-                    ui.showToast('Offline — streaming paused. Downloaded songs are ready to play.', 'warning', 4000);
+                    const supportsOffline = typeof window.__dtunesSupportsOffline !== 'function' || window.__dtunesSupportsOffline();
+                    ui.showToast(
+                        supportsOffline
+                            ? 'Offline — streaming paused. Downloaded songs are ready to play.'
+                            : 'Offline — connect to the internet to continue streaming.',
+                        'warning',
+                        4000
+                    );
                 }
                 return;
             }
@@ -206,11 +257,22 @@
             state._audioRetryCount = (state._audioRetryCount || 0) + 1;
 
             try {
-                // Attempt 0: an offline copy is always preferred over the network
-                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(state.currentTrack.id)) {
-                    const offlineUrl = await offlineStore.getPlayUrl(state.currentTrack.id).catch(() => null);
+                // Attempt 0: an offline copy is always preferred over the network (forceRefresh re-creates stale iOS blob URLs)
+                if (isDownloadedNow && state._audioRetryCount <= 2) {
+                    let offlineUrl = null;
+                    if (isNativeOffline && curTrackId) {
+                        offlineUrl = typeof window !== 'undefined' && typeof window.dtunesOfflineUrl === 'function'
+                            ? window.dtunesOfflineUrl(curTrackId)
+                            : `dtunes-media://track/${encodeURIComponent(String(curTrackId))}`;
+                    } else if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.getPlayUrl === 'function' && curTrackId) {
+                        offlineUrl = await offlineStore.getPlayUrl(curTrackId, { forceRefresh: state._audioRetryCount > 1 }).catch(() => null);
+                    }
                     if (offlineUrl) {
-                        audio.crossOrigin = 'anonymous';
+                        if (String(offlineUrl).startsWith('blob:')) {
+                            audio.removeAttribute('crossorigin');
+                        } else {
+                            audio.crossOrigin = 'anonymous';
+                        }
                         audio.src = offlineUrl;
                         audio.load();
                         if (resumeTime > 0) {
@@ -284,8 +346,7 @@
                     typeof window.__dtunesIsOffline === 'function' &&
                     window.__dtunesIsOffline();
                 if (!offline) return false;
-                if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(track.saavn_id || track.id);
+                return !isTrackDownloaded(track);
             } catch (_) {
                 return false;
             }
@@ -293,8 +354,15 @@
 
         const notifyOfflineBlockedTrack = (track) => {
             if (typeof ui !== 'undefined' && ui.showToast) {
+                const supportsOffline = typeof window === 'undefined' || typeof window.__dtunesSupportsOffline !== 'function' || window.__dtunesSupportsOffline();
                 const name = track && track.name ? `"${track.name}" ` : 'This song ';
-                ui.showToast(`${name}is not downloaded for offline playback`, 'warning', 3000);
+                ui.showToast(
+                    supportsOffline
+                        ? `${name}is not downloaded for offline playback`
+                        : 'You are offline — connect to the internet to play music',
+                    'warning',
+                    3000
+                );
             }
         };
 
@@ -430,7 +498,12 @@
                 }, 8000);
 
                 const setupAndStartPlayback = async (urlToPlay) => {
-                    audio.crossOrigin = 'anonymous';
+                    const isLocalBlob = String(urlToPlay || '').startsWith('blob:');
+                    if (isLocalBlob) {
+                        audio.removeAttribute('crossorigin');
+                    } else {
+                        audio.crossOrigin = 'anonymous';
+                    }
                     audio.preload = 'auto';
                     audio.src = urlToPlay;
                     audio.load();
@@ -523,6 +596,13 @@
                 try {
                     // Offline copies play instantly and need no network round-trip
                     const offlineId = track.saavn_id || track.id;
+                    if (typeof window !== 'undefined' && typeof window.dtunesIsNativeOfflineTrack === 'function' && window.dtunesIsNativeOfflineTrack(offlineId)) {
+                        const nativeUrl = typeof window.dtunesOfflineUrl === 'function'
+                            ? window.dtunesOfflineUrl(offlineId)
+                            : `dtunes-media://track/${encodeURIComponent(String(offlineId))}`;
+                        await setupAndStartPlayback(nativeUrl);
+                        return;
+                    }
                     if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId)) {
                         const offlineUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
                         if (offlineUrl) {
@@ -530,12 +610,19 @@
                             return;
                         }
                     }
-                    const hasStreamUrl = Boolean(track.url && (jiosaavnAPI.isStreamingUrl(track.url) || track.url.startsWith('http')));
+                    const hasStreamUrl = Boolean(
+                        track.url && (
+                            jiosaavnAPI.isStreamingUrl(track.url) ||
+                            track.url.startsWith('http') ||
+                            track.url.startsWith('blob:') ||
+                            track.url.startsWith('dtunes-media://')
+                        )
+                    );
                     if (hasStreamUrl) {
                         // Instant playback with known streaming URL
                         await setupAndStartPlayback(track.url);
                         // Refresh details asynchronously in background for 320kbps upgrade and accurate lyrics (online only)
-                        if (!track.isOffline && !String(track.url).startsWith('dtunes-media://')) {
+                        if (!track.isOffline && !String(track.url).startsWith('dtunes-media://') && !String(track.url).startsWith('blob:')) {
                             jiosaavnAPI.getSong(track.id).then((freshDetails) => {
                                 if (currentRequestId === playRequestId && freshDetails) {
                                     const prev = state.currentTrack || {};
@@ -1128,7 +1215,7 @@
                         const isOffline = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                             ? window.__dtunesIsOffline()
                             : (typeof navigator !== 'undefined' && !navigator.onLine);
-                        const isDownloaded = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+                        const isDownloaded = isTrackDownloaded(state.currentTrack);
                         if (isOffline && !isDownloaded) {
                             const pausedTime = Math.max(0, audio.currentTime || 0);
                             audio.pause();

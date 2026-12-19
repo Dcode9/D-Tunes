@@ -166,9 +166,71 @@
       var switchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
       var isAndroid = /Android/i.test(navigator.userAgent || '');
 
-      var AUTH_START_URL = window.location.origin + '/auth.html?start=1'
+      var DEFAULT_AUTH_ORIGIN = 'https://tunes.d-verse.in';
+      function isAllowedAuthOrigin(origin) {
+        if (typeof origin !== 'string' || !origin) return false;
+        try {
+          var normalized = origin.trim().replace(/\/+$/, '');
+          var protocol = '';
+          var host = '';
+          if (typeof URL === 'function') {
+            var parsed = new URL(normalized);
+            if (parsed.origin !== normalized) return false;
+            protocol = parsed.protocol;
+            host = parsed.hostname.toLowerCase();
+          } else {
+            var match = normalized.match(/^(https?:)\/\/([a-z0-9.-]+)(?::\d{1,5})?$/i);
+            if (!match) return false;
+            protocol = match[1].toLowerCase();
+            host = match[2].toLowerCase();
+          }
+          if (protocol === 'https:') {
+            if (host === 'tunes.d-verse.in' || host === 'd-verse.in' || host === 'www.d-verse.in') return true;
+            if (/^d-tunes(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(host)) return true;
+          }
+          if (protocol === 'http:' || protocol === 'https:') {
+            if (host === 'localhost' || host === '127.0.0.1') return true;
+          }
+        } catch (_) {}
+        return false;
+      }
+
+      function resolveAuthOrigin(candidateOrigin) {
+        var raw = (typeof candidateOrigin === 'string' && candidateOrigin)
+          ? candidateOrigin.trim().replace(/\/+$/, '')
+          : (window.location && window.location.origin ? window.location.origin : '');
+        return isAllowedAuthOrigin(raw) ? raw : DEFAULT_AUTH_ORIGIN;
+      }
+
+      function resolveSafeReturnUrl(rawReturnTo) {
+        var fallbackOrigin = resolveAuthOrigin(window.location && window.location.origin);
+        if (typeof rawReturnTo !== 'string' || !rawReturnTo.trim()) {
+          return fallbackOrigin + '/';
+        }
+        try {
+          if (typeof URL === 'function') {
+            var parsed = new URL(rawReturnTo.trim());
+            if (isAllowedAuthOrigin(parsed.origin)) {
+              return parsed.origin + (parsed.pathname || '/');
+            }
+          } else {
+            var m = rawReturnTo.trim().match(/^(https?:\/\/[a-z0-9.-]+(?::\d{1,5})?)(\/[^?#]*)?/i);
+            if (m && isAllowedAuthOrigin(m[1])) {
+              return m[1] + (m[2] || '/');
+            }
+          }
+        } catch (_) {}
+        return fallbackOrigin + '/';
+      }
+
+      var SAFE_AUTH_ORIGIN = resolveAuthOrigin(window.location && window.location.origin);
+      var rawReturnTo = searchParams.get('return_to') || hashParams.get('return_to') || '';
+      var RETURN_URL = resolveSafeReturnUrl(rawReturnTo);
+
+      var AUTH_START_URL = SAFE_AUTH_ORIGIN + '/auth.html?start=1'
         + (desktopAuth ? '&desktop_auth=1' : '')
-        + (switchAccount ? '&switch_account=1' : '');
+        + (switchAccount ? '&switch_account=1' : '')
+        + (rawReturnTo ? '&return_to=' + encodeURIComponent(RETURN_URL) : '');
 
       function base64UrlDecode(value) {
         try {
@@ -369,7 +431,7 @@
           btn.hidden = true;
           webBtn.hidden = true;
           cleanBrowserUrl();
-          setTimeout(function () { window.location.replace(window.location.origin + '/'); }, 250);
+          setTimeout(function () { window.location.replace(RETURN_URL); }, 250);
           return;
         }
 
@@ -384,7 +446,7 @@
           btn.href = links.primaryUrl;
           btn.textContent = "Open in D'Tunes App";
           webBtn.hidden = false;
-          webBtn.href = window.location.origin + '/';
+          webBtn.href = RETURN_URL;
           hintEl.textContent = 'Tapping Open in D\'Tunes App sends your sign-in directly to the installed app.';
           cleanBrowserUrl();
           return;
@@ -445,11 +507,15 @@
             document.getElementById('desc').textContent = 'Opening the Google account picker so you can choose which account to use.';
             hintEl.textContent = 'Use the account picker to choose or switch Google accounts.';
             try {
+              var redirectParams = new URLSearchParams();
+              if (desktopAuth) redirectParams.set('desktop_auth', '1');
+              if (rawReturnTo) redirectParams.set('return_to', RETURN_URL);
+              var redirectQuery = redirectParams.toString();
               supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
                   queryParams: { prompt: 'select_account', access_type: 'online' },
-                  redirectTo: window.location.origin + '/auth.html' + (desktopAuth ? '?desktop_auth=1' : ''),
+                  redirectTo: SAFE_AUTH_ORIGIN + '/auth.html' + (redirectQuery ? '?' + redirectQuery : ''),
                   skipBrowserRedirect: false
                 }
               }).then(function (result) {

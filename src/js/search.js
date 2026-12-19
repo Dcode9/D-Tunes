@@ -584,46 +584,46 @@
                 container.innerHTML = `
                     <!-- 4 Metric Cards -->
                     <div class="grid grid-cols-2 gap-4 lg:col-span-2">
-                        <div class="glass-panel rounded-2xl p-5 border border-white/10 flex flex-col justify-between">
-                            <span class="text-[11px] font-extrabold uppercase tracking-wider text-gray-400">Total Listening Time</span>
+                        <div class="glass-panel rounded-3xl p-5 border border-white/10 flex flex-col justify-between">
+                            <span class="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400">Total Listening Time</span>
                             <p class="text-2xl md:text-3xl font-bold font-display text-[var(--accent-color)] mt-2">${totalListeningTime}</p>
                         </div>
-                        <div class="glass-panel rounded-2xl p-5 border border-white/10 flex flex-col justify-between">
-                            <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Total Plays</span>
+                        <div class="glass-panel rounded-3xl p-5 border border-white/10 flex flex-col justify-between">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Total Plays</span>
                             <p class="text-2xl md:text-3xl font-bold font-display text-white mt-2">${summary.totalPlays || 0}</p>
                         </div>
-                        <div class="glass-panel rounded-2xl p-5 border border-white/10 flex flex-col justify-between">
-                            <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Unique Tracks</span>
+                        <div class="glass-panel rounded-3xl p-5 border border-white/10 flex flex-col justify-between">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Unique Tracks</span>
                             <p class="text-2xl md:text-3xl font-bold font-display text-white mt-2">${summary.uniqueTracks || 0}</p>
                         </div>
-                        <div class="glass-panel rounded-2xl p-5 border border-white/10 flex flex-col justify-between">
-                            <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400">Top Artist</span>
+                        <div class="glass-panel rounded-3xl p-5 border border-white/10 flex flex-col justify-between">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Top Artist</span>
                             <p class="text-xl md:text-2xl font-bold font-display text-white truncate mt-2">${utils.escapeHtml(summary.favArtist || (summary.topArtists?.[0]?.[0] || 'None'))}</p>
                         </div>
                     </div>
 
                     <!-- Top 5 Artists Ranking -->
-                    <section class="glass-panel rounded-2xl p-6 border border-white/10">
-                        <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
-                            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6-4a3 3 0 11-3-3 3 3 0 013 3zM6 7a3 3 0 113 3 3 3 0 01-3-3z"/></svg>
+                    <section class="glass-panel rounded-3xl p-6 border border-white/10">
+                        <h3 class="text-base font-bold font-display text-white mb-4 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6-4a3 3 0 11-3-3 3 3 0 013 3zM6 7a3 3 0 113 3 3 3 0 01-3-3z"/></svg>
                             <span>Top Artists</span>
                         </h3>
                         <div class="flex flex-col gap-1">${topArtistHtml}</div>
                     </section>
 
                     <!-- Top 5 Tracks Ranking -->
-                    <section class="glass-panel rounded-2xl p-6 border border-white/10">
-                        <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
-                            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+                    <section class="glass-panel rounded-3xl p-6 border border-white/10">
+                        <h3 class="text-base font-bold font-display text-white mb-4 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
                             <span>Top Tracks</span>
                         </h3>
                         <div class="flex flex-col gap-2">${topTrackHtml}</div>
                     </section>
 
                     <!-- 7-Day Listening Timeline -->
-                    <section class="glass-panel rounded-2xl p-6 border border-white/10 lg:col-span-2">
-                        <h3 class="text-base font-bold text-white mb-4 flex items-center gap-2">
-                            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <section class="glass-panel rounded-3xl p-6 border border-white/10 lg:col-span-2">
+                        <h3 class="text-base font-bold font-display text-white mb-4 flex items-center gap-2">
+                            <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                             <span>Recent Daily Activity</span>
                         </h3>
                         <div class="flex flex-col">${dailyHtml}</div>
@@ -633,7 +633,7 @@
             render: async () => {
                 const container = document.getElementById('stats-content');
                 if (!container) return;
-                container.innerHTML = '<p class="text-gray-400 col-span-full py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading stats...</p>';
+                container.innerHTML = '<div class="text-zinc-400 col-span-full py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading stats...</div>';
                 try {
                     if (cloudLibrary.session && window.dverse?.dtunes?.fetchListeningStats) {
                         const [topTracks, daily] = await Promise.all([
@@ -751,7 +751,15 @@
                     window.dtunesDesktop?.isDesktop ||
                     (typeof window.isWindowsApp === "function" && window.isWindowsApp())
                 );
-                const isOffline = isDesktop && (
+                const isIOS = Boolean(
+                    (typeof window.__dtunesIsIOS === "function" && window.__dtunesIsIOS()) ||
+                    (typeof navigator !== "undefined" && (
+                        (/iPad|iPhone|iPod/i.test(navigator.userAgent || "") && !window.MSStream) ||
+                        (navigator.platform === "MacIntel" && (Number(navigator.maxTouchPoints) || 0) > 1)
+                    ))
+                );
+                const isOfflinePlatform = isDesktop || isIOS;
+                const isOffline = isOfflinePlatform && (
                     (typeof window.isDTunesOfflineMode === "function" && window.isDTunesOfflineMode()) ||
                     (typeof navigator !== "undefined" && !navigator.onLine)
                 );
