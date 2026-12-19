@@ -1396,6 +1396,36 @@
                     </div>
                 </div>
                 <div class="flex-1 min-w-0 md:pt-16">
+                    <div id="playlist-toolbar" class="mb-4" data-purpose="playlist-toolbar">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="relative flex-1 sm:max-w-md">
+                                <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                                </svg>
+                                <input type="text" id="playlist-search-input" aria-label="Search in playlist" placeholder="Search in playlist..." oninput="ui.setPlaylistSearch(this.value)" class="w-full pl-10 pr-9 py-2 text-sm bg-white/5 border border-white/10 rounded-full text-white placeholder-zinc-500 focus:border-white/30 transition glass-panel">
+                                <button type="button" id="playlist-search-clear" aria-label="Clear search" onclick="ui.clearPlaylistSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/10 text-zinc-400 hover:text-white hover:bg-white/20 items-center justify-center transition z-10">
+                                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>
+                                </button>
+                            </div>
+                            <div class="relative shrink-0">
+                                <select id="playlist-sort-select" aria-label="Sort playlist tracks" onchange="ui.setPlaylistSort(this.value)" class="playlist-sort-select w-full sm:w-auto appearance-none pl-4 pr-9 py-2 text-xs font-medium text-zinc-200 bg-white/5 border border-white/10 rounded-full hover:bg-white/10 hover:text-white focus:border-white/30 transition cursor-pointer glass-panel">
+                                    <option value="custom">Sort: Custom order</option>
+                                    <option value="date_desc">Sort: Date added (newest)</option>
+                                    <option value="date_asc">Sort: Date added (oldest)</option>
+                                    <option value="title_asc">Sort: Title (A-Z)</option>
+                                    <option value="title_desc">Sort: Title (Z-A)</option>
+                                    <option value="artist_asc">Sort: Artist (A-Z)</option>
+                                    <option value="artist_desc">Sort: Artist (Z-A)</option>
+                                    <option value="duration_asc">Sort: Duration (shortest)</option>
+                                    <option value="duration_desc">Sort: Duration (longest)</option>
+                                </select>
+                                <svg class="w-3.5 h-3.5 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                                </svg>
+                            </div>
+                        </div>
+                        <p id="playlist-filter-count" class="hidden text-xs text-zinc-400 mt-2.5 pl-1" aria-live="polite"></p>
+                    </div>
                     <div id="playlist-songs-list" class="flex flex-col gap-2"></div>
                 </div>
             </div>

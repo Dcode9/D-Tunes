@@ -902,19 +902,24 @@
                 persist.save(); 
                 if (ui.showToast) ui.showToast(`Added "${song.name || 'Song'}" to queue`);
             },
-            addPlaylistNext: async (name) => {
-                let songs = [];
-                if (name === 'Liked Songs') {
-                    const loaded = [];
-                    for (let i = 0; i < state.likedIds.length; i++) {
-                        if (typeof state.likedIds[i] === 'string') {
-                            const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
-                            if (fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
-                        } else { loaded.push(state.likedIds[i]); }
+            addPlaylistNext: async (name, options = {}) => {
+                let songs = (typeof ui !== 'undefined' && typeof ui.getActivePlaylistSongs === 'function')
+                    ? ui.getActivePlaylistSongs(name)
+                    : null;
+                if (songs === null) {
+                    songs = [];
+                    if (name === 'Liked Songs') {
+                        const loaded = [];
+                        for (let i = 0; i < state.likedIds.length; i++) {
+                            if (typeof state.likedIds[i] === 'string') {
+                                const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
+                                if (fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
+                            } else { loaded.push(state.likedIds[i]); }
+                        }
+                        songs = loaded;
+                    } else {
+                        songs = state.playlists[name] || [];
                     }
-                    songs = loaded;
-                } else {
-                    songs = state.playlists[name] || [];
                 }
                 if (songs.length === 0) { if (ui.showToast) ui.showToast('No tracks in playlist to add', 'error'); return; }
                 state.userQueue.unshift(...songs);
@@ -923,19 +928,24 @@
                 persist.save();
                 if (ui.showToast) ui.showToast(`Added ${songs.length} tracks to play next`);
             },
-            addPlaylistToQueue: async (name) => {
-                let songs = [];
-                if (name === 'Liked Songs') {
-                    const loaded = [];
-                    for (let i = 0; i < state.likedIds.length; i++) {
-                        if (typeof state.likedIds[i] === 'string') {
-                            const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
-                            if (fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
-                        } else { loaded.push(state.likedIds[i]); }
+            addPlaylistToQueue: async (name, options = {}) => {
+                let songs = (typeof ui !== 'undefined' && typeof ui.getActivePlaylistSongs === 'function')
+                    ? ui.getActivePlaylistSongs(name)
+                    : null;
+                if (songs === null) {
+                    songs = [];
+                    if (name === 'Liked Songs') {
+                        const loaded = [];
+                        for (let i = 0; i < state.likedIds.length; i++) {
+                            if (typeof state.likedIds[i] === 'string') {
+                                const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
+                                if (fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
+                            } else { loaded.push(state.likedIds[i]); }
+                        }
+                        songs = loaded;
+                    } else {
+                        songs = state.playlists[name] || [];
                     }
-                    songs = loaded;
-                } else {
-                    songs = state.playlists[name] || [];
                 }
                 if (songs.length === 0) { if (ui.showToast) ui.showToast('No tracks in playlist to add', 'error'); return; }
                 state.userQueue.push(...songs);
