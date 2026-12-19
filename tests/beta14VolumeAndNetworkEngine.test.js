@@ -55,12 +55,15 @@ test('Bi-directional Volume Sync: desktop.js applies system volume to slider and
   assert.match(desktopJs, /if\s*\(!fromSystem\)\s*\{\s*pushSystemVolume\(v\);\s*\}/);
 });
 
-test('Network Engine: Cold boot offline directly loads local index.html', () => {
+test('Network Engine: Cold boot loads web origin first and falls back to local index.html on did-fail-load', () => {
   const mainJs = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
 
-  // Must check net.isOnline() and load local index.html if offline
-  assert.match(mainJs, /if\s*\(!net\.isOnline\(\)\s*&&\s*fs\.existsSync\(localIndexPath\)\)\s*\{/);
-  assert.match(mainJs, /mainWindow\.loadFile\(localIndexPath\)/);
+  // Must NOT bypass TARGET_URL with an upfront !net.isOnline() shortcut
+  assert.doesNotMatch(mainJs, /if\s*\(!net\.isOnline\(\)\s*&&\s*fs\.existsSync\(localIndexPath\)\)\s*\{/);
+  // Must boot TARGET_URL first so the active service worker serves the cached shell
+  assert.match(mainJs, /mainWindow\.loadURL\(TARGET_URL\)/);
+  // Must keep did-fail-load fallback to packaged local index.html
+  assert.match(mainJs, /did-fail-load[\s\S]*?mainWindow\.loadFile\(localIndexPath\)/);
 });
 
 test('Network Engine: Multi-angle connectivity engine with active probing', () => {

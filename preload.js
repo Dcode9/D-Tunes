@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('system-volume-changed', handler);
   },
   checkNetwork: () => ipcRenderer.invoke('net-is-online'),
+  recoverWebOrigin: () => ipcRenderer.send('app-recover-web-origin'),
   onNetworkStatusChanged: (cb) => {
     const handler = (_event, isOnline) => cb(isOnline);
     ipcRenderer.on('network-status-changed', handler);

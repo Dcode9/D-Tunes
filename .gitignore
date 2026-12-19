@@ -10,3 +10,4 @@ browserless-automation/
 *.mp4
 
 data/
+dist_exe/

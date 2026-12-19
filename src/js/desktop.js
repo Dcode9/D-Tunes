@@ -402,6 +402,7 @@
     if (window.ui && ui.showToast) ui.showToast('Checking connection...');
     const online = await dtunesNetwork.checkNow();
     if (online) {
+      if (recoverWebOriginFromFile()) return true;
       if (window.ui && ui.showToast) ui.showToast('Connected! Online mode active.', 'success');
       applyOfflineModeState(false);
       if (window.homeView && homeView.init) homeView.init();
@@ -599,10 +600,34 @@
   }
 
   // ----- Connectivity feedback & mode switching -----
+  const WEB_ORIGIN_URL = 'https://tunes.d-verse.in';
+  let _recoveringWebOrigin = false;
+
+  function recoverWebOriginFromFile() {
+    if (!isDesktop || typeof location === 'undefined' || location.protocol !== 'file:') {
+      return false;
+    }
+    if (_recoveringWebOrigin) return true;
+    _recoveringWebOrigin = true;
+    if (window.ui && ui.showToast) {
+      ui.showToast("Back online! Reconnecting to D'Tunes...", 'success');
+    }
+    window.dispatchEvent(new CustomEvent('dtunes:network-restored'));
+    setTimeout(() => {
+      if (api && typeof api.recoverWebOrigin === 'function') {
+        api.recoverWebOrigin();
+      } else {
+        location.replace(WEB_ORIGIN_URL);
+      }
+    }, 600);
+    return true;
+  }
+
   function initConnectivity() {
     window.addEventListener('online', async () => {
       const ok = await dtunesNetwork.checkNow();
       if (ok) {
+        if (recoverWebOriginFromFile()) return;
         if (isDesktop) {
           applyOfflineModeState(false);
           if (window.homeView && homeView.init) {
@@ -633,6 +658,7 @@
         } else {
           const ok = await dtunesNetwork.checkNow();
           if (ok) {
+            if (recoverWebOriginFromFile()) return;
             applyOfflineModeState(false);
             if (window.homeView && homeView.init) homeView.init();
             if (window.ui && ui.showToast) ui.showToast('Back online! Syncing music...', 'success');
