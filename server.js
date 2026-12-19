@@ -73,6 +73,7 @@ const PUBLIC_STATIC_DIRS = new Set([
 
 const ALLOWED_EVENT_TYPES = new Set([
   'play_start', 'play_complete', 'skip', 'like', 'unlike',
+  'dislike', 'undislike',
   'search_play', 'playlist_add', 'repeat', 'queue_add',
 ]);
 
