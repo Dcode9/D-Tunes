@@ -688,8 +688,7 @@
 
                 const loadTask = (async () => {
                     try {
-                        const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
-                        const songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(type, { limit: 25, language: preferredLanguage }) : [];
+                        const songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(type, { limit: 25 }) : [];
                         if (songs.length === 0) {
                             if (status) status.textContent = 'Personalized picks are not ready yet. Keep listening or try again later.';
                             if (type === 'for-you' && (!state.forYouSongs || !state.forYouSongs.length)) {
@@ -738,8 +737,6 @@
             init: async () => {
                 stripTouchHoverClasses();
                 ui.updateProfileUI();
-                const preferredLanguageSelect = document.getElementById('preferred-language-select');
-                if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
                 document.getElementById('setting-audio-quality').value = state.quality;
                 ui.renderEqualizerSettings();
                 
@@ -877,8 +874,6 @@
 
                 homeView._discoverLoading = (async () => {
                     try {
-                        const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
-
                         // Stagger playlist fetches (concurrency 2) so boot isn't flooded by 6 concurrent heavy calls
                         const renderedCards = new Array(DISCOVER_MIX_DEFINITIONS.length);
                         const CONCURRENCY = 2;
@@ -889,7 +884,7 @@
                                 const def = DISCOVER_MIX_DEFINITIONS[idx];
                                 let songs = state.discoverMixes[def.key];
                                 if (!songs || (forceRefresh && (!songs.length || !hasExistingCards)) || songs.length === 0) {
-                                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(def.key, { limit: 20, language: preferredLanguage }) : [];
+                                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(def.key, { limit: 20 }) : [];
                                     if (songs && songs.length > 0) {
                                         state.discoverMixes[def.key] = songs;
                                     }
@@ -923,8 +918,7 @@
                 const meta = DISCOVER_MIX_DEFINITIONS[key] || { title: 'Discover Mix', badgeText: 'MADE FOR YOU', gradientBg: 'bg-gradient-to-br from-zinc-800/80 to-zinc-950' };
                 let songs = state.discoverMixes?.[key];
                 if (!songs || songs.length === 0) {
-                    const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
-                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25, language: preferredLanguage }) : [];
+                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25 }) : [];
                     if (!state.discoverMixes) state.discoverMixes = {};
                     state.discoverMixes[key] = songs;
                 }
@@ -934,8 +928,7 @@
             playDiscoverMix: async (key) => {
                 let songs = state.discoverMixes?.[key];
                 if (!songs || songs.length === 0) {
-                    const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
-                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25, language: preferredLanguage }) : [];
+                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25 }) : [];
                 }
                 if (!songs || songs.length === 0) return;
                 state.queue = [...songs]; state.userQueue = []; state.idx = 0; ui.renderQueue();
@@ -947,9 +940,8 @@
                 try {
                     const currentSong = state.currentTrack;
                     const seedId = currentSong?.id;
-                    const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
                     const newSongs = window.recommendationClient 
-                        ? await window.recommendationClient.fetchPlaylist('similar', { seedSongId: seedId, limit: 10, language: preferredLanguage })
+                        ? await window.recommendationClient.fetchPlaylist('similar', { seedSongId: seedId, limit: 10 })
                         : [];
                     if (newSongs && newSongs.length > 0) {
                         const filtered = newSongs.filter(s => {

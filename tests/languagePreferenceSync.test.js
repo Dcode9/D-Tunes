@@ -72,29 +72,19 @@ function createMockReqRes({ method = 'GET', url = '/', headers = {}, body = unde
   return { req, res: response };
 }
 
-test('Migration 012 idempotently creates dtunes_user_preferences with RLS & realtime and adds language to dtunes_daily_mixes', () => {
+test('Migration 014 idempotently drops dtunes_user_preferences and dtunes_daily_mixes.language', () => {
   const sql = fs.readFileSync(
-    path.join(ROOT, 'db', 'migrations', '012_user_preferences_and_mix_language.sql'),
+    path.join(ROOT, 'db', 'migrations', '014_remove_preferred_language.sql'),
     'utf8'
   );
 
-  assert.match(sql, /create table if not exists public\.dtunes_user_preferences/i);
-  assert.match(sql, /user_id uuid primary key references auth\.users \(id\) on delete cascade/i);
-  assert.match(sql, /preferred_language text/i);
-  assert.match(sql, /updated_at timestamptz/i);
-  assert.match(sql, /alter table public\.dtunes_user_preferences enable row level security/i);
-  assert.match(sql, /using \(auth\.uid\(\) = user_id\)/i);
-  assert.match(sql, /with check \(auth\.uid\(\) = user_id\)/i);
-  assert.match(sql, /alter publication supabase_realtime add table public\.dtunes_user_preferences/i);
-  assert.match(sql, /alter table public\.dtunes_user_preferences replica identity full/i);
-  assert.match(sql, /alter table public\.dtunes_daily_mixes add column if not exists language text/i);
+  assert.match(sql, /alter publication supabase_realtime drop table public\.dtunes_user_preferences/i);
+  assert.match(sql, /drop table if exists public\.dtunes_user_preferences/i);
+  assert.match(sql, /alter table if exists public\.dtunes_daily_mixes drop column if exists language/i);
   assert.equal(/alter column date_key/i.test(sql), false, 'date_key schema must remain untouched');
 });
 
-
-
-
-test('buildVibeMix and buildMixes(your-mix) inject explicit language instruction into AI prompts', async () => {
+test('buildVibeMix and buildMixes(your-mix) do not inject preferred-language constraints into AI prompts', async () => {
   const capturedPrompts = [];
   const fakeSaavn = {
     searchSongs: async (_q, limit = 3) => Array.from({ length: limit }, (_, i) => makeSong(i + 1, { language: 'hindi' })),
@@ -106,55 +96,54 @@ test('buildVibeMix and buildMixes(your-mix) inject explicit language instruction
   const fakeAI = async (prompt) => {
     capturedPrompts.push(prompt);
     return {
-      title: 'Hindi Chill',
-      description: 'Smooth Hindi evening vibes',
+      title: 'Late Night Drift',
+      description: 'Smooth evening vibes',
       styleIndex: 1,
       songs: [{ title: 'Song 1', artist: 'Artist 1' }, { title: 'Song 2', artist: 'Artist 2' }],
       playlists: [{
         categoryTitle: 'Your Mix',
-        title: 'Your Hindi Mix',
-        description: 'Hindi favorites',
+        title: 'Your Mix',
+        description: 'Personalized favorites',
         styleIndex: 5,
         songs: [{ title: 'Song 1', artist: 'Artist 1' }]
       }]
     };
   };
 
-  // Vibe Mix with infuseTaste: false MUST still include language
+  // Vibe Mix ignores any legacy language field and does not constrain the LLM by language
   await buildVibeMix(
     { userId: 'u1', prompt: 'late night drive', language: 'hindi', infuseTaste: false },
     { saavn: fakeSaavn, callAI: fakeAI, getRecommendations: async () => [] }
   );
-  assert.match(capturedPrompts[0], /Preferred Language:\s*hindi/i);
-  assert.match(capturedPrompts[0], /Prioritize songs in hindi/i);
+  assert.equal(/Preferred Language/i.test(capturedPrompts[0]), false);
+  assert.equal(/Prioritize songs in/i.test(capturedPrompts[0]), false);
 
-  // Vibe Mix Time Capsule MUST include language
+  // Vibe Mix Time Capsule ignores any legacy language field
   await buildVibeMix(
     { userId: 'u1', prompt: 'time capsule', language: 'tamil', isTimeCapsule: true, infuseTaste: false },
     { saavn: fakeSaavn, callAI: fakeAI, getRecommendations: async () => [] }
   );
-  assert.match(capturedPrompts[1], /Preferred Language:\s*tamil/i);
-  assert.match(capturedPrompts[1], /Prioritize songs in tamil/i);
+  assert.equal(/Preferred Language/i.test(capturedPrompts[1]), false);
+  assert.equal(/Prioritize songs in/i.test(capturedPrompts[1]), false);
 
-  // Your Mix MUST include language
+  // Your Mix ignores any legacy language field
   await buildMixes(
     { userId: 'u1', type: 'your-mix', language: 'hindi', limit: 15 },
     { saavn: fakeSaavn, callAI: fakeAI, getRecommendations: async () => [] }
   );
-  assert.match(capturedPrompts[2], /Preferred language:\s*hindi/i);
-  assert.match(capturedPrompts[2], /Prioritize songs in hindi/i);
+  assert.equal(/Preferred language/i.test(capturedPrompts[2]), false);
+  assert.equal(/Prioritize songs in/i.test(capturedPrompts[2]), false);
 });
 
-test('GET /api/music/similar and /api/music/artist-radio pass language and keep /api/music/similar CDN-safe', async () => {
-  // Verify server.js source routes read language and pass it to recommendationDeps & getRecommendations
+test('GET /api/music/similar and /api/music/artist-radio work without language scoping and keep /api/music/similar CDN-safe', async () => {
   const serverSource = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-  assert.match(serverSource, /pathname === '\/api\/music\/similar'[\s\S]*?recommendationDeps\(\{ seedSongId, language \}(?:\s*,\s*\{[^}]*\})?\)[\s\S]*?getRecommendations\('anonymous', \{ limit, playlistType: PLAYLIST_TYPES\.SIMILAR, seedSongId, language \}, deps\)/);
-  assert.match(serverSource, /pathname === '\/api\/music\/artist-radio'[\s\S]*?recommendationDeps\(\{ seedArtist, language \}(?:\s*,\s*\{[^}]*\})?\)[\s\S]*?getRecommendations\(userId, \{ limit, playlistType: PLAYLIST_TYPES\.ARTIST_RADIO, seedArtist, language \}, deps\)/);
+  assert.match(serverSource, /pathname === '\/api\/music\/similar'[\s\S]*?recommendationDeps\(\{ seedSongId \}(?:\s*,\s*\{[^}]*\})?\)[\s\S]*?getRecommendations\('anonymous', \{ limit, playlistType: PLAYLIST_TYPES\.SIMILAR, seedSongId \}, deps\)/);
+  assert.match(serverSource, /pathname === '\/api\/music\/artist-radio'[\s\S]*?recommendationDeps\(\{ seedArtist \}(?:\s*,\s*\{[^}]*\})?\)[\s\S]*?getRecommendations\(userId, \{ limit, playlistType: PLAYLIST_TYPES\.ARTIST_RADIO, seedArtist \}, deps\)/);
 
   // Live invocation check via vercelHandler (api/index.js) for CDN cache-control rules
   const { req: reqSimPublic, res: resSimPublic } = createMockReqRes({
     method: 'GET',
-    url: '/api/music/similar?songId=test-song&limit=15&language=telugu'
+    url: '/api/music/similar?songId=test-song&limit=15'
   });
   await vercelHandler(reqSimPublic, resSimPublic);
   assert.equal(resSimPublic.statusCode, 200);
@@ -163,7 +152,7 @@ test('GET /api/music/similar and /api/music/artist-radio pass language and keep 
 
   const { req: reqSimPrivate, res: resSimPrivate } = createMockReqRes({
     method: 'GET',
-    url: '/api/music/similar?songId=test-song&limit=15&userId=user-42&language=telugu'
+    url: '/api/music/similar?songId=test-song&limit=15&userId=user-42'
   });
   await vercelHandler(reqSimPrivate, resSimPrivate);
   assert.equal(resSimPrivate.statusCode, 200);
@@ -171,7 +160,7 @@ test('GET /api/music/similar and /api/music/artist-radio pass language and keep 
 
   const { req: reqRadio, res: resRadio } = createMockReqRes({
     method: 'GET',
-    url: '/api/music/artist-radio?artist=Sid+Sriram&limit=15&language=telugu'
+    url: '/api/music/artist-radio?artist=Sid+Sriram&limit=15'
   });
   await serverHandler(reqRadio, resRadio);
   assert.equal(resRadio.statusCode, 200);
