@@ -16,6 +16,7 @@ const {
 } = require('./lib/apiSecurity');
 const { ingestStreamHealthBatch } = require('./lib/streamHealthTelemetry');
 const lyricsService = require('./lib/lyricsService');
+const spotifyService = require('./lib/spotifyService');
 const saavnClient = require('./lib/saavnClient');
 const { handleStreamProxy } = require('./lib/streamProxy');
 const trackCatalogService = require('./lib/trackCatalogService');
@@ -714,15 +715,29 @@ async function handleApi(req, res, url) {
       return sendJson(res, 400, { error: 'url parameter is required' });
     }
     try {
-      const spotifyUrlRegex = /(?:https?:\/\/)?(?:open\.spotify\.com\/(?:embed\/)?|spotify:)(playlist|album|track)[/:]([a-zA-Z0-9]+)/i;
-      const match = rawUrl.trim().match(spotifyUrlRegex);
-      if (!match) {
-        return sendJson(res, 400, { error: 'Invalid Spotify URL' });
-      }
-      const type = match[1].toLowerCase();
-      const id = match[2];
-      const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
+      const resource = await spotifyService.resolveSpotifyUrl(rawUrl);
+      const { type, id, canonicalUrl } = resource;
 
+      // Prefer paginated Spotify Web API when Client Credentials are configured
+      try {
+        const apiResult = await spotifyService.fetchViaSpotifyApi(resource);
+        if (apiResult && Array.isArray(apiResult.tracks) && apiResult.tracks.length > 0) {
+          return sendJson(res, 200, {
+            ok: true,
+            title: apiResult.title,
+            tracks: apiResult.tracks,
+            totalCount: apiResult.totalCount,
+            truncated: Boolean(apiResult.truncated),
+            source: apiResult.source || 'api',
+            canonicalUrl,
+          });
+        }
+      } catch (apiErr) {
+        console.warn('[Server Spotify] Web API fallback to embed:', apiErr.message || apiErr);
+      }
+
+      // Fallback: Spotify embed scraping (__NEXT_DATA__ is capped at 100 tracks for playlists)
+      const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
       const fetchResponse = await fetch(embedUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -735,40 +750,27 @@ async function handleApi(req, res, url) {
       }
 
       const html = await fetchResponse.text();
-      let title = `Spotify ${type}`;
-      let tracks = [];
-
-      const scriptMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-      if (scriptMatch && scriptMatch[1]) {
+      let parsed = { title: `Spotify ${type}`, tracks: [], totalCount: 0, truncated: false, source: 'embed' };
+      if (html.includes('__NEXT_DATA__')) {
         try {
-          const json = JSON.parse(scriptMatch[1]);
-          const pageProps = json.props?.pageProps;
-          const stateData = pageProps?.state?.data;
-          const entity = stateData?.entity || pageProps?.entity || stateData?.[type];
-          if (entity) {
-            title = entity.name || entity.title || title;
-            const trackList = entity.trackList || stateData?.playlist?.trackList || stateData?.album?.trackList;
-            if (Array.isArray(trackList)) {
-              tracks = trackList.map(t => {
-                const songTitle = t.title || t.name || '';
-                const subtitle = t.subtitle || (Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : '');
-                return { title: songTitle, artist: subtitle };
-              }).filter(t => t.title);
-            } else if (type === 'track') {
-              tracks = [{
-                title: entity.name || entity.title || '',
-                artist: entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : '')
-              }];
-            }
-          }
+          parsed = spotifyService.parseSpotifyEmbedHtml(html, type);
         } catch (parseErr) {
           console.warn('[Server Spotify] Parse __NEXT_DATA__ error:', parseErr);
         }
       }
 
-      return sendJson(res, 200, { ok: true, title, tracks });
+      return sendJson(res, 200, {
+        ok: true,
+        title: parsed.title,
+        tracks: parsed.tracks,
+        totalCount: parsed.totalCount,
+        truncated: Boolean(parsed.truncated),
+        source: 'embed',
+        canonicalUrl,
+      });
     } catch (err) {
-      return sendJson(res, 500, { error: err.message || 'Failed to fetch Spotify playlist' });
+      const status = err && Number.isInteger(err.status) ? err.status : 500;
+      return sendJson(res, status, { error: err.message || 'Failed to fetch Spotify playlist' });
     }
   }
 
