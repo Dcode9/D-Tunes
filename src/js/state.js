@@ -135,9 +135,10 @@
             }
         };
 
+        const _initialPlaybackState = safeStorage.getJSON('playbackState', {}) || {};
         const state = { 
-            queue: safeStorage.getJSON('savedQueue', safeStorage.getJSON('playbackState', {}).q || []),
-            userQueue: safeStorage.getJSON('savedUserQueue', safeStorage.getJSON('playbackState', {}).uq || []),
+            queue: safeStorage.getJSON('savedQueue', _initialPlaybackState.queue || _initialPlaybackState.q || []),
+            userQueue: safeStorage.getJSON('savedUserQueue', _initialPlaybackState.userQueue || _initialPlaybackState.uq || []),
             idx: -1, playing: false, loading: false, loaded: false,
             shuffle: safeStorage.get('playShuffle') === 'true',
             repeat: parseInt(safeStorage.get('playRepeat', '0'), 10) || 0,
@@ -391,22 +392,62 @@
             return 0;
         };
 
+        const TAB_CLIENT_ID = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+            ? `dtunes-web-${crypto.randomUUID()}`
+            : `dtunes-web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+        const CLOUD_POSITION_SYNC_INTERVAL_MS = 60000;
+
+        const readLocalPlaybackState = () => {
+            let data = null;
+            try {
+                data = JSON.parse(localStorage.getItem('playbackState') || 'null');
+            } catch (_) {
+                return null;
+            }
+            if (!data) return null;
+            try {
+                let storedPos = null;
+                try {
+                    storedPos = JSON.parse(localStorage.getItem('playbackPosition') || 'null');
+                } catch (_) {}
+                const pendingPos = persist._pendingPosData || null;
+                let pos = storedPos;
+                if (pendingPos) {
+                    const pendingTs = Date.parse(pendingPos.updatedAt || '') || 0;
+                    const storedTs = Date.parse(storedPos?.updatedAt || '') || 0;
+                    if (!storedPos || pendingTs >= storedTs) pos = pendingPos;
+                }
+                const trackId = String(data.track?.id || data.track?.track_id || '');
+                if (pos && pos.trackId && pos.trackId === trackId) {
+                    const posTs = Date.parse(pos.updatedAt || '') || 0;
+                    const dataTs = Date.parse(data.updated_at || data.updatedAt || '') || 0;
+                    if (posTs >= dataTs && Number.isFinite(pos.time)) {
+                        data.time = pos.time;
+                        data.positionMs = pos.positionMs ?? Math.round(pos.time * 1000);
+                        data.updated_at = pos.updatedAt;
+                        data.updatedAt = pos.updatedAt;
+                    }
+                }
+            } catch (_) {}
+            return data;
+        };
+
         const persist = {
+            clientId: TAB_CLIENT_ID,
             snapshot: () => {
                 const timeSec = Number.isFinite(audio?.currentTime) ? audio.currentTime : 0;
                 const durationSec = Number.isFinite(audio?.duration) ? audio.duration : null;
                 const index = Number.isFinite(state.idx) ? state.idx : 0;
                 const updatedAt = new Date().toISOString();
                 const queue = (state.queue || []).map(normalizeSongShape);
+                const userQueue = (state.userQueue || []).map(normalizeSongShape);
                 return {
                     schema: 2,
+                    clientId: persist.clientId,
                     track: state.currentTrack ? normalizeSongShape(state.currentTrack) : null,
-                    // Legacy keys kept for older clients, plus the aliases the Android
-                    // app reads and writes (`queue`/`index`/`positionMs`/`isPlaying`).
-                    q: queue,
                     queue,
-                    uq: (state.userQueue || []).map(normalizeSongShape),
-                    userQueue: (state.userQueue || []).map(normalizeSongShape),
+                    userQueue,
                     idx: index,
                     index,
                     time: timeSec,
@@ -428,8 +469,8 @@
             },
             apply: (data) => {
                 if(!data) return false;
-                const queue = firstArray(data.q, data.queue, data.items, data.queue_items, data.up_next, data.upNext);
-                const userQueue = firstArray(data.uq, data.userQueue);
+                const queue = firstArray(data.queue, data.q, data.items, data.queue_items, data.up_next, data.upNext);
+                const userQueue = firstArray(data.userQueue, data.uq);
                 const rawTrack = data.track || data.current || data.song || data.nowPlaying || data.now_playing || data.trackData || null;
                 const timeSec = playbackTimeSeconds(data);
                 const updatedAt = data.updated_at || data.updatedAt || data.savedAt || data.saved_at;
@@ -452,7 +493,9 @@
                 }
 
                 if (rawTrack && (rawTrack.id || rawTrack.track_id)) {
+                    const prevTrackId = String(state.currentTrack?.id || state.currentTrack?.track_id || '');
                     const track = normalizeSongShape(rawTrack);
+                    const sameTrackId = Boolean(prevTrackId && prevTrackId === String(track.id || ''));
                     state.currentTrack = track;
                     state.loaded = true;
                     document.getElementById('player-footer')?.classList.remove('translate-y-[150%]', 'opacity-0');
@@ -460,14 +503,27 @@
                     ui.updateMetadata(state.currentTrack);
 
                     const streamUrl = (track.url && track.url.startsWith('http')) ? track.url : null;
+                    const currentAudioSrc = String(audio?.currentSrc || audio?.src || '');
+                    const alreadyLoadedSameStream = Boolean(sameTrackId && streamUrl && currentAudioSrc === streamUrl);
+
                     if (streamUrl) {
-                        audio.src = streamUrl;
-                        audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                            audio.currentTime = timeSec;
-                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                            document.getElementById('seek-bar').value = timeSec;
-                            audio.removeEventListener('loadedmetadata', onMetaLoad);
-                        });
+                        if (alreadyLoadedSameStream) {
+                            if (Number.isFinite(timeSec) && Math.abs((audio.currentTime || 0) - timeSec) > 2) {
+                                try { audio.currentTime = timeSec; } catch (_) {}
+                                currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
+                                const sb = document.getElementById('seek-bar');
+                                if (sb) sb.value = timeSec;
+                            }
+                        } else {
+                            audio.src = streamUrl;
+                            audio.addEventListener('loadedmetadata', function onMetaLoad() {
+                                audio.currentTime = timeSec;
+                                currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
+                                const sb = document.getElementById('seek-bar');
+                                if (sb) sb.value = timeSec;
+                                audio.removeEventListener('loadedmetadata', onMetaLoad);
+                            });
+                        }
                     } else if (track.id) {
                         const rawId = String(track.id).replace('jiosaavn://', '');
                         if (window.saavnClient?.getSongDetails) {
@@ -475,11 +531,22 @@
                                 const dl = details?.downloadUrl?.[details.downloadUrl.length - 1]?.url || details?.url;
                                 if (dl) {
                                     state.currentTrack.url = dl;
+                                    const activeSrc = String(audio?.currentSrc || audio?.src || '');
+                                    if (sameTrackId && activeSrc === dl) {
+                                        if (Number.isFinite(timeSec) && Math.abs((audio.currentTime || 0) - timeSec) > 2) {
+                                            try { audio.currentTime = timeSec; } catch (_) {}
+                                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
+                                            const sb = document.getElementById('seek-bar');
+                                            if (sb) sb.value = timeSec;
+                                        }
+                                        return;
+                                    }
                                     audio.src = dl;
                                     audio.addEventListener('loadedmetadata', function onMetaLoad() {
                                         audio.currentTime = timeSec;
                                         currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                                        document.getElementById('seek-bar').value = timeSec;
+                                        const sb = document.getElementById('seek-bar');
+                                        if (sb) sb.value = timeSec;
                                         audio.removeEventListener('loadedmetadata', onMetaLoad);
                                     });
                                 }
@@ -506,6 +573,7 @@
             },
             _posFlushTimer: null,
             _pendingPosData: null,
+            _lastCloudPositionSyncAt: 0,
             _flushPosition: () => {
                 if (persist._posFlushTimer) {
                     clearTimeout(persist._posFlushTimer);
@@ -549,7 +617,19 @@
                         persist._posFlushTimer = setTimeout(runFlush, 1000);
                     }
                 }
-                window.cloudLibrary?.schedulePlaybackSave?.();
+                if (window.cloudLibrary?.session) {
+                    const now = Date.now();
+                    const lastCloudSyncAt = Math.max(
+                        window.cloudLibrary.lastPlaybackSaveAt || 0,
+                        persist._lastCloudPositionSyncAt || 0
+                    );
+                    if (!lastCloudSyncAt) {
+                        persist._lastCloudPositionSyncAt = now;
+                    } else if (now - lastCloudSyncAt >= CLOUD_POSITION_SYNC_INTERVAL_MS) {
+                        persist._lastCloudPositionSyncAt = now;
+                        window.cloudLibrary.schedulePlaybackSave?.();
+                    }
+                }
                 return posData;
             },
             save: () => {
@@ -585,23 +665,7 @@
             },
             load: () => {
                 try {
-                    const data = JSON.parse(localStorage.getItem('playbackState'));
-                    if (data) {
-                        try {
-                            const pos = JSON.parse(localStorage.getItem('playbackPosition'));
-                            const trackId = String(data.track?.id || data.track?.track_id || '');
-                            if (pos && pos.trackId && pos.trackId === trackId) {
-                                const posTs = Date.parse(pos.updatedAt || '') || 0;
-                                const dataTs = Date.parse(data.updated_at || data.updatedAt || '') || 0;
-                                if (posTs >= dataTs && Number.isFinite(pos.time)) {
-                                    data.time = pos.time;
-                                    data.positionMs = pos.positionMs ?? Math.round(pos.time * 1000);
-                                    data.updated_at = pos.updatedAt;
-                                    data.updatedAt = pos.updatedAt;
-                                }
-                            }
-                        } catch (_) {}
-                    }
+                    const data = readLocalPlaybackState();
                     persist.apply(data);
                 } catch(e) {}
             }
@@ -646,12 +710,15 @@
         }
 
         const cloudLibrary = {
+            clientId: TAB_CLIENT_ID,
             session: null,
             profile: null,
             syncing: false,
             playbackSaveTimer: null,
+            lastPlaybackSaveAt: 0,
             applyingRemote: false,
             remoteDirty: new Set(),
+            pendingRemotePlayback: null,
             remoteRefreshTimer: null,
             cloudChannel: null,
             cloudChannelUserId: null,
@@ -696,19 +763,35 @@
                 if (cloudLibrary.cloudChannelUserId === userId && cloudLibrary.cloudChannel) return;
                 try { if (cloudLibrary.cloudChannel?.unsubscribe) cloudLibrary.cloudChannel.unsubscribe(); } catch (_) {}
                 cloudLibrary.cloudChannelUserId = userId;
-                cloudLibrary.cloudChannel = window.dverse.subscribeToCloud((table) => cloudLibrary.scheduleRemoteRefresh(table));
+                cloudLibrary.cloudChannel = window.dverse.subscribeToCloud((table, payload) => cloudLibrary.scheduleRemoteRefresh(table, payload));
             },
             disconnectRealtime: () => {
                 try { if (cloudLibrary.cloudChannel?.unsubscribe) cloudLibrary.cloudChannel.unsubscribe(); } catch (_) {}
                 cloudLibrary.cloudChannel = null;
                 cloudLibrary.cloudChannelUserId = null;
                 cloudLibrary.remoteDirty.clear();
+                cloudLibrary.pendingRemotePlayback = null;
+                cloudLibrary.lastPlaybackSaveAt = 0;
+                persist._lastCloudPositionSyncAt = 0;
                 if (cloudLibrary.remoteRefreshTimer) clearTimeout(cloudLibrary.remoteRefreshTimer);
                 cloudLibrary.remoteRefreshTimer = null;
                 cloudLibrary.applyingRemote = false;
             },
-            scheduleRemoteRefresh: (table) => {
+            scheduleRemoteRefresh: (table, payload = null) => {
                 if (!table || cloudLibrary.applyingRemote || !cloudLibrary.session) return;
+                if (table === 'dtunes_playback_state') {
+                    const incomingState = payload?.new?.playback_state;
+                    if (incomingState && incomingState.clientId && incomingState.clientId === cloudLibrary.clientId) {
+                        return;
+                    }
+                    if (incomingState && typeof incomingState === 'object') {
+                        cloudLibrary.pendingRemotePlayback = {
+                            ...incomingState,
+                            track_id: payload?.new?.track_id ?? incomingState.track_id,
+                            updated_at: payload?.new?.updated_at || incomingState.updated_at
+                        };
+                    }
+                }
                 cloudLibrary.remoteDirty.add(table);
                 if (cloudLibrary.remoteRefreshTimer) clearTimeout(cloudLibrary.remoteRefreshTimer);
                 cloudLibrary.remoteRefreshTimer = setTimeout(() => {
@@ -716,10 +799,12 @@
                     if (cloudLibrary.applyingRemote || !cloudLibrary.session) return;
                     const slices = new Set(cloudLibrary.remoteDirty);
                     cloudLibrary.remoteDirty.clear();
-                    cloudLibrary.refreshRemoteSlices(slices).catch((error) => console.warn('[DVerse] Realtime refresh failed:', error));
+                    const remotePlayback = cloudLibrary.pendingRemotePlayback;
+                    cloudLibrary.pendingRemotePlayback = null;
+                    cloudLibrary.refreshRemoteSlices(slices, { remotePlayback }).catch((error) => console.warn('[DVerse] Realtime refresh failed:', error));
                 }, 2000);
             },
-            refreshRemoteSlices: async (slices = new Set()) => {
+            refreshRemoteSlices: async (slices = new Set(), options = {}) => {
                 if (!slices.size || !cloudLibrary.session) return;
                 cloudLibrary.applyingRemote = true;
                 try {
@@ -729,9 +814,10 @@
                         if (window.ui?.getCurrentView?.() === 'search') window.searchManager?.renderSearchHistory?.();
                     }
                     if (slices.has('dtunes_playback_state')) {
-                        const remote = await window.dverse.dtunes.getPlaybackState();
-                        const preferred = cloudLibrary.choosePlaybackState(cloudLibrary.captureLocalSnapshot().playbackState, remote);
-                        if (preferred?.track?.id) {
+                        const remote = options.remotePlayback || await window.dverse.dtunes.getPlaybackState();
+                        const localPlayback = cloudLibrary.captureLocalSnapshot().playbackState;
+                        const preferred = cloudLibrary.choosePlaybackState(localPlayback, remote);
+                        if (preferred && preferred === remote && (preferred.track?.id || preferred.track?.track_id)) {
                             persist.apply(preferred);
                             try { localStorage.setItem('playbackState', JSON.stringify(preferred)); } catch (_) {}
                         }
@@ -847,9 +933,7 @@
                 likedIds: [...(state.likedIds || [])],
                 libraryIds: [...(state.libraryIds || [])],
                 playlists: Object.fromEntries(Object.entries(state.playlists || {}).map(([name, songs]) => [name, [...(songs || [])]])),
-                playbackState: (() => {
-                    try { return JSON.parse(localStorage.getItem('playbackState') || 'null'); } catch (e) { return null; }
-                })()
+                playbackState: readLocalPlaybackState()
             }),
             snapshotHasContent: (snapshot) => Boolean(
                 snapshot?.playHistory?.length ||
@@ -1534,8 +1618,15 @@
             },
             flushPlaybackState: (fast = false) => {
                 if (!cloudLibrary.session || !state.currentTrack) return;
+                if (cloudLibrary.playbackSaveTimer) {
+                    clearTimeout(cloudLibrary.playbackSaveTimer);
+                    cloudLibrary.playbackSaveTimer = null;
+                }
                 const playbackState = persist.snapshot();
                 if (!playbackState) return;
+                const now = Date.now();
+                cloudLibrary.lastPlaybackSaveAt = now;
+                persist._lastCloudPositionSyncAt = now;
                 if (fast && window.dverse.dtunes.savePlaybackStateFast?.(playbackState)) return;
                 window.dverse.dtunes.savePlaybackState(playbackState).catch((error) => {
                     console.error('[DVerse] Failed to sync playback state:', error);
