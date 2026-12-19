@@ -1241,9 +1241,10 @@
             },
             init: async () => {
                 const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                if (isDesktop && typeof navigator !== 'undefined' && !navigator.onLine) {
+                const isIOS = Boolean(typeof window.__dtunesIsIOS === 'function' && window.__dtunesIsIOS());
+                if ((isDesktop || isIOS) && typeof navigator !== 'undefined' && !navigator.onLine) {
                     cloudLibrary.updateUI();
-                    cloudLibrary.setStatus('Offline mode (Windows)');
+                    cloudLibrary.setStatus(isDesktop ? 'Offline mode (Windows)' : 'Offline mode (iOS)');
                     return;
                 }
                 if (!cloudLibrary.ready()) {
@@ -1282,8 +1283,9 @@
             },
             load: async () => {
                 const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                if (isDesktop && typeof navigator !== 'undefined' && !navigator.onLine) {
-                    cloudLibrary.setStatus('Offline mode (Windows)');
+                const isIOS = Boolean(typeof window.__dtunesIsIOS === 'function' && window.__dtunesIsIOS());
+                if ((isDesktop || isIOS) && typeof navigator !== 'undefined' && !navigator.onLine) {
+                    cloudLibrary.setStatus(isDesktop ? 'Offline mode (Windows)' : 'Offline mode (iOS)');
                     cloudLibrary.updateUI();
                     return;
                 }

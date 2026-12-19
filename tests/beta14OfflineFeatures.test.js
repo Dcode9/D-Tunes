@@ -17,8 +17,9 @@ test('Beta 1.4: Offline Mode - Windows Desktop exclusive vs Web', () => {
 test('Beta 1.4: Offline Boot - Instantaneous boot with zero network timeouts', () => {
     const searchCode = fs.readFileSync(path.join(__dirname, '../src/js/search.js'), 'utf8');
 
-    // Verify homeView.init checks offline mode before firing trending/for-you network requests
-    assert.match(searchCode, /isOffline\s*=\s*isDesktop\s*&&/, 'search.js detects offline desktop boot');
+    // Verify homeView.init checks offline mode (Windows wrapper or iOS) before firing trending/for-you network requests
+    assert.match(searchCode, /isOfflinePlatform\s*=\s*isDesktop\s*\|\|\s*isIOS/, 'search.js gates offline boot to Windows wrapper and iOS');
+    assert.match(searchCode, /isOffline\s*=\s*isOfflinePlatform\s*&&/, 'search.js detects offline boot on supported platforms');
     assert.match(searchCode, /document\.getElementById\("section-trending"\)\?\.classList\.add\("hidden"\)/, 'search.js immediately hides trending shelf without firing network requests');
     assert.match(searchCode, /return;/, 'search.js returns immediately on offline desktop boot without calling live APIs');
 });

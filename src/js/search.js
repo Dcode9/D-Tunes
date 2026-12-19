@@ -751,7 +751,15 @@
                     window.dtunesDesktop?.isDesktop ||
                     (typeof window.isWindowsApp === "function" && window.isWindowsApp())
                 );
-                const isOffline = isDesktop && (
+                const isIOS = Boolean(
+                    (typeof window.__dtunesIsIOS === "function" && window.__dtunesIsIOS()) ||
+                    (typeof navigator !== "undefined" && (
+                        (/iPad|iPhone|iPod/i.test(navigator.userAgent || "") && !window.MSStream) ||
+                        (navigator.platform === "MacIntel" && (Number(navigator.maxTouchPoints) || 0) > 1)
+                    ))
+                );
+                const isOfflinePlatform = isDesktop || isIOS;
+                const isOffline = isOfflinePlatform && (
                     (typeof window.isDTunesOfflineMode === "function" && window.isDTunesOfflineMode()) ||
                     (typeof navigator !== "undefined" && !navigator.onLine)
                 );
