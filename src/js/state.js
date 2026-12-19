@@ -748,6 +748,7 @@
                         const songs = await window.dverse.dtunes.listLikes();
                         if (songs && songs.length) {
                             state.likedIds = cloudLibrary.compactSongs([...songs, ...state.likedIds]);
+                            window.player?.invalidateLikedIndex?.();
                             try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
                             window.ui?.renderLibraryLists?.();
                         }
@@ -1103,6 +1104,7 @@
                 state.loaded = false;
                 state.currentTrack = null;
                 state.likedIds = [];
+                window.player?.invalidateLikedIndex?.();
                 state.libraryIds = [];
                 state.likedArtists = [];
                 state.dislikedSongs = [];
@@ -1400,6 +1402,7 @@
                     }
                     if (likes && likes.length > 0) {
                         state.likedIds = cloudLibrary.compactSongs([...(likes || []), ...state.likedIds]);
+                        window.player?.invalidateLikedIndex?.();
                     }
                     if (library && library.length > 0) {
                         state.libraryIds = cloudLibrary.compactSongs([...(library || []), ...state.libraryIds]);
