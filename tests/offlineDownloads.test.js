@@ -17,6 +17,9 @@ const read = (file) => fs.readFileSync(file, 'utf8');
 // IndexedDB in Node, so the module exercises its in-memory fallback while still
 // using the platform WebCrypto implementation (the same AES-GCM path browsers run).
 function loadOfflineStore(options = {}) {
+    let urlCounter = 0;
+    const createdUrls = [];
+    const revokedUrls = [];
     const sandbox = {
         console,
         setTimeout,
@@ -24,7 +27,17 @@ function loadOfflineStore(options = {}) {
         crypto: globalThis.crypto,
         fetch: options.fetch || (async () => { throw new Error('fetch not stubbed'); }),
         Blob: globalThis.Blob,
-        URL: { createObjectURL: (blob) => `blob:dtunes/${blob.size}`, revokeObjectURL: () => {} },
+        URL: options.URL || {
+            createObjectURL: (blob) => {
+                const url = `blob:dtunes/${++urlCounter}/${blob.size}/${blob.type || ''}`;
+                createdUrls.push({ url, size: blob.size, type: blob.type });
+                return url;
+            },
+            revokeObjectURL: (url) => {
+                revokedUrls.push(url);
+            }
+        },
+        navigator: options.navigator || undefined,
         AbortController: globalThis.AbortController,
         Uint8Array,
         ArrayBuffer,
@@ -49,6 +62,7 @@ function loadOfflineStore(options = {}) {
     vm.runInContext(`${read(offlinePath)}\n;window.__loadedOfflineStore = offlineStore;`, context, { filename: 'offline.js' });
     const store = context.__loadedOfflineStore || context.window.offlineStore;
     if (!store) throw new Error('offline.js did not expose offlineStore');
+    store._testHooks = { createdUrls, revokedUrls };
     return store;
 }
 
@@ -216,4 +230,174 @@ test('Offline downloads: cancellation aborts cleanly and stores nothing', async 
     assert.equal(store.isDownloaded('cancel-me'), false);
     assert.equal(await store._internals.readTrack('cancel-me'), null);
     assert.equal(store.getProgress('cancel-me').status, 'cancelled');
+});
+test('Offline hardening: bounded 3-entry LRU Blob URL cache revokes oldest unpinned entries across 10+ tracks', async () => {
+    const plain = new Uint8Array(512).fill(7);
+    const store = loadOfflineStore({ fetch: async () => bufferResponse(plain) });
+    await store.init();
+
+    for (let i = 1; i <= 10; i++) {
+        await store.download({ id: `track-${i}`, name: `Track ${i}`, url: `https://aac.saavncdn.com/t${i}.mp4` });
+    }
+
+    for (let i = 1; i <= 10; i++) {
+        const url = await store.getPlayUrl(`track-${i}`);
+        assert.ok(url && url.startsWith('blob:'), `track-${i} must resolve a blob URL`);
+        assert.ok(store._internals.blobUrls.size <= 3, `blobUrls.size (${store._internals.blobUrls.size}) must never exceed 3`);
+        assert.ok(store.blobUrlCount() <= 3);
+    }
+
+    assert.equal(store._internals.blobUrls.size, 3);
+    assert.equal(store._testHooks.createdUrls.length, 10);
+    assert.equal(store._testHooks.revokedUrls.length, 7, '7 older Blob URLs must have been revoked');
+    assert.equal(store.getPlayUrlSync('track-1'), null, 'oldest track should be evicted');
+    assert.ok(store.getPlayUrlSync('track-10'), 'most recent track should remain cached');
+});
+
+test('Offline hardening: pinned active and preloaded tracks are never evicted during playback', async () => {
+    const plain = new Uint8Array(256).fill(3);
+    const store = loadOfflineStore({ fetch: async () => bufferResponse(plain) });
+    await store.init();
+
+    for (let i = 1; i <= 5; i++) {
+        await store.download({ id: `pin-${i}`, name: `Pin ${i}`, url: `https://aac.saavncdn.com/p${i}.mp4` });
+    }
+
+    store.setActiveTrack('pin-1');
+    const activeUrl = await store.getPlayUrl('pin-1');
+    store.setPreloadedTrack('pin-2');
+    const preloadUrl = await store.getPlayUrl('pin-2');
+
+    await store.getPlayUrl('pin-3');
+    await store.getPlayUrl('pin-4');
+    await store.getPlayUrl('pin-5');
+
+    assert.equal(store.getPlayUrlSync('pin-1'), activeUrl, 'active track Blob URL must remain pinned');
+    assert.equal(store.getPlayUrlSync('pin-2'), preloadUrl, 'preloaded track Blob URL must remain pinned');
+    assert.equal(store._internals.blobUrls.size, 3, 'cache must remain bounded at 3 entries');
+    assert.ok(!store._testHooks.revokedUrls.includes(activeUrl), 'active track URL must never be revoked');
+    assert.ok(!store._testHooks.revokedUrls.includes(preloadUrl), 'preloaded track URL must never be revoked');
+
+    await store.clear();
+    assert.equal(store._internals.blobUrls.size, 0, 'clear() must revoke and clear all Blob URLs');
+    assert.ok(store._testHooks.revokedUrls.includes(activeUrl), 'clear() must revoke active track URL');
+    assert.ok(store._testHooks.revokedUrls.includes(preloadUrl), 'clear() must revoke preloaded track URL');
+    assert.equal(store.usage().bytes, 0);
+});
+
+test('Offline hardening: magic-byte MIME detection stores accurate MIME in tracks and meta', async () => {
+    const makeHeader = (bytes, total = 64) => {
+        const out = new Uint8Array(total);
+        out.set(bytes, 0);
+        return out;
+    };
+    const mp4Bytes = makeHeader([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4D, 0x34, 0x41, 0x20]); // ....ftypM4A
+    const mp3Id3Bytes = makeHeader([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00]); // ID3
+    const mp3SyncBytes = makeHeader([0xFF, 0xFB, 0x90, 0x64, 0x00, 0x00, 0x00, 0x00]); // MP3 frame sync
+    const oggBytes = makeHeader([0x4F, 0x67, 0x67, 0x53, 0x00, 0x02, 0x00, 0x00]); // OggS
+    const flacBytes = makeHeader([0x66, 0x4C, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22]); // fLaC
+    const unknownBytes = makeHeader([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08]);
+
+    const payloads = {
+        'https://cdn.example/a.m4a': mp4Bytes,
+        'https://cdn.example/b.mp3': mp3Id3Bytes,
+        'https://cdn.example/c.mp3': mp3SyncBytes,
+        'https://cdn.example/d.ogg': oggBytes,
+        'https://cdn.example/e.flac': flacBytes,
+        'https://cdn.example/f.bin': unknownBytes
+    };
+
+    const store = loadOfflineStore({ fetch: async (url) => bufferResponse(payloads[url]) });
+    await store.init();
+
+    const cases = [
+        ['id-mp4', 'https://cdn.example/a.m4a', 'audio/mp4'],
+        ['id-mp3-id3', 'https://cdn.example/b.mp3', 'audio/mpeg'],
+        ['id-mp3-sync', 'https://cdn.example/c.mp3', 'audio/mpeg'],
+        ['id-ogg', 'https://cdn.example/d.ogg', 'audio/ogg'],
+        ['id-flac', 'https://cdn.example/e.flac', 'audio/flac'],
+        ['id-unknown', 'https://cdn.example/f.bin', 'audio/mp4']
+    ];
+
+    for (const [id, url, expectedMime] of cases) {
+        const meta = await store.download({ id, name: id, url });
+        const trackRecord = await store._internals.readTrack(id);
+        assert.equal(meta.mime, expectedMime, `${id} meta.mime must be ${expectedMime}`);
+        assert.equal(trackRecord.mime, expectedMime, `${id} track.mime must be ${expectedMime}`);
+        const blobUrl = await store.getPlayUrl(id);
+        assert.ok(blobUrl.endsWith(`/${expectedMime}`), `${id} Blob URL must be constructed with ${expectedMime}`);
+    }
+});
+
+test('Offline hardening: persistent storage request on first download and low-quota guard blocks writes', async () => {
+    let persistCalls = 0;
+    let persistedValue = true;
+    let estimateValue = { usage: 100 * 1024, quota: 10 * 1024 * 1024 };
+
+    const store = loadOfflineStore({
+        fetch: async () => streamResponse([new Uint8Array(1024).fill(5)]),
+        navigator: {
+            storage: {
+                persist: async () => { persistCalls += 1; return persistedValue; },
+                persisted: async () => persistedValue,
+                estimate: async () => estimateValue
+            }
+        }
+    });
+    await store.init();
+
+    assert.equal(persistCalls, 0, 'persist() should not be called before first download');
+    await store.download({ id: 'first-dl', name: 'First', url: 'https://aac.saavncdn.com/first.mp4' });
+    assert.equal(persistCalls, 1, 'persist() must run on first download');
+    assert.equal(await store.getPersistenceStatus(), 'persisted');
+
+    await store.download({ id: 'second-dl', name: 'Second', url: 'https://aac.saavncdn.com/second.mp4' });
+    assert.equal(persistCalls, 1, 'persist() should only be requested once per session');
+
+    // Simulate critically low browser quota before writing to IndexedDB
+    estimateValue = { usage: 950 * 1024, quota: 1000 * 1024 };
+    await assert.rejects(
+        () => store.download({ id: 'low-quota-dl', name: 'Blocked', url: 'https://aac.saavncdn.com/blocked.mp4' }),
+        /Not enough storage space/i,
+        'low quota must block download with actionable error'
+    );
+    assert.equal(store.isDownloaded('low-quota-dl'), false);
+    assert.equal(await store._internals.readTrack('low-quota-dl'), null, 'blocked download must not write to IndexedDB');
+
+    // Graceful degradation when navigator.storage is missing
+    const degradedStore = loadOfflineStore({ fetch: async () => bufferResponse(new Uint8Array(256).fill(1)) });
+    await degradedStore.init();
+    assert.equal(await degradedStore.getPersistenceStatus(), 'unsupported');
+    assert.equal(await degradedStore.storageEstimate(), null);
+    await degradedStore.download({ id: 'degraded-1', name: 'Degraded', url: 'https://aac.saavncdn.com/d.mp4' });
+    assert.equal(degradedStore.isDownloaded('degraded-1'), true);
+});
+
+test('Offline hardening: Electron sign-out preserves IndexedDB and UI controls are wired', () => {
+    const electronMain = read(path.join(ROOT, 'main.js'));
+    const logoutBlockMatch = electronMain.match(/ipcMain\.on\('app-clear-storage-and-logout'[\s\S]*?\n\}\);/);
+    assert.ok(logoutBlockMatch, 'main.js must define app-clear-storage-and-logout');
+    assert.ok(!logoutBlockMatch[0].includes('indexdb'), 'Electron sign-out must NOT clear indexdb');
+    assert.ok(logoutBlockMatch[0].includes('cookies'), 'Electron sign-out must still clear cookies');
+    assert.ok(logoutBlockMatch[0].includes('localstorage'), 'Electron sign-out must still clear localstorage');
+
+    const indexHtml = read(indexPath);
+    assert.ok(indexHtml.includes('id="library-downloads-storage"'), 'Library Downloads must render #library-downloads-storage');
+    assert.ok(indexHtml.includes('id="library-downloads-clear-btn"'), 'Library Downloads must render Clear All button');
+    assert.ok(indexHtml.includes('id="library-downloads-persistence-badge"'), 'Library Downloads must render persistence badge');
+    assert.ok(indexHtml.includes('id="settings-offline-storage-card"'), 'Settings must render Offline Storage card');
+    assert.ok(indexHtml.includes('id="settings-clear-downloads-btn"'), 'Settings must render Clear All Downloads button');
+    assert.ok(indexHtml.includes('id="settings-offline-persistence-badge"'), 'Settings must render persistence badge');
+
+    const uiJs = read(path.join(ROOT, 'src', 'js', 'ui.js'));
+    assert.ok(uiJs.includes('clearOfflineDownloads'), 'ui.js must implement clearOfflineDownloads');
+    assert.ok(uiJs.includes('renderOfflineStorageSettings'), 'ui.js must implement renderOfflineStorageSettings');
+    assert.ok(uiJs.includes("Also clear") && uiJs.includes('offlineStore.clear'), 'ui.clearAllData must prompt whether to clear offline downloads');
+
+    const playerJs = read(playerPath);
+    assert.ok(playerJs.includes('offlineStore.setActiveTrack'), 'player.js must pin active offline track');
+    assert.ok(playerJs.includes('offlineStore.setPreloadedTrack'), 'player.js must pin preloaded offline track');
+
+    const offlineJs = read(offlinePath);
+    assert.match(offlineJs, /DB_VERSION = 1;/, 'IndexedDB must remain at DB_VERSION = 1');
 });
