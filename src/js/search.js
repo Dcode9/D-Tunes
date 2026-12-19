@@ -662,18 +662,8 @@
         const homeView = {
             loadGeneratedPlaylist: async (type = 'for-you', options = {}) => {
                 const status = document.getElementById('generated-playlist-status');
-                const forYouSection = document.getElementById('section-for-you');
-                const forYouGrid = document.getElementById('for-you-grid');
-                const forYouActions = document.getElementById('for-you-actions');
-                const forYouCount = document.getElementById('for-you-count');
 
                 if (type === 'for-you' && state.forYouSongs?.length > 0 && !options.force && !options.open) {
-                    forYouSection?.classList.remove('hidden');
-                    forYouActions?.classList.remove('hidden');
-                    if (forYouCount) forYouCount.textContent = `${state.forYouSongs.length} songs ready for autoplay`;
-                    if (forYouGrid && (!forYouGrid.children.length || forYouGrid.querySelector('.animate-pulse'))) {
-                        forYouGrid.innerHTML = state.forYouSongs.slice(0, 18).map(song => ui.createForYouCard(song)).join('');
-                    }
                     if (status) status.textContent = 'For You is ready.';
                     return state.forYouSongs;
                 }
@@ -694,18 +684,12 @@
                             if (status) status.textContent = 'Personalized picks are not ready yet. Keep listening or try again later.';
                             if (type === 'for-you' && (!state.forYouSongs || !state.forYouSongs.length)) {
                                 state.forYouSongs = [];
-                                forYouSection?.classList.add('hidden');
-                                forYouActions?.classList.add('hidden');
                             }
                             return state.forYouSongs || [];
                         }
                         const tagged = songs.map(song => ({ ...song, source: 'recommendation', playlistType: type }));
                         if (type === 'for-you') {
                             state.forYouSongs = tagged;
-                            forYouSection?.classList.remove('hidden');
-                            if (forYouGrid) forYouGrid.innerHTML = tagged.slice(0, 18).map(song => ui.createForYouCard(song)).join('');
-                            forYouActions?.classList.remove('hidden');
-                            if (forYouCount) forYouCount.textContent = `${tagged.length} songs ready for autoplay`;
                             if (status) status.textContent = 'For You is ready.';
                             if (!options.open) return tagged;
                         }
@@ -759,8 +743,6 @@
                 if (isOffline) {
                     // Windows Desktop Offline Mode: Zero network calls, zero stalls!
                     document.getElementById("section-trending")?.classList.add("hidden");
-                    document.getElementById("section-quick-picks")?.classList.add("hidden");
-                    document.getElementById("section-for-you")?.classList.add("hidden");
                     if (state.playHistory && state.playHistory.length > 0) {
                         document.getElementById("section-recent")?.classList.remove("hidden");
                         homeView.renderRecentlyPlayed();
@@ -798,11 +780,8 @@
                 }
 
                 if (!isNewUser) {
-                    document.getElementById('section-quick-picks').classList.remove('hidden');
-                    document.getElementById('section-recent').classList.remove('hidden');
+                    document.getElementById('section-recent')?.classList.remove('hidden');
                     homeView.renderRecentlyPlayed();
-                    homeView.generateQuickPicks();
-                    homeView.loadGeneratedPlaylist('for-you');
                 }
                 updateMarquees();
                 if (window.setupShelfNavButtons) setupShelfNavButtons();
@@ -970,66 +949,21 @@
                 return false;
             },
             renderRecentlyPlayed: () => {
-                const grid = document.getElementById('recent-grid'); if(!grid) return;
-                if(state.playHistory.length === 0) { grid.innerHTML = '<p class="text-gray-500 pl-8">Play some songs to see them here.</p>'; return; }
-                const dedupedHistory = utils.deduplicateSongs(state.playHistory);
-                grid.innerHTML = dedupedHistory.slice(0, 8).map(song => ui.createCard(song)).join('');
-                updateMarquees();
-            },
-            generateQuickPicks: async (forceRefresh = false) => {
-                const grid = document.getElementById('quick-picks-grid');
+                const section = document.getElementById('section-recent');
+                const grid = document.getElementById('recent-grid');
                 if (!grid) return;
-
-                if (homeView._quickPicksLoading) {
-                    return homeView._quickPicksLoading;
-                }
-
-                if (!state.quickPicks) state.quickPicks = [];
-
-                const hasExistingCards = grid.children.length > 0 && !grid.querySelector('.animate-pulse');
-                if (state.quickPicks.length > 0 && !forceRefresh) {
-                    grid.innerHTML = state.quickPicks.map(song => ui.createCard(song)).join('');
-                    updateMarquees();
+                if (!state.playHistory || state.playHistory.length === 0) {
+                    section?.classList.add('hidden');
+                    grid.innerHTML = '';
                     return;
                 }
-
-                if (!hasExistingCards && state.quickPicks.length === 0) {
-                    grid.innerHTML = Array(16).fill('<div class="scroll-card h-[200px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
-                }
-
-                homeView._quickPicksLoading = (async () => {
-                    try {
-                        const trending = await jiosaavnAPI.getTrending();
-                        let picks = [...(trending || []).slice(0, 8)];
-                        const artists = Object.keys(state.artistPlayCounts || {})
-                            .sort((a, b) => state.artistPlayCounts[b] - state.artistPlayCounts[a])
-                            .slice(0, 3);
-                        const artistResults = await Promise.all(
-                            artists.map((artist) => jiosaavnAPI.searchSongs(artist, 6).catch(() => []))
-                        );
-                        for (const artistSongs of artistResults) {
-                            picks.push(...(artistSongs || []));
-                        }
-                        const uniquePicks = utils.deduplicateSongs(picks);
-                        if (!state.quickPicks.length || forceRefresh) {
-                            uniquePicks.sort(() => Math.random() - 0.5);
-                        }
-                        const finalPicks = uniquePicks.slice(0, 16);
-                        if (finalPicks.length > 0) {
-                            state.quickPicks = finalPicks;
-                            grid.innerHTML = finalPicks.map(song => ui.createCard(song)).join('');
-                            updateMarquees();
-                        }
-                    } catch (e) {
-                        if (!hasExistingCards && state.quickPicks.length === 0) {
-                            grid.innerHTML = '<p class="text-red-400 pl-8">Could not load Quick Picks.</p>';
-                        }
-                    } finally {
-                        homeView._quickPicksLoading = null;
-                    }
-                })();
-
-                return homeView._quickPicksLoading;
+                section?.classList.remove('hidden');
+                const dedupedHistory = utils.deduplicateSongs(state.playHistory);
+                grid.innerHTML = dedupedHistory.slice(0, 16).map(song => ui.createCard(song)).join('');
+                if (typeof updateMarquees === 'function') updateMarquees();
+            },
+            generateQuickPicks: async () => {
+                return;
             }
         };
 

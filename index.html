@@ -1027,12 +1027,9 @@
                 try {
                     var banner = document.getElementById('wrapped-2026-banner');
                     if (!banner) return;
-                    var now = new Date();
                     var params = new URLSearchParams(window.location.search || '');
                     var forceShow = params.get('wrapped') === '1' || localStorage.getItem('dtunes_force_wrapped') === 'true';
-                    var dismissed = localStorage.getItem('dtunes_wrapped_2026_dismissed') === 'true';
-                    var inSeason = now >= new Date('2026-12-01T00:00:00+05:30') && now < new Date('2027-01-16T00:00:00+05:30');
-                    if ((inSeason && !dismissed) || forceShow) {
+                    if (forceShow) {
                         banner.classList.remove('hidden');
                     }
                     var dismissBtn = document.getElementById('wrapped-2026-dismiss');
@@ -1046,17 +1043,27 @@
             })();
             </script>
 
-            <!-- AI Recommendation Engine Section -->
-            <section id="section-ai-hub" class="mb-10">
-                <div id="ai-hub-container"></div>
+            <!-- Top Home Filter Pills -->
+            <section id="home-filter-bar" aria-label="Home Content Filters" class="px-4 md:px-8 mb-5">
+                <div class="flex items-center gap-2.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Filter Home sections">
+                    <button type="button" data-action="home-filter" data-filter="all" role="tab" aria-selected="true" class="home-filter-pill is-active px-4 py-1.5 rounded-full text-xs font-semibold bg-white text-black transition-colors shrink-0 cursor-pointer">All</button>
+                    <button type="button" data-action="home-filter" data-filter="music" role="tab" aria-selected="false" class="home-filter-pill px-4 py-1.5 rounded-full text-xs font-medium bg-[#18181b] text-zinc-200 hover:bg-[#27272a] transition-colors shrink-0 cursor-pointer">Music</button>
+                    <button type="button" data-action="home-filter" data-filter="mixes" role="tab" aria-selected="false" class="home-filter-pill px-4 py-1.5 rounded-full text-xs font-medium bg-[#18181b] text-zinc-200 hover:bg-[#27272a] transition-colors shrink-0 cursor-pointer">Mixes</button>
+                    <button type="button" data-action="home-filter" data-filter="playlists" role="tab" aria-selected="false" class="home-filter-pill px-4 py-1.5 rounded-full text-xs font-medium bg-[#18181b] text-zinc-200 hover:bg-[#27272a] transition-colors shrink-0 cursor-pointer">Playlists</button>
+                </div>
             </section>
 
-            <!-- Trending Section -->
-            <section id="section-trending" class="mb-12">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6">
+            <!-- 6-Tile Quick-Access Shortcut Grid -->
+            <section id="section-quick-access" aria-label="Quick Access" class="px-4 md:px-8 mb-6 md:mb-8">
+                <div id="home-quick-access-grid" class="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3"></div>
+            </section>
+
+            <!-- Trending Section (promoted above AI Hub for guests) -->
+            <section id="section-trending" class="mb-10">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-5">
                     <div>
-                        <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">Trending Right Now</h2>
-                        <p class="text-xs text-gray-400 mt-1">Today's most played global and regional hits.</p>
+                        <h2 class="text-xl md:text-2xl font-bold text-white tracking-tight">Trending Right Now</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Today's most played global and regional hits.</p>
                     </div>
                 </div>
                 <div class="relative group/track">
@@ -1066,12 +1073,28 @@
                 </div>
             </section>
 
+            <!-- AI Recommendation Engine Section (Daily Mixes) -->
+            <section id="section-ai-hub" class="mb-10">
+                <div id="ai-hub-container"></div>
+            </section>
+
+            <!-- Home Playlists Filter Shelf -->
+            <section id="section-home-playlists" class="mb-12 hidden px-4 md:px-8">
+                <div class="flex items-center justify-between mb-5">
+                    <div>
+                        <h2 class="text-xl md:text-2xl font-bold text-white tracking-tight">Your Playlists</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Jump back into your saved playlists or spin up a new Vibe Mix.</p>
+                    </div>
+                </div>
+                <div id="home-playlists-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+            </section>
+
             <!-- Recently Played Section -->
             <section id="section-recent" class="mb-12 hidden">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-5">
                     <div>
-                        <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">Recently Played</h2>
-                        <p class="text-xs text-gray-400 mt-1">Songs you listened to recently.</p>
+                        <h2 class="text-xl md:text-2xl font-bold text-white tracking-tight">Recently Played</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Songs you listened to recently.</p>
                     </div>
                 </div>
                 <div class="relative group/track">
