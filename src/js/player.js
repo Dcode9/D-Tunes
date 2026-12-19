@@ -1014,7 +1014,12 @@
                             if (results && results.length > 0) track = results[0];
                         }
                         if (track && track.url && track.img && !track.img.includes('DTunes.svg') && track.img !== FALLBACK_ART) {
-                            hydrated.push(track);
+                            hydrated.push({
+                                ...track,
+                                _fromAiAutoplay: true,
+                                _fromAiCurated: true,
+                                _aiSource: 'AI Autoplay'
+                            });
                         }
                     }
 

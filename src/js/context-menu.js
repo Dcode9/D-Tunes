@@ -48,8 +48,11 @@
                         const s = songStore.get(ctxMenu.activeStoreId);
                         menu.classList.add('hidden');
                         if (window.aiReportManager) {
+                            const featureLabel = (s && s._fromAiAutoplay)
+                                ? 'AI Autoplay · Song Recommendation'
+                                : 'Song Recommendation / Track Output';
                             window.aiReportManager.openReportModal({
-                                feature: 'Song Recommendation / Track Output',
+                                feature: featureLabel,
                                 contentSummary: s ? `Track: "${s.name || s.title}" by ${s.artist || 'Unknown'}` : 'Track output',
                                 context: s || {}
                             });
@@ -87,7 +90,7 @@
                 const triggerEl = event && (event.currentTarget || event.target);
                 const isAiMixSong = Boolean(
                     (triggerEl && typeof triggerEl.closest === 'function' && triggerEl.closest('[data-ai-mix="true"]'))
-                    || (song && song._fromAiMix)
+                    || (song && (song._fromAiMix || song._fromAiAutoplay || song._fromAiCurated))
                 );
                 const recDivider = document.getElementById('cm-rec-divider');
                 const dislikeBtn = document.getElementById('cm-dislike-song');

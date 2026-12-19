@@ -588,3 +588,7 @@ commit;
 -- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+
+-- Apply migration 014 (AI safety reports table and per-user RLS) and verify idempotency.
+\i db/migrations/014_ai_safety_reports.sql
+\i db/migrations/014_ai_safety_reports.sql
