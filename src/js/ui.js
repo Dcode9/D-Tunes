@@ -1906,6 +1906,30 @@
                     ${rightControls}
                 `;
             },
+            createQueueMoveButtons: (song, section, index, sectionLength = null) => {
+                const title = utils.escapeHtml(song?.name || song?.title || 'track');
+                const safeSection = utils.escapeJs(section);
+                const safeIndex = Number(index);
+                const fallbackLength = section === 'manual'
+                    ? (Array.isArray(state.userQueue) ? state.userQueue.length : 0)
+                    : Math.min(10, Math.max(0, (Array.isArray(state.queue) ? state.queue.length : 0) - state.idx - 1));
+                const total = Number.isInteger(Number(sectionLength)) && sectionLength !== null ? Number(sectionLength) : fallbackLength;
+                const isShuffledAuto = section === 'auto' && Boolean(state.shuffle);
+                const disableUp = isShuffledAuto || safeIndex <= 0;
+                const disableDown = isShuffledAuto || (total > 0 ? safeIndex >= total - 1 : true);
+
+                return `
+                    <button type="button" class="np-action-btn queue-move-btn queue-move-up w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0" title="Move up" aria-label="Move ${title} up" ${disableUp ? 'disabled' : ''} onclick="event.stopPropagation(); ui.moveQueueItem('${safeSection}', ${safeIndex}, -1, '.queue-move-up')">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M18 15l-6-6-6 6"/>
+                        </svg>
+                    </button>
+                    <button type="button" class="np-action-btn queue-move-btn queue-move-down w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0" title="Move down" aria-label="Move ${title} down" ${disableDown ? 'disabled' : ''} onclick="event.stopPropagation(); ui.moveQueueItem('${safeSection}', ${safeIndex}, 1, '.queue-move-down')">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M6 9l6 6 6-6"/>
+                        </svg>
+                    </button>`;
+            },
             createPlayerListPill: (song, clickHandlerStr, context = 'queue', reorder = null) => {
                 const storeId = songStore.add(song);
                 const click = clickHandlerStr || `playSongById('${storeId}')`;
@@ -1918,7 +1942,10 @@
                 const reorderAttrs = reorder
                     ? `draggable="true" data-queue-section="${utils.escapeHtml(reorder.section)}" data-queue-index="${reorder.index}"`
                     : '';
-                const drag = reorder ? `<button class="queue-drag-handle np-drag" title="Drag to rearrange" aria-label="Rearrange ${utils.escapeHtml(song.name || '')}" onclick="event.stopPropagation()" type="button"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button>` : '';
+                const reorderMoveBtns = reorder
+                    ? `<div class="np-actions queue-row-actions flex items-center gap-0.5 flex-shrink-0" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()">${ui.createQueueMoveButtons(song, reorder.section, reorder.index, reorder.length ?? null)}</div>`
+                    : '';
+                const drag = reorder ? `<button class="queue-drag-handle np-drag" title="Drag or use arrow keys to rearrange" aria-label="Rearrange ${utils.escapeHtml(song.name || '')}" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()" type="button"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button>` : '';
                 const rowClass = reorder ? 'queue-reorder-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full' : 'swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full';
                 return `
                 <div class="${rowClass}" ${reorderAttrs} data-store-id="${storeId}">
@@ -1936,6 +1963,7 @@
                     </div>
                     <div class="swipe-song-card np-pill cursor-pointer relative z-10" onclick="${click}" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         ${inner}
+                        ${reorderMoveBtns}
                         ${drag}
                     </div>
                 </div>`;
@@ -1970,20 +1998,21 @@
                 if (next) next.innerHTML = render(getUpcomingTrack(), 'Next');
                 updateMarquees();
             },
-            createQueuePill: (song, section, index) => {
+            createQueuePill: (song, section, index, sectionLength = null) => {
                 const storeId = songStore.add(song);
                 const title = utils.escapeHtml(song.name || song.title || 'Unknown');
                 const artist = utils.escapeHtml(song.artist || 'Unknown');
                 const img = song.img || FALLBACK_ART;
                 const safeSection = utils.escapeJs(section);
                 const safeIndex = Number(index);
+                const moveButtons = ui.createQueueMoveButtons(song, section, safeIndex, sectionLength);
 
                 return `
                 <div class="queue-reorder-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full" draggable="true" data-queue-section="${safeSection}" data-queue-index="${safeIndex}" data-store-id="${storeId}">
                     <div class="swipe-song-card np-pill cursor-pointer relative z-10 flex items-center w-full" onclick="playSongById('${storeId}')" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         <!-- Drag Handle -->
-                        <button class="queue-drag-handle np-drag text-zinc-500 hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing ml-0.5 mr-1" title="Drag to rearrange" aria-label="Rearrange track" onclick="event.stopPropagation()" type="button">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                        <button class="queue-drag-handle np-drag text-zinc-500 hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing ml-0.5 mr-1" title="Drag or use arrow keys to rearrange" aria-label="Rearrange ${title}" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()" type="button">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                 <path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/>
                             </svg>
                         </button>
@@ -1999,12 +2028,15 @@
                             <div class="marquee-container w-full"><div class="np-artist marquee-text">${artist}</div></div>
                         </div>
 
-                        <!-- Cross button to remove from queue -->
-                        <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0 ml-auto mr-1" title="Remove from queue" aria-label="Remove from queue" onclick="event.stopPropagation(); player.removeFromQueue('${safeSection}', ${safeIndex})">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M18 6L6 18M6 6l12 12"/>
-                            </svg>
-                        </button>
+                        <!-- Queue Row Actions: Move Up, Move Down, Remove -->
+                        <div class="np-actions queue-row-actions flex items-center gap-0.5 ml-auto mr-1 flex-shrink-0" onclick="event.stopPropagation()" ondblclick="event.stopPropagation()">
+                            ${moveButtons}
+                            <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0" title="Remove from queue" aria-label="Remove ${title} from queue" onclick="event.stopPropagation(); player.removeFromQueue('${safeSection}', ${safeIndex})">
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M18 6L6 18M6 6l12 12"/>
+                                </svg>
+                            </button>
+                        </div>
                     </div>
                 </div>`;
             },
@@ -2910,6 +2942,60 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 primeNextTrack();
                 persist.save();
             },
+            moveQueueItem: (section, index, direction, focusSelector = '.queue-drag-handle') => {
+                const from = Number(index);
+                const delta = Number(direction);
+                if (!Number.isInteger(from) || !Number.isInteger(delta) || delta === 0) return false;
+
+                let sectionLength = 0;
+                if (section === 'manual') {
+                    sectionLength = Array.isArray(state.userQueue) ? state.userQueue.length : 0;
+                } else if (section === 'auto') {
+                    if (state.shuffle) return false;
+                    sectionLength = Math.min(10, Math.max(0, (Array.isArray(state.queue) ? state.queue.length : 0) - state.idx - 1));
+                } else {
+                    return false;
+                }
+
+                const to = from + delta;
+                if (from < 0 || from >= sectionLength || to < 0 || to >= sectionLength) return false;
+
+                const movedTrack = section === 'manual'
+                    ? state.userQueue[from]
+                    : state.queue[state.idx + 1 + from];
+                const trackName = movedTrack?.name || movedTrack?.title || 'Track';
+
+                ui.reorderQueueItem(section, from, section, to);
+
+                const listEl = document.getElementById('queue-list');
+                const movedRow = listEl?.querySelector(`.queue-reorder-row[data-queue-section="${section}"][data-queue-index="${to}"]`);
+                if (movedRow) {
+                    const preferred = focusSelector || '.queue-drag-handle';
+                    const fallbackSelectors = [preferred];
+                    if (preferred === '.queue-move-up') {
+                        fallbackSelectors.push('.queue-move-down', '.queue-drag-handle');
+                    } else if (preferred === '.queue-move-down') {
+                        fallbackSelectors.push('.queue-move-up', '.queue-drag-handle');
+                    } else if (preferred !== '.queue-drag-handle') {
+                        fallbackSelectors.push('.queue-drag-handle');
+                    }
+
+                    for (const sel of fallbackSelectors) {
+                        const targetEl = movedRow.querySelector(sel);
+                        if (targetEl && !targetEl.disabled) {
+                            if (typeof targetEl.focus === 'function') targetEl.focus();
+                            break;
+                        }
+                    }
+                }
+
+                const statusEl = document.getElementById('queue-reorder-status');
+                if (statusEl) {
+                    statusEl.textContent = `Moved ${trackName} to position ${to + 1} of ${sectionLength}`;
+                }
+
+                return true;
+            },
             renderQueue: () => {
                 const listEl = document.getElementById('queue-list');
                 const clearBtn = document.getElementById('btn-clear-queue');
@@ -2932,14 +3018,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 let html = '';
                 if (state.userQueue.length > 0) {
                     html += `<div class="queue-section-label">Queued by you</div>`;
-                    html += state.userQueue.map((song, index) => ui.createQueuePill(song, 'manual', index)).join('');
+                    html += state.userQueue.map((song, index) => ui.createQueuePill(song, 'manual', index, state.userQueue.length)).join('');
                 }
                 const upcoming = state.shuffle 
                     ? state.shuffledOrder.slice(state.shufflePointer + 1, state.shufflePointer + 11).map(i => state.queue[i]).filter(Boolean)
                     : state.queue.slice(state.idx + 1, state.idx + 11);
                 if (upcoming.length > 0) {
                     html += `<div class="queue-section-label" style="margin-top:12px">Next in line</div>`;
-                    html += upcoming.map((song, index) => ui.createQueuePill(song, 'auto', index)).join('');
+                    html += upcoming.map((song, index) => ui.createQueuePill(song, 'auto', index, upcoming.length)).join('');
                 }
                 listEl.innerHTML = html === '' ? '<div class="queue-empty-state">Queue is empty. Add songs and they will appear here instantly.</div>' : html;
                 updateMarquees();
@@ -3097,9 +3183,29 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     window.addEventListener('pointercancel', onPointerUp, { passive: false });
                 };
 
+                const onKeyDown = (e) => {
+                    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                    const handle = e.target && typeof e.target.closest === 'function' ? e.target.closest('.queue-drag-handle') : null;
+                    const row = e.target && typeof e.target.closest === 'function' ? e.target.closest('.queue-reorder-row') : null;
+                    if (!row || !handle) return;
+
+                    const section = row.dataset.queueSection;
+                    const fromIndex = Number(row.dataset.queueIndex);
+                    if (!Number.isInteger(fromIndex)) return;
+
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const direction = e.key === 'ArrowUp' ? -1 : 1;
+                    ui.moveQueueItem(section, fromIndex, direction, '.queue-drag-handle');
+                };
+
                 list.removeEventListener('pointerdown', list._pointerDownHandler);
                 list._pointerDownHandler = onPointerDown;
                 list.addEventListener('pointerdown', onPointerDown);
+
+                list.removeEventListener('keydown', list._keyDownHandler);
+                list._keyDownHandler = onKeyDown;
+                list.addEventListener('keydown', onKeyDown);
             },
             toggleFullscreenPlayer: (forceState) => {
                 if (typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI()) {
