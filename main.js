@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const winVolume = require('./winVolume');
 
 const TARGET_URL = 'https://tunes.d-verse.in';
+const MAIN_SESSION_PARTITION = 'persist:dtunes_main';
 const MODERN_CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const AUTH_PORT = 49200;
 const DESKTOP_AUTH_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -1371,8 +1372,18 @@ function handleDownloadTrack(data = {}) {
   return offlineManager.handleDownloadTrack(data);
 }
 
+function registerOfflineProtocolOnTarget(targetProtocol) {
+  if (!targetProtocol || typeof targetProtocol.handle !== 'function') return;
+  if (typeof targetProtocol.isProtocolHandled === 'function' && targetProtocol.isProtocolHandled('dtunes-media')) {
+    return;
+  }
+  targetProtocol.handle('dtunes-media', (request) => offlineManager.handleProtocolRequest(request));
+}
+
 function registerOfflineProtocol() {
-  protocol.handle('dtunes-media', (request) => offlineManager.handleProtocolRequest(request));
+  const ses = session.fromPartition(MAIN_SESSION_PARTITION, { cache: true });
+  registerOfflineProtocolOnTarget(ses && ses.protocol);
+  registerOfflineProtocolOnTarget(protocol);
 }
 
 function ensureWindowsAppIdentity() {
@@ -1545,7 +1556,7 @@ function createWindow() {
   const iconPng = path.join(__dirname, 'assets', 'icon.png');
   const appIcon = fs.existsSync(iconIco) ? iconIco : (fs.existsSync(iconPng) ? iconPng : undefined);
 
-  const ses = session.fromPartition('persist:dtunes_main', { cache: true });
+  const ses = session.fromPartition(MAIN_SESSION_PARTITION, { cache: true });
   ses.setUserAgent(MODERN_CHROME_UA);
 
   // Network-level interceptor: NEVER allow accounts.google.com to load inside Electron
@@ -1827,7 +1838,7 @@ ipcMain.handle('fetch-spotify-embed', async (_event, embedUrl) => {
 
 ipcMain.on('app-clear-storage-and-logout', async () => {
   try {
-    const ses = session.fromPartition('persist:dtunes_main');
+    const ses = session.fromPartition(MAIN_SESSION_PARTITION);
     // Keep service workers + cache storage so the offline app shell survives sign-out.
     await ses.clearStorageData({
       storages: ['cookies', 'localstorage', 'indexdb', 'websql']
@@ -1913,6 +1924,7 @@ app.on('window-all-closed', () => {
 
 module.exports = {
   AUTH_PORT,
+  MAIN_SESSION_PARTITION,
   TRUSTED_AUTH_ORIGINS,
   isTrustedAuthOrigin,
   isValidAuthNonce,
@@ -1930,6 +1942,7 @@ module.exports = {
     lastHandledToken = null;
   },
   createOfflineManager,
+  registerOfflineProtocol,
   detectAudioMime,
   detectImageMime,
   extractArtworkUrl,
