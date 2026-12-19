@@ -630,6 +630,91 @@ test('CONTENT_SECURITY_POLICY connect-src allows Cloudflare probe and all allowl
   }
 });
 
+test('CONTENT_SECURITY_POLICY and vercel.json enforce strict script-src/style-src without unsafe-inline or public CORS proxies', () => {
+  const vercelConfig = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8')
+  );
+  const globalRule = (vercelConfig.headers || []).find((rule) => rule.source === '/(.*)');
+  assert.ok(globalRule, 'global /(.*) header rule must exist');
+  const vercelCsp = globalRule.headers.find(
+    (h) => String(h.key).toLowerCase() === 'content-security-policy'
+  )?.value;
+
+  assert.equal(vercelCsp, CONTENT_SECURITY_POLICY, 'vercel.json CSP must match CONTENT_SECURITY_POLICY byte-for-byte');
+
+  for (const [label, policy] of [
+    ['lib/apiSecurity.js', CONTENT_SECURITY_POLICY],
+    ['vercel.json', vercelCsp],
+  ]) {
+    const directives = new Map(
+      String(policy)
+        .split(';')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const tokens = part.split(/\s+/);
+          return [tokens[0].toLowerCase(), new Set(tokens.slice(1))];
+        })
+    );
+
+    const scriptSrc = directives.get('script-src');
+    assert.ok(scriptSrc, `${label}: script-src directive must exist`);
+    assert.equal(scriptSrc.has("'unsafe-inline'"), false, `${label}: script-src must exclude 'unsafe-inline'`);
+    assert.equal(scriptSrc.has("'unsafe-eval'"), false, `${label}: script-src must exclude 'unsafe-eval'`);
+    assert.equal(scriptSrc.has('https:'), false, `${label}: script-src must exclude wildcard https:`);
+
+    const styleSrc = directives.get('style-src');
+    assert.ok(styleSrc, `${label}: style-src directive must exist`);
+    assert.equal(styleSrc.has("'unsafe-inline'"), false, `${label}: style-src must exclude 'unsafe-inline'`);
+
+    const connectSrc = directives.get('connect-src');
+    assert.ok(connectSrc, `${label}: connect-src directive must exist`);
+    for (const proxyOrigin of [
+      'https://api.allorigins.win',
+      'https://api.codetabs.com',
+      'https://corsproxy.io',
+    ]) {
+      assert.equal(
+        connectSrc.has(proxyOrigin),
+        false,
+        `${label}: connect-src must exclude public CORS proxy ${proxyOrigin}`
+      );
+    }
+  }
+
+  // Verify Spotify importer does not reference public CORS proxies
+  const spotifySrc = fs.readFileSync(path.join(__dirname, '..', 'src/js/spotify.js'), 'utf8');
+  for (const proxyHost of ['api.allorigins.win', 'api.codetabs.com', 'corsproxy.io']) {
+    assert.equal(
+      spotifySrc.includes(proxyHost),
+      false,
+      `src/js/spotify.js must not reference public CORS proxy ${proxyHost}`
+    );
+  }
+
+  // Verify web HTML routes have no inline executable <script>, no <style>, and no inline event handler attributes
+  const htmlRoutes = [
+    'index.html',
+    'auth.html',
+    'auth/index.html',
+    'wrapped/index.html',
+    'about/index.html',
+    'downloads/index.html',
+    'feedback/index.html',
+    'privacy_policy/index.html',
+  ];
+  for (const relPath of htmlRoutes) {
+    const html = fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
+    const inlineScripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
+      (m) => !/\bsrc\s*=/i.test(m[1]) && !/application\/ld\+json/i.test(m[1])
+    );
+    assert.equal(inlineScripts.length, 0, `${relPath} must not contain inline executable <script> blocks`);
+    assert.equal(/<style\b/i.test(html), false, `${relPath} must not contain inline <style> blocks`);
+    assert.equal(/\bon[a-z]+\s*=\s*["']/i.test(html), false, `${relPath} must not contain inline event handler attributes`);
+    assert.equal(/\bstyle\s*=\s*["']/i.test(html), false, `${relPath} must not contain inline style attributes`);
+  }
+});
+
 function getEphemeralPort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
