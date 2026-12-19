@@ -705,9 +705,13 @@
                 }
             },
             updateSettings: (key, val) => {
-                if(key === 'quality') {
-                    state.quality = val;
-                    localStorage.setItem('audioQuality', val);
+                if (key === 'quality') {
+                    const normalized = (val === 'low' || val === 'medium' || val === 'high') ? val : 'high';
+                    state.quality = normalized;
+                    localStorage.setItem('audioQuality', normalized);
+                    if (typeof player !== 'undefined' && typeof player.handleQualityChange === 'function') {
+                        player.handleQualityChange(normalized);
+                    }
                 }
             },
             renderEqualizerSettings: () => {
