@@ -1195,6 +1195,9 @@ function createOfflineManager(options = {}) {
         }
       }
 
+      const resolvedQuality = typeof data.quality === 'string' && data.quality.trim()
+        ? data.quality.trim().toLowerCase()
+        : undefined;
       const trackName = data.name || data.title || 'Unknown Track';
       const normalizedAlbum = (data.album && typeof data.album === 'object')
         ? String(data.album.name || data.album.title || '')
@@ -1219,6 +1222,7 @@ function createOfflineManager(options = {}) {
           img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
           artFile: artFile || undefined,
           duration: Number(data.duration) || 0,
+          ...(resolvedQuality ? { quality: resolvedQuality } : {}),
           file,
           size: plain.length,
           downloadedAt: Date.now()
@@ -1226,7 +1230,7 @@ function createOfflineManager(options = {}) {
       });
 
       console.log(`[Offline] Encrypted "${trackName}" (${(plain.length / 1048576).toFixed(2)} MB)`);
-      return { success: true, id: trackId, name: trackName, size: plain.length };
+      return { success: true, id: trackId, name: trackName, size: plain.length, ...(resolvedQuality ? { quality: resolvedQuality } : {}) };
     } catch (err) {
       console.error('[Offline] Download failed:', err);
       return { success: false, error: err.message };
