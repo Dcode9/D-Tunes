@@ -581,7 +581,7 @@
 
         container.innerHTML = `
             <div class="pt-2 animate-fade-in">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2">
                     <div>
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">Playlists personalized to your taste and favorites, updated daily.</p>
@@ -607,7 +607,7 @@
     function renderSignedOutState(container) {
         const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
         const marqueeTilesHtml = [...SIGNIN_MARQUEE_COVERS, ...SIGNIN_MARQUEE_COVERS].map((cover, idx) => `
-            <div class="signin-art-tile w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 shadow-md bg-white/5" ${idx >= SIGNIN_MARQUEE_COVERS.length ? 'aria-hidden="true"' : ''}>
+            <div class="signin-art-tile w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden flex-shrink-0 shadow-md bg-white/5" ${idx >= SIGNIN_MARQUEE_COVERS.length ? 'aria-hidden="true"' : ''}>
                 <img src="${cover.src}" alt="${utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'" class="w-full h-full object-cover" />
             </div>
         `).join('');
@@ -615,10 +615,10 @@
         renderPlaylistView(container, [], {
             prependHtml: `
                 <div class="pt-2 animate-fade-in mx-3.5 md:mx-8 mb-6">
-                    <div class="mezzotint-surface glass-panel relative overflow-hidden p-5 md:p-7 rounded-[1.5rem] md:rounded-[1.75rem] border border-white/15 bg-[#0a0a0e]/90 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)] flex flex-col gap-5">
+                    <div data-daily-mixes-signin-strip="true" class="mezzotint-surface glass-panel relative overflow-hidden p-5 md:p-7 rounded-[1.5rem] md:rounded-[1.75rem] bg-[#121214] shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)] flex flex-col gap-5">
                         <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
                             <div class="max-w-xl min-w-0">
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/10 text-zinc-200 text-[10px] font-bold uppercase tracking-[0.14em] mb-2.5">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1c1c20] text-zinc-200 text-[10px] font-bold uppercase tracking-[0.14em] mb-2.5">
                                     <span>Daily Mixes</span>
                                 </span>
                                 <h2 class="text-xl sm:text-2xl md:text-3xl font-bold font-display text-white tracking-tight leading-snug">Your Music, Tailored For You</h2>
@@ -725,9 +725,12 @@
                     <div class="relative group/track">
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                            <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
-                                <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
+                            <!-- 2x2 Collage Playlist Cover: unified bezel-less .sc-card with Play & Add to Queue -->
+                            <div class="scroll-card sc-card sc-mix-card hover-pause group/cover relative flex flex-col flex-shrink-0 cursor-pointer overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
+                                <div class="sc-bg" aria-hidden="true">
+                                    <img src="${collageArts[0]}" class="sc-l0" alt="" loading="lazy" decoding="async" />
+                                </div>
+                                <div class="sc-art relative">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
                                         <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
                                         <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
@@ -736,13 +739,13 @@
                                     </div>
                                     <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
                                     <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
-                                    <div class="absolute inset-0 p-2.5 flex flex-col ${style.textPos} z-10">
+                                    <div class="absolute inset-0 p-3 flex flex-col ${style.textPos} z-10">
                                         <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${utils.escapeHtml(playlist.title || 'Mix')}</h4>
                                     </div>
                                 </div>
-                                <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
-                                    <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
-                                    ${offline ? '' : `<div class="flex items-center gap-1.5">
+                                <div class="sc-meta w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
+                                    <p class="sc-artist text-[11px] text-zinc-300 font-medium truncate">${validSongs.length} Tracks</p>
+                                    ${offline ? '' : `<div class="flex items-center gap-1.5 w-full">
                                         <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                                             <span>Play</span>
@@ -777,7 +780,7 @@
             ${(playlists && playlists.length > 0) ? `
             <div class="pt-2 animate-fade-in">
                 <!-- Clean Made For You header with inline top-right Refresh button -->
-                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2">
                     <div class="min-w-0">
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">${utils.escapeHtml(description)}</p>
