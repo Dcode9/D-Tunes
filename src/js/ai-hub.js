@@ -22,7 +22,10 @@
 
     const DAILY_MIXES_CACHE_KEY = 'dtunes_daily_mixes_cache_v1';
     const LOCAL_MADE_FOR_YOU_CACHE_KEY = 'dtunes_made_for_you_cache';
+    const DAILY_MIX_INVALIDATE_DEBOUNCE_MS = 2500;
     let activeExpiryTs = null;
+    let _dailyMixInvalidateTimer = null;
+    let _cloudMixInvalidationPending = false;
     function formatDailyExpiry(ts) { return formatCacheExpiry(ts); }
     function readLocalDailyCache(uid) { return readDailyMixCache(); }
     function writeLocalDailyCache(uid, pl) { const r = writeDailyMixCache(uid, pl); if (r) { try { localStorage.setItem(LOCAL_MADE_FOR_YOU_CACHE_KEY, JSON.stringify(r)); } catch (_) {} } return r; }
@@ -259,6 +262,74 @@
 
     function clearDailyMixCache() {
         try { localStorage.removeItem(DAILY_MIXES_CACHE_KEY); } catch (_) {}
+        try { localStorage.removeItem(LOCAL_MADE_FOR_YOU_CACHE_KEY); } catch (_) {}
+    }
+
+    async function deleteTodayCloudDailyMixes() {
+        try {
+            const supabase = window.dverse?.supabase;
+            if (!supabase || typeof supabase.from !== 'function') return false;
+            const session = (window.cloudLibrary && window.cloudLibrary.session) ||
+                            (window.dverse && window.dverse.getSession ? await window.dverse.getSession() : null);
+            const userId = session?.user?.id || null;
+            if (!userId) return false;
+            await supabase
+                .from('dtunes_daily_mixes')
+                .delete()
+                .eq('user_id', userId)
+                .eq('date_key', localDateKey());
+            markLocalMixWrite();
+            return true;
+        } catch (e) {
+            console.warn('[Daily Mixes] Failed to invalidate cloud daily mixes:', e);
+            return false;
+        } finally {
+            _cloudMixInvalidationPending = false;
+        }
+    }
+
+    function invalidateDailyMixCache(options) {
+        clearDailyMixCache();
+        _lastRenderedUserId = null;
+        _lastRenderedDateKey = null;
+        _cachedDailyPlaylists = null;
+        activeExpiryTs = null;
+
+        const opts = (options && typeof options === 'object') ? options : null;
+        const shouldInvalidateCloud = Boolean(
+            opts && (
+                opts.includeCloud === true ||
+                opts.cloud === true ||
+                opts.immediate === true ||
+                opts.debounceMs !== undefined
+            )
+        );
+        if (!shouldInvalidateCloud) {
+            return;
+        }
+
+        _cloudMixInvalidationPending = true;
+
+        if (_dailyMixInvalidateTimer) {
+            clearTimeout(_dailyMixInvalidateTimer);
+            _dailyMixInvalidateTimer = null;
+        }
+
+        const immediate = Boolean(opts.immediate);
+        const delay = Number.isFinite(Number(opts.debounceMs))
+            ? Math.max(0, Number(opts.debounceMs))
+            : DAILY_MIX_INVALIDATE_DEBOUNCE_MS;
+
+        if (immediate || delay === 0) {
+            return deleteTodayCloudDailyMixes();
+        }
+
+        return new Promise((resolve) => {
+            _dailyMixInvalidateTimer = setTimeout(() => {
+                _dailyMixInvalidateTimer = null;
+                deleteTodayCloudDailyMixes().then(resolve, () => resolve(false));
+            }, delay);
+        });
     }
 
     function formatCacheExpiry(expiresAt) {
@@ -442,7 +513,7 @@
         }
     }
 
-    async function fetchDailyMixesFromApi(userId) {
+    async function fetchDailyMixesFromApi(userId, forceRefresh = false) {
         if (!window.ai || typeof window.ai.fetchServerMixes !== 'function') return null;
         const disliked = state.dislikedSongs || [];
         const taste = await buildDailyMixTastePayload();
@@ -453,7 +524,8 @@
             sessionHistory: (state.playHistory || []).slice(0, 10),
             dislikedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
             negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : '').filter(Boolean),
-            taste: taste || undefined
+            taste: taste || undefined,
+            forceRefresh: Boolean(forceRefresh)
         });
         if (!mixes || mixes.length === 0) return null;
         const playlists = [];
@@ -473,7 +545,7 @@
         return playlists.length > 0 ? playlists : null;
     }
 
-    async function loadYourMix(userId) {
+    async function loadYourMix(userId, forceRefresh = false) {
         try {
             let mix = null;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
@@ -481,7 +553,8 @@
                     userId,
                     type: 'your-mix',
                     limit: 20,
-                    currentQueueIds: state.queue || []
+                    currentQueueIds: state.queue || [],
+                    forceRefresh: Boolean(forceRefresh)
                 });
                 if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
             }
@@ -515,7 +588,7 @@
         if (!options.offline && options.userId && !alreadyHasYourMix) {
             const expectedUserId = options.userId;
             const expectedDateKey = options.todayKey || localDateKey();
-            loadYourMix(expectedUserId).then((yourMix) => {
+            loadYourMix(expectedUserId, Boolean(options.forceRefresh)).then((yourMix) => {
                 if (!yourMix) return;
                 if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey) return;
                 const combined = [...basePlaylists, yourMix];
@@ -535,6 +608,7 @@
         _lastRenderedUserId = null;
         _lastRenderedDateKey = null;
         _cachedDailyPlaylists = null;
+        activeExpiryTs = null;
         await renderAIHome(false);
     }
 
@@ -1031,6 +1105,14 @@ async function renderOfflineHome(container) {
 
         const userId = session.user.id;
         const todayKey = localDateKey();
+        if (_cloudMixInvalidationPending) {
+            if (_dailyMixInvalidateTimer) {
+                clearTimeout(_dailyMixInvalidateTimer);
+                _dailyMixInvalidateTimer = null;
+            }
+            _cloudMixInvalidationPending = false;
+            forceRefresh = true;
+        }
 
         // If recommendations are already rendered for today and same user, and forceRefresh is false, do NOT reload!
         const hasExistingCards = Boolean(container.querySelector('.scroll-card, .daily-mix-shelf, h2'));
@@ -1081,7 +1163,7 @@ async function renderOfflineHome(container) {
 
             // 4. If not generated for today, generate and hydrate
             if (!playlists || playlists.length === 0) {
-                playlists = await fetchDailyMixesFromApi(userId);
+                playlists = await fetchDailyMixesFromApi(userId, forceRefresh);
 
                 if (!playlists || playlists.length === 0) {
                     const history = state.playHistory || [];
@@ -1145,7 +1227,8 @@ async function renderOfflineHome(container) {
             await renderDailyPlaylists(container, playlists, {
                 userId,
                 todayKey,
-                expiresAt: cachePayload?.expiresAt || null
+                expiresAt: cachePayload?.expiresAt || null,
+                forceRefresh: Boolean(forceRefresh)
             });
 
             // Cache diagnostics are developer-only; regular listeners never see them.
@@ -1300,7 +1383,8 @@ async function renderOfflineHome(container) {
         openMixFeedback,
         submitMixFeedback,
         getMixRating,
-        refreshDailyMixesFromCloud
+        refreshDailyMixesFromCloud,
+        invalidateDailyMixCache
     };
 
     // Override homeView cleanly

@@ -1564,18 +1564,28 @@
             },
             savePlaylist: (name) => {
                 if (!cloudLibrary.session || !name || !state.playlists[name]) return;
-                window.dverse.dtunes.savePlaylist(
+                return window.dverse.dtunes.savePlaylist(
                     name,
                     state.playlists[name],
                     state.playlistStyles[name] || null
-                ).catch((error) => {
+                ).then((result) => {
+                    if (window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+                        window.aiHome.invalidateDailyMixCache({ includeCloud: true });
+                    }
+                    return result;
+                }).catch((error) => {
                     console.error('[DVerse] Failed to sync playlist:', error);
                     cloudLibrary.setStatus('Could not sync playlist changes.');
                 });
             },
             deletePlaylist: (name) => {
                 if (!cloudLibrary.session || !name) return;
-                window.dverse.dtunes.deletePlaylist(name).catch((error) => {
+                return window.dverse.dtunes.deletePlaylist(name).then((result) => {
+                    if (window.aiHome && typeof window.aiHome.invalidateDailyMixCache === 'function') {
+                        window.aiHome.invalidateDailyMixCache({ includeCloud: true });
+                    }
+                    return result;
+                }).catch((error) => {
                     console.error('[DVerse] Failed to delete cloud playlist:', error);
                     cloudLibrary.setStatus('Could not delete cloud playlist.');
                 });
