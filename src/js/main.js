@@ -1289,6 +1289,12 @@
             ctxMenu.init();
             searchManager.init();
             persist.load();
+            if (typeof ui !== 'undefined' && typeof ui.syncOfflineFeatureVisibility === 'function') {
+                ui.syncOfflineFeatureVisibility();
+            }
+            if (typeof ui !== 'undefined' && typeof ui.initOfflineSync === 'function') {
+                ui.initOfflineSync();
+            }
             ui.renderQueue();
             ui.renderHistory();
             if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();

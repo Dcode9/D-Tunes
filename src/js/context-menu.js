@@ -27,6 +27,37 @@
                         const s = songStore.get(ctxMenu.activeStoreId);
                         menu.classList.add('hidden');
                         if (!s) return;
+                        const adapter = (typeof offlineAdapter !== 'undefined' && offlineAdapter)
+                            ? offlineAdapter
+                            : (typeof window !== 'undefined' ? window.offlineAdapter : null);
+                        if (adapter && typeof adapter.isDownloaded === 'function') {
+                            if (adapter.isDownloaded(s.id)) {
+                                Promise.resolve(adapter.remove(s.id, { silent: true }))
+                                    .then(() => {
+                                        if (window.ui && ui.showToast) ui.showToast('Removed offline download');
+                                    })
+                                    .catch(() => {
+                                        if (window.ui && ui.showToast) ui.showToast('Could not remove offline download', 'error');
+                                    });
+                            } else {
+                                if (window.ui && ui.showToast) ui.showToast(`Downloading "${s.name || s.title || 'track'}"...`);
+                                Promise.resolve(adapter.download(s, { silent: true }))
+                                    .then((res) => {
+                                        if (res && res.alreadyDownloaded) {
+                                            if (window.ui && ui.showToast) ui.showToast('Already available offline');
+                                        } else if (window.ui && ui.showToast) {
+                                            ui.showToast(`Saved "${s.name || s.title || 'track'}" for offline`, 'success');
+                                        }
+                                    })
+                                    .catch((err) => {
+                                        const msg = (err && err.message) ? err.message : 'Download failed';
+                                        if (!/cancel|abort/i.test(msg) && window.ui && ui.showToast) {
+                                            ui.showToast(msg, 'error');
+                                        }
+                                    });
+                            }
+                            return;
+                        }
                         if (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.id)) {
                             if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(s.id);
                         } else if (window.dtunesDownloadTrack) {
@@ -75,11 +106,20 @@
                 const downloadBtn = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (downloadBtn) {
                     const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                    downloadBtn.classList.toggle('hidden', !isDesktop);
-                    downloadBtn.style.display = isDesktop ? '' : 'none';
+                    const adapter = (typeof offlineAdapter !== 'undefined' && offlineAdapter)
+                        ? offlineAdapter
+                        : (typeof window !== 'undefined' ? window.offlineAdapter : null);
+                    const canDownload = (adapter && typeof adapter.isSupported === 'function')
+                        ? adapter.isSupported()
+                        : isDesktop;
+                    downloadBtn.classList.toggle('hidden', !canDownload);
+                    downloadBtn.style.display = canDownload ? '' : 'none';
                     const label = document.getElementById('cm-download-label') || document.getElementById('cm-download-song-label');
                     if (label && song) {
-                        label.textContent = (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.id))
+                        const isSaved = (adapter && typeof adapter.isDownloaded === 'function')
+                            ? adapter.isDownloaded(song.id)
+                            : Boolean(window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.id));
+                        label.textContent = isSaved
                             ? 'Remove offline download'
                             : 'Download for offline';
                     }

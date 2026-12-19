@@ -1227,6 +1227,9 @@
                     }
                 }
 
+                if (typeof ui.setupCollectionDownloadButton === 'function') {
+                    ui.setupCollectionDownloadButton('playlist', `playlist:${name}`, songs, name);
+                }
                 updateMarquees();
             },
             openAlbum: async (albumId) => {
@@ -1290,6 +1293,9 @@
                     const albumAddQueue = document.getElementById('album-add-queue');
                     if (albumAddQueue) albumAddQueue.onclick = () => player.addAlbumToQueue(albumId);
 
+                    if (typeof ui.setupCollectionDownloadButton === 'function') {
+                        ui.setupCollectionDownloadButton('album', `album:${albumId || title}`, songs, title);
+                    }
                     updateMarquees();
                 } catch (e) {
                     if (titleEl) titleEl.textContent = 'Failed to load album';
@@ -1412,8 +1418,187 @@
                 }
             },
             activeLibraryTab: 'all',
+            _activeCollectionDownloads: { playlist: null, album: null },
+            _getOfflineAdapter: () => {
+                if (typeof offlineAdapter !== 'undefined' && offlineAdapter) return offlineAdapter;
+                if (typeof window !== 'undefined' && window.offlineAdapter) return window.offlineAdapter;
+                return null;
+            },
+            isOfflineDownloadsSupported: () => {
+                const adapter = ui._getOfflineAdapter();
+                if (adapter && typeof adapter.isSupported === 'function') {
+                    return Boolean(adapter.isSupported());
+                }
+                return Boolean((typeof window !== 'undefined' && ((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop)));
+            },
+            syncOfflineFeatureVisibility: () => {
+                if (typeof document === 'undefined') return;
+                const supported = ui.isOfflineDownloadsSupported();
+                const tabBtn = (typeof document.getElementById === 'function' && document.getElementById('lib-tab-downloads'))
+                    || (typeof document.querySelector === 'function' ? document.querySelector('.library-filter-tab[data-tab="downloads"]') : null);
+                if (tabBtn) {
+                    if (tabBtn.classList && typeof tabBtn.classList.toggle === 'function') tabBtn.classList.toggle('hidden', !supported);
+                    if (tabBtn.style) tabBtn.style.display = supported ? '' : 'none';
+                }
+                const downloadsCard = typeof document.getElementById === 'function' ? document.getElementById('library-card-downloads') : null;
+                if (downloadsCard) {
+                    if (downloadsCard.classList && typeof downloadsCard.classList.toggle === 'function') downloadsCard.classList.toggle('hidden', !supported);
+                    if (downloadsCard.style) downloadsCard.style.display = supported ? '' : 'none';
+                }
+                const featuredGrid = typeof document.getElementById === 'function' ? document.getElementById('library-featured-cards') : null;
+                if (featuredGrid && featuredGrid.classList && typeof featuredGrid.classList.toggle === 'function') {
+                    featuredGrid.classList.toggle('lg:grid-cols-3', supported);
+                    featuredGrid.classList.toggle('lg:grid-cols-2', !supported);
+                }
+                if (!supported && typeof document.getElementById === 'function') {
+                    ['playlist-download-btn', 'album-download-btn'].forEach((btnId) => {
+                        const btn = document.getElementById(btnId);
+                        if (btn && btn.classList) {
+                            btn.classList.add('hidden');
+                            btn.classList.remove('flex');
+                        }
+                    });
+                }
+            },
+            _offlineBadgeSvg: '<span class="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400" title="Available offline" aria-label="Available offline"><svg class="h-2.5 w-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></span>',
+            setupCollectionDownloadButton: (kind, collectionKey, songs = [], title = '') => {
+                const safeKind = kind === 'album' ? 'album' : 'playlist';
+                const list = Array.isArray(songs) ? songs.filter(Boolean) : [];
+                ui._activeCollectionDownloads[safeKind] = {
+                    key: String(collectionKey || safeKind),
+                    songs: list,
+                    title: String(title || '')
+                };
+                const btn = document.getElementById(`${safeKind}-download-btn`);
+                if (btn) {
+                    btn.onclick = async () => {
+                        const adapter = ui._getOfflineAdapter();
+                        const current = ui._activeCollectionDownloads[safeKind];
+                        if (!adapter || !adapter.isSupported() || !current || !current.songs.length) return;
+                        const stateInfo = adapter.getCollectionState(current.key, current.songs);
+                        if (stateInfo.activeJob) {
+                            adapter.cancelCollection(current.key);
+                            if (ui.showToast) ui.showToast('Download cancelled');
+                            ui.syncCollectionDownloadButton(safeKind);
+                            return;
+                        }
+                        if (stateInfo.allDownloaded) {
+                            await adapter.removeCollection(current.key, current.songs);
+                            if (ui.showToast) ui.showToast(`Removed offline downloads for "${current.title || safeKind}"`);
+                            ui.syncCollectionDownloadButton(safeKind);
+                            return;
+                        }
+                        if (ui.showToast) ui.showToast(`Downloading "${current.title || safeKind}" (${stateInfo.missing} track${stateInfo.missing === 1 ? '' : 's'})...`);
+                        try {
+                            const result = await adapter.downloadCollection(current.key, current.songs, {
+                                onProgress: () => ui.syncCollectionDownloadButton(safeKind)
+                            });
+                            if (result && !result.cancelled) {
+                                if (result.failed > 0 && result.completed > 0) {
+                                    if (ui.showToast) ui.showToast(`Saved ${result.completed}/${result.total} tracks (${result.failed} failed)`, 'warning');
+                                } else if (result.failed > 0 && result.completed === 0) {
+                                    if (ui.showToast) ui.showToast('Could not download tracks for offline playback', 'error');
+                                } else if (ui.showToast) {
+                                    ui.showToast(`Saved "${current.title || safeKind}" for offline`, 'success');
+                                }
+                            }
+                        } catch (err) {
+                            const msg = (err && err.message) ? err.message : 'Download failed';
+                            if (ui.showToast) ui.showToast(msg, 'error');
+                        }
+                        ui.syncCollectionDownloadButton(safeKind);
+                    };
+                }
+                ui.syncCollectionDownloadButton(safeKind);
+            },
+            syncCollectionDownloadButton: (kind) => {
+                const safeKind = kind === 'album' ? 'album' : 'playlist';
+                const btn = document.getElementById(`${safeKind}-download-btn`);
+                if (!btn) return;
+                const iconEl = document.getElementById(`${safeKind}-download-icon`);
+                const labelEl = document.getElementById(`${safeKind}-download-label`);
+                const adapter = ui._getOfflineAdapter();
+                const current = ui._activeCollectionDownloads[safeKind];
+                const supported = ui.isOfflineDownloadsSupported();
+                if (!supported || !adapter || !current || !current.songs || current.songs.length === 0) {
+                    btn.classList.add('hidden');
+                    btn.classList.remove('flex');
+                    return;
+                }
+                const info = adapter.getCollectionState(current.key, current.songs);
+                btn.classList.remove('hidden');
+                btn.classList.add('flex');
+                const downloadedClasses = ['border-emerald-500/30', 'bg-emerald-500/15', 'text-emerald-300', 'hover:bg-emerald-500/20'];
+                if (info.activeJob) {
+                    btn.setAttribute('data-download-state', 'downloading');
+                    btn.setAttribute('aria-label', `Downloading ${info.activeJob.completed} of ${info.activeJob.total}. Tap to cancel.`);
+                    btn.title = `Downloading ${info.activeJob.completed}/${info.activeJob.total} (click to cancel)`;
+                    downloadedClasses.forEach((cls) => btn.classList.remove(cls));
+                    if (iconEl) {
+                        iconEl.innerHTML = '<svg class="w-4 h-4 animate-spin text-emerald-400" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path></svg>';
+                    }
+                    if (labelEl) labelEl.textContent = `Downloading ${info.activeJob.completed}/${info.activeJob.total}`;
+                } else if (info.allDownloaded) {
+                    btn.setAttribute('data-download-state', 'downloaded');
+                    btn.setAttribute('aria-label', `Remove offline downloads for ${current.title || safeKind}`);
+                    btn.title = 'Downloaded for offline (click to remove)';
+                    downloadedClasses.forEach((cls) => btn.classList.add(cls));
+                    if (iconEl) {
+                        iconEl.innerHTML = '<svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
+                    }
+                    if (labelEl) labelEl.textContent = 'Downloaded';
+                } else {
+                    btn.setAttribute('data-download-state', 'idle');
+                    btn.setAttribute('aria-label', `Download ${current.title || safeKind} for offline`);
+                    btn.title = `Download ${safeKind} for offline`;
+                    downloadedClasses.forEach((cls) => btn.classList.remove(cls));
+                    if (iconEl) {
+                        iconEl.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>';
+                    }
+                    if (labelEl) {
+                        labelEl.textContent = info.downloaded > 0
+                            ? `Download (${info.downloaded}/${info.total})`
+                            : 'Download';
+                    }
+                }
+            },
+            refreshVisibleOfflineBadges: () => {
+                const adapter = ui._getOfflineAdapter();
+                const isSaved = (id) => {
+                    if (!id) return false;
+                    if (adapter && typeof adapter.isDownloaded === 'function') return adapter.isDownloaded(id);
+                    return typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function' && offlineStore.isDownloaded(id);
+                };
+                if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+                    document.querySelectorAll('[data-offline-badge-id]').forEach((slot) => {
+                        const id = slot.getAttribute('data-offline-badge-id');
+                        const saved = isSaved(id);
+                        slot.innerHTML = saved ? ui._offlineBadgeSvg : '';
+                        slot.classList.toggle('hidden', !saved);
+                    });
+                }
+                ui.syncCollectionDownloadButton('playlist');
+                ui.syncCollectionDownloadButton('album');
+            },
+            initOfflineSync: () => {
+                if (ui._offlineSyncBound) return;
+                const adapter = ui._getOfflineAdapter();
+                if (!adapter || typeof adapter.onChange !== 'function') return;
+                ui._offlineSyncBound = true;
+                adapter.onChange(() => {
+                    ui.syncOfflineFeatureVisibility();
+                    ui.updateLibraryStats();
+                    ui.renderDownloads();
+                    ui.refreshVisibleOfflineBadges();
+                });
+            },
             switchLibraryTab: (tab) => {
-                ui.activeLibraryTab = tab || 'all';
+                let targetTab = tab || 'all';
+                if (targetTab === 'downloads' && !ui.isOfflineDownloadsSupported()) {
+                    targetTab = 'all';
+                }
+                ui.activeLibraryTab = targetTab;
+                ui.syncOfflineFeatureVisibility();
                 document.querySelectorAll('.library-filter-tab').forEach(btn => {
                     btn.classList.toggle('is-active', btn.getAttribute('data-tab') === ui.activeLibraryTab);
                 });
@@ -1624,17 +1809,34 @@
             renderDownloads: () => {
                 const container = document.getElementById('library-downloads');
                 if (!container) return;
+                const adapter = ui._getOfflineAdapter();
                 const storageEl = document.getElementById('library-downloads-storage');
+                const subtitleEl = document.getElementById('library-downloads-subtitle');
                 const token = (ui._downloadsPaintToken || 0) + 1;
                 ui._downloadsPaintToken = token;
+                const formatBytes = (bytes) => {
+                    if (adapter && typeof adapter.formatBytes === 'function') return adapter.formatBytes(bytes);
+                    if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.formatBytes === 'function') return offlineStore.formatBytes(bytes);
+                    return '0 B';
+                };
                 const paint = (items) => {
                     if (ui._downloadsPaintToken !== token) return;
+                    const list = Array.isArray(items) ? items : [];
+                    const usage = (adapter && typeof adapter.usage === 'function')
+                        ? adapter.usage()
+                        : ((typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.usage === 'function') ? offlineStore.usage() : { count: list.length, bytes: 0 });
+                    const totalBytes = usage.bytes || list.reduce((sum, item) => sum + (Number(item && item.size) || 0), 0);
+                    const formattedBytes = formatBytes(totalBytes);
                     if (storageEl) {
-                        const usage = offlineStore.usage();
-                        storageEl.textContent = items.length ? `${items.length} saved • ${offlineStore.formatBytes(usage.bytes)}` : '';
+                        storageEl.textContent = list.length ? `${list.length} saved · ${formattedBytes}` : '';
                     }
-                    container.innerHTML = items.length
-                        ? items.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'downloads')).join('')
+                    if (subtitleEl) {
+                        subtitleEl.textContent = list.length
+                            ? `${list.length} saved · ${formattedBytes} · Available offline`
+                            : '0 saved · 0 B · Available offline';
+                    }
+                    container.innerHTML = list.length
+                        ? list.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'downloads')).join('')
                         : ui.libraryEmptyState({
                             icon: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v10m0 0l-4-4m4 4l4-4"/></svg>',
                             title: 'Nothing saved offline yet',
@@ -1644,29 +1846,45 @@
                         });
                     updateMarquees();
                 };
-                const cached = offlineStore.getMeta && offlineStore.usage().count;
+                if (adapter && typeof adapter.list === 'function') {
+                    const syncItems = typeof adapter.listSync === 'function' ? adapter.listSync() : [];
+                    if (syncItems.length > 0) paint(syncItems);
+                    adapter.list().then(paint).catch(() => paint(syncItems));
+                    return;
+                }
+                const cached = typeof offlineStore !== 'undefined' && offlineStore.getMeta && offlineStore.usage().count;
                 if (cached) paint([]);
-                offlineStore.list().then(paint).catch(() => paint([]));
+                if (typeof offlineStore !== 'undefined' && offlineStore.list) {
+                    offlineStore.list().then(paint).catch(() => paint([]));
+                } else {
+                    paint([]);
+                }
             },
             updateDownloadContextLabel: (song) => {
                 const label = document.getElementById('cm-download-label');
                 const progressEl = document.getElementById('cm-download-progress');
                 if (!label) return;
+                const adapter = ui._getOfflineAdapter();
                 const id = song ? (song.id || song.saavn_id) : null;
                 if (!id) {
                     label.textContent = 'Download for offline';
                     if (progressEl) progressEl.textContent = '';
                     return;
                 }
-                if (offlineStore.isDownloaded(id)) {
-                    label.textContent = 'Remove download';
+                const isSaved = (adapter && typeof adapter.isDownloaded === 'function')
+                    ? adapter.isDownloaded(id)
+                    : (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(id));
+                if (isSaved) {
+                    label.textContent = 'Remove offline download';
                     if (progressEl) progressEl.textContent = 'Saved';
                     return;
                 }
-                const job = offlineStore.getProgress(id);
+                const job = (adapter && typeof adapter.getProgress === 'function')
+                    ? adapter.getProgress(id)
+                    : (typeof offlineStore !== 'undefined' && offlineStore.getProgress ? offlineStore.getProgress(id) : null);
                 if (job && (job.status === 'downloading' || job.status === 'encrypting')) {
                     label.textContent = 'Downloading…';
-                    if (progressEl) progressEl.textContent = offlineStore.formatProgress(job);
+                    if (progressEl) progressEl.textContent = (adapter ? adapter.formatProgress(job) : offlineStore.formatProgress(job));
                     return;
                 }
                 label.textContent = 'Download for offline';
@@ -1674,9 +1892,37 @@
             },
             toggleOfflineDownload: (song) => {
                 if (!song) return;
+                const adapter = ui._getOfflineAdapter();
                 const id = song.id || song.saavn_id;
                 if (!id) {
                     ui.showToast('This track cannot be saved offline.', 'error');
+                    return;
+                }
+                if (adapter) {
+                    if (adapter.isDownloaded(id)) {
+                        adapter.remove(id, { silent: true })
+                            .then(() => {
+                                ui.showToast('Removed from Offline Downloads');
+                                ui.renderDownloads();
+                            })
+                            .catch(() => ui.showToast('Could not remove the download.', 'error'));
+                        return;
+                    }
+                    if (!adapter.isSupported()) {
+                        ui.showToast('Offline downloads are only supported on Windows Desktop and iOS.', 'error');
+                        return;
+                    }
+                    ui.showToast('Saving for offline…');
+                    adapter.download(song, { silent: true })
+                        .then(() => {
+                            ui.showToast(`“${song.name || 'Track'}” saved for offline`, 'success');
+                            ui.renderDownloads();
+                        })
+                        .catch((err) => {
+                            const message = err && err.message ? err.message : 'Download failed.';
+                            if (!/cancel|abort/i.test(message)) ui.showToast(message, 'error');
+                            ui.renderDownloads();
+                        });
                     return;
                 }
                 if (offlineStore.isDownloaded(id)) {
@@ -1705,17 +1951,25 @@
                     });
             },
             renderLibrary: () => {
+                ui.syncOfflineFeatureVisibility();
                 ui.renderPlaylists();
                 ui.renderLibraryLists();
             },
             updateLibraryStats: () => {
+                ui.syncOfflineFeatureVisibility();
                 const statEl = document.getElementById('library-stats-text');
                 const playlistCount = Object.keys(state.playlists).length;
                 const likedCount = state.likedIds.length;
                 const artistCount = state.likedArtists.length;
+                const adapter = ui._getOfflineAdapter();
+                const downloadsSupported = ui.isOfflineDownloadsSupported();
                 let downloadCount = 0;
                 let downloadBytes = 0;
-                if (typeof offlineStore !== 'undefined' && offlineStore.usage) {
+                if (adapter && typeof adapter.usage === 'function') {
+                    const u = adapter.usage();
+                    downloadCount = u.count || 0;
+                    downloadBytes = u.bytes || 0;
+                } else if (typeof offlineStore !== 'undefined' && offlineStore.usage) {
                     const u = offlineStore.usage();
                     downloadCount = u.count || 0;
                     downloadBytes = u.bytes || 0;
@@ -1737,8 +1991,11 @@
                 const cardDownStorage = document.getElementById('card-downloads-storage');
                 if (cardLiked) cardLiked.textContent = `${likedCount} track${likedCount === 1 ? '' : 's'}`;
                 if (cardDown) cardDown.textContent = `${downloadCount} offline track${downloadCount === 1 ? '' : 's'}`;
-                if (cardDownStorage && typeof offlineStore !== 'undefined' && offlineStore.formatBytes) {
-                    cardDownStorage.textContent = offlineStore.formatBytes(downloadBytes);
+                const formatBytes = (adapter && typeof adapter.formatBytes === 'function')
+                    ? adapter.formatBytes
+                    : (typeof offlineStore !== 'undefined' && offlineStore.formatBytes ? offlineStore.formatBytes : null);
+                if (cardDownStorage && formatBytes) {
+                    cardDownStorage.textContent = formatBytes(downloadBytes);
                 }
 
                 // Update section badges
@@ -1750,16 +2007,20 @@
                 if (sA) sA.textContent = `${artistCount} artists`;
 
                 if (statEl) {
-                    if (playlistCount + likedCount + artistCount + downloadCount === 0) {
+                    const visibleDownloads = downloadsSupported ? downloadCount : 0;
+                    if (playlistCount + likedCount + artistCount + visibleDownloads === 0) {
                         statEl.textContent = 'Playlists, liked songs and artists all live here once you start collecting.';
                     } else {
                         const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-                        statEl.textContent = [
+                        const parts = [
                             plural(playlistCount, 'playlist'),
                             plural(likedCount, 'liked song'),
-                            plural(artistCount, 'artist'),
-                            plural(downloadCount, 'offline track')
-                        ].join('  •  ');
+                            plural(artistCount, 'artist')
+                        ];
+                        if (downloadsSupported) {
+                            parts.push(plural(downloadCount, 'offline track'));
+                        }
+                        statEl.textContent = parts.join('  •  ');
                     }
                 }
             },
@@ -1791,6 +2052,14 @@
                     ? window.__dtunesIsOffline()
                     : (typeof navigator !== 'undefined' && navigator.onLine === false);
                 if (!offline) return false;
+                const trackId = song.saavn_id || song.id;
+                const adapter = ui._getOfflineAdapter();
+                if (adapter && typeof adapter.isDownloaded === 'function' && adapter.isDownloaded(trackId)) {
+                    return false;
+                }
+                if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(trackId)) {
+                    return false;
+                }
                 if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
                 return !offlineStore.isDownloaded(song.saavn_id || song.id);
             },
@@ -1942,8 +2211,11 @@
             },
             createSongPillInner: (song) => {
                 const isCurrent = state.currentTrack && state.currentTrack.id === song.id;
-                const isOffline = typeof offlineStore !== 'undefined' && offlineStore.isDownloaded && offlineStore.isDownloaded(song.id);
-                const offlineBadge = isOffline ? '<svg class="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" title="Available offline" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' : '';
+                const adapter = ui._getOfflineAdapter();
+                const isOffline = (adapter && typeof adapter.isDownloaded === 'function')
+                    ? adapter.isDownloaded(song.id)
+                    : (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded && offlineStore.isDownloaded(song.id));
+                const offlineBadge = `<span class="inline-flex items-center flex-shrink-0 ${isOffline ? '' : 'hidden'}" data-offline-badge-id="${utils.escapeHtml(String(song.id || ''))}">${isOffline ? ui._offlineBadgeSvg : ''}</span>`;
                 const eqMarkup = isCurrent ? `
                     <div class="playing-eq-icon ${state.playing ? '' : 'paused'} flex-shrink-0" title="Playing">
                         <span class="playing-eq-bar"></span>
@@ -2099,7 +2371,13 @@
                             <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
                         </div>
                         <div class="flex-1 min-w-0 cursor-pointer flex flex-col justify-center" onclick="playSongById('${storeId}')">
-                            <div class="marquee-container w-full"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
+                            <div class="marquee-container w-full flex items-center gap-1.5"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4>${(() => {
+                                const adapter = ui._getOfflineAdapter();
+                                const saved = (adapter && typeof adapter.isDownloaded === 'function')
+                                    ? adapter.isDownloaded(song.id)
+                                    : (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(song.id));
+                                return `<span class="inline-flex items-center flex-shrink-0 ${saved ? '' : 'hidden'}" data-offline-badge-id="${utils.escapeHtml(String(song.id || ''))}">${saved ? ui._offlineBadgeSvg : ''}</span>`;
+                            })()}</div>
                             <div class="marquee-container w-full mt-0.5"><p class="text-gray-400 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                         </div>
                         <div class="flex items-center gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition mr-2">

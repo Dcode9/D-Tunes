@@ -92,20 +92,21 @@
     return (typeof song.img === 'string' ? song.img : '') || (typeof song.image === 'string' ? song.image : '');
   }
 
-  window.dtunesDownloadTrack = async function (song) {
-    if (!isDesktop) return;
-    if (!song || !song.id) return;
+  window.dtunesDownloadTrack = async function (song, options = {}) {
+    if (!isDesktop) return { success: false, unsupported: true };
+    if (!song || !song.id) return { success: false, error: 'Missing track id' };
+    const silent = Boolean(options && options.silent);
     const id = String(song.id);
     if (offlineIds.has(id) || (window.offlineStore && offlineStore.isDownloaded(id))) {
-      if (window.ui && ui.showToast) ui.showToast("Already available offline");
-      return;
+      if (!silent && window.ui && ui.showToast) ui.showToast("Already available offline");
+      return { success: true, id, alreadyDownloaded: true };
     }
     const streamUrl = await resolveStreamUrl(song);
     if (!streamUrl) {
-      if (window.ui && ui.showToast) ui.showToast("Could not resolve audio for download", "error");
-      return;
+      if (!silent && window.ui && ui.showToast) ui.showToast("Could not resolve audio for download", "error");
+      return { success: false, error: 'Could not resolve audio for download' };
     }
-    if (window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
+    if (!silent && window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
     try {
       if (api && api.downloadTrack) {
         const res = await api.downloadTrack({
@@ -119,27 +120,33 @@
         });
         if (res && res.success) {
           await refreshOfflineList();
-          if (window.ui && ui.showToast) ui.showToast(`Saved "${res.name || song.name || "track"}" for offline`);
-          return;
+          if (!silent && window.ui && ui.showToast) ui.showToast(`Saved "${res.name || song.name || "track"}" for offline`);
+          return res;
         }
       }
       if (window.offlineStore) {
         await offlineStore.download({ ...song, url: streamUrl });
         await refreshOfflineList();
-        if (window.ui && ui.showToast) ui.showToast(`Saved "${song.name || song.title || "track"}" for offline`);
+        if (!silent && window.ui && ui.showToast) ui.showToast(`Saved "${song.name || song.title || "track"}" for offline`);
+        return { success: true, id };
       }
+      return { success: false, error: 'No offline store available' };
     } catch (err) {
-      if (window.ui && ui.showToast) ui.showToast("Download failed", "error");
+      if (!silent && window.ui && ui.showToast) ui.showToast("Download failed", "error");
+      return { success: false, error: (err && err.message) || 'Download failed' };
     }
   };
 
-  window.dtunesDeleteOffline = async function (id) {
-    if (!isDesktop || !api.deleteOfflineTrack) return;
+  window.dtunesDeleteOffline = async function (id, options = {}) {
+    if (!isDesktop || !api.deleteOfflineTrack) return { success: false };
+    const silent = Boolean(options && options.silent);
     const res = await api.deleteOfflineTrack(String(id));
     if (res && res.success) {
       await refreshOfflineList();
-      if (window.ui && ui.showToast) ui.showToast('Removed offline download');
+      if (!silent && window.ui && ui.showToast) ui.showToast('Removed offline download');
+      return { success: true, id: String(id) };
     }
+    return { success: false, id: String(id) };
   };
 
   window.isWindowsApp = () => isDesktop;
