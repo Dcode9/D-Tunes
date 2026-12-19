@@ -1533,6 +1533,19 @@
                     </select>
                 </div>
 
+                <!-- Autoplay -->
+                <div class="border-t border-white/10 pt-6">
+                    <div class="flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                            <h3 id="setting-autoplay-label" class="text-sm font-semibold text-white">Autoplay</h3>
+                            <p id="setting-autoplay-desc" class="text-xs text-zinc-400 mt-0.5">Continue with Daily Mixes and similar tracks when your queue ends.</p>
+                        </div>
+                        <button type="button" id="setting-autoplay" role="switch" aria-checked="true" aria-labelledby="setting-autoplay-label" aria-describedby="setting-autoplay-desc" onclick="ui.updateSettings('autoplayEnabled', !state.autoplayEnabled)" class="queue-autoplay-switch flex-shrink-0">
+                            <span class="queue-autoplay-switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+
                 <!-- Equalizer Section -->
                 <div class="border-t border-white/10 pt-6">
                     <div class="flex items-center justify-between gap-3 mb-4">

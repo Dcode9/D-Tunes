@@ -138,6 +138,7 @@
         const state = { 
             queue: safeStorage.getJSON('savedQueue', safeStorage.getJSON('playbackState', {}).q || []),
             userQueue: safeStorage.getJSON('savedUserQueue', safeStorage.getJSON('playbackState', {}).uq || []),
+            autoplayQueue: [],
             idx: -1, playing: false, loading: false, loaded: false,
             shuffle: safeStorage.get('playShuffle') === 'true',
             repeat: parseInt(safeStorage.get('playRepeat', '0'), 10) || 0,
@@ -155,6 +156,7 @@
             username: safeStorage.get('username', 'Guest User'),
             avatarUrl: safeStorage.get('avatarUrl', ''),
             quality: safeStorage.get('audioQuality', 'high'),
+            autoplayEnabled: safeStorage.get('autoplayEnabled', 'true') !== 'false',
             equalizer: normalizeEqualizerSettings(safeStorage.getJSON('equalizerSettings', {})),
             forYouSongs: [],
             quickPicks: [],
@@ -1141,7 +1143,7 @@
                     'likedIds', 'libraryIds', 'likedArtists', 'playlists', 'playlistStyles',
                     'playHistory', 'artistPlayCounts', 'recentSearches', 'searchHistory', 'username', 'avatarUrl',
                     'songStore', 'dtunes_tester_streak', 'savedQueue', 'savedUserQueue', 'lastActiveTrack', 'lastTrackIndex',
-                    'playbackState', 'equalizerSettings', 'audioQuality', 'preferredLanguage',
+                    'playbackState', 'equalizerSettings', 'audioQuality', 'autoplayEnabled', 'preferredLanguage',
                     'dverse_session_cache', 'dverse_tokens_cookie', 'dverse_auth_tokens',
                     'dverse_supabase_auth_token', 'sb-supabase-auth-token', 'dislikedSongs',
                     'dtunes_ai_playlists_cache_v2', 'dverse_auth_return_to', 'dverse.auth.returnTo',
@@ -1160,6 +1162,8 @@
                     });
                     sessionStorage.clear();
                 } catch (_) {}
+                state.autoplayEnabled = true;
+                state.autoplayQueue = [];
 
                 // Explicit D'Verse client sign out
                 try {

@@ -17,6 +17,11 @@
         let isPlaybackPending = false;
         let isAudioRecoveryPending = false;
         let playRequestId = 0;
+        let isAutoplayInFlight = false;
+        let activeAutoplayRequestId = null;
+        let activeAutoplayPromise = null;
+        let lastAutoplayPrefetchRequestId = null;
+        let pendingAutoplayAdvanceRequestId = null;
 
 
         const generateShuffledQueue = () => {
@@ -38,20 +43,42 @@
             state.shufflePointer = 0;
         };
 
-        const getUpcomingTrack = () => {
-            if (state.userQueue.length > 0) return state.userQueue[0];
-            if (!state.queue || state.queue.length === 0) return null;
+        const isAtFinalQueueTrack = () => {
+            if ((state.userQueue || []).length > 0) return false;
+            if (!state.queue || state.queue.length === 0) return Boolean(state.currentTrack);
             if (state.shuffle) {
                 if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
                     generateShuffledQueue();
                 }
-                const nextShuffleIdx = state.shuffledOrder[state.shufflePointer + 1];
-                if (nextShuffleIdx !== undefined && state.queue[nextShuffleIdx]) {
-                    return state.queue[nextShuffleIdx];
-                }
-                return state.repeat === 1 && state.shuffledOrder.length > 0 ? state.queue[state.shuffledOrder[0]] : null;
+                return state.shufflePointer >= state.shuffledOrder.length - 1;
             }
-            return state.idx >= 0 && state.idx < state.queue.length - 1 ? state.queue[state.idx + 1] : null;
+            return state.idx >= state.queue.length - 1;
+        };
+
+        const getUpcomingTrack = () => {
+            if (state.userQueue.length > 0) return state.userQueue[0];
+            if (state.queue && state.queue.length > 0) {
+                if (state.shuffle) {
+                    if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
+                        generateShuffledQueue();
+                    }
+                    const nextShuffleIdx = state.shuffledOrder[state.shufflePointer + 1];
+                    if (nextShuffleIdx !== undefined && state.queue[nextShuffleIdx]) {
+                        return state.queue[nextShuffleIdx];
+                    }
+                    if (state.repeat === 1 && state.shuffledOrder.length > 0) {
+                        return state.queue[state.shuffledOrder[0]];
+                    }
+                } else if (state.idx >= 0 && state.idx < state.queue.length - 1) {
+                    return state.queue[state.idx + 1];
+                } else if (state.repeat === 1 && state.queue.length > 0) {
+                    return state.queue[0];
+                }
+            }
+            if (state.repeat === 0 && state.autoplayEnabled !== false && Array.isArray(state.autoplayQueue) && state.autoplayQueue.length > 0) {
+                return state.autoplayQueue[0];
+            }
+            return null;
         };
 
         const getPreviousTrack = () => {
@@ -79,7 +106,58 @@
             return null;
         };
 
+        const maybePrefetchAutoplay = () => {
+            if (state.autoplayEnabled === false) return null;
+            if (state.repeat !== 0) return null;
+            if (!state.currentTrack) return null;
+            if (!isAtFinalQueueTrack()) return null;
+            const buffered = Array.isArray(state.autoplayQueue) ? state.autoplayQueue : [];
+            if (buffered.length >= 3) return null;
+            if (typeof homeView === 'undefined' || !homeView || typeof homeView.autoplayNextIntelligentTracks !== 'function') {
+                return null;
+            }
+            if (isAutoplayInFlight && activeAutoplayRequestId === playRequestId) {
+                return activeAutoplayPromise;
+            }
+            if (lastAutoplayPrefetchRequestId === playRequestId) {
+                return null;
+            }
+
+            const prefetchRequestId = playRequestId;
+            lastAutoplayPrefetchRequestId = prefetchRequestId;
+            isAutoplayInFlight = true;
+            activeAutoplayRequestId = prefetchRequestId;
+
+            let promise;
+            try {
+                promise = Promise.resolve(homeView.autoplayNextIntelligentTracks({
+                    requestId: prefetchRequestId,
+                    prefetch: true,
+                    silent: true,
+                    append: buffered.length > 0
+                }));
+            } catch (_) {
+                promise = Promise.resolve(false);
+            }
+            activeAutoplayPromise = promise;
+
+            promise.catch(() => false).then((ok) => {
+                if (activeAutoplayRequestId === prefetchRequestId) {
+                    isAutoplayInFlight = false;
+                    activeAutoplayRequestId = null;
+                    activeAutoplayPromise = null;
+                }
+                if (prefetchRequestId !== playRequestId || state.autoplayEnabled === false) return;
+                if (ok && Array.isArray(state.autoplayQueue) && state.autoplayQueue.length > 0) {
+                    primeNextTrack();
+                }
+            });
+
+            return promise;
+        };
+
         const primeNextTrack = async () => {
+            maybePrefetchAutoplay();
             const nextTrack = getUpcomingTrack();
             if (!nextTrack?.id || state.nextTrackPreloadId === nextTrack.id) return;
             state.nextTrackPreloadId = nextTrack.id;
@@ -355,11 +433,46 @@
         };
 
         const player = {
+            playFromQueue: (section, index) => {
+                index = Number(index);
+                if (!Number.isInteger(index) || index < 0) return;
+
+                if (section === 'autoplay') {
+                    if (!Array.isArray(state.autoplayQueue) || index >= state.autoplayQueue.length) return;
+                    const target = state.autoplayQueue[index];
+                    if (!target) return;
+                    if (isOfflineBlockedTrack(target)) {
+                        notifyOfflineBlockedTrack(target);
+                        return;
+                    }
+                    state.autoplayQueue.splice(index, 1);
+                    if (!Array.isArray(state.queue)) state.queue = [];
+                    const prevLen = state.queue.length;
+                    state.queue.push(target);
+                    if (state.shuffle) {
+                        if (!Array.isArray(state.shuffledOrder) || state.shuffledOrder.length !== prevLen) {
+                            generateShuffledQueue();
+                        } else {
+                            state.shuffledOrder.push(prevLen);
+                            state.shufflePointer = state.shuffledOrder.length - 1;
+                        }
+                    }
+                    state.idx = prevLen;
+                    player.playDirect(target);
+                }
+            },
             removeFromQueue: (section, index) => {
                 index = Number(index);
                 if (section === 'manual') {
                     if (state.userQueue && index >= 0 && index < state.userQueue.length) {
                         state.userQueue.splice(index, 1);
+                    }
+                } else if (section === 'autoplay') {
+                    if (Array.isArray(state.autoplayQueue) && index >= 0 && index < state.autoplayQueue.length) {
+                        const [removed] = state.autoplayQueue.splice(index, 1);
+                        if (removed && state.nextTrackPreloadId === removed.id) {
+                            state.nextTrackPreloadId = null;
+                        }
                     }
                 } else if (section === 'auto') {
                     if (state.shuffle && state.shuffledOrder) {
@@ -607,6 +720,171 @@
                 if (typeof viz !== 'undefined') viz.start();
                 updateMediaPosition();
             },
+            getPlayRequestId: () => playRequestId,
+            maybePrefetchAutoplay,
+            clearAutoplayQueue: (options = {}) => {
+                const hadPreloaded = Array.isArray(state.autoplayQueue)
+                    && state.autoplayQueue.some(t => t && t.id && t.id === state.nextTrackPreloadId);
+                state.autoplayQueue = [];
+                lastAutoplayPrefetchRequestId = null;
+                if (hadPreloaded) {
+                    state.nextTrackPreloadId = null;
+                }
+                if (options.render !== false && typeof ui !== 'undefined' && ui && typeof ui.renderQueue === 'function') {
+                    ui.renderQueue();
+                }
+            },
+            setAutoplayQueue: (tracks, options = {}) => {
+                if (state.autoplayEnabled === false) return 0;
+                if (!Array.isArray(tracks) || tracks.length === 0) return 0;
+                const expectedRequestId = options && typeof options.expectedRequestId === 'number'
+                    ? options.expectedRequestId
+                    : null;
+                if (expectedRequestId !== null && expectedRequestId !== playRequestId) {
+                    return 0;
+                }
+                if (!Array.isArray(state.autoplayQueue)) state.autoplayQueue = [];
+                const baseBuffer = options && options.append ? state.autoplayQueue : [];
+                const cleanId = (val) => String(val || '').replace(/^jiosaavn:\/\//, '').trim();
+                const normTitle = (val) => String(val || '').trim().toLowerCase();
+                const isDup = (a, b) => {
+                    if (!a || !b) return false;
+                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        return utils.areDuplicateTracks(a, b);
+                    }
+                    const idA = cleanId(a.id || a.saavn_id);
+                    const idB = cleanId(b.id || b.saavn_id);
+                    if (idA && idB && idA === idB) return true;
+                    const tA = normTitle(a.name || a.title);
+                    const tB = normTitle(b.name || b.title);
+                    return Boolean(tA && tB && tA === tB);
+                };
+
+                const excluded = [
+                    ...(state.currentTrack ? [state.currentTrack] : []),
+                    ...(state.dislikedSongs || []),
+                    ...(state.playHistory || []),
+                    ...(state.queue || []),
+                    ...(state.userQueue || []),
+                    ...baseBuffer
+                ];
+                const excludedIds = new Set();
+                const excludedTitles = new Set();
+                for (const item of excluded) {
+                    if (!item) continue;
+                    if (typeof item === 'string') {
+                        const id = cleanId(item);
+                        if (id) excludedIds.add(id);
+                        const title = normTitle(item);
+                        if (title) excludedTitles.add(title);
+                    } else if (typeof item === 'object') {
+                        const id = cleanId(item.id || item.saavn_id);
+                        if (id) excludedIds.add(id);
+                        const title = normTitle(item.name || item.title);
+                        if (title) excludedTitles.add(title);
+                    }
+                }
+
+                const filtered = [];
+                for (const candidate of tracks) {
+                    if (!candidate || !(candidate.id || candidate.saavn_id)) continue;
+                    const cid = cleanId(candidate.id || candidate.saavn_id);
+                    const ctitle = normTitle(candidate.name || candidate.title);
+                    if (cid && excludedIds.has(cid)) continue;
+                    if (ctitle && excludedTitles.has(ctitle)) continue;
+                    if (excluded.some(existing => typeof existing === 'object' && isDup(existing, candidate))) continue;
+                    if (filtered.some(existing => isDup(existing, candidate))) continue;
+                    filtered.push(candidate);
+                }
+
+                const deduped = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                    ? utils.deduplicateSongs(filtered)
+                    : filtered;
+                if (deduped.length === 0) return 0;
+
+                const MAX_AUTOPLAY_PREVIEW = 10;
+                state.autoplayQueue = [...baseBuffer, ...deduped].slice(0, MAX_AUTOPLAY_PREVIEW);
+
+                if (options.render !== false && typeof ui !== 'undefined' && ui && typeof ui.renderQueue === 'function') {
+                    ui.renderQueue();
+                }
+                if (options.prime !== false) {
+                    primeNextTrack();
+                }
+                return deduped.length;
+            },
+            promoteAutoplayTrackToQueue: (index) => {
+                index = Number(index);
+                if (!Array.isArray(state.autoplayQueue) || !Number.isInteger(index) || index < 0 || index >= state.autoplayQueue.length) {
+                    return false;
+                }
+                const [track] = state.autoplayQueue.splice(index, 1);
+                if (!track) return false;
+                if (state.nextTrackPreloadId === track.id) {
+                    state.nextTrackPreloadId = null;
+                }
+                player.addToQueue(track);
+                return true;
+            },
+            appendAutoplayTracks: (tracks, options = {}) => {
+                if (!Array.isArray(tracks) || tracks.length === 0) return 0;
+                const expectedRequestId = options && typeof options.expectedRequestId === 'number'
+                    ? options.expectedRequestId
+                    : null;
+                if (expectedRequestId !== null && expectedRequestId !== playRequestId) {
+                    return 0;
+                }
+                if (!Array.isArray(state.queue)) state.queue = [];
+                const seedTrack = options && options.seedTrack ? options.seedTrack : null;
+                const isDup = (a, b) => {
+                    if (!a || !b) return false;
+                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                        return utils.areDuplicateTracks(a, b);
+                    }
+                    const idA = String(a.id || a.saavn_id || '');
+                    const idB = String(b.id || b.saavn_id || '');
+                    return Boolean(idA && idB && idA === idB);
+                };
+
+                const filtered = [];
+                for (const candidate of tracks) {
+                    if (!candidate || !(candidate.id || candidate.saavn_id)) continue;
+                    if (seedTrack && isDup(candidate, seedTrack)) continue;
+                    if (state.queue.some(existing => isDup(existing, candidate))) continue;
+                    if (filtered.some(existing => isDup(existing, candidate))) continue;
+                    filtered.push(candidate);
+                }
+
+                const deduped = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                    ? utils.deduplicateSongs(filtered)
+                    : filtered;
+                if (deduped.length === 0) return 0;
+
+                const prevQueueLen = state.queue.length;
+                state.queue.push(...deduped);
+
+                if (state.shuffle) {
+                    if (!Array.isArray(state.shuffledOrder) || state.shuffledOrder.length !== prevQueueLen) {
+                        generateShuffledQueue();
+                    } else {
+                        for (let i = 0; i < deduped.length; i++) {
+                            state.shuffledOrder.push(prevQueueLen + i);
+                        }
+                    }
+                } else if (Array.isArray(state.shuffledOrder) && state.shuffledOrder.length === prevQueueLen && prevQueueLen > 0) {
+                    for (let i = 0; i < deduped.length; i++) {
+                        state.shuffledOrder.push(prevQueueLen + i);
+                    }
+                }
+
+                if (options.render !== false && typeof ui !== 'undefined' && ui && typeof ui.renderQueue === 'function') {
+                    ui.renderQueue();
+                }
+                if (options.prime !== false) {
+                    primeNextTrack();
+                }
+                return deduped.length;
+            },
             next: (force = false) => { 
                 const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                     ? window.__dtunesIsOffline()
@@ -623,7 +901,7 @@
                     if (state.queue.length > 0) {
                         for (let offset = 1; offset <= state.queue.length; offset++) {
                             const nextIdx = (state.idx + offset) % state.queue.length;
-                            if (nextIdx === 0 && state.repeat !== 1 && !force) break;
+                            if (nextIdx === 0 && state.repeat !== 1) break;
                             const candidate = state.queue[nextIdx];
                             if (candidate && !isOfflineBlockedTrack(candidate)) {
                                 state.idx = nextIdx;
@@ -631,16 +909,152 @@
                                 return;
                             }
                         }
-                        audio.pause();
-                        state.playing = false;
-                        state.loading = false;
-                        ui.setPlayerLoading(false);
-                        ui.updatePlayBtn();
-                        if (ui.showToast) ui.showToast('No more downloaded songs in queue', 'warning');
-                        return;
                     }
+                    if (state.repeat === 0 && state.autoplayEnabled !== false && Array.isArray(state.autoplayQueue)) {
+                        while (state.autoplayQueue.length > 0) {
+                            const candidate = state.autoplayQueue.shift();
+                            if (candidate && !isOfflineBlockedTrack(candidate)) {
+                                if (!Array.isArray(state.queue)) state.queue = [];
+                                const prevLen = state.queue.length;
+                                state.queue.push(candidate);
+                                state.idx = prevLen;
+                                player.playDirect(candidate);
+                                return;
+                            }
+                        }
+                    }
+                    audio.pause();
+                    state.playing = false;
+                    state.loading = false;
+                    ui.setPlayerLoading(false);
+                    ui.updatePlayBtn();
+                    if (ui.showToast) ui.showToast('No more downloaded songs in queue', 'warning');
+                    return;
                 }
 
+                const pauseAtQueueEnd = () => {
+                    audio.pause();
+                    audio.currentTime = 0;
+                    state.playing = false;
+                    state.loading = false;
+                    ui.setPlayerLoading(false);
+                    ui.updatePlayBtn();
+                    persist.save();
+                };
+
+                const promoteBufferedAutoplayTrack = () => {
+                    if (state.autoplayEnabled === false) return false;
+                    if (!Array.isArray(state.autoplayQueue) || state.autoplayQueue.length === 0) return false;
+                    const nextAuto = state.autoplayQueue.shift();
+                    if (!nextAuto) return false;
+                    if (!Array.isArray(state.queue)) state.queue = [];
+                    const prevQueueLen = state.queue.length;
+                    state.queue.push(nextAuto);
+                    if (state.shuffle) {
+                        if (!Array.isArray(state.shuffledOrder) || state.shuffledOrder.length !== prevQueueLen) {
+                            if (!Array.isArray(state.shuffledOrder)) {
+                                state.shuffledOrder = state.queue.map((_, i) => i);
+                            } else if (!state.shuffledOrder.includes(prevQueueLen)) {
+                                state.shuffledOrder.push(prevQueueLen);
+                            }
+                        } else {
+                            state.shuffledOrder.push(prevQueueLen);
+                        }
+                        state.shufflePointer = state.shuffledOrder.length - 1;
+                    }
+                    state.idx = prevQueueLen;
+                    player.playDirect(nextAuto);
+                    return true;
+                };
+
+                const triggerQueueEndAutoplay = () => {
+                    if (state.autoplayEnabled === false || state.repeat !== 0) {
+                        pauseAtQueueEnd();
+                        return;
+                    }
+                    if (promoteBufferedAutoplayTrack()) {
+                        return;
+                    }
+                    const autoplayRequestId = playRequestId;
+                    const prevShuffledLen = Array.isArray(state.shuffledOrder) && state.shuffledOrder.length === state.queue.length
+                        ? state.shuffledOrder.length
+                        : state.queue.length;
+                    const finishQueueEndAdvance = (success) => {
+                        if (pendingAutoplayAdvanceRequestId === autoplayRequestId) {
+                            pendingAutoplayAdvanceRequestId = null;
+                        }
+                        if (autoplayRequestId !== playRequestId) return;
+                        if (state.autoplayEnabled === false) {
+                            pauseAtQueueEnd();
+                            return;
+                        }
+                        if (success) {
+                            if (promoteBufferedAutoplayTrack()) {
+                                return;
+                            }
+                            if (state.shuffle) {
+                                if (!Array.isArray(state.shuffledOrder) || state.shuffledOrder.length !== state.queue.length) {
+                                    const startIdx = Math.min(prevShuffledLen, state.queue.length);
+                                    if (!Array.isArray(state.shuffledOrder)) {
+                                        state.shuffledOrder = state.queue.map((_, i) => i);
+                                    } else {
+                                        for (let i = startIdx; i < state.queue.length; i++) {
+                                            if (!state.shuffledOrder.includes(i)) state.shuffledOrder.push(i);
+                                        }
+                                    }
+                                }
+                                const targetPointer = prevShuffledLen;
+                                if (targetPointer < state.shuffledOrder.length) {
+                                    const nextShuffleIdx = state.shuffledOrder[targetPointer];
+                                    if (nextShuffleIdx !== undefined && state.queue[nextShuffleIdx]) {
+                                        state.shufflePointer = targetPointer;
+                                        state.idx = nextShuffleIdx;
+                                        player.playDirect(state.queue[state.idx]);
+                                        return;
+                                    }
+                                }
+                            } else if (state.idx + 1 < state.queue.length) {
+                                state.idx = state.idx + 1;
+                                player.playDirect(state.queue[state.idx]);
+                                return;
+                            }
+                        }
+                        pauseAtQueueEnd();
+                    };
+
+                    if (isAutoplayInFlight && activeAutoplayRequestId === autoplayRequestId) {
+                        if (pendingAutoplayAdvanceRequestId === autoplayRequestId) return;
+                        if (activeAutoplayPromise) {
+                            pendingAutoplayAdvanceRequestId = autoplayRequestId;
+                            activeAutoplayPromise.catch(() => false).then(finishQueueEndAdvance);
+                        }
+                        return;
+                    }
+                    if (typeof homeView === 'undefined' || !homeView || typeof homeView.autoplayNextIntelligentTracks !== 'function') {
+                        pauseAtQueueEnd();
+                        return;
+                    }
+                    isAutoplayInFlight = true;
+                    activeAutoplayRequestId = autoplayRequestId;
+                    pendingAutoplayAdvanceRequestId = autoplayRequestId;
+
+                    let autoplayPromise;
+                    try {
+                        autoplayPromise = Promise.resolve(homeView.autoplayNextIntelligentTracks({ requestId: autoplayRequestId, prefetch: false }));
+                    } catch (_) {
+                        autoplayPromise = Promise.resolve(false);
+                    }
+                    activeAutoplayPromise = autoplayPromise;
+
+                    autoplayPromise.catch(() => false).then((success) => {
+                        if (activeAutoplayRequestId === autoplayRequestId) {
+                            isAutoplayInFlight = false;
+                            activeAutoplayRequestId = null;
+                            activeAutoplayPromise = null;
+                        }
+                        finishQueueEndAdvance(success);
+                    });
+                };
                 if (state.userQueue.length > 0) {
                     const nextSong = state.userQueue.shift();
                     player.playDirect(nextSong);
@@ -650,50 +1064,26 @@
                         if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
                             generateShuffledQueue();
                         }
-                        state.shufflePointer++;
-                        if (state.shufflePointer >= state.shuffledOrder.length) {
-                            if (state.repeat === 1 || force) {
+                        const nextPointer = state.shufflePointer + 1;
+                        if (nextPointer >= state.shuffledOrder.length) {
+                            if (state.repeat === 1) {
                                 generateShuffledQueue();
                                 state.shufflePointer = 0;
                             } else {
-                                homeView.autoplayNextIntelligentTracks().then(success => {
-                                    if (success && state.idx + 1 < state.queue.length) {
-                                        state.idx = state.idx + 1;
-                                        player.playDirect(state.queue[state.idx]);
-                                    } else {
-                                        audio.pause();
-                                        audio.currentTime = 0;
-                                        state.playing = false;
-                                        state.loading = false;
-                                        ui.setPlayerLoading(false);
-                                        ui.updatePlayBtn();
-                                        persist.save();
-                                    }
-                                });
+                                triggerQueueEndAutoplay();
                                 return;
                             }
+                        } else {
+                            state.shufflePointer = nextPointer;
                         }
                         nextIdx = state.shuffledOrder[state.shufflePointer];
                     } else {
                         nextIdx = state.idx + 1;
                         if (nextIdx >= state.queue.length) {
-                            if (state.repeat === 1 || force) {
+                            if (state.repeat === 1) {
                                 nextIdx = 0;
                             } else {
-                                homeView.autoplayNextIntelligentTracks().then(success => {
-                                    if (success && state.idx + 1 < state.queue.length) {
-                                        state.idx = state.idx + 1;
-                                        player.playDirect(state.queue[state.idx]);
-                                    } else {
-                                        audio.pause();
-                                        audio.currentTime = 0;
-                                        state.playing = false;
-                                        state.loading = false;
-                                        ui.setPlayerLoading(false);
-                                        ui.updatePlayBtn();
-                                        persist.save();
-                                    }
-                                });
+                                triggerQueueEndAutoplay();
                                 return;
                             }
                         }
@@ -702,6 +1092,8 @@
                         state.idx = nextIdx;
                         player.playDirect(state.queue[nextIdx]);
                     }
+                } else if (state.repeat === 0 && state.autoplayEnabled !== false) {
+                    triggerQueueEndAutoplay();
                 }
             },
             prev: () => { 
@@ -769,6 +1161,8 @@
                 state.repeat = (state.repeat + 1) % 3; 
                 localStorage.setItem('playRepeat', state.repeat);
                 ui.updateRepeatBtn(); 
+                if (ui.renderQueue) ui.renderQueue();
+                primeNextTrack();
                 persist.save(); 
             },
             likeSong: (songId = null) => {
@@ -988,7 +1382,11 @@
                             seedTitle,
                             seedArtist,
                             limit: count,
-                            currentQueueIds: (state.queue || []).map(s => s.saavn_id || s.id),
+                            currentQueueIds: [
+                                ...(state.queue || []),
+                                ...(state.userQueue || []),
+                                ...(state.autoplayQueue || [])
+                            ].map(s => String(typeof s === 'string' ? s : (s?.saavn_id || s?.id || '')).trim()).filter(Boolean),
                             excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
                             negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean)
                         }) || [];
