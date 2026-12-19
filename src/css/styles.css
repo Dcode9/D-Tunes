@@ -5646,3 +5646,13 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
         transform: none !important;
     }
 }
+
+/* Scrollbar-free horizontal strip (Home filter pills) */
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+
