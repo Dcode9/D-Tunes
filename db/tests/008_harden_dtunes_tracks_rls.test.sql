@@ -588,3 +588,7 @@ commit;
 -- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+
+-- Apply migration 014 (dtunes_dislikes table + RLS) and verify idempotency.
+\i db/migrations/014_dtunes_dislikes.sql
+\i db/migrations/014_dtunes_dislikes.sql

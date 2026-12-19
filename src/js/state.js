@@ -752,6 +752,15 @@
                             window.ui?.renderLibraryLists?.();
                         }
                     }
+                    if (slices.has('dtunes_dislikes') && typeof window.dverse?.dtunes?.listDislikedTracks === 'function') {
+                        const songs = await window.dverse.dtunes.listDislikedTracks();
+                        if (Array.isArray(songs)) {
+                            state.dislikedSongs = cloudLibrary.compactSongs(songs);
+                            try { localStorage.setItem('dislikedSongs', JSON.stringify(state.dislikedSongs)); } catch (_) {}
+                            window.recommendationClient?.clearPlaylistCache?.();
+                            window.ui?.renderHiddenTracks?.();
+                        }
+                    }
                     if (slices.has('dtunes_history')) {
                         const since = cloudLibrary.getHistoryCursor();
                         const songs = await window.dverse.dtunes.listHistory(100, since);
@@ -846,6 +855,7 @@
                 playHistory: [...(state.playHistory || [])],
                 likedIds: [...(state.likedIds || [])],
                 libraryIds: [...(state.libraryIds || [])],
+                dislikedSongs: [...(state.dislikedSongs || [])],
                 playlists: Object.fromEntries(Object.entries(state.playlists || {}).map(([name, songs]) => [name, [...(songs || [])]])),
                 playbackState: (() => {
                     try { return JSON.parse(localStorage.getItem('playbackState') || 'null'); } catch (e) { return null; }
@@ -855,6 +865,7 @@
                 snapshot?.playHistory?.length ||
                 snapshot?.likedIds?.length ||
                 snapshot?.libraryIds?.length ||
+                snapshot?.dislikedSongs?.length ||
                 Object.keys(snapshot?.playlists || {}).length ||
                 snapshot?.playbackState?.track?.id
             ),
@@ -865,7 +876,7 @@
                     name,
                     (songs || []).map(songId).filter(Boolean)
                 ]));
-                return JSON.stringify({
+                const payload = {
                     history: (snapshot.playHistory || []).map(songId).filter(Boolean),
                     likes: (snapshot.likedIds || []).map(songId).filter(Boolean),
                     library: (snapshot.libraryIds || []).map(songId).filter(Boolean),
@@ -876,7 +887,12 @@
                             time: Math.floor(Number(snapshot.playbackState.time || 0))
                         }
                         : null
-                });
+                };
+                const disliked = (snapshot.dislikedSongs || []).map(songId).filter(Boolean);
+                if (disliked.length) {
+                    payload.disliked = disliked;
+                }
+                return JSON.stringify(payload);
             },
             shouldPushLocalSnapshot: (snapshot) => {
                 const key = cloudLibrary.importKey();
@@ -1304,14 +1320,15 @@
                     const localSnapshot = cloudLibrary.captureLocalSnapshot();
                     const shouldImportLocal = cloudLibrary.shouldPushLocalSnapshot(localSnapshot);
                     const historySince = cloudLibrary.getHistoryCursor();
-                    const [historyRes, likesRes, libraryRes, playlistsRes, playbackRes, profileRes, searchesRes] = await Promise.allSettled([
+                    const [historyRes, likesRes, libraryRes, playlistsRes, playbackRes, profileRes, searchesRes, dislikesRes] = await Promise.allSettled([
                         window.dverse.dtunes.listHistory(100, historySince),
                         window.dverse.dtunes.listLikes(),
                         window.dverse.dtunes.listLibrary(),
                         window.dverse.dtunes.listPlaylists(),
                         window.dverse.dtunes.getPlaybackState(),
                         window.dverse.dtunes.fetchProfile ? window.dverse.dtunes.fetchProfile(cloudLibrary.session?.user?.id) : Promise.resolve(null),
-                        typeof window.dverse.listRecentSearches === 'function' ? window.dverse.listRecentSearches(25) : Promise.resolve([])
+                        typeof window.dverse.listRecentSearches === 'function' ? window.dverse.listRecentSearches(25) : Promise.resolve([]),
+                        typeof window.dverse.dtunes.listDislikedTracks === 'function' ? window.dverse.dtunes.listDislikedTracks() : Promise.resolve([])
                     ]);
 
                     const history = historyRes.status === 'fulfilled' ? historyRes.value : [];
@@ -1321,6 +1338,7 @@
                     const playbackState = playbackRes.status === 'fulfilled' ? playbackRes.value : null;
                     const profile = profileRes.status === 'fulfilled' ? profileRes.value : null;
                     const recentSearches = searchesRes.status === 'fulfilled' ? (searchesRes.value || []) : [];
+                    const dislikes = dislikesRes.status === 'fulfilled' ? (dislikesRes.value || []) : [];
 
                     const user = cloudLibrary.session?.user;
                     const meta = user?.user_metadata || user?.raw_user_meta_data || {};
@@ -1404,6 +1422,13 @@
                     if (library && library.length > 0) {
                         state.libraryIds = cloudLibrary.compactSongs([...(library || []), ...state.libraryIds]);
                     }
+                    if (dislikesRes.status === 'fulfilled') {
+                        if (shouldImportLocal) {
+                            state.dislikedSongs = cloudLibrary.compactSongs([...(dislikes || []), ...(state.dislikedSongs || [])]);
+                        } else if (dislikes && dislikes.length > 0) {
+                            state.dislikedSongs = cloudLibrary.compactSongs([...(dislikes || []), ...(state.dislikedSongs || [])]);
+                        }
+                    }
 
                     const mergedPlaylists = { ...state.playlists };
                     const mergedStyles = { ...state.playlistStyles };
@@ -1423,8 +1448,12 @@
                     localStorage.setItem('playHistory', JSON.stringify(state.playHistory));
                     localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
                     localStorage.setItem('libraryIds', JSON.stringify(state.libraryIds));
+                    localStorage.setItem('dislikedSongs', JSON.stringify(state.dislikedSongs || []));
                     localStorage.setItem('playlists', JSON.stringify(state.playlists));
                     localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
+                    if (typeof window.recommendationClient?.clearPlaylistCache === 'function') {
+                        window.recommendationClient.clearPlaylistCache();
+                    }
 
                     const preferredPlayback = cloudLibrary.choosePlaybackState(localSnapshot.playbackState, playbackState);
                     if (preferredPlayback?.track?.id) {
@@ -1435,6 +1464,7 @@
                     ui.renderPlaylists();
                     ui.renderLibraryLists();
                     ui.renderHistory();
+                    if (typeof ui.renderHiddenTracks === 'function') ui.renderHiddenTracks();
                     if (state.playHistory.length > 0) {
                         document.getElementById('section-recent')?.classList.remove('hidden');
                         document.getElementById('section-quick-picks')?.classList.remove('hidden');
@@ -1452,7 +1482,7 @@
                         statsView.render();
                     }
                     if (shouldImportLocal) {
-                        await cloudLibrary.pushLocalSnapshot(localSnapshot, { history, likes, library, playlists, recentSearches });
+                        await cloudLibrary.pushLocalSnapshot(localSnapshot, { history, likes, library, dislikes, playlists, recentSearches });
                         cloudLibrary.markLocalSnapshotSynced(cloudLibrary.captureLocalSnapshot());
                         cloudLibrary.setStatus('Local library imported to D\'Verse Cloud.');
                     } else {
@@ -1504,6 +1534,19 @@
                 }
                 if (snapshot.playbackState?.track?.id) {
                     await window.dverse.dtunes.savePlaybackState(snapshot.playbackState);
+                }
+                const remoteDislikedIds = new Set((remote.dislikes || []).map(song => song?.id).filter(Boolean));
+                const dislikedSongs = (snapshot.dislikedSongs || [])
+                    .map((item) => cloudLibrary.resolveSnapshotSong(item, snapshot))
+                    .filter((song) => song && !remoteDislikedIds.has(song.id));
+                if (dislikedSongs.length) {
+                    if (typeof window.dverse?.dtunes?.setDislikedBatch === 'function') {
+                        await window.dverse.dtunes.setDislikedBatch(dislikedSongs);
+                    } else if (typeof window.dverse?.dtunes?.setDisliked === 'function') {
+                        for (const song of dislikedSongs) {
+                            await window.dverse.dtunes.setDisliked(song, true);
+                        }
+                    }
                 }
                 const remoteSearchTrackIds = new Set(
                     (remote.recentSearches || [])
@@ -1560,6 +1603,20 @@
                 window.dverse.dtunes.setLiked(song, liked).catch((error) => {
                     console.error('[DVerse] Failed to sync like:', error);
                     cloudLibrary.setStatus('Could not sync liked songs.');
+                });
+            },
+            setDisliked: (song, disliked) => {
+                if (!cloudLibrary.session || !song?.id || typeof window.dverse?.dtunes?.setDisliked !== 'function') return;
+                window.dverse.dtunes.setDisliked(song, disliked).catch((error) => {
+                    console.error('[DVerse] Failed to sync dislike:', error);
+                    cloudLibrary.setStatus('Could not sync hidden tracks.');
+                });
+            },
+            clearDisliked: () => {
+                if (!cloudLibrary.session || typeof window.dverse?.dtunes?.clearDislikedTracks !== 'function') return;
+                window.dverse.dtunes.clearDislikedTracks().catch((error) => {
+                    console.error('[DVerse] Failed to clear dislikes:', error);
+                    cloudLibrary.setStatus('Could not clear hidden tracks.');
                 });
             },
             savePlaylist: (name) => {

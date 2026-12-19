@@ -1222,6 +1222,33 @@
     return track;
   }
 
+  async function setDislikedBatch(songs = [], options = {}) {
+    if (!client || !Array.isArray(songs) || !songs.length) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    const chunkSize = options?.chunkSize || 50;
+    const seen = new Set();
+    const rows = [];
+    for (const song of songs) {
+      const trackId = normalizeTrack(song)?.id;
+      if (!trackId || seen.has(trackId)) continue;
+      seen.add(trackId);
+      if (!options?.skipTrackUpsert) {
+        await upsertTrack(song);
+      }
+      rows.push({ user_id: session.user.id, track_id: trackId });
+    }
+    for (let i = 0; i < rows.length; i += chunkSize) {
+      const chunk = rows.slice(i, i + chunkSize);
+      const { error } = await client
+        .from('dtunes_dislikes')
+        .upsert(chunk, { onConflict: 'user_id,track_id', ignoreDuplicates: true });
+      if (error) console.warn('[DVerse] setDislikedBatch error:', error.message);
+    }
+    return rows;
+  }
+
+
   async function recordPlay(song, context = {}) {
     if (!client || !song) return;
     const session = currentSession || await getSession();
@@ -1328,6 +1355,56 @@
     } catch (err) {
       console.warn('[DVerse] listLikes exception:', err);
       return [];
+    }
+  }
+
+  async function setDisliked(song, disliked) {
+    if (!client || !song) return;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return;
+    const track = disliked ? await upsertTrack(song) : normalizeTrack(song);
+    const trackId = track?.id || String(song.id || song);
+    if (!trackId) return;
+    const query = client.from('dtunes_dislikes');
+    const { error } = disliked
+      ? await query.upsert({ user_id: session.user.id, track_id: trackId })
+      : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
+    if (error) console.warn('[DVerse] setDisliked error:', error.message);
+  }
+
+  async function listDislikedTracks() {
+    if (!client) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    try {
+      const { data, error } = await client
+        .from('dtunes_dislikes')
+        .select('created_at, track_id, dtunes_tracks(*)')
+        .eq('user_id', session.user.id)
+        .order('created_at', { ascending: false });
+      if (error) {
+        console.warn('[DVerse] listDislikedTracks select error:', error.message);
+        return [];
+      }
+      return (data || []).map((row) => songFromTrack(row.dtunes_tracks, row.track_id)).filter(Boolean);
+    } catch (err) {
+      console.warn('[DVerse] listDislikedTracks exception:', err);
+      return [];
+    }
+  }
+
+  async function clearDislikedTracks() {
+    if (!client) return;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return;
+    try {
+      const { error } = await client
+        .from('dtunes_dislikes')
+        .delete()
+        .eq('user_id', session.user.id);
+      if (error) console.warn('[DVerse] clearDislikedTracks error:', error.message);
+    } catch (err) {
+      console.warn('[DVerse] clearDislikedTracks exception:', err);
     }
   }
 
@@ -1914,6 +1991,7 @@
       'dtunes_search_history',
       'dtunes_library',
       'dtunes_likes',
+      'dtunes_dislikes',
       'dtunes_playlists',
       'dtunes_playlist_items',
       'dtunes_history',
@@ -1987,6 +2065,10 @@
       clearSearchHistoryRemote,
       setLiked,
       listLikes,
+      setDisliked,
+      setDislikedBatch,
+      listDislikedTracks,
+      clearDislikedTracks,
       setLibrary,
       listLibrary,
       listPlaylists,
