@@ -96,6 +96,11 @@ const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
 const refreshRateLimitByIp = new Map();
 
+const DEFAULT_STREAM_HEALTH_RATE_LIMIT_MAX = 20;
+const DEFAULT_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_STREAM_HEALTH_RATE_LIMIT_IPS = 1000;
+const streamHealthRateLimitByIp = new Map();
+
 function isRefreshableCatalogSongPath(pathname) {
   return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
 }
@@ -107,15 +112,25 @@ function isRefreshRequested(searchParams) {
 }
 
 function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
+  const remote = req && req.socket && typeof req.socket.remoteAddress === 'string'
+    ? req.socket.remoteAddress.trim()
+    : '';
+  const trustProxy = Boolean(process.env.VERCEL || process.env.DTUNES_TRUST_PROXY === '1' || !remote);
+  if (trustProxy && req && req.headers) {
+    const vercelForwarded = req.headers['x-vercel-forwarded-for'];
+    if (typeof vercelForwarded === 'string' && vercelForwarded.trim()) {
+      return vercelForwarded.split(',')[0].trim().slice(0, 64);
+    }
+    const realIp = req.headers['x-real-ip'];
+    if (typeof realIp === 'string' && realIp.trim()) {
+      return realIp.trim().slice(0, 64);
+    }
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim()) {
+      return forwarded.split(',')[0].trim().slice(0, 64);
+    }
   }
-  const realIp = req && req.headers && req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
-  }
-  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
+  return remote ? remote.slice(0, 64) : 'unknown';
 }
 
 function getRefreshRateLimitConfig() {
@@ -153,6 +168,45 @@ function checkRefreshRateLimit(req, nowMs = Date.now()) {
   }
   refreshRateLimitByIp.set(ip, entry);
   return { allowed: entry.count <= max };
+}
+
+function getStreamHealthRateLimitConfig() {
+  const rawMax = process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_MAX;
+  const rawWindow = process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS;
+  let max = DEFAULT_STREAM_HEALTH_RATE_LIMIT_MAX;
+  if (rawMax !== undefined && String(rawMax).trim() !== '') {
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) max = parsedMax;
+  }
+  let windowMs = DEFAULT_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS;
+  if (rawWindow !== undefined && String(rawWindow).trim() !== '') {
+    const parsedWindow = Number(rawWindow);
+    if (Number.isFinite(parsedWindow) && parsedWindow > 0) windowMs = parsedWindow;
+  }
+  return { max, windowMs };
+}
+
+function checkStreamHealthRateLimit(req, nowMs = Date.now()) {
+  const { max, windowMs } = getStreamHealthRateLimitConfig();
+  if (max === 0) return { allowed: true, retryAfterSec: 0 };
+  const ip = getClientIp(req);
+  const existing = streamHealthRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (streamHealthRateLimitByIp.has(ip)) {
+    streamHealthRateLimitByIp.delete(ip);
+  } else if (streamHealthRateLimitByIp.size >= MAX_STREAM_HEALTH_RATE_LIMIT_IPS) {
+    const oldestIp = streamHealthRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) streamHealthRateLimitByIp.delete(oldestIp);
+  }
+  streamHealthRateLimitByIp.set(ip, entry);
+  const allowed = entry.count <= max;
+  const retryAfterSec = allowed ? 0 : Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+  return { allowed, retryAfterSec };
 }
 
 function isPublicCacheableCatalogPath(pathname, searchParams) {
@@ -327,18 +381,6 @@ async function sendJson(res, status, body, req = res._dtunesReq, pathname = res.
   }
 }
 
-function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim().slice(0, 64);
-  }
-  const remote = req && req.socket && req.socket.remoteAddress;
-  if (typeof remote === 'string' && remote.trim()) {
-    return remote.trim().slice(0, 64);
-  }
-  return 'unknown';
-}
-
 function sendCurationJson(res, status, body) {
   return sendJson(res, status, body, res._dtunesReq, res._dtunesPathname, res._dtunesSearchParams, aiResponseHeaders(body));
 }
@@ -452,6 +494,19 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/telemetry/stream-health') {
+    const rateLimit = checkStreamHealthRateLimit(req);
+    if (!rateLimit.allowed) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many telemetry requests' },
+        req,
+        url.pathname,
+        url,
+        { 'retry-after': String(rateLimit.retryAfterSec) }
+      );
+    }
     const declaredLength = Number(req.headers && req.headers['content-length']);
     if (Number.isFinite(declaredLength) && declaredLength > STREAM_HEALTH_MAX_BODY_BYTES) {
       if (typeof req.resume === 'function') req.resume();
@@ -1147,4 +1202,6 @@ const apiHandler = async (req, res) => {
 apiHandler.sendJson = sendJson;
 apiHandler.apiCacheControl = apiCacheControl;
 apiHandler.createAppServer = createAppServer;
+apiHandler.checkStreamHealthRateLimit = checkStreamHealthRateLimit;
+apiHandler.resetStreamHealthRateLimit = () => streamHealthRateLimitByIp.clear();
 module.exports = apiHandler;
