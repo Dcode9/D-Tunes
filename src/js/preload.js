@@ -123,7 +123,7 @@
                 try {
                     const search = String((window.location && window.location.search) || '');
                     const hash = String((window.location && window.location.hash) || '');
-                    if (/[?&]code=/.test(search) || /#.*dverse_session=/.test(hash) || /#.*access_token=/.test(hash)) {
+                    if (/[?&]code=/.test(search) || /#.*dverse_session=/.test(hash) || /#.*access_token=/.test(hash) || /#.*dtunes_handoff_token=/.test(hash)) {
                         return true;
                     }
                 } catch (_) {}
