@@ -1224,4 +1224,12 @@ html, body {
 .w-poster-pill { background: #d4ff00; color: #070709; border: none; }
 .w-mx-auto { margin: 0 auto; }
 .w-mt-10 { margin-top: 10px; }
+.w-btn-return-app {
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+}
 
