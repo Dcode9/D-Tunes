@@ -96,6 +96,20 @@ const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
 const refreshRateLimitByIp = new Map();
 
+const DEFAULT_SPOTIFY_RATE_LIMIT_MAX = 20;
+const DEFAULT_SPOTIFY_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_SPOTIFY_RATE_LIMIT_IPS = 1000;
+const MAX_SPOTIFY_URL_LENGTH = 512;
+const MAX_SPOTIFY_ID_LENGTH = 64;
+const DEFAULT_SPOTIFY_FETCH_TIMEOUT_MS = 8000;
+const DEFAULT_SPOTIFY_MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB
+const SPOTIFY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_SPOTIFY_CACHE_ENTRIES = 100;
+const SPOTIFY_URL_RE = /^(?:https?:\/\/)?(?:open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?|spotify:)(playlist|album|track)[/:]([a-zA-Z0-9]{1,64})(?:[/?#].*)?$/i;
+const spotifyRateLimitByIp = new Map();
+const spotifyPlaylistCache = new Map();
+const spotifyPlaylistInflight = new Map();
+
 function isRefreshableCatalogSongPath(pathname) {
   return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
 }
@@ -153,6 +167,255 @@ function checkRefreshRateLimit(req, nowMs = Date.now()) {
   }
   refreshRateLimitByIp.set(ip, entry);
   return { allowed: entry.count <= max };
+}
+
+function getSpotifyProxyConfig() {
+  const parsePositiveInt = (raw, fallback, allowZero = false) => {
+    if (raw !== undefined && String(raw).trim() !== '') {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && (allowZero ? parsed >= 0 : parsed > 0)) {
+        return Math.floor(parsed);
+      }
+    }
+    return fallback;
+  };
+  return {
+    rateLimitMax: parsePositiveInt(process.env.SPOTIFY_PROXY_RATE_LIMIT_MAX, DEFAULT_SPOTIFY_RATE_LIMIT_MAX, true),
+    rateLimitWindowMs: parsePositiveInt(process.env.SPOTIFY_PROXY_RATE_LIMIT_WINDOW_MS, DEFAULT_SPOTIFY_RATE_LIMIT_WINDOW_MS),
+    timeoutMs: parsePositiveInt(process.env.SPOTIFY_PROXY_TIMEOUT_MS, DEFAULT_SPOTIFY_FETCH_TIMEOUT_MS),
+    maxBodyBytes: parsePositiveInt(process.env.SPOTIFY_PROXY_MAX_BODY_BYTES, DEFAULT_SPOTIFY_MAX_BODY_BYTES),
+  };
+}
+
+function checkSpotifyRateLimit(req, nowMs = Date.now()) {
+  const { rateLimitMax: max, rateLimitWindowMs: windowMs } = getSpotifyProxyConfig();
+  if (max === 0) return { allowed: true, retryAfterSeconds: 0 };
+  const ip = getClientIp(req);
+  const existing = spotifyRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (spotifyRateLimitByIp.has(ip)) {
+    spotifyRateLimitByIp.delete(ip);
+  } else if (spotifyRateLimitByIp.size >= MAX_SPOTIFY_RATE_LIMIT_IPS) {
+    const oldestIp = spotifyRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) spotifyRateLimitByIp.delete(oldestIp);
+  }
+  spotifyRateLimitByIp.set(ip, entry);
+  const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+  return { allowed: entry.count <= max, retryAfterSeconds };
+}
+
+function parseSpotifyEmbedTarget(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return { ok: false, error: 'url parameter is required' };
+  }
+  if (rawUrl.length > MAX_SPOTIFY_URL_LENGTH) {
+    return { ok: false, error: 'Spotify URL is too long' };
+  }
+  const trimmed = rawUrl.trim();
+  const match = trimmed.match(SPOTIFY_URL_RE);
+  if (!match) {
+    return { ok: false, error: 'Invalid Spotify URL' };
+  }
+  const type = match[1].toLowerCase();
+  const id = match[2];
+  if (!id || id.length > MAX_SPOTIFY_ID_LENGTH) {
+    return { ok: false, error: 'Invalid Spotify URL' };
+  }
+  return { ok: true, type, id };
+}
+
+function getSpotifyCache(key, nowMs = Date.now()) {
+  const cached = spotifyPlaylistCache.get(key);
+  if (!cached) return null;
+  if (nowMs >= cached.expiresAt) {
+    spotifyPlaylistCache.delete(key);
+    return null;
+  }
+  spotifyPlaylistCache.delete(key);
+  spotifyPlaylistCache.set(key, cached);
+  return cached.data;
+}
+
+function setSpotifyCache(key, data, nowMs = Date.now()) {
+  if (spotifyPlaylistCache.has(key)) {
+    spotifyPlaylistCache.delete(key);
+  } else if (spotifyPlaylistCache.size >= MAX_SPOTIFY_CACHE_ENTRIES) {
+    const oldestKey = spotifyPlaylistCache.keys().next().value;
+    if (oldestKey !== undefined) spotifyPlaylistCache.delete(oldestKey);
+  }
+  spotifyPlaylistCache.set(key, { data, expiresAt: nowMs + SPOTIFY_CACHE_TTL_MS });
+}
+
+function createSpotifyProxyError(status, message, code) {
+  const err = new Error(message);
+  err.status = status;
+  if (code) err.code = code;
+  return err;
+}
+
+function isAbortOrTimeoutError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (err.name === 'TimeoutError' || err.name === 'AbortError' || err.code === 'ABORT_ERR') {
+    return true;
+  }
+  if (err.cause && err.cause !== err) {
+    return isAbortOrTimeoutError(err.cause);
+  }
+  return false;
+}
+
+async function readResponseTextWithLimit(fetchResponse, maxBytes) {
+  if (fetchResponse && fetchResponse.headers && typeof fetchResponse.headers.get === 'function') {
+    const rawLength = fetchResponse.headers.get('content-length');
+    if (rawLength !== null && rawLength !== undefined && String(rawLength).trim() !== '') {
+      const contentLength = Number(rawLength);
+      if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        if (fetchResponse.body && typeof fetchResponse.body.cancel === 'function') {
+          await fetchResponse.body.cancel().catch(() => {});
+        }
+        throw createSpotifyProxyError(502, 'Spotify upstream response exceeded size limit', 'RESPONSE_TOO_LARGE');
+      }
+    }
+  }
+
+  if (fetchResponse && fetchResponse.body && typeof fetchResponse.body.getReader === 'function') {
+    const reader = fetchResponse.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value === undefined || value === null) continue;
+        const buf = Buffer.isBuffer(value)
+          ? value
+          : (typeof value === 'string'
+            ? Buffer.from(value, 'utf8')
+            : Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+        totalBytes += buf.length;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw createSpotifyProxyError(502, 'Spotify upstream response exceeded size limit', 'RESPONSE_TOO_LARGE');
+        }
+        chunks.push(buf);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch (_) {}
+    }
+    return Buffer.concat(chunks, totalBytes).toString('utf8');
+  }
+
+  if (fetchResponse && fetchResponse.body && typeof fetchResponse.body[Symbol.asyncIterator] === 'function') {
+    const chunks = [];
+    let totalBytes = 0;
+    for await (const chunk of fetchResponse.body) {
+      if (chunk === undefined || chunk === null) continue;
+      const buf = Buffer.isBuffer(chunk)
+        ? chunk
+        : (typeof chunk === 'string'
+          ? Buffer.from(chunk, 'utf8')
+          : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        if (typeof fetchResponse.body.destroy === 'function') {
+          try { fetchResponse.body.destroy(); } catch (_) {}
+        }
+        throw createSpotifyProxyError(502, 'Spotify upstream response exceeded size limit', 'RESPONSE_TOO_LARGE');
+      }
+      chunks.push(buf);
+    }
+    return Buffer.concat(chunks, totalBytes).toString('utf8');
+  }
+
+  const text = await fetchResponse.text();
+  if (Buffer.byteLength(String(text || ''), 'utf8') > maxBytes) {
+    throw createSpotifyProxyError(502, 'Spotify upstream response exceeded size limit', 'RESPONSE_TOO_LARGE');
+  }
+  return String(text || '');
+}
+
+function parseSpotifyEmbedHtml(html, type) {
+  let title = `Spotify ${type}`;
+  let tracks = [];
+
+  const scriptMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+  if (scriptMatch && scriptMatch[1]) {
+    try {
+      const json = JSON.parse(scriptMatch[1]);
+      const pageProps = json.props?.pageProps;
+      const stateData = pageProps?.state?.data;
+      const entity = stateData?.entity || pageProps?.entity || stateData?.[type];
+      if (entity) {
+        title = entity.name || entity.title || title;
+        const trackList = entity.trackList || stateData?.playlist?.trackList || stateData?.album?.trackList;
+        if (Array.isArray(trackList)) {
+          tracks = trackList.map((t) => {
+            const songTitle = t.title || t.name || '';
+            const subtitle = t.subtitle || (Array.isArray(t.artists) ? t.artists.map((a) => a.name).join(', ') : '');
+            return { title: songTitle, artist: subtitle };
+          }).filter((t) => t.title);
+        } else if (type === 'track') {
+          tracks = [{
+            title: entity.name || entity.title || '',
+            artist: entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map((a) => a.name).join(', ') : ''),
+          }];
+        }
+      }
+    } catch (parseErr) {
+      console.warn('[Server Spotify] Parse __NEXT_DATA__ error:', parseErr);
+    }
+  }
+
+  return { title, tracks };
+}
+
+async function fetchSpotifyEmbedData(type, id) {
+  const cacheKey = `${type}:${id}`;
+  const cached = getSpotifyCache(cacheKey);
+  if (cached) return cached;
+  if (spotifyPlaylistInflight.has(cacheKey)) {
+    return spotifyPlaylistInflight.get(cacheKey);
+  }
+
+  const { timeoutMs, maxBodyBytes } = getSpotifyProxyConfig();
+  const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
+
+  const work = (async () => {
+    const fetchResponse = await fetch(embedUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error',
+    });
+
+    if (!fetchResponse.ok) {
+      if (fetchResponse.body && typeof fetchResponse.body.cancel === 'function') {
+        await fetchResponse.body.cancel().catch(() => {});
+      }
+      throw createSpotifyProxyError(
+        fetchResponse.status || 502,
+        `Spotify embed returned HTTP ${fetchResponse.status}`,
+        'UPSTREAM_HTTP_ERROR'
+      );
+    }
+
+    const html = await readResponseTextWithLimit(fetchResponse, maxBodyBytes);
+    const parsed = parseSpotifyEmbedHtml(html, type);
+    setSpotifyCache(cacheKey, parsed);
+    return parsed;
+  })().finally(() => {
+    spotifyPlaylistInflight.delete(cacheKey);
+  });
+
+  spotifyPlaylistInflight.set(cacheKey, work);
+  return work;
 }
 
 function isPublicCacheableCatalogPath(pathname, searchParams) {
@@ -709,66 +972,36 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/spotify-playlist') {
-    const rawUrl = url.searchParams.get('url');
-    if (!rawUrl) {
-      return sendJson(res, 400, { error: 'url parameter is required' });
+    const rateLimit = checkSpotifyRateLimit(req);
+    if (!rateLimit.allowed) {
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many Spotify playlist requests' },
+        undefined,
+        undefined,
+        undefined,
+        { 'retry-after': String(rateLimit.retryAfterSeconds) }
+      );
     }
+
+    const rawUrl = url.searchParams.get('url');
+    const parsedTarget = parseSpotifyEmbedTarget(rawUrl);
+    if (!parsedTarget.ok) {
+      return sendJson(res, 400, { error: parsedTarget.error });
+    }
+
     try {
-      const spotifyUrlRegex = /(?:https?:\/\/)?(?:open\.spotify\.com\/(?:embed\/)?|spotify:)(playlist|album|track)[/:]([a-zA-Z0-9]+)/i;
-      const match = rawUrl.trim().match(spotifyUrlRegex);
-      if (!match) {
-        return sendJson(res, 400, { error: 'Invalid Spotify URL' });
-      }
-      const type = match[1].toLowerCase();
-      const id = match[2];
-      const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
-
-      const fetchResponse = await fetch(embedUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-        }
-      });
-
-      if (!fetchResponse.ok) {
-        return sendJson(res, fetchResponse.status, { error: `Spotify embed returned HTTP ${fetchResponse.status}` });
-      }
-
-      const html = await fetchResponse.text();
-      let title = `Spotify ${type}`;
-      let tracks = [];
-
-      const scriptMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-      if (scriptMatch && scriptMatch[1]) {
-        try {
-          const json = JSON.parse(scriptMatch[1]);
-          const pageProps = json.props?.pageProps;
-          const stateData = pageProps?.state?.data;
-          const entity = stateData?.entity || pageProps?.entity || stateData?.[type];
-          if (entity) {
-            title = entity.name || entity.title || title;
-            const trackList = entity.trackList || stateData?.playlist?.trackList || stateData?.album?.trackList;
-            if (Array.isArray(trackList)) {
-              tracks = trackList.map(t => {
-                const songTitle = t.title || t.name || '';
-                const subtitle = t.subtitle || (Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : '');
-                return { title: songTitle, artist: subtitle };
-              }).filter(t => t.title);
-            } else if (type === 'track') {
-              tracks = [{
-                title: entity.name || entity.title || '',
-                artist: entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : '')
-              }];
-            }
-          }
-        } catch (parseErr) {
-          console.warn('[Server Spotify] Parse __NEXT_DATA__ error:', parseErr);
-        }
-      }
-
+      const { title, tracks } = await fetchSpotifyEmbedData(parsedTarget.type, parsedTarget.id);
       return sendJson(res, 200, { ok: true, title, tracks });
     } catch (err) {
-      return sendJson(res, 500, { error: err.message || 'Failed to fetch Spotify playlist' });
+      if (isAbortOrTimeoutError(err)) {
+        return sendJson(res, 504, { error: 'Spotify upstream request timed out' });
+      }
+      if (err && typeof err.status === 'number' && err.status >= 400 && err.status < 600) {
+        return sendJson(res, err.status, { error: err.message || 'Failed to fetch Spotify playlist' });
+      }
+      return sendJson(res, 502, { error: (err && err.message) || 'Failed to fetch Spotify playlist' });
     }
   }
 
@@ -1147,4 +1380,20 @@ const apiHandler = async (req, res) => {
 apiHandler.sendJson = sendJson;
 apiHandler.apiCacheControl = apiCacheControl;
 apiHandler.createAppServer = createAppServer;
+apiHandler._spotifyProxy = {
+  spotifyRateLimitByIp,
+  spotifyPlaylistCache,
+  spotifyPlaylistInflight,
+  MAX_SPOTIFY_RATE_LIMIT_IPS,
+  MAX_SPOTIFY_CACHE_ENTRIES,
+  MAX_SPOTIFY_URL_LENGTH,
+  MAX_SPOTIFY_ID_LENGTH,
+  DEFAULT_SPOTIFY_FETCH_TIMEOUT_MS,
+  DEFAULT_SPOTIFY_MAX_BODY_BYTES,
+  resetState() {
+    spotifyRateLimitByIp.clear();
+    spotifyPlaylistCache.clear();
+    spotifyPlaylistInflight.clear();
+  },
+};
 module.exports = apiHandler;
