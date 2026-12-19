@@ -132,7 +132,9 @@
                     const res = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/albums?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
                         id: a.id, name: utils.decodeHtml(a.title || a.name || 'Unknown'), artist: utils.decodeHtml(a.description || a.music || 'Album'),
-                        img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART), type: 'album'
+                        img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART),
+                        year: a.year ? String(a.year) : '',
+                        type: 'album'
                     }));
                 } catch(e) { return []; }
             },
@@ -193,7 +195,7 @@
                     }
                     if (allSongs.length < limit) {
                         try {
-                            const fallback = await jiosaavnAPI.searchSongs('Top Bollywood Hits 2026', limit);
+                            const fallback = await jiosaavnAPI.searchSongs('Top Global Hits', limit);
                             allSongs.push(...fallback);
                         } catch (e) {}
                     }
@@ -269,8 +271,14 @@
                 
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
+                const albumObj = song.album && typeof song.album === 'object' ? song.album : null;
+                const rawAlbumName = albumObj ? (albumObj.name || albumObj.title || '') : (typeof song.album === 'string' ? song.album : '');
+                const rawAlbumId = albumObj?.id || song.albumId || song.album_id || '';
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
+                    album: rawAlbumName ? utils.decodeHtml(rawAlbumName) : '',
+                    albumId: rawAlbumId ? String(rawAlbumId) : '',
+                    year: song.year ? String(song.year) : '',
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
                     duration: song.duration || 0,

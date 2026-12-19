@@ -21,6 +21,25 @@
                 document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
                 document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); menu.classList.add('hidden'); };
                 document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); menu.classList.add('hidden'); };
+                const cmSaveAlbum = document.getElementById('cm-save-album');
+                if (cmSaveAlbum) {
+                    cmSaveAlbum.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        menu.classList.add('hidden');
+                        if (!s) return;
+                        const albumId = String(s.albumId || s.album_id || '').trim();
+                        if (!albumId || typeof ui === 'undefined' || typeof ui.toggleAlbumSave !== 'function') return;
+                        ui.toggleAlbumSave({
+                            id: albumId,
+                            title: s.album || s.name || s.title || 'Album',
+                            name: s.album || s.name || s.title || 'Album',
+                            artist: s.artist || '',
+                            img: s.img || s.image || '',
+                            year: s.year ? String(s.year) : '',
+                            type: 'album'
+                        });
+                    };
+                }
                 const cmDownload = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (cmDownload) {
                     cmDownload.onclick = () => {
@@ -72,6 +91,18 @@
                 const libraryLabel = document.getElementById('cm-add-library-label');
                 if (likeLabel && song) likeLabel.textContent = player.isLiked(song.id) ? 'Unlike song' : 'Like song';
                 if (libraryLabel && song) libraryLabel.textContent = player.isInLibrary(song.id) ? 'Remove from Library' : 'Add to Library';
+                const saveAlbumBtn = document.getElementById('cm-save-album');
+                const saveAlbumLabel = document.getElementById('cm-save-album-label');
+                if (saveAlbumBtn) {
+                    const albumId = String(song?.albumId || song?.album_id || '').trim();
+                    const hasAlbum = Boolean(albumId);
+                    saveAlbumBtn.classList.toggle('hidden', !hasAlbum);
+                    saveAlbumBtn.style.display = hasAlbum ? '' : 'none';
+                    if (saveAlbumLabel && hasAlbum) {
+                        const isSaved = typeof ui !== 'undefined' && typeof ui.isAlbumSaved === 'function' && ui.isAlbumSaved(albumId);
+                        saveAlbumLabel.textContent = isSaved ? 'Remove Saved Album' : 'Save Album';
+                    }
+                }
                 const downloadBtn = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (downloadBtn) {
                     const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
@@ -140,7 +171,7 @@
                 const modal = document.getElementById('playlist-selector-modal'); const list = document.getElementById('playlist-selector-list');
                 let html = '';
                 Object.keys(state.playlists).forEach(name => {
-                    html += `<button class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" onclick="ui.addSongToPlaylist('${utils.escapeJs(name)}')">${utils.escapeHtml(name)}</button>`;
+                    html += `<button class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" data-action="ui.addSongToPlaylist" data-arg="${utils.escapeHtml(name)}">${utils.escapeHtml(name)}</button>`;
                 });
                 if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet.</p>';
                 list.innerHTML = html; modal.classList.remove('hidden');

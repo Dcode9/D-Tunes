@@ -1244,7 +1244,7 @@
                     if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
                     resultsBox.innerHTML = songs.map(song => {
                         const id = songStore.add(song);
-                        return `<div class="flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" onclick="window.stageSongForPlaylist('${id}')">
+                        return `<div class="flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" data-action="stageSongForPlaylist" data-arg="${id}">
                             <img src="${song.img}" class="w-8 h-8 rounded object-cover">
                             <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p><p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p></div>
                             <svg class="w-4 h-4 text-[var(--accent-color)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -1271,10 +1271,125 @@
 
             // Delay Service Worker registration until window.load so startup bandwidth/CPU stay clear
             if ('serviceWorker' in navigator) {
+                const SW_IDLE_ACTIVATION_DELAY_MS = 1800;
+                let hadController = Boolean(navigator.serviceWorker.controller);
+                let refreshing = false;
+                let pendingWorker = null;
+                let activatedWorker = null;
+                let dismissedWorker = null;
+                let updatePromptDismissed = false;
+                let idleListenersBound = false;
+                let idleActivationTimer = null;
+
+                const isPlaybackActive = () => {
+                    const activePlayer = (typeof player !== 'undefined' && player) || window.player;
+                    if (activePlayer && typeof activePlayer.isPlaybackActive === 'function') {
+                        return Boolean(activePlayer.isPlaybackActive());
+                    }
+                    const audioEl = document.getElementById('audio-el');
+                    const audioPlaying = Boolean(audioEl && !audioEl.paused && !audioEl.ended);
+                    const statePlaying = Boolean(typeof state !== 'undefined' && state && state.playing);
+                    const stateLoading = Boolean(typeof state !== 'undefined' && state && state.loading);
+                    return statePlaying || stateLoading || audioPlaying;
+                };
+
+                const cancelIdleActivation = () => {
+                    if (idleActivationTimer !== null) {
+                        clearTimeout(idleActivationTimer);
+                        idleActivationTimer = null;
+                    }
+                };
+
+                const activateWaitingWorker = (worker) => {
+                    cancelIdleActivation();
+                    if (!worker || typeof worker.postMessage !== 'function') return;
+                    if (worker.state === 'redundant' || activatedWorker === worker) return;
+                    activatedWorker = worker;
+                    pendingWorker = null;
+                    if (window.ui && typeof ui.hideUpdatePrompt === 'function') {
+                        ui.hideUpdatePrompt();
+                    }
+                    worker.postMessage({ type: 'SKIP_WAITING' });
+                };
+
+                const checkIdleAndActivate = () => {
+                    if (!pendingWorker || updatePromptDismissed) return;
+                    cancelIdleActivation();
+                    idleActivationTimer = setTimeout(() => {
+                        idleActivationTimer = null;
+                        if (!pendingWorker || updatePromptDismissed || isPlaybackActive()) return;
+                        activateWaitingWorker(pendingWorker);
+                    }, SW_IDLE_ACTIVATION_DELAY_MS);
+                };
+
+                const bindIdleListeners = () => {
+                    if (idleListenersBound) return;
+                    const audioEl = document.getElementById('audio-el');
+                    if (!audioEl) return;
+                    idleListenersBound = true;
+                    audioEl.addEventListener('pause', checkIdleAndActivate);
+                    audioEl.addEventListener('ended', checkIdleAndActivate);
+                    audioEl.addEventListener('play', cancelIdleActivation);
+                    audioEl.addEventListener('playing', cancelIdleActivation);
+                    audioEl.addEventListener('loadstart', cancelIdleActivation);
+                };
+
+                const handleWaitingWorker = (worker) => {
+                    if (!worker || !navigator.serviceWorker.controller) return;
+                    if (updatePromptDismissed || dismissedWorker === worker) return;
+                    if (isPlaybackActive()) {
+                        pendingWorker = worker;
+                        bindIdleListeners();
+                        if (window.ui && typeof ui.showUpdatePrompt === 'function') {
+                            ui.showUpdatePrompt({
+                                onReload: () => activateWaitingWorker(pendingWorker || worker),
+                                onDismiss: () => {
+                                    dismissedWorker = pendingWorker || worker;
+                                    updatePromptDismissed = true;
+                                    pendingWorker = null;
+                                    cancelIdleActivation();
+                                }
+                            });
+                        }
+                    } else {
+                        activateWaitingWorker(worker);
+                    }
+                };
+
+                const trackInstallingWorker = (worker, registration) => {
+                    if (!worker) return;
+                    worker.addEventListener('statechange', () => {
+                        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                            handleWaitingWorker(registration.waiting || worker);
+                        }
+                    });
+                };
+
+                navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    if (!hadController) {
+                        hadController = true;
+                        return;
+                    }
+                    if (refreshing) return;
+                    refreshing = true;
+                    window.location.reload();
+                });
+
                 const registerSw = () => {
                     const swUrl = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/sw.js' : '/sw.js';
                     const swScope = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/' : '/';
-                    navigator.serviceWorker.register(swUrl, { scope: swScope }).catch((e) => {
+                    navigator.serviceWorker.register(swUrl, { scope: swScope }).then((registration) => {
+                        if (!registration) return;
+                        if (registration.waiting && navigator.serviceWorker.controller) {
+                            handleWaitingWorker(registration.waiting);
+                        }
+                        if (registration.installing) {
+                            trackInstallingWorker(registration.installing, registration);
+                        }
+                        registration.addEventListener('updatefound', () => {
+                            trackInstallingWorker(registration.installing, registration);
+                        });
+                    }).catch((e) => {
                         console.warn('[DTunes] Service worker registration failed:', e && e.message);
                     });
                 };

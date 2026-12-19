@@ -861,21 +861,52 @@
 
     const overlay = document.createElement('div');
     overlay.id = 'dtunes-desktop-handoff-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999999;background:rgba(9,9,11,0.94);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);display:flex;align-items:center;justify-content:center;padding:1.5rem;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#f4f4f5;cursor:pointer;';
+    overlay.className = 'dtunes-handoff-screen';
 
-    overlay.innerHTML = `
-      <div style="background:rgba(24,24,30,0.96);border:1px solid rgba(255,255,255,0.14);border-radius:1.5rem;padding:2.5rem 2.25rem;max-width:440px;width:100%;text-align:center;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);cursor:default;">
-        <div style="width:60px;height:60px;border-radius:50%;background:rgba(34,211,238,0.15);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;font-size:30px;margin-bottom:1.25rem;border:1px solid rgba(34,211,238,0.3);">✓</div>
-        <h2 style="font-size:1.4rem;font-weight:700;margin:0 0 0.5rem;color:#ffffff;">Signed In Successfully</h2>
-        <p style="color:#a1a1aa;font-size:0.95rem;margin:0 0 1.75rem;line-height:1.5;">
-          Redirecting back to your <strong>D'Tunes app</strong>. Your library, playlists, and history are now syncing...
-        </p>
-        <div style="display:flex;flex-direction:column;gap:0.75rem;">
-          <a id="dtunes-open-app-btn" href="${primaryUrl}" style="display:block;background:#22d3ee;color:#09090b;font-weight:700;font-size:0.95rem;padding:0.8rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 4px 20px rgba(34,211,238,0.35);cursor:pointer;">Open D'Tunes App</a>
-          <button id="dtunes-dismiss-handoff-btn" style="background:transparent;color:#71717a;border:none;font-size:0.85rem;cursor:pointer;padding:0.5rem;">Continue in Web Player</button>
-        </div>
-      </div>
-    `;
+    const card = document.createElement('div');
+    card.className = 'dtunes-handoff-card';
+
+    const icon = document.createElement('div');
+    icon.className = 'dtunes-handoff-icon';
+    icon.textContent = '✓';
+
+    const heading = document.createElement('h2');
+    heading.className = 'dtunes-handoff-title';
+    heading.textContent = 'Signed In Successfully';
+
+    const desc = document.createElement('p');
+    desc.className = 'dtunes-handoff-desc';
+    desc.textContent = "Redirecting back to your D'Tunes app. Your library, playlists, and history are now syncing...";
+
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.flexDirection = 'column';
+    actions.style.gap = '0.75rem';
+
+    const openLink = document.createElement('a');
+    openLink.id = 'dtunes-open-app-btn';
+    openLink.href = primaryUrl;
+    openLink.className = 'dtunes-handoff-btn';
+    openLink.textContent = "Open D'Tunes App";
+
+    const dismissButton = document.createElement('button');
+    dismissButton.id = 'dtunes-dismiss-handoff-btn';
+    dismissButton.type = 'button';
+    dismissButton.style.background = 'transparent';
+    dismissButton.style.color = '#71717a';
+    dismissButton.style.border = 'none';
+    dismissButton.style.fontSize = '0.85rem';
+    dismissButton.style.cursor = 'pointer';
+    dismissButton.style.padding = '0.5rem';
+    dismissButton.textContent = 'Continue in Web Player';
+
+    actions.appendChild(openLink);
+    actions.appendChild(dismissButton);
+    card.appendChild(icon);
+    card.appendChild(heading);
+    card.appendChild(desc);
+    card.appendChild(actions);
+    overlay.appendChild(card);
 
     document.body.appendChild(overlay);
 
@@ -1363,6 +1394,200 @@
       console.warn('[DVerse] listLibrary exception:', err);
       return [];
     }
+  }
+
+  function savedAlbumFromRow(row) {
+    if (!row) return null;
+    const id = String(row.album_id || row.id || '').trim();
+    if (!id) return null;
+    const title = String(row.title || row.name || 'Unknown Album').trim() || 'Unknown Album';
+    const artworkUrl = String(row.artwork_url || row.img || row.image || '').trim();
+    const trackCountNum = Number(row.track_count ?? row.trackCount);
+    return {
+      id,
+      album_id: id,
+      title,
+      name: title,
+      artist: String(row.artist || '').trim(),
+      img: artworkUrl,
+      artwork_url: artworkUrl,
+      year: row.year != null ? String(row.year).trim() : '',
+      trackCount: Number.isFinite(trackCountNum) && trackCountNum >= 0 ? Math.round(trackCountNum) : null,
+      track_count: Number.isFinite(trackCountNum) && trackCountNum >= 0 ? Math.round(trackCountNum) : null,
+      created_at: row.created_at || row.savedAt || null,
+      type: 'album'
+    };
+  }
+
+  function buildSavedAlbumRecord(userId, album) {
+    if (!userId || !album) return null;
+    const id = String(typeof album === 'string' ? album : (album.id || album.album_id || album.albumId || '')).trim();
+    if (!id) return null;
+    const title = String(typeof album === 'object' ? (album.title || album.name || 'Unknown Album') : 'Unknown Album').trim() || 'Unknown Album';
+    const artist = typeof album === 'object' ? String(album.artist || '').trim() : '';
+    const artworkUrl = typeof album === 'object' ? String(album.artwork_url || album.img || album.image || '').trim() : '';
+    const year = typeof album === 'object' && album.year != null ? String(album.year).trim() : '';
+    const rawTrackCount = typeof album === 'object' ? (album.track_count ?? album.trackCount) : null;
+    const parsedTrackCount = rawTrackCount !== null && rawTrackCount !== undefined && rawTrackCount !== '' ? Number(rawTrackCount) : NaN;
+    return {
+      user_id: userId,
+      album_id: id,
+      title,
+      artist: artist || null,
+      artwork_url: artworkUrl || null,
+      year: year || null,
+      track_count: Number.isFinite(parsedTrackCount) && parsedTrackCount >= 0 ? Math.round(parsedTrackCount) : null
+    };
+  }
+
+  async function listSavedAlbums(options = {}) {
+    const throwOnError = Boolean(options && options.throwOnError);
+    if (!client) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    try {
+      const { data, error } = await client
+        .from('dtunes_saved_albums')
+        .select('album_id, title, artist, artwork_url, year, track_count, created_at')
+        .eq('user_id', session.user.id)
+        .order('created_at', { ascending: false });
+      if (error) {
+        console.warn('[DVerse] listSavedAlbums select error:', error.message);
+        if (throwOnError) throw error;
+        return [];
+      }
+      return (data || []).map(savedAlbumFromRow).filter(Boolean);
+    } catch (err) {
+      console.warn('[DVerse] listSavedAlbums exception:', err);
+      if (throwOnError) throw err;
+      return [];
+    }
+  }
+
+  async function setSavedAlbum(album, saved = true) {
+    if (!client || !album) return;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return;
+    const albumId = String(typeof album === 'string' ? album : (album.id || album.album_id || album.albumId || '')).trim();
+    if (!albumId) return;
+    const query = client.from('dtunes_saved_albums');
+    let res;
+    if (saved) {
+      const record = buildSavedAlbumRecord(session.user.id, album);
+      if (!record) return;
+      res = await query.upsert(record, { onConflict: 'user_id,album_id' });
+    } else {
+      res = await query.delete().eq('user_id', session.user.id).eq('album_id', albumId);
+    }
+    if (res?.error) console.warn('[DVerse] setSavedAlbum error:', res.error.message);
+  }
+
+  async function setSavedAlbumsBatch(albums = []) {
+    if (!client || !Array.isArray(albums) || albums.length === 0) return;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return;
+    const deduped = new Map();
+    albums.forEach((album) => {
+      const rec = buildSavedAlbumRecord(session.user.id, album);
+      if (rec && !deduped.has(rec.album_id)) deduped.set(rec.album_id, rec);
+    });
+    const rows = Array.from(deduped.values());
+    if (!rows.length) return;
+    const { error } = await client
+      .from('dtunes_saved_albums')
+      .upsert(rows, { onConflict: 'user_id,album_id' });
+    if (error) console.warn('[DVerse] setSavedAlbumsBatch error:', error.message);
+  }
+
+  function followedArtistFromRow(row) {
+    if (!row) return null;
+    const id = String(row.artist_id || row.id || '').trim();
+    if (!id) return null;
+    const name = String(row.name || 'Unknown Artist').trim() || 'Unknown Artist';
+    const artworkUrl = String(row.artwork_url || row.img || row.image || '').trim();
+    return {
+      id,
+      artist_id: id,
+      name,
+      artist: 'Artist',
+      img: artworkUrl,
+      artwork_url: artworkUrl,
+      created_at: row.created_at || null,
+      type: 'artist'
+    };
+  }
+
+  function buildFollowedArtistRecord(userId, artist) {
+    if (!userId || !artist) return null;
+    const id = String(typeof artist === 'string' ? artist : (artist.id || artist.artist_id || artist.name || '')).trim();
+    if (!id) return null;
+    const name = String(typeof artist === 'object' ? (artist.name || id) : artist).trim() || 'Unknown Artist';
+    const artworkUrl = typeof artist === 'object' ? String(artist.artwork_url || artist.img || artist.image || '').trim() : '';
+    return {
+      user_id: userId,
+      artist_id: id,
+      name,
+      artwork_url: artworkUrl || null
+    };
+  }
+
+  async function listFollowedArtists(options = {}) {
+    const throwOnError = Boolean(options && options.throwOnError);
+    if (!client) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    try {
+      const { data, error } = await client
+        .from('dtunes_followed_artists')
+        .select('artist_id, name, artwork_url, created_at')
+        .eq('user_id', session.user.id)
+        .order('created_at', { ascending: false });
+      if (error) {
+        console.warn('[DVerse] listFollowedArtists select error:', error.message);
+        if (throwOnError) throw error;
+        return [];
+      }
+      return (data || []).map(followedArtistFromRow).filter(Boolean);
+    } catch (err) {
+      console.warn('[DVerse] listFollowedArtists exception:', err);
+      if (throwOnError) throw err;
+      return [];
+    }
+  }
+
+  async function setFollowedArtist(artist, followed = true) {
+    if (!client || !artist) return;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return;
+    const artistId = String(typeof artist === 'string' ? artist : (artist.id || artist.artist_id || artist.name || '')).trim();
+    if (!artistId) return;
+    const query = client.from('dtunes_followed_artists');
+    let res;
+    if (followed) {
+      const record = buildFollowedArtistRecord(session.user.id, artist);
+      if (!record) return;
+      res = await query.upsert(record, { onConflict: 'user_id,artist_id' });
+    } else {
+      res = await query.delete().eq('user_id', session.user.id).eq('artist_id', artistId);
+    }
+    if (res?.error) console.warn('[DVerse] setFollowedArtist error:', res.error.message);
+  }
+
+  async function setFollowedArtistsBatch(artists = []) {
+    if (!client || !Array.isArray(artists) || artists.length === 0) return;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return;
+    const deduped = new Map();
+    artists.forEach((artist) => {
+      const rec = buildFollowedArtistRecord(session.user.id, artist);
+      if (rec && !deduped.has(rec.artist_id)) deduped.set(rec.artist_id, rec);
+    });
+    const rows = Array.from(deduped.values());
+    if (!rows.length) return;
+    const { error } = await client
+      .from('dtunes_followed_artists')
+      .upsert(rows, { onConflict: 'user_id,artist_id' });
+    if (error) console.warn('[DVerse] setFollowedArtistsBatch error:', error.message);
   }
 
   function normalizeSearchMetaKey(title, artist) {
@@ -1914,6 +2139,8 @@
       'dtunes_search_history',
       'dtunes_library',
       'dtunes_likes',
+      'dtunes_saved_albums',
+      'dtunes_followed_artists',
       'dtunes_playlists',
       'dtunes_playlist_items',
       'dtunes_history',
@@ -1989,6 +2216,12 @@
       listLikes,
       setLibrary,
       listLibrary,
+      listSavedAlbums,
+      setSavedAlbum,
+      setSavedAlbumsBatch,
+      listFollowedArtists,
+      setFollowedArtist,
+      setFollowedArtistsBatch,
       listPlaylists,
       savePlaylist,
       deletePlaylist,

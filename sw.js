@@ -24,6 +24,7 @@ const SHELL = [
   '/dist/app.min.css',
   '/dist/glass-ios.min.css',
   '/dist/app.min.js',
+  '/src/js/boot.js',
   '/wrapped/index.html',
   '/dist/wrapped.min.css',
   '/src/js/wrappedEngine.js',
@@ -59,7 +60,16 @@ async function precache() {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(precache().then(() => self.skipWaiting()));
+  event.waitUntil(precache());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    const skipping = self.skipWaiting();
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(skipping);
+    }
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -68,17 +78,6 @@ self.addEventListener('activate', (event) => {
     const previousShells = keys.filter((key) => key.startsWith('dtunes-shell-') && key !== VERSION);
     await Promise.all(previousShells.map((key) => caches.delete(key)));
     await self.clients.claim();
-
-    if (previousShells.length > 0) {
-      const clients = await self.clients.matchAll({ type: 'window' });
-      await Promise.all(clients.map((client) => {
-        try {
-          return client.navigate(client.url).catch(() => null);
-        } catch (_) {
-          return null;
-        }
-      }));
-    }
   })());
 });
 

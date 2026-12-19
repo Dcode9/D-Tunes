@@ -91,7 +91,7 @@
 
   function renderArt(image, fallbackText) {
     if (image) {
-      return `<img src="${escapeHtml(image)}" alt="${escapeHtml(fallbackText)}" loading="eager" onerror="this.remove()">`;
+      return `<img src="${escapeHtml(image)}" alt="${escapeHtml(fallbackText)}" loading="eager" data-remove-on-error="1">`;
     }
     return `<div class="art-monogram">${escapeHtml(initialsOf(fallbackText))}</div>`;
   }
@@ -162,7 +162,7 @@
         <div class="slide-layout">
           <div class="mono-tag anim-up d1">01 // TIME TOGETHER</div>
           <div class="colossal-num anim-pop d2" id="count-minutes">${formatNumber(w.totalMinutes)}</div>
-          <h2 class="display-lg anim-up d3" style="margin-top:-12px;">
+          <h2 class="display-lg anim-up d3 w-mt-neg-12">
             minutes <span class="serif-italic">listened.</span>
           </h2>
           <p class="editorial-sub anim-up d4">${escapeHtml(w.funFact)}</p>
@@ -187,7 +187,7 @@
           const isPeak = w.peakMonth && m.month === w.peakMonth.month;
           return `
             <div class="eq-col ${isPeak ? 'peak' : ''}">
-              <div class="eq-bar" style="height:${m.pctOfPeak}%;animation-delay:${(idx * 0.045).toFixed(2)}s;"></div>
+              <div class="eq-bar" data-eq-height="${m.pctOfPeak}%" data-anim-delay="${(idx * 0.045).toFixed(2)}s"></div>
               <span class="eq-lbl">${m.label.slice(0, 1)}</span>
             </div>
           `;
@@ -206,9 +206,9 @@
               <div class="streak-stamp">
                 ${w.longestStreakDays > 0 ? `${w.longestStreakDays} DAY STREAK` : `${w.activeDays} ACTIVE DAYS`}
               </div>
-              <div style="text-align:right;">
-                <div class="mono-tag" style="font-size:9px;opacity:0.75;">PEAK DAY</div>
-                <div style="font-size:14px;font-weight:700;margin-top:2px;">
+              <div class="w-text-right">
+                <div class="mono-tag w-tag-peak">PEAK DAY</div>
+                <div class="w-peak-val">
                   ${w.peakDay ? `${escapeHtml(w.peakDay.label.replace(`, ${w.year}`, ''))} • ${w.peakDay.minutes}m` : 'All Year'}
                 </div>
               </div>
@@ -227,15 +227,15 @@
           <div class="bg-watermark">#1</div>
         `,
         render: () => `
-          <div class="slide-layout" style="text-align:center;">
+          <div class="slide-layout w-text-center">
             <div class="mono-tag anim-up d1">03 // YOUR #1 ANTHEM</div>
             <div class="vinyl-stage anim-pop d2">
               <div class="vinyl-disc" aria-hidden="true"></div>
               <div class="sleeve-cover">${renderArt(w.topSong.image, w.topSong.title)}</div>
             </div>
             <div class="anim-up d3">
-              <h2 class="display-lg" style="font-size:clamp(1.8rem,7.5vw,2.4rem);">${escapeHtml(w.topSong.title)}</h2>
-              <p class="editorial-sub" style="margin:6px auto 0;">${escapeHtml(w.topSong.artist)}</p>
+              <h2 class="display-lg w-title-song">${escapeHtml(w.topSong.title)}</h2>
+              <p class="editorial-sub w-sub-center">${escapeHtml(w.topSong.artist)}</p>
             </div>
             <div class="big-inline-stats anim-up d4">
               <div class="pair">
@@ -262,7 +262,7 @@
         `,
         render: () => {
           const rows = w.topSongs.slice(0, 5).map((song, idx) => `
-            <div class="chart-row ${idx === 0 ? 'first' : ''} anim-up" style="animation-delay:${(0.12 + idx * 0.07).toFixed(2)}s;">
+            <div class="chart-row ${idx === 0 ? 'first' : ''} anim-up" data-anim-delay="${(0.12 + idx * 0.07).toFixed(2)}s">
               <span class="chart-num">0${idx + 1}</span>
               <div class="chart-thumb">${renderArt(song.image, song.title)}</div>
               <div class="chart-meta">
@@ -273,7 +273,7 @@
             </div>
           `).join('');
           return `
-            <div class="slide-layout" style="gap:14px;">
+            <div class="slide-layout w-gap-14">
               <div class="mono-tag anim-up d1">04 // HEAVY ROTATION</div>
               <h2 class="display-lg anim-up d2">
                 Your Top <span class="serif-italic">Songs.</span>
@@ -294,7 +294,7 @@
           <div class="bg-spotlight"></div>
         `,
         render: () => `
-          <div class="slide-layout" style="text-align:center;">
+          <div class="slide-layout w-text-center">
             <div class="mono-tag anim-up d1">05 // YOUR #1 ARTIST</div>
             <div class="artist-halo-wrap anim-pop d2">
               <div class="artist-halo-ring" aria-hidden="true"></div>
@@ -302,7 +302,7 @@
             </div>
             <div class="anim-up d3">
               <h2 class="display-lg">${escapeHtml(w.topArtist.name)}</h2>
-              <p class="editorial-sub" style="margin:6px auto 0;">
+              <p class="editorial-sub w-sub-center">
                 ${w.topArtist.sharePct}% of your plays${w.topArtist.topTrackTitle ? ` • led by ${escapeHtml(w.topArtist.topTrackTitle)}` : ''}
               </p>
             </div>
@@ -334,11 +334,11 @@
           const rows = w.topArtists.slice(0, 5).map((artist, idx) => {
             const pct = Math.max(24, Math.round((artist.playCount / maxPlays) * 100));
             return `
-              <div class="artist-bar-row ${idx === 0 ? 'first' : ''} anim-up" style="animation-delay:${(0.1 + idx * 0.08).toFixed(2)}s;">
-                <div class="artist-bar-bg" style="width:${pct}%;animation-delay:${(0.18 + idx * 0.08).toFixed(2)}s;"></div>
+              <div class="artist-bar-row ${idx === 0 ? 'first' : ''} anim-up" data-anim-delay="${(0.1 + idx * 0.08).toFixed(2)}s">
+                <div class="artist-bar-bg" data-bar-width="${pct}%" data-anim-delay="${(0.18 + idx * 0.08).toFixed(2)}s"></div>
                 <div class="artist-bar-content">
-                  <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-                    <span class="artist-bar-count" style="opacity:0.75;">0${idx + 1}</span>
+                  <div class="w-artist-info">
+                    <span class="artist-bar-count w-opacity-75">0${idx + 1}</span>
                     <span class="artist-bar-name">${escapeHtml(artist.name)}</span>
                   </div>
                   <span class="artist-bar-count">${formatNumber(artist.playCount)} plays</span>
@@ -347,7 +347,7 @@
             `;
           }).join('');
           return `
-            <div class="slide-layout" style="gap:16px;">
+            <div class="slide-layout w-gap-16">
               <div class="mono-tag anim-up d1">06 // INNER CIRCLE</div>
               <h2 class="display-lg anim-up d2">
                 Your Top <span class="serif-italic">Artists.</span>
@@ -380,18 +380,18 @@
           <div class="slide-layout">
             <div class="mono-tag anim-up d1">07 // SOUND ARCHETYPE</div>
             <div class="persona-card anim-pop d2">
-              <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="w-row-between">
                 <div class="persona-emblem" aria-hidden="true">
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
                 </div>
-                <span class="mono-tag" style="font-size:10px;">${escapeHtml(p.badge || '2026 EDITION')}</span>
+                <span class="mono-tag w-tag-10">${escapeHtml(p.badge || '2026 EDITION')}</span>
               </div>
               <div>
-                <h2 class="display-lg" style="font-size:clamp(1.9rem,8vw,2.5rem);">${escapeHtml(p.title || 'Vibe Curator')}</h2>
-                <p class="editorial-sub" style="margin-top:8px;">${escapeHtml(p.tagline || '')}</p>
+                <h2 class="display-lg w-title-persona">${escapeHtml(p.title || 'Vibe Curator')}</h2>
+                <p class="editorial-sub w-mt-8">${escapeHtml(p.tagline || '')}</p>
               </div>
               <div class="trait-pills">${traits}</div>
-              <div style="border-top:1px solid rgba(255,255,255,0.12);padding-top:12px;display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:10px;color:var(--ink-muted);">
+              <div class="w-persona-footer">
                 <span>${escapeHtml(peakPeriodLabel)}</span>
                 <span>${w.repeatRatio || 1}× AVG REPLAY</span>
               </div>
@@ -411,16 +411,16 @@
       `,
       render: () => {
         const songItems = (w.topSongs || []).slice(0, 5)
-          .map((s, i) => `<li><span style="color:#d4ff00;font-family:var(--font-mono);font-size:10px;margin-right:4px;">0${i + 1}</span>${escapeHtml(s.title)}</li>`).join('');
+          .map((s, i) => `<li><span class="w-poster-idx-song">0${i + 1}</span>${escapeHtml(s.title)}</li>`).join('');
         const artistItems = (w.topArtists || []).slice(0, 5)
-          .map((a, i) => `<li><span style="color:#00e5ff;font-family:var(--font-mono);font-size:10px;margin-right:4px;">0${i + 1}</span>${escapeHtml(a.name)}</li>`).join('');
+          .map((a, i) => `<li><span class="w-poster-idx-artist">0${i + 1}</span>${escapeHtml(a.name)}</li>`).join('');
         const canSavePlaylist = Boolean(appState.session && !w.isDemo && w.topSongs?.length);
 
         return `
-          <div class="slide-layout" style="justify-content:space-between;gap:14px;">
+          <div class="slide-layout w-poster-layout">
             <div class="anim-up d1">
               <div class="mono-tag">08 // COLLECTOR POSTER</div>
-              <h2 class="display-lg" style="font-size:clamp(1.75rem,7vw,2.2rem);margin-top:6px;">
+              <h2 class="display-lg w-poster-title">
                 Share Your <span class="serif-italic">2026.</span>
               </h2>
             </div>
@@ -428,10 +428,10 @@
             <div class="poster-preview anim-pop d2">
               <div class="poster-head">
                 <div>
-                  <div class="mono-tag" style="font-size:9px;color:rgba(255,255,255,0.6);">D'TUNES WRAPPED ${w.year}</div>
-                  <div class="poster-mins" style="margin-top:4px;">${formatNumber(w.totalMinutes)} <span style="font-size:13px;color:#fff;font-weight:600;">min</span></div>
+                  <div class="mono-tag w-poster-year-tag">D'TUNES WRAPPED ${w.year}</div>
+                  <div class="poster-mins w-mt-4">${formatNumber(w.totalMinutes)} <span class="w-poster-min-unit">min</span></div>
                 </div>
-                <span class="trait-pill" style="background:#d4ff00;color:#070709;border:none;">${escapeHtml(w.persona?.title || 'Listener')}</span>
+                <span class="trait-pill w-poster-pill">${escapeHtml(w.persona?.title || 'Listener')}</span>
               </div>
 
               <div class="poster-cols">
@@ -544,6 +544,7 @@
     const viewport = $('story-viewport');
     if (viewport) {
       viewport.innerHTML = `<div class="slide-enter">${slide.render()}</div>`;
+      hydrateWrappedStyles(viewport);
       viewport.scrollTop = 0;
     }
 
@@ -808,6 +809,7 @@
       const viewport = $('story-viewport');
       if (viewport) {
         viewport.innerHTML = `<div class="slide-enter">${slide.render()}</div>`;
+      hydrateWrappedStyles(viewport);
         bindSlideButtons();
       }
     }
@@ -907,10 +909,10 @@
 
     if (mode === 'loading') {
       gate.innerHTML = `
-        <div class="slide-layout" style="text-align:center;">
+        <div class="slide-layout w-text-center">
           <div class="mono-tag">D'TUNES WRAPPED // ${WRAPPED_YEAR}</div>
           <h1 class="display-lg">Unwrapping <span class="serif-italic">your year…</span></h1>
-          <p class="editorial-sub" style="margin:0 auto;">Pulling your plays, top artists, and monthly rhythm.</p>
+          <p class="editorial-sub w-mx-auto">Pulling your plays, top artists, and monthly rhythm.</p>
         </div>
       `;
       return;
@@ -922,7 +924,7 @@
           <div class="mono-tag anim-up d1">D'TUNES WRAPPED // ${WRAPPED_YEAR}</div>
           <h1 class="display-xl anim-up d2">Your ${WRAPPED_YEAR}<br><span class="serif-italic">is ready.</span></h1>
           <p class="editorial-sub anim-up d3">Sign in with your D'Tunes account to unwrap your combined Web, Windows, and Android listening stats.</p>
-          <div class="btn-stack anim-up d4" style="margin-top:10px;">
+          <div class="btn-stack anim-up d4 w-mt-10">
             <button type="button" id="gate-signin" class="btn-primary">Sign in with Google</button>
             ${localCount > 0 ? `<button type="button" id="gate-local" class="btn-secondary">Use This Device (${localCount} plays)</button>` : ''}
             <button type="button" id="gate-demo" class="btn-secondary">Preview Demo Wrapped</button>
@@ -938,7 +940,7 @@
           <div class="mono-tag anim-up d1">D'TUNES WRAPPED // ${WRAPPED_YEAR}</div>
           <h1 class="display-lg anim-up d2">Not enough <span class="serif-italic">plays yet.</span></h1>
           <p class="editorial-sub anim-up d3">Play a few songs on D'Tunes while signed in and your personalized ${WRAPPED_YEAR} Wrapped will unlock right here.</p>
-          <div class="btn-stack anim-up d4" style="margin-top:10px;">
+          <div class="btn-stack anim-up d4 w-mt-10">
             ${isFromAndroidApp()
               ? `<button type="button" class="btn-primary js-return-app">Return to App</button>`
               : `<a href="/" class="btn-primary">Start Listening</a>`}

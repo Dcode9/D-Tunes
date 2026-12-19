@@ -196,14 +196,12 @@
           }
         }
         if (type === 'late-night') {
-          const lang = options.language || '';
-          const res = await window.jiosaavnAPI.searchSongs(`${lang} acoustic romantic songs`.trim(), limit);
+          const res = await window.jiosaavnAPI.searchSongs('acoustic romantic songs', limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
         }
         if (type === 'discovery') {
-          const lang = options.language || '';
-          const res = await window.jiosaavnAPI.searchSongs(`${lang} indie songs`.trim(), limit);
+          const res = await window.jiosaavnAPI.searchSongs('indie songs', limit);
           const songs = normalizeSongs(res).slice(0, limit);
           if (songs.length > 0) return songs;
         }
@@ -237,8 +235,7 @@
     const seedSongId = options.songId || options.seedSongId || '';
     const seedArtist = options.artist || options.seedArtist || '';
     const userId = options.userId || getUserId();
-    const lang = options.language || '';
-    const cacheKey = `${type}|${userId}|${limit}|${lang}|${seedSongId}|${seedArtist}`;
+    const cacheKey = `${type}|${userId}|${limit}|${seedSongId}|${seedArtist}`;
 
     if (!options.force) {
       const cached = playlistCache.get(cacheKey);
@@ -252,7 +249,6 @@
 
     const requestPromise = (async () => {
       const params = new URLSearchParams({ userId, type, limit: String(limit) });
-      if (lang) params.set('language', lang);
 
       if (isOffline()) {
         const fallbackSongs = await generateClientFallback(type, { ...options, userId, songId: seedSongId, artist: seedArtist, limit });

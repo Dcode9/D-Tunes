@@ -588,3 +588,348 @@ commit;
 -- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+
+-- Apply migration 014 (remove preferred language table & mix language column) and verify idempotency.
+\i db/migrations/014_remove_preferred_language.sql
+\i db/migrations/014_remove_preferred_language.sql
+
+do $$
+declare
+  lang_col_count integer;
+begin
+  if to_regclass('public.dtunes_user_preferences') is not null then
+    raise exception 'Expected public.dtunes_user_preferences to be dropped by migration 014';
+  end if;
+
+  if to_regclass('public.dtunes_daily_mixes') is null then
+    raise exception 'Expected public.dtunes_daily_mixes to remain present after migration 014';
+  end if;
+
+  select count(*) into lang_col_count
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'dtunes_daily_mixes'
+    and column_name = 'language';
+
+  if lang_col_count <> 0 then
+    raise exception 'Expected public.dtunes_daily_mixes.language column to be dropped by migration 014';
+  end if;
+end $$;
+
+-- Apply migration 015 (harden dtunes_feedback RLS and column bounds) twice to verify idempotency.
+\i db/migrations/015_harden_dtunes_feedback_rls.sql
+\i db/migrations/015_harden_dtunes_feedback_rls.sql
+
+-- Verify dtunes_feedback policy metadata after migration 015.
+do $$
+declare
+  legacy_policy_count integer;
+  anon_insert_policy_count integer;
+  auth_policy_count integer;
+begin
+  select count(*) into legacy_policy_count
+  from pg_policies
+  where schemaname = 'public'
+    and tablename = 'dtunes_feedback'
+    and policyname = 'Anyone can submit feedback';
+  if legacy_policy_count <> 0 then
+    raise exception 'Expected legacy "Anyone can submit feedback" policy to be dropped, found %', legacy_policy_count;
+  end if;
+
+  select count(*) into anon_insert_policy_count
+  from pg_policies
+  where schemaname = 'public'
+    and tablename = 'dtunes_feedback'
+    and cmd = 'INSERT'
+    and 'anon' = any(roles);
+  if anon_insert_policy_count <> 1 then
+    raise exception 'Expected 1 tightened anon INSERT policy on dtunes_feedback, found %', anon_insert_policy_count;
+  end if;
+
+  select count(*) into auth_policy_count
+  from pg_policies
+  where schemaname = 'public'
+    and tablename = 'dtunes_feedback'
+    and policyname = 'Users manage own dtunes_feedback rows'
+    and 'authenticated' = any(roles);
+  if auth_policy_count <> 1 then
+    raise exception 'Expected authenticated policy "Users manage own dtunes_feedback rows", found %', auth_policy_count;
+  end if;
+end $$;
+
+-- Seed two auth.users rows for feedback RLS verification.
+insert into auth.users (id)
+values
+  ('33333333-3333-3333-3333-333333333333'),
+  ('44444444-4444-4444-4444-444444444444')
+on conflict (id) do nothing;
+
+-- Verify anon role restrictions on public.dtunes_feedback.
+begin;
+  set local role anon;
+
+  -- Spoofing a non-null user_id as anon must fail with 42501 (insufficient_privilege / RLS violation).
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message)
+    values ('33333333-3333-3333-3333-333333333333', 'general', 5, 'Spoofed user_id');
+    raise exception 'Expected anon INSERT with non-null user_id to fail, but it succeeded';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+
+  -- Oversized message (> 2000 chars) as anon must fail with 42501 or 23514.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message)
+    values (null, 'general', 5, repeat('a', 2001));
+    raise exception 'Expected anon INSERT with oversized message to fail, but it succeeded';
+  exception
+    when insufficient_privilege or check_violation then
+      null;
+  end $$;
+
+  -- Whitespace-only message as anon must fail with 42501 or 23514.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message)
+    values (null, 'general', 5, '   ');
+    raise exception 'Expected anon INSERT with empty message to fail, but it succeeded';
+  exception
+    when insufficient_privilege or check_violation then
+      null;
+  end $$;
+
+  -- Out-of-range rating as anon must fail with 23514 (check_violation).
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message)
+    values (null, 'general', 6, 'Rating too high');
+    raise exception 'Expected anon INSERT with rating=6 to fail, but it succeeded';
+  exception
+    when check_violation then
+      null;
+  end $$;
+
+  -- Oversized name (> 120 chars) as anon must fail with 23514.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, name, category, rating, message)
+    values (null, repeat('n', 121), 'general', 5, 'Valid message');
+    raise exception 'Expected anon INSERT with oversized name to fail, but it succeeded';
+  exception
+    when check_violation then
+      null;
+  end $$;
+
+  -- Oversized email (> 254 chars) as anon must fail with 23514.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, email, category, rating, message)
+    values (null, repeat('e', 255), 'general', 5, 'Valid message');
+    raise exception 'Expected anon INSERT with oversized email to fail, but it succeeded';
+  exception
+    when check_violation then
+      null;
+  end $$;
+
+  -- Oversized category (> 40 chars) as anon must fail with 23514.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message)
+    values (null, repeat('c', 41), 5, 'Valid message');
+    raise exception 'Expected anon INSERT with oversized category to fail, but it succeeded';
+  exception
+    when check_violation then
+      null;
+  end $$;
+
+  -- Oversized user_agent (> 512 chars) as anon must fail with 23514.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message, user_agent)
+    values (null, 'general', 5, 'Valid message', repeat('u', 513));
+    raise exception 'Expected anon INSERT with oversized user_agent to fail, but it succeeded';
+  exception
+    when check_violation then
+      null;
+  end $$;
+
+  -- Oversized app_version (> 64 chars) as anon must fail with 23514.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message, app_version)
+    values (null, 'general', 5, 'Valid message', repeat('v', 65));
+    raise exception 'Expected anon INSERT with oversized app_version to fail, but it succeeded';
+  exception
+    when check_violation then
+      null;
+  end $$;
+
+  -- Valid anonymous insert with user_id IS NULL and bounded fields must succeed.
+  insert into public.dtunes_feedback (user_id, name, email, category, rating, message, user_agent, app_version)
+  values (null, 'Anon User', 'anon@example.com', 'general', 5, 'Great player!', 'Mozilla/5.0', 'web');
+
+  -- Anon SELECT must return 0 rows (no SELECT policy for anon).
+  do $$
+  declare
+    visible_count integer;
+  begin
+    select count(*) into visible_count from public.dtunes_feedback;
+    if visible_count <> 0 then
+      raise exception 'Expected anon SELECT on dtunes_feedback to return 0 rows, got %', visible_count;
+    end if;
+  end $$;
+
+  -- Anon UPDATE and DELETE must fail with insufficient_privilege (42501).
+  do $$
+  begin
+    update public.dtunes_feedback set message = 'Tampered';
+    raise exception 'Expected anon UPDATE on dtunes_feedback to fail, but it succeeded';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+
+  do $$
+  begin
+    delete from public.dtunes_feedback;
+    raise exception 'Expected anon DELETE on dtunes_feedback to fail, but it succeeded';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+commit;
+
+-- Verify authenticated role behavior on public.dtunes_feedback.
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333333', true);
+
+  -- Valid authenticated insert with user_id = auth.uid() must succeed.
+  insert into public.dtunes_feedback (user_id, name, category, rating, message, app_version)
+  values ('33333333-3333-3333-3333-333333333333', 'Auth User', 'ai', 5, 'Love the daily mixes!', 'web');
+
+  -- Authenticated user can read their own feedback row.
+  do $$
+  declare
+    own_count integer;
+  begin
+    select count(*) into own_count
+    from public.dtunes_feedback
+    where user_id = '33333333-3333-3333-3333-333333333333';
+    if own_count <> 1 then
+      raise exception 'Expected authenticated user to read 1 own feedback row, got %', own_count;
+    end if;
+  end $$;
+
+  -- Spoofing another user's user_id as authenticated must fail with 42501.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message)
+    values ('44444444-4444-4444-4444-444444444444', 'general', 4, 'Spoofed other user');
+    raise exception 'Expected authenticated INSERT with another user_id to fail, but it succeeded';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+
+  -- Oversized message as authenticated must fail with 23514.
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message)
+    values ('33333333-3333-3333-3333-333333333333', 'general', 5, repeat('x', 2001));
+    raise exception 'Expected authenticated INSERT with oversized message to fail, but it succeeded';
+  exception
+    when check_violation then
+      null;
+  end $$;
+commit;
+
+-- Verify service_role can insert valid rows and still respects table CHECK constraints.
+begin;
+  set local role service_role;
+
+  insert into public.dtunes_feedback (user_id, name, category, rating, message, app_version)
+  values (null, 'Server Proxy', 'ai_safety', 1, 'Verified server-side report', '1.4.0-web');
+
+  do $$
+  begin
+    insert into public.dtunes_feedback (user_id, category, rating, message)
+    values (null, 'general', 9, 'Invalid rating via service_role');
+    raise exception 'Expected service_role INSERT with rating=9 to fail check constraint';
+  exception
+    when check_violation then
+      null;
+  end $$;
+commit;
+
+-- Apply migration 016 (saved albums and followed artists) and verify idempotency + RLS.
+\i db/migrations/016_saved_albums_and_followed_artists.sql
+\i db/migrations/016_saved_albums_and_followed_artists.sql
+
+do $$
+declare
+  t text;
+  rls_enabled boolean;
+  policy_count integer;
+begin
+  foreach t in array array['dtunes_saved_albums', 'dtunes_followed_artists'] loop
+    if to_regclass(format('public.%I', t)) is null then
+      raise exception 'Missing table public.%', t;
+    end if;
+
+    select c.relrowsecurity into rls_enabled
+    from pg_class c
+    where c.oid = format('public.%I', t)::regclass;
+    if not rls_enabled then
+      raise exception 'Expected RLS to be enabled on public.%', t;
+    end if;
+
+    select count(*) into policy_count
+    from pg_policies
+    where schemaname = 'public'
+      and tablename = t
+      and policyname = 'Users manage own ' || t || ' rows'
+      and 'authenticated' = any(roles);
+    if policy_count <> 1 then
+      raise exception 'Expected 1 authenticated policy on public.%, found %', t, policy_count;
+    end if;
+  end loop;
+end $$;
+
+-- Verify per-user RLS isolation on dtunes_saved_albums and dtunes_followed_artists.
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  insert into public.dtunes_saved_albums (user_id, album_id, title, artist, year, track_count)
+  values ('11111111-2222-4333-8444-555555555555', 'alb-1', 'Midnight Echoes', 'Aria Vance', '2024', 10)
+  on conflict (user_id, album_id) do update set title = excluded.title;
+
+  insert into public.dtunes_followed_artists (user_id, artist_id, name)
+  values ('11111111-2222-4333-8444-555555555555', 'art-1', 'Aria Vance')
+  on conflict (user_id, artist_id) do update set name = excluded.name;
+
+  -- Inserting for another user_id must fail RLS check.
+  do $$
+  begin
+    insert into public.dtunes_saved_albums (user_id, album_id, title)
+    values ('22222222-3333-4444-8555-666666666666', 'alb-other', 'Forbidden Album');
+    raise exception 'Expected cross-user INSERT on dtunes_saved_albums to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+
+  do $$
+  begin
+    insert into public.dtunes_followed_artists (user_id, artist_id, name)
+    values ('22222222-3333-4444-8555-666666666666', 'art-other', 'Forbidden Artist');
+    raise exception 'Expected cross-user INSERT on dtunes_followed_artists to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+commit;
