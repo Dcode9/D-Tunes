@@ -15,6 +15,8 @@
             const IV_BYTES = 12;
             const MAX_TRACK_BYTES = 200 * 1024 * 1024;
             const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+            const RANGE_CHUNK_BYTES = 2 * 1024 * 1024;
+            const MAX_RANGE_CHUNKS = Math.ceil(MAX_TRACK_BYTES / RANGE_CHUNK_BYTES);
 
             const memoryTracks = new Map();
             const memoryMeta = new Map();
@@ -249,15 +251,201 @@
                 blobUrls.delete(id);
             };
 
-            const readBody = async (response, id, controller) => {
-                const declared = Number(response && response.headers && typeof response.headers.get === 'function'
-                    ? response.headers.get('content-length')
-                    : 0) || 0;
+            const getHeader = (response, name) => (response && response.headers && typeof response.headers.get === 'function'
+                ? response.headers.get(name)
+                : null);
+
+            const parseContentLength = (rawValue) => {
+                if (typeof rawValue !== 'string') return null;
+                const trimmed = rawValue.trim();
+                if (!/^\d+$/.test(trimmed)) return null;
+                const parsed = Number(trimmed);
+                return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+            };
+
+            const parseContentRange = (rawValue) => {
+                if (typeof rawValue !== 'string') return null;
+                const match = /^\s*bytes\s+(\d+)-(\d+)\/(\d+|\*)\s*$/i.exec(rawValue);
+                if (!match || match[3] === '*') return null;
+                const start = Number(match[1]);
+                const end = Number(match[2]);
+                const total = Number(match[3]);
+                if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(total)) return null;
+                if (total <= 0 || start < 0 || end < start || end >= total) return null;
+                return { start, end, total, length: end - start + 1 };
+            };
+
+            const cancelResponseBody = (response) => {
+                if (response && response.body && typeof response.body.cancel === 'function') {
+                    try {
+                        const result = response.body.cancel();
+                        if (result && typeof result.catch === 'function') result.catch(() => {});
+                    } catch (_) {}
+                }
+            };
+
+            const readChunkInto = async (response, expectedLength, baseOffset, totalBytes, id, controller, target, notifyState) => {
                 const stream = response && response.body && typeof response.body.getReader === 'function' ? response.body : null;
                 if (!stream) {
                     const buffer = await response.arrayBuffer();
+                    if (controller.signal.aborted) throw abortError();
+                    if (buffer.byteLength !== expectedLength) {
+                        throw new Error(`Download incomplete (chunk received ${buffer.byteLength} of ${expectedLength} bytes).`);
+                    }
+                    target.set(new Uint8Array(buffer), baseOffset);
+                    const totalReceived = baseOffset + buffer.byteLength;
+                    setProgress(id, { received: totalReceived, total: totalBytes, status: 'downloading' });
+                    notifyState.lastNotifyAt = Date.now();
+                    notify();
+                    return;
+                }
+                const reader = stream.getReader();
+                let chunkReceived = 0;
+                const NOTIFY_THROTTLE_MS = 120;
+                const abortCheck = () => {
+                    if (controller.signal.aborted) {
+                        try { reader.cancel().catch(() => {}); } catch (_) {}
+                        throw abortError();
+                    }
+                };
+                while (true) {
+                    abortCheck();
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    if (!value || value.byteLength === 0) continue;
+                    const view = value instanceof Uint8Array
+                        ? value
+                        : new Uint8Array(value.buffer || value, value.byteOffset || 0, value.byteLength);
+                    if (chunkReceived + view.byteLength > expectedLength) {
+                        try { await reader.cancel(); } catch (_) {}
+                        throw new Error('Download failed (HTTP 206 chunk exceeded declared Content-Range).');
+                    }
+                    target.set(view, baseOffset + chunkReceived);
+                    chunkReceived += view.byteLength;
+                    const totalReceived = baseOffset + chunkReceived;
+                    setProgress(id, { received: totalReceived, total: totalBytes, status: 'downloading' });
+                    const now = Date.now();
+                    if (now - notifyState.lastNotifyAt >= NOTIFY_THROTTLE_MS || chunkReceived >= expectedLength) {
+                        notifyState.lastNotifyAt = now;
+                        notify();
+                    }
+                }
+                abortCheck();
+                if (chunkReceived !== expectedLength) {
+                    throw new Error(`Download incomplete (chunk received ${chunkReceived} of ${expectedLength} bytes).`);
+                }
+            };
+
+            const readRangeBody = async (initialFetch, id, controller) => {
+                const { response: initialResponse, url: fetchUrl, requestOptions } = initialFetch;
+                const initialRange = parseContentRange(getHeader(initialResponse, 'content-range'));
+                if (!initialRange || initialRange.start !== 0) {
+                    cancelResponseBody(initialResponse);
+                    throw new Error('Download failed (invalid HTTP 206 Content-Range header).');
+                }
+
+                const totalBytes = initialRange.total;
+                if (totalBytes > MAX_TRACK_BYTES) {
+                    cancelResponseBody(initialResponse);
+                    throw new Error('This track is too large to store offline.');
+                }
+                const remainingQuota = Math.max(0, MAX_TOTAL_BYTES - offlineStore.usage().bytes);
+                if (totalBytes > remainingQuota) {
+                    cancelResponseBody(initialResponse);
+                    throw new Error('Offline storage is full. Remove a few downloads and try again.');
+                }
+
+                const initialDeclared = parseContentLength(getHeader(initialResponse, 'content-length'));
+                if (initialDeclared !== null && initialDeclared !== initialRange.length) {
+                    cancelResponseBody(initialResponse);
+                    throw new Error('Download failed (HTTP 206 Content-Length mismatch).');
+                }
+
+                const etag = String(getHeader(initialResponse, 'etag') || '').trim();
+                const assembled = new Uint8Array(totalBytes);
+                const notifyState = { lastNotifyAt: 0 };
+
+                await readChunkInto(initialResponse, initialRange.length, 0, totalBytes, id, controller, assembled, notifyState);
+                let offset = initialRange.length;
+                let chunkCount = 1;
+
+                while (offset < totalBytes) {
+                    if (controller.signal.aborted) throw abortError();
+                    chunkCount += 1;
+                    if (chunkCount > MAX_RANGE_CHUNKS) {
+                        throw new Error('Download failed (exceeded maximum range chunk limit).');
+                    }
+
+                    const nextStart = offset;
+                    const nextEnd = Math.min(totalBytes - 1, nextStart + RANGE_CHUNK_BYTES - 1);
+                    const headers = { Range: `bytes=${nextStart}-${nextEnd}` };
+                    if (etag) headers['If-Range'] = etag;
+
+                    const chunkResponse = await fetch(fetchUrl, {
+                        ...requestOptions,
+                        headers,
+                        signal: controller.signal
+                    });
+                    if (controller.signal.aborted) {
+                        cancelResponseBody(chunkResponse);
+                        throw abortError();
+                    }
+                    if (!chunkResponse || chunkResponse.status !== 206) {
+                        cancelResponseBody(chunkResponse);
+                        throw new Error(`Download failed (HTTP ${chunkResponse && chunkResponse.status ? chunkResponse.status : 'network error'}).`);
+                    }
+
+                    const range = parseContentRange(getHeader(chunkResponse, 'content-range'));
+                    if (!range || range.start !== nextStart || range.total !== totalBytes) {
+                        cancelResponseBody(chunkResponse);
+                        throw new Error('Download failed (inconsistent HTTP 206 Content-Range header).');
+                    }
+
+                    const chunkEtag = String(getHeader(chunkResponse, 'etag') || '').trim();
+                    if (etag && chunkEtag && chunkEtag !== etag) {
+                        cancelResponseBody(chunkResponse);
+                        throw new Error('Download failed (upstream audio changed during download).');
+                    }
+
+                    const declaredChunkLength = parseContentLength(getHeader(chunkResponse, 'content-length'));
+                    if (declaredChunkLength !== null && declaredChunkLength !== range.length) {
+                        cancelResponseBody(chunkResponse);
+                        throw new Error('Download failed (HTTP 206 Content-Length mismatch).');
+                    }
+
+                    await readChunkInto(chunkResponse, range.length, offset, totalBytes, id, controller, assembled, notifyState);
+                    offset += range.length;
+                }
+
+                if (controller.signal.aborted) throw abortError();
+                setProgress(id, { received: totalBytes, total: totalBytes, status: 'encrypting' });
+                notify();
+                return assembled.buffer;
+            };
+
+            const readFullBody = async (response, id, controller) => {
+                const declared = parseContentLength(getHeader(response, 'content-length'));
+                const remainingQuota = Math.max(0, MAX_TOTAL_BYTES - offlineStore.usage().bytes);
+                if (declared !== null) {
+                    if (declared > MAX_TRACK_BYTES) {
+                        cancelResponseBody(response);
+                        throw new Error('This track is too large to store offline.');
+                    }
+                    if (declared > remainingQuota) {
+                        cancelResponseBody(response);
+                        throw new Error('Offline storage is full. Remove a few downloads and try again.');
+                    }
+                }
+                const stream = response && response.body && typeof response.body.getReader === 'function' ? response.body : null;
+                if (!stream) {
+                    const buffer = await response.arrayBuffer();
+                    if (controller.signal.aborted) throw abortError();
                     if (Number(buffer.byteLength) > MAX_TRACK_BYTES) throw new Error('This track is too large to store offline.');
-                    setProgress(id, { received: buffer.byteLength, total: buffer.byteLength || declared, status: 'encrypting' });
+                    if (Number(buffer.byteLength) > remainingQuota) throw new Error('Offline storage is full. Remove a few downloads and try again.');
+                    if (declared !== null && buffer.byteLength < declared) {
+                        throw new Error(`Download incomplete (received ${buffer.byteLength} of ${declared} bytes).`);
+                    }
+                    setProgress(id, { received: buffer.byteLength, total: buffer.byteLength || declared || 0, status: 'encrypting' });
                     notify();
                     return buffer;
                 }
@@ -266,6 +454,7 @@
                 let received = 0;
                 let lastNotifyAt = 0;
                 const NOTIFY_THROTTLE_MS = 120;
+                const declaredTotal = declared || 0;
                 const abortCheck = () => {
                     if (controller.signal.aborted) {
                         try { reader.cancel().catch(() => {}); } catch (_) {}
@@ -283,25 +472,97 @@
                         try { await reader.cancel(); } catch (_) {}
                         throw new Error('This track is too large to store offline.');
                     }
-                    setProgress(id, { received, total: declared, status: 'downloading' });
+                    if (received > remainingQuota) {
+                        try { await reader.cancel(); } catch (_) {}
+                        throw new Error('Offline storage is full. Remove a few downloads and try again.');
+                    }
+                    setProgress(id, { received, total: declaredTotal, status: 'downloading' });
                     const now = Date.now();
-                    if (now - lastNotifyAt >= NOTIFY_THROTTLE_MS || (declared > 0 && received >= declared)) {
+                    if (now - lastNotifyAt >= NOTIFY_THROTTLE_MS || (declaredTotal > 0 && received >= declaredTotal)) {
                         lastNotifyAt = now;
                         notify();
                     }
                 }
                 abortCheck();
+                if (declared !== null && received < declared) {
+                    throw new Error(`Download incomplete (received ${received} of ${declared} bytes).`);
+                }
                 const merged = new Uint8Array(received);
                 let offset = 0;
                 for (const chunk of chunks) {
                     merged.set(chunk, offset);
                     offset += chunk.byteLength;
                 }
-                setProgress(id, { received, total: declared || received, status: 'encrypting' });
+                setProgress(id, { received, total: declaredTotal || received, status: 'encrypting' });
                 notify();
                 return merged.buffer;
             };
 
+            const readBody = async (initialFetch, id, controller) => {
+                const response = initialFetch && initialFetch.response ? initialFetch.response : initialFetch;
+                if (response && response.status === 206) {
+                    return readRangeBody(initialFetch, id, controller);
+                }
+                return readFullBody(response, id, controller);
+            };
+
+            const STREAM_PROXY_PREFIX = '/api/catalog/stream-proxy';
+
+            const isStreamProxyUrl = (url) => typeof url === 'string' && url.startsWith(STREAM_PROXY_PREFIX);
+
+            const isDownloadableUrl = (url) => {
+                if (!url) return false;
+                const value = String(url);
+                return /^https?:/i.test(value) || isStreamProxyUrl(value);
+            };
+
+            const getStreamProxyUrl = (targetUrl) => {
+                if (typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI && typeof jiosaavnAPI.getStreamProxyUrl === 'function') {
+                    return jiosaavnAPI.getStreamProxyUrl(targetUrl);
+                }
+                if (typeof window !== 'undefined' && window.jiosaavnAPI && typeof window.jiosaavnAPI.getStreamProxyUrl === 'function') {
+                    return window.jiosaavnAPI.getStreamProxyUrl(targetUrl);
+                }
+                return `${STREAM_PROXY_PREFIX}?url=${encodeURIComponent(targetUrl)}`;
+            };
+
+            const fetchAudioResponse = async (sourceUrl, controller) => {
+                const alreadyProxied = isStreamProxyUrl(sourceUrl);
+                const baseRequestOptions = alreadyProxied
+                    ? { credentials: 'omit' }
+                    : { mode: 'cors', credentials: 'omit' };
+
+                let directError = null;
+                try {
+                    const response = await fetch(sourceUrl, { ...baseRequestOptions, signal: controller.signal });
+                    if (response && response.ok) {
+                        return { response, url: sourceUrl, requestOptions: baseRequestOptions };
+                    }
+                    if (controller.signal.aborted) throw abortError();
+                    directError = new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
+                } catch (err) {
+                    if (controller.signal.aborted || (err && err.name === 'AbortError')) throw err;
+                    directError = err;
+                }
+
+                if (alreadyProxied || !/^https:\/\//i.test(sourceUrl)) {
+                    throw directError;
+                }
+                if (controller.signal.aborted) throw abortError();
+
+                const proxyUrl = getStreamProxyUrl(sourceUrl);
+                if (!proxyUrl || proxyUrl === sourceUrl) {
+                    throw directError;
+                }
+
+                const proxyRequestOptions = { credentials: 'omit' };
+                const proxyResponse = await fetch(proxyUrl, { ...proxyRequestOptions, signal: controller.signal });
+                if (!proxyResponse || !proxyResponse.ok) {
+                    if (controller.signal.aborted) throw abortError();
+                    throw new Error(`Download failed (HTTP ${proxyResponse && proxyResponse.status ? proxyResponse.status : 'network error'}).`);
+                }
+                return { response: proxyResponse, url: proxyUrl, requestOptions: proxyRequestOptions };
+            };
             const getMeta = async (id) => (await readMeta(metaKey(id))) || null;
 
             const download = (song) => {
@@ -311,7 +572,7 @@
                 if (inFlight.has(id)) return inFlight.get(id).promise;
 
                 const sourceUrl = song.url || song.streamUrl || (Array.isArray(song.downloadUrl) ? song.downloadUrl[song.downloadUrl.length - 1]?.url : null);
-                if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
+                if (!isDownloadableUrl(sourceUrl)) {
                     return Promise.reject(new Error('This track has no downloadable audio source.'));
                 }
                 if (!offlineStore.supported()) {
@@ -330,11 +591,8 @@
 
                 const promise = (async () => {
                     try {
-                        const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
-                        if (!response || !response.ok) {
-                            throw new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
-                        }
-                        const plain = await readBody(response, id, controller);
+                        const initialFetch = await fetchAudioResponse(sourceUrl, controller);
+                        const plain = await readBody(initialFetch, id, controller);
                         if (controller.signal.aborted) throw abortError();
                         const sealed = await encryptBytes(plain);
                         const savedAt = new Date().toISOString();
