@@ -726,7 +726,10 @@
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
                             <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
+                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" data-daily-mix-id="${playlistId}" tabindex="0" role="button" aria-label="Play ${utils.escapeHtml(playlist.title || 'Daily Mix')}" onclick="window.aiHome.playEntirePlaylist('${playlistId}')" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();window.aiHome.playEntirePlaylist('${playlistId}');}">
+                                <button type="button" class="scroll-card-menu-btn daily-mix-menu-btn absolute" onclick="event.stopPropagation(); ctxMenu.showDailyMix(event, '${playlistId}')" title="More Options" aria-label="More options for ${utils.escapeHtml(playlist.title || 'Daily Mix')}">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                                </button>
                                 <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
                                         <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
@@ -1179,6 +1182,44 @@ async function renderOfflineHome(container) {
         if (window.ui?.showToast) ui.showToast(`Playing ${item.title}`);
     }
 
+    function shufflePlayPlaylist(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0) return;
+
+        const order = item.songs.map((_, i) => i);
+        for (let i = order.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [order[i], order[j]] = [order[j], order[i]];
+        }
+
+        state.queue = [...item.songs];
+        state.shuffle = true;
+        try { localStorage.setItem('playShuffle', true); } catch (_) {}
+        state.shuffledOrder = order;
+        state.shufflePointer = 0;
+        state.idx = order[0];
+
+        player.playDirect(state.queue[state.idx]);
+
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+        if (activeUi && activeUi.updateShuffleBtn) activeUi.updateShuffleBtn();
+        if (activeUi && activeUi.renderQueue) activeUi.renderQueue();
+        if (typeof persist !== 'undefined' && persist.save) persist.save();
+        if (activeUi?.showToast) activeUi.showToast(`Shuffling ${item.title}`);
+    }
+
+    function playPlaylistNext(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0) return;
+
+        if (!Array.isArray(state.userQueue)) state.userQueue = [];
+        state.userQueue.unshift(...item.songs);
+        const activeUi = (typeof window !== 'undefined' && window.ui) ? window.ui : ui;
+        if (activeUi && activeUi.renderQueue) activeUi.renderQueue();
+        if (typeof persist !== 'undefined' && persist.save) persist.save();
+        if (activeUi?.showToast) activeUi.showToast(`Added ${item.songs.length} songs to play next`);
+    }
+
     function addPlaylistToQueue(playlistId) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item || !item.songs || item.songs.length === 0) return;
@@ -1186,6 +1227,13 @@ async function renderOfflineHome(container) {
         state.queue.push(...item.songs);
         if (window.ui && ui.renderQueue) ui.renderQueue();
         if (window.ui?.showToast) ui.showToast(`Added ${item.songs.length} songs to Queue`);
+    }
+
+    function isMixSaved(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item) return false;
+        const name = item.title || 'Saved Mix';
+        return Boolean(state.playlists && Object.prototype.hasOwnProperty.call(state.playlists, name));
     }
 
     function savePlaylistToLibrary(playlistId) {
@@ -1291,8 +1339,11 @@ async function renderOfflineHome(container) {
         readTrendingCache,
         renderOfflineHome,
         playEntirePlaylist,
+        shufflePlayPlaylist,
+        playPlaylistNext,
         addPlaylistToQueue,
         savePlaylistToLibrary,
+        isMixSaved,
         loadTrendingHits,
         loadRecentlyPlayed,
         searchTrackData,
