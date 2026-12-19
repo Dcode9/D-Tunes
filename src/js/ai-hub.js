@@ -347,6 +347,51 @@
             !song.img.includes('DTunes.svg') && song.img !== FALLBACK_ART);
     }
 
+    function normalizeDislikedId(value) {
+        if (value === null || value === undefined) return '';
+        return String(value).replace(/^jiosaavn:\/\//, '').trim();
+    }
+
+    function normalizeDislikedTitle(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .toLowerCase()
+            .replace(/[\(\[][^\)\]]*[\)\]]/g, ' ')
+            .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function isDislikedTrack(song) {
+        if (!song || typeof song !== 'object') return false;
+        const disliked = (state && Array.isArray(state.dislikedSongs)) ? state.dislikedSongs : [];
+        if (disliked.length === 0) return false;
+
+        const songIds = [song.id, song.saavn_id, song.saavnId]
+            .map(normalizeDislikedId)
+            .filter(Boolean);
+        const songNormTitle = normalizeDislikedTitle(song.name || song.title || song.song || '');
+
+        for (let i = 0; i < disliked.length; i++) {
+            const entry = disliked[i];
+            if (!entry) continue;
+            if (typeof entry === 'string' || typeof entry === 'number') {
+                const dislikedId = normalizeDislikedId(entry);
+                if (dislikedId && songIds.includes(dislikedId)) return true;
+                continue;
+            }
+            if (typeof entry === 'object') {
+                const entryIds = [entry.id, entry.saavn_id, entry.saavnId]
+                    .map(normalizeDislikedId)
+                    .filter(Boolean);
+                if (entryIds.length && songIds.some((id) => entryIds.includes(id))) return true;
+                const entryTitle = normalizeDislikedTitle(entry.name || entry.title || entry.song || '');
+                if (entryTitle && songNormTitle && entryTitle === songNormTitle) return true;
+            }
+        }
+        return false;
+    }
+
     async function hydrateApiSongs(songs) {
         const list = Array.isArray(songs) ? songs : [];
         if (list.length === 0) return [];
@@ -358,12 +403,12 @@
             while (nextIndex < list.length) {
                 const idx = nextIndex++;
                 const raw = list[idx];
-                if (!raw) continue;
+                if (!raw || isDislikedTrack(raw)) continue;
                 let track = isPlayableApiSong(raw) ? raw : null;
                 if (!track) {
                     track = await searchTrackData(raw.title || raw.name, raw.artist || raw.primary_artists || '');
                 }
-                if (isPlayableApiSong(track)) results[idx] = track;
+                if (isPlayableApiSong(track) && !isDislikedTrack(track)) results[idx] = track;
             }
         };
 
@@ -1296,6 +1341,7 @@ async function renderOfflineHome(container) {
         loadTrendingHits,
         loadRecentlyPlayed,
         searchTrackData,
+        hydrateApiSongs,
         rateMix,
         openMixFeedback,
         submitMixFeedback,
