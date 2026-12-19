@@ -1,10 +1,13 @@
 const handler = require('../server');
+const { logError, installProcessErrorHandlers } = require('../lib/errorLogger');
 const {
   DEFAULT_CURATION_BUDGET_MS,
   DEFAULT_MIXES_BUDGET_MS,
   attachHttpRequestDeadline,
 } = require('../lib/requestDeadline');
 const { buildCorsHeaders, mergeVaryHeader } = require('../lib/apiSecurity');
+
+installProcessErrorHandlers({ runtime: process.env.VERCEL ? 'vercel' : 'node' });
 
 const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/music/lyrics',
@@ -168,6 +171,25 @@ module.exports = async (req, res) => {
 
   try {
     return await handler(req, res);
+  } catch (error) {
+    logError('api.serverless', error, {
+      method: req && req.method,
+      pathname,
+    });
+    if (!res.headersSent) {
+      const payload = JSON.stringify({ error: 'Internal server error' });
+      if (typeof res.writeHead === 'function') {
+        res.writeHead(500, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': PRIVATE_API_CACHE_CONTROL,
+        });
+      } else {
+        res.statusCode = 500;
+      }
+      if (typeof res.end === 'function') {
+        res.end(payload);
+      }
+    }
   } finally {
     if (reqCtx) reqCtx.cleanup();
     if (originalWriteHead) res.writeHead = originalWriteHead;

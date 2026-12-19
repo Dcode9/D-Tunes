@@ -8,7 +8,7 @@ async function build() {
   console.log('--- Step 2: Packaging D-Tunes Desktop App ---');
   const packager = require('@electron/packager');
 
-  const outDir = path.join(__dirname, 'dist');
+  const outDir = path.join(__dirname, 'dist_desktop');
   if (fs.existsSync(outDir)) {
     fs.rmSync(outDir, { recursive: true, force: true });
   }
@@ -21,7 +21,7 @@ async function build() {
     platform: 'win32',
     arch: 'x64',
     icon: path.join(__dirname, 'assets', 'icon.ico'),
-    appVersion: '1.4.0',
+    appVersion: '1.5.0',
     appCopyright: 'Copyright © 2026 D-Tunes',
     win32metadata: {
       CompanyName: 'D-Tunes',
@@ -34,7 +34,7 @@ async function build() {
     asar: true,
     prune: true,
     ignore: [
-      /^\/(dist|dist_appx|dist_store|ms_store_package|winui3|build|\.git|downloads|tests|__pycache__)($|\/)/
+      /^\/(dist_desktop|dist_appx|dist_store|ms_store_package|winui3|build|\.git|downloads|tests|__pycache__)($|\/)/
     ]
   });
 

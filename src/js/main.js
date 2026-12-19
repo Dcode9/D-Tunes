@@ -44,6 +44,7 @@
 
         async function initApp() {
             installGlobalImageFallback();
+            if (typeof installGlobalErrorTelemetry === 'function') installGlobalErrorTelemetry();
 
             const vCanvas = document.getElementById('visualizer-canvas'); visualizerCtx = vCanvas.getContext('2d');
             vizCanvas = vCanvas;
