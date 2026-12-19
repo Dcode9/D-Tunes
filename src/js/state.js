@@ -666,8 +666,25 @@
             },
             mapCloudSearchEntries: (entries) => (entries || []).map((entry) => {
                 const song = entry.song || null;
+                const isSong = Boolean(song || entry.track_id);
+                if (!isSong) {
+                    const q = String(entry.query || '').trim();
+                    if (!q) return null;
+                    return {
+                        type: 'query',
+                        id: `query:${q.toLowerCase()}`,
+                        name: q,
+                        title: q,
+                        query: q,
+                        artist: '',
+                        cloudId: entry.id ?? entry.cloudId ?? null,
+                        trackId: null,
+                        searchedAt: entry.searchedAt || (entry.searched_at ? Date.parse(entry.searched_at) : Date.now())
+                    };
+                }
                 return {
                     ...(song || {}),
+                    type: 'song',
                     id: (song && song.id) || entry.track_id || entry.query || '',
                     name: (song && (song.name || song.title)) || entry.query || 'Unknown Track',
                     title: (song && (song.title || song.name)) || entry.query || 'Unknown Track',
@@ -679,7 +696,7 @@
                     trackId: entry.track_id || null,
                     searchedAt: entry.searchedAt || (entry.searched_at ? Date.parse(entry.searched_at) : Date.now())
                 };
-            }).filter((item) => item.id || item.query),
+            }).filter((item) => item && (item.id || item.query)),
             historyCursorKey: () => cloudLibrary.session?.user?.id ? `dtunesHistoryCursor:${cloudLibrary.session.user.id}` : null,
             getHistoryCursor: () => {
                 const key = cloudLibrary.historyCursorKey();
@@ -1510,18 +1527,37 @@
                         .map((entry) => String(entry?.track_id || entry?.song?.id || '').trim().toLowerCase())
                         .filter(Boolean)
                 );
-                const localSearchSongs = (state.searchHistory || [])
-                    .filter((item) => item && typeof item === 'object' && item.id)
-                    .filter((item) => !remoteSearchTrackIds.has(String(item.id).trim().toLowerCase()))
+                const remoteSearchQueries = new Set(
+                    (remote.recentSearches || [])
+                        .filter((entry) => !entry?.track_id && !entry?.song)
+                        .map((entry) => String(entry?.query || '').trim().toLowerCase())
+                        .filter(Boolean)
+                );
+                const localSearchItems = (state.searchHistory || [])
+                    .filter((item) => item && typeof item === 'object' && (item.id || item.query))
+                    .filter((item) => {
+                        const isSong = !item.type || item.type === 'song';
+                        if (isSong) {
+                            return item.id && !remoteSearchTrackIds.has(String(item.id).trim().toLowerCase());
+                        }
+                        const q = String(item.query || item.name || '').trim().toLowerCase();
+                        return Boolean(q) && !remoteSearchQueries.has(q);
+                    })
                     .slice(0, 20)
                     .reverse();
-                if (localSearchSongs.length && typeof window.dverse?.recordSearch === 'function') {
-                    for (const song of localSearchSongs) {
-                        await window.dverse.recordSearch({
-                            ...song,
-                            query: song.query || `${song.name || song.title || ''} ${song.artist || ''}`.trim(),
-                            searchedAt: song.searchedAt || undefined
-                        });
+                if (localSearchItems.length && typeof window.dverse?.recordSearch === 'function') {
+                    for (const entry of localSearchItems) {
+                        const isSong = !entry.type || entry.type === 'song';
+                        if (isSong) {
+                            await window.dverse.recordSearch({
+                                ...entry,
+                                query: entry.query || `${entry.name || entry.title || ''} ${entry.artist || ''}`.trim(),
+                                searchedAt: entry.searchedAt || undefined
+                            });
+                        } else {
+                            const q = String(entry.query || entry.name || '').trim();
+                            if (q) await window.dverse.recordSearch(q);
+                        }
                     }
                 }
             },
