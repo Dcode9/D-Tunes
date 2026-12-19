@@ -2,8 +2,10 @@
         // CONTEXT MENU LOGIC
         // ============================================
         const ctxMenu = {
-            activeStoreId: null, activePlaylistName: null,
+            activeStoreId: null, activePlaylistName: null, _inited: false,
             init: () => {
+                if (ctxMenu._inited) return;
+                ctxMenu._inited = true;
                 const menu = document.getElementById('context-menu');
                 const closeMenu = () => {
                     menu.classList.add('hidden');
@@ -146,4 +148,5 @@
                 list.innerHTML = html; modal.classList.remove('hidden');
             }
         };
+        if (typeof window !== 'undefined') window.ctxMenu = ctxMenu;
 

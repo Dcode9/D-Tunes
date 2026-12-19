@@ -362,5 +362,6 @@
                 ui.openPlaylist(name);
             }
         };
+        window.spotifyManager = spotifyManager;
         window.spotifyImporterWeb = spotifyImporterWeb;
 

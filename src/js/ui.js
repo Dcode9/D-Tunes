@@ -411,6 +411,9 @@
                 if (!modal) return;
                 const willOpen = show !== undefined ? Boolean(show) : modal.classList.contains('hidden');
                 if (willOpen) {
+                    if (window.__dtunesChunks && !window.__dtunesChunks.isLoaded('ai')) {
+                        window.__dtunesChunks.load('ai').catch(() => {});
+                    }
                     modal.classList.remove('hidden');
                     const input = document.getElementById('vibe-input');
                     if (input) {
@@ -464,6 +467,9 @@
                 }
 
                 try {
+                    if (window.ai?.__isLazyStub && window.__dtunesChunks) {
+                        await window.__dtunesChunks.load('ai');
+                    }
                     let generated = null;
                     if (window.ai && window.ai.generateVibeMix) {
                         generated = await window.ai.generateVibeMix(promptVal || 'Late Night Chill', {
@@ -642,6 +648,9 @@
             toggleSpotifyModal: (show) => {
                 const modal = document.getElementById('spotify-modal');
                 if (show) {
+                    if (window.__dtunesChunks && !window.__dtunesChunks.isLoaded('media')) {
+                        window.__dtunesChunks.load('media').catch(() => {});
+                    }
                     modal.classList.remove('hidden');
                     const input = document.getElementById('sp-link-input');
                     if (input) {
@@ -813,6 +822,9 @@
                 const modal = document.getElementById('equalizer-modal');
                 if (!modal) return;
                 if (show) {
+                    if (window.__dtunesChunks && !window.__dtunesChunks.isLoaded('media')) {
+                        window.__dtunesChunks.load('media').catch(() => {});
+                    }
                     ui.renderEqualizerSettings();
                     modal.classList.remove('hidden');
                 } else {

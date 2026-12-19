@@ -1064,6 +1064,9 @@
             },
             toggleAuth: async () => {
                 try {
+                    if ((!cloudLibrary.ready() || window.dverse?.__isLazyStub) && window.__dtunesChunks) {
+                        await window.__dtunesChunks.load('auth');
+                    }
                     if (!cloudLibrary.ready()) throw new Error('D\'Verse Supabase client is not available.');
                     if (cloudLibrary.session) await cloudLibrary.signOutAndPurgeAll();
                     else await window.dverse.signInWithGoogle();
@@ -1245,6 +1248,19 @@
                     cloudLibrary.updateUI();
                     cloudLibrary.setStatus('Offline mode (Windows)');
                     return;
+                }
+                if (window.dverse?.__isLazyStub && window.__dtunesChunks) {
+                    if (!window.__dtunesChunks.hasPersistedAuthOrCallback()) {
+                        cloudLibrary.updateUI();
+                        return;
+                    }
+                    try {
+                        await window.__dtunesChunks.load('auth');
+                    } catch (err) {
+                        console.warn('[DVerse] Deferred auth chunk load failed:', err);
+                        cloudLibrary.updateUI();
+                        return;
+                    }
                 }
                 if (!cloudLibrary.ready()) {
                     cloudLibrary.updateUI();

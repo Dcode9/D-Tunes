@@ -143,7 +143,8 @@
                 return;
             }
             try {
-                if (!isAudioContextInitialized) setupAudioContext();
+                const hasCustomEq = Object.values(state.equalizer || {}).some(v => Number(v) !== 0);
+                if (!isAudioContextInitialized && (hasCustomEq || !setupAudioContext?.__isLazyStub)) setupAudioContext();
                 if (audioContext && audioContext.state === 'suspended') {
                     try { await audioContext.resume(); } catch (acErr) {}
                 }
@@ -467,7 +468,8 @@
                         context: recommendationEvents.contextForTrack(track),
                     });
                     
-                    if (!isAudioContextInitialized) setupAudioContext();
+                    const hasCustomEq = Object.values(state.equalizer || {}).some(v => Number(v) !== 0);
+                    if (!isAudioContextInitialized && (hasCustomEq || !setupAudioContext?.__isLazyStub)) setupAudioContext();
                     if (audioContext && audioContext.state === 'suspended') {
                         audioContext.resume().catch(err => console.warn('[DTunes] Could not resume audioContext in playDirect:', err));
                     }
@@ -476,7 +478,10 @@
                     ui.updateMetadata(state.currentTrack);
                     ui.renderQueue();
                     primeNextTrack(); 
-                    if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                    const lyricsOpen = state.sidebarMode === 'lyrics' || !document.getElementById('lyrics-modal')?.classList.contains('hidden');
+                    if (typeof lyricsManager !== 'undefined' && (!lyricsManager.__isLazyStub || lyricsOpen)) {
+                        lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                    }
                     if (typeof viz !== 'undefined') viz.start();
                     
                     const nowPlayedIso = new Date().toISOString();

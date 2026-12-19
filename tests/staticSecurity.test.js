@@ -120,7 +120,7 @@ test('serveStatic serves allowlisted public routes and blocks repository interna
       '/wrapped/',
       '/about',
       '/about/',
-      '/dist/app.min.js',
+      '/dist/app-core.min.js',
       '/manifest.json',
       '/.well-known/assetlinks.json',
     ];
