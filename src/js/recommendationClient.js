@@ -75,6 +75,16 @@
     };
   }
 
+  function isPlayableUrl(url) {
+    if (typeof url !== 'string' || !url) return false;
+    if (typeof window !== 'undefined' && window.jiosaavnAPI && typeof window.jiosaavnAPI.isStreamingUrl === 'function') {
+      if (window.jiosaavnAPI.isStreamingUrl(url)) return true;
+    } else if (url.startsWith('http://') || url.startsWith('https://')) {
+      return true;
+    }
+    return url.startsWith('dtunes-media://') || url.startsWith('blob:');
+  }
+
   function normalizeSongs(list) {
     if (!Array.isArray(list)) return [];
     const seen = new Set();
@@ -82,7 +92,7 @@
     for (const item of list) {
       const appSong = toAppSong(item);
       const id = appSong && appSong.id != null ? String(appSong.id) : '';
-      if (!id || seen.has(id)) continue;
+      if (!id || seen.has(id) || !isPlayableUrl(appSong.url)) continue;
       seen.add(id);
       out.push(appSong);
     }
@@ -309,6 +319,7 @@
       API_TIMEOUT_MS,
       PLAYLIST_CACHE_TTL_MS,
       flushLocalEvents,
+      normalizeSongs,
     },
   };
 }());

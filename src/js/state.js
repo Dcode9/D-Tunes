@@ -469,14 +469,24 @@
                             audio.removeEventListener('loadedmetadata', onMetaLoad);
                         });
                     } else if (track.id) {
-                        const rawId = String(track.id).replace('jiosaavn://', '');
-                        if (window.saavnClient?.getSongDetails) {
-                            window.saavnClient.getSongDetails(rawId).then(details => {
-                                const dl = details?.downloadUrl?.[details.downloadUrl.length - 1]?.url || details?.url;
-                                if (dl) {
+                        const restoredTrackId = String(track.id);
+                        const rawId = restoredTrackId.replace(/^jiosaavn:\/\//, '');
+                        const api = (typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI) || (typeof window !== 'undefined' && window.jiosaavnAPI) || null;
+                        if (api && typeof api.getSong === 'function') {
+                            Promise.resolve(api.getSong(rawId)).then(details => {
+                                if (!state.currentTrack || String(state.currentTrack.id) !== restoredTrackId) return;
+                                const dl = details?.url || details?.downloadUrl?.[details.downloadUrl.length - 1]?.url;
+                                const isValidStream = typeof api.isStreamingUrl === 'function'
+                                    ? api.isStreamingUrl(dl)
+                                    : (typeof dl === 'string' && (dl.startsWith('http://') || dl.startsWith('https://')));
+                                if (isValidStream) {
                                     state.currentTrack.url = dl;
                                     audio.src = dl;
                                     audio.addEventListener('loadedmetadata', function onMetaLoad() {
+                                        if (!state.currentTrack || String(state.currentTrack.id) !== restoredTrackId) {
+                                            audio.removeEventListener('loadedmetadata', onMetaLoad);
+                                            return;
+                                        }
                                         audio.currentTime = timeSec;
                                         currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
                                         document.getElementById('seek-bar').value = timeSec;

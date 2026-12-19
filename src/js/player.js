@@ -17,6 +17,27 @@
         let isPlaybackPending = false;
         let isAudioRecoveryPending = false;
         let playRequestId = 0;
+        const MAX_CONSECUTIVE_URL_SKIPS = 5;
+        let consecutiveMissingUrlSkips = 0;
+
+        const isPlayableTrackUrl = (url) => {
+            if (typeof url !== 'string' || !url) return false;
+            return jiosaavnAPI.isStreamingUrl(url) || url.startsWith('dtunes-media://') || url.startsWith('blob:');
+        };
+
+        const hasRemainingQueuedTracks = () => {
+            if (state.userQueue && state.userQueue.length > 0) return true;
+            if (!state.queue || state.queue.length === 0) return false;
+            if (state.shuffle) {
+                if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
+                    return state.queue.length > 1;
+                }
+                if (state.shufflePointer + 1 < state.shuffledOrder.length) return true;
+                return state.repeat === 1 && state.queue.length > 1;
+            }
+            if (state.idx + 1 < state.queue.length) return true;
+            return state.repeat === 1 && state.queue.length > 1;
+        };
 
 
         const generateShuffledQueue = () => {
@@ -453,6 +474,7 @@
                     }
                     if (currentRequestId !== playRequestId) return false;
 
+                    consecutiveMissingUrlSkips = 0;
                     state.playing = true;
                     state.loading = false;
                     ui.setPlayerLoading(false);
@@ -530,12 +552,12 @@
                             return;
                         }
                     }
-                    const hasStreamUrl = Boolean(track.url && (jiosaavnAPI.isStreamingUrl(track.url) || track.url.startsWith('http')));
+                    const hasStreamUrl = isPlayableTrackUrl(track.url);
                     if (hasStreamUrl) {
                         // Instant playback with known streaming URL
                         await setupAndStartPlayback(track.url);
                         // Refresh details asynchronously in background for 320kbps upgrade and accurate lyrics (online only)
-                        if (!track.isOffline && !String(track.url).startsWith('dtunes-media://')) {
+                        if (!track.isOffline && !String(track.url).startsWith('dtunes-media://') && !String(track.url).startsWith('blob:')) {
                             jiosaavnAPI.getSong(track.id).then((freshDetails) => {
                                 if (currentRequestId === playRequestId && freshDetails) {
                                     const prev = state.currentTrack || {};
@@ -557,20 +579,41 @@
                         let freshDetails = await jiosaavnAPI.getSong(track.id);
                         if (currentRequestId !== playRequestId) return;
 
-                        let playUrl = freshDetails?.url || track.url;
+                        let playUrl = isPlayableTrackUrl(freshDetails?.url)
+                            ? freshDetails.url
+                            : (isPlayableTrackUrl(track.url) ? track.url : null);
                         if (!playUrl) {
                             const searchQuery = `${track.name || track.title || ''} ${track.artist || ''}`.trim();
                             if (searchQuery) {
                                 try {
                                     const searchResults = await jiosaavnAPI.searchSongs(searchQuery, 1);
-                                    if (searchResults && searchResults.length > 0 && searchResults[0].url) {
+                                    if (currentRequestId !== playRequestId) return;
+                                    if (searchResults && searchResults.length > 0 && isPlayableTrackUrl(searchResults[0].url)) {
                                         freshDetails = searchResults[0];
                                         playUrl = searchResults[0].url;
                                     }
                                 } catch (_) {}
                             }
                         }
-                        if (!playUrl) throw new Error('No audio URL found');
+                        if (currentRequestId !== playRequestId) return;
+                        if (!playUrl || !isPlayableTrackUrl(playUrl)) {
+                            const skipCap = state.repeat === 1
+                                ? Math.min(MAX_CONSECUTIVE_URL_SKIPS, Math.max(1, (state.userQueue?.length || 0) + Math.max(0, (state.queue?.length || 0) - 1)))
+                                : MAX_CONSECUTIVE_URL_SKIPS;
+                            if (hasRemainingQueuedTracks() && consecutiveMissingUrlSkips < skipCap) {
+                                consecutiveMissingUrlSkips++;
+                                console.warn(`[DTunes] No audio URL found for "${track.name || track.id}", skipping to next track (${consecutiveMissingUrlSkips}/${skipCap})`);
+                                isPlaybackPending = false;
+                                player.next();
+                                return;
+                            }
+                            consecutiveMissingUrlSkips = 0;
+                            const missingUrlError = new Error('No audio URL found');
+                            if (typeof ui !== 'undefined' && ui.showToast) {
+                                ui.showToast('Unable to play track — audio stream unavailable', 'warning', 3500);
+                            }
+                            throw missingUrlError;
+                        }
                         
                         track = { ...track, ...freshDetails, url: playUrl };
                         state.currentTrack = track;
