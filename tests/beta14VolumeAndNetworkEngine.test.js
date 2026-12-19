@@ -64,16 +64,16 @@ test('Network Engine: Cold boot offline directly loads local index.html', () => 
 });
 
 test('Network Engine: Multi-angle connectivity engine with active probing', () => {
-  const desktopJs = fs.readFileSync(path.join(__dirname, '../src/js/desktop.js'), 'utf8');
+  const offlineManagerJs = fs.readFileSync(path.join(__dirname, '../src/js/offline-manager.js'), 'utf8');
 
-  // dtunesNetwork module exists
-  assert.match(desktopJs, /const dtunesNetwork\s*=\s*\(function\s*\(\)\s*\{/);
-  assert.match(desktopJs, /window\.dtunesNetwork\s*=\s*dtunesNetwork;/);
-  assert.match(desktopJs, /window\.__dtunesIsOffline\s*=\s*\(\)\s*=>\s*dtunesNetwork\.isOffline\(\);/);
+  // dtunesNetwork module exists in shared offline-manager.js
+  assert.match(offlineManagerJs, /const dtunesNetwork\s*=\s*\(function\s*\(\)\s*\{/);
+  assert.match(offlineManagerJs, /window\.dtunesNetwork\s*=\s*dtunesNetwork;/);
+  assert.match(offlineManagerJs, /window\.__dtunesIsOffline\s*=\s*\(\)\s*=>\s*dtunesNetwork\.isOffline\(\);/);
 
   // Active probe verifies actual WAN data
-  assert.match(desktopJs, /async function verifyRealInternet\(\)/);
-  assert.match(desktopJs, /https:\/\/tunes\.d-verse\.in\/assets\/favicon\.png\?_probe=/);
+  assert.match(offlineManagerJs, /async function verifyRealInternet\(\)/);
+  assert.match(offlineManagerJs, /https:\/\/tunes\.d-verse\.in\/assets\/favicon\.png\?_probe=/);
 });
 
 test('Network Engine: Mid-stream disconnect pauses cleanly without infinite retry loop', () => {

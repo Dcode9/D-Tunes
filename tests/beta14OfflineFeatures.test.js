@@ -3,24 +3,25 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-test('Beta 1.4: Offline Mode - Windows Desktop exclusive vs Web', () => {
+test('Unified Offline Mode: shared offlineManager across Windows Desktop and Web', () => {
     const aiHubCode = fs.readFileSync(path.join(__dirname, '../src/js/ai-hub.js'), 'utf8');
+    const offlineManagerCode = fs.readFileSync(path.join(__dirname, '../src/js/offline-manager.js'), 'utf8');
 
     // Verify isDesktopApp is defined and handles isDTunesDesktop and electronAPI
     assert.match(aiHubCode, /window\.isDTunesDesktop/, 'ai-hub.js checks window.isDTunesDesktop');
     assert.match(aiHubCode, /window\.electronAPI/, 'ai-hub.js checks window.electronAPI');
 
-    // Verify isOfflineMode gates to desktop app only
-    assert.match(aiHubCode, /if\s*\(isDesktop\)/, 'ai-hub.js strictly gates offline mode to desktop app only');
+    // Verify offlineManager selects adapter by runtime capability
+    assert.match(offlineManagerCode, /function\s+getStorageAdapter/, 'offline-manager.js selects storage adapter by capability');
 });
 
 test('Beta 1.4: Offline Boot - Instantaneous boot with zero network timeouts', () => {
     const searchCode = fs.readFileSync(path.join(__dirname, '../src/js/search.js'), 'utf8');
 
     // Verify homeView.init checks offline mode before firing trending/for-you network requests
-    assert.match(searchCode, /isOffline\s*=\s*isDesktop\s*&&/, 'search.js detects offline desktop boot');
+    assert.match(searchCode, /const\s+isOffline\s*=\s*Boolean\(/, 'search.js detects unified offline boot');
     assert.match(searchCode, /document\.getElementById\("section-trending"\)\?\.classList\.add\("hidden"\)/, 'search.js immediately hides trending shelf without firing network requests');
-    assert.match(searchCode, /return;/, 'search.js returns immediately on offline desktop boot without calling live APIs');
+    assert.match(searchCode, /return;/, 'search.js returns immediately on offline boot without calling live APIs');
 });
 
 test('Beta 1.4: Offline Home - Downloaded songs on top, cached items below with expiry', () => {
@@ -47,10 +48,10 @@ test('Beta 1.4: Service Worker - Instant cache response for navigation when offl
 });
 
 test('Beta 1.4: Desktop Download Fallback - Native DPAPI and WebCrypto AES-GCM', () => {
-    const desktopCode = fs.readFileSync(path.join(__dirname, '../src/js/desktop.js'), 'utf8');
+    const offlineManagerCode = fs.readFileSync(path.join(__dirname, '../src/js/offline-manager.js'), 'utf8');
 
-    // Verify dtunesDownloadTrack attempts native DPAPI and falls back to offlineStore
-    assert.match(desktopCode, /api\.downloadTrack/, 'desktop.js supports native downloadTrack');
-    assert.match(desktopCode, /offlineStore\.download/, 'desktop.js falls back to offlineStore.download');
-    assert.match(desktopCode, /refreshOfflineList/, 'desktop.js refreshes offline list after download');
+    // Verify downloadTrack attempts native Electron API and falls back to offlineStore
+    assert.match(offlineManagerCode, /api\.downloadTrack/, 'offline-manager.js supports native downloadTrack');
+    assert.match(offlineManagerCode, /store\.download/, 'offline-manager.js falls back to offlineStore.download');
+    assert.match(offlineManagerCode, /refreshOfflineList/, 'offline-manager.js refreshes offline list after download');
 });

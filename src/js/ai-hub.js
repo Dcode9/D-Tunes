@@ -200,12 +200,8 @@
             if (typeof window !== "undefined" && typeof window.__dtunesIsOffline === "function") {
                 return window.__dtunesIsOffline();
             }
-            // Strict constraint: offline features are ONLY for Windows desktop version, never web
-            const isDesktop = isDesktopApp();
-            if (isDesktop) {
-                // desktop offline mode active
-            } else {
-                return false;
+            if (typeof window !== "undefined" && window.offlineManager && typeof window.offlineManager.isOffline === "function") {
+                return window.offlineManager.isOffline();
             }
             return typeof navigator !== "undefined" && navigator.onLine === false;
         } catch (_) {
@@ -975,21 +971,35 @@ async function renderOfflineHome(container) {
             if (window.songStore && songStore.set) songStore.set(String(song.id), song);
         });
 
+        const bannerEl = document.getElementById("offline-mode-banner");
+        const managedByFacade = Boolean(
+            typeof window !== "undefined" &&
+            window.offlineManager &&
+            bannerEl &&
+            !bannerEl.classList.contains("hidden")
+        );
+
         document.getElementById("section-trending")?.classList.add("hidden");
         document.getElementById("section-recent")?.classList.add("hidden");
         document.getElementById("section-quick-picks")?.classList.add("hidden");
         document.getElementById("section-for-you")?.classList.add("hidden");
-        document.getElementById("section-downloaded-songs")?.classList.add("hidden");
+        if (!managedByFacade) {
+            document.getElementById("section-downloaded-songs")?.classList.add("hidden");
+        }
 
         const cached = readDailyMixCache();
         const playlistSource = cached?.playlists || [];
+
+        const prependHtml = managedByFacade
+            ? (buildRecentlyPlayedShelf() + buildLibraryShelf() + buildCachedTrendingShelf())
+            : (buildOfflineBanner(downloads) + buildDownloadsShelf(downloads) + buildRecentlyPlayedShelf() + buildLibraryShelf() + buildCachedTrendingShelf());
 
         renderPlaylistView(container, playlistSource, {
             userId: cached?.userId || null,
             todayKey: cached?.dateKey || localDateKey(),
             expiresAt: cached?.expiresAt || null,
             offline: true,
-            prependHtml: buildOfflineBanner(downloads) + buildDownloadsShelf(downloads) + buildRecentlyPlayedShelf() + buildLibraryShelf() + buildCachedTrendingShelf(),
+            prependHtml,
             description: cached
                 ? "Your daily mixes, ready for offline listening."
                 : "Daily mixes appear here automatically after you open D-Tunes online.",
