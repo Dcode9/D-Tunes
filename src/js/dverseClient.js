@@ -234,8 +234,27 @@
     return activeRefreshPromise;
   }
 
+  let handoffAccessToken = null;
+  const authAwareFetch = (input, init = {}) => {
+    if (handoffAccessToken) {
+      const urlStr = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      if (urlStr.startsWith(SUPABASE_URL) && !urlStr.includes('/auth/v1/')) {
+        const baseHeaders = init && init.headers
+          ? init.headers
+          : (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined);
+        const headers = new Headers(baseHeaders);
+        headers.set('Authorization', `Bearer ${handoffAccessToken}`);
+        return fetch(input, { ...init, headers });
+      }
+    }
+    return fetch(input, init);
+  };
+
   const ready = Boolean(window.supabase && SUPABASE_ANON_KEY);
   const client = ready ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: {
+      fetch: authAwareFetch
+    },
     auth: {
       storage: universalStorage,
       storageKey: 'dverse_supabase_auth_token',
@@ -425,6 +444,29 @@
       }
     }
 
+    // 2b. Check for short-lived access-token-only handoff from Android (e.g. D'Tunes Wrapped)
+    if (hashText && (hashText.includes('dtunes_handoff_token=') || hashText.includes('src=android'))) {
+      const params = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
+      if (params.get('src') === 'android') {
+        window.__DTUNES_FROM_ANDROID__ = true;
+        try { sessionStorage.setItem('dtunes_src_android', '1'); } catch (_) {}
+      }
+      const handoffToken = params.get('dtunes_handoff_token');
+      params.delete('dtunes_handoff_token');
+      params.delete('src');
+
+      const cleanHash = params.toString();
+      const cleanUrl = `${window.location.pathname}${window.location.search}${cleanHash ? `#${cleanHash}` : ''}`;
+      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
+
+      if (handoffToken) {
+        return {
+          access_token: handoffToken,
+          handoff_only: true
+        };
+      }
+    }
+
     // 3. Check for standard Supabase OAuth hash: #access_token=...&refresh_token=...
     if (hashText && (hashText.includes('access_token=') || hashText.includes('refresh_token='))) {
       const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
@@ -446,6 +488,38 @@
 
     // 1. Check URL query / hash handoffs
     const session = takeSessionHandoffFromUrl();
+    if (session?.access_token && session?.handoff_only) {
+      try {
+        const { data, error } = await client.auth.getUser(session.access_token);
+        if (!error && data?.user) {
+          let decodedExp = null;
+          try {
+            const parts = session.access_token.split('.');
+            if (parts.length >= 2) {
+              const payload = base64UrlDecode(parts[1]);
+              if (payload && typeof payload.exp === 'number') {
+                decodedExp = payload.exp;
+              }
+            }
+          } catch (_) {}
+          handoffAccessToken = session.access_token;
+          currentSession = {
+            access_token: session.access_token,
+            refresh_token: '',
+            token_type: 'bearer',
+            expires_at: decodedExp,
+            user: data.user,
+            is_handoff: true
+          };
+          if (client?.rest?.headers) {
+            client.rest.headers['Authorization'] = `Bearer ${session.access_token}`;
+          }
+          return currentSession;
+        }
+      } catch (err) {
+        console.warn('[DVerse] Failed to verify Android handoff token:', err);
+      }
+    }
     if (session?.access_token && session?.refresh_token) {
       try {
         const { data, error } = await client.auth.setSession({
@@ -906,7 +980,7 @@
     if (!client || typeof callback !== 'function') return { unsubscribe() {} };
     const { data } = client.auth.onAuthStateChange((event, session) => {
       // Do not allow an unconfirmed INITIAL_SESSION null to blow away an in-flight bootstrap
-      if (event === 'INITIAL_SESSION' && !session && (activeGetSessionPromise || readPersistedTokens())) {
+      if (event === 'INITIAL_SESSION' && !session && (activeGetSessionPromise || readPersistedTokens() || currentSession?.is_handoff)) {
         return;
       }
       currentSession = session || null;
@@ -1043,6 +1117,7 @@
     clearPersistedTokens();
     universalStorage.clear();
     confirmedTrackIds.clear();
+    handoffAccessToken = null;
     currentSession = null;
     const { error } = await client.auth.signOut();
     if (error) console.warn('[DVerse] signOut warning:', error);
