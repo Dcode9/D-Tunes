@@ -6,10 +6,8 @@ const {
 } = require('../lib/requestDeadline');
 const { buildCorsHeaders, mergeVaryHeader } = require('../lib/apiSecurity');
 
-const PUBLIC_CACHEABLE_API_PATHS = new Set([
+const LONG_LIVED_PUBLIC_API_PATHS = new Set([
   '/api/music/lyrics',
-  '/api/music/similar',
-  '/api/music/artist-radio',
   '/api/music/spotify-playlist',
   '/api/catalog/search/songs',
   '/api/catalog/search/albums',
@@ -20,7 +18,13 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/trending',
 ]);
 
+const SHORT_LIVED_STREAM_API_PATHS = new Set([
+  '/api/music/similar',
+  '/api/music/artist-radio',
+]);
+
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
+const SHORT_STREAM_API_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
 const CATALOG_SONG_PATH_RE = /^\/api\/catalog\/songs\/[^/]+$/;
@@ -65,7 +69,7 @@ function isPublicCacheableCatalogPath(pathname, searchParams) {
   if (typeof pathname !== 'string' || !pathname.startsWith('/api/catalog/')) return false;
   if (pathname === '/api/catalog/stream-proxy') return false;
   if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return false;
-  if (PUBLIC_CACHEABLE_API_PATHS.has(pathname)) return true;
+  if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname)) return true;
   if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
   if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
   return false;
@@ -73,17 +77,19 @@ function isPublicCacheableCatalogPath(pathname, searchParams) {
 
 function resolveApiCacheControl(method, pathname, statusCode = 200, req = null, url = null) {
   const searchParams = resolveSearchParams(req, url);
-  if (
-    method === 'GET' &&
-    statusCode >= 200 &&
-    statusCode < 300 &&
-    (PUBLIC_CACHEABLE_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams))
-  ) {
-    if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
-    if ((pathname === '/api/music/similar' || pathname === '/api/music/artist-radio') && isPersonalizedRequest(req, url)) {
+  if (method === 'GET' && statusCode >= 200 && statusCode < 300) {
+    if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) {
       return PRIVATE_API_CACHE_CONTROL;
     }
-    return PUBLIC_API_CACHE_CONTROL;
+    if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams)) {
+      return PUBLIC_API_CACHE_CONTROL;
+    }
+    if (SHORT_LIVED_STREAM_API_PATHS.has(pathname)) {
+      if (isPersonalizedRequest(req, url)) {
+        return PRIVATE_API_CACHE_CONTROL;
+      }
+      return SHORT_STREAM_API_CACHE_CONTROL;
+    }
   }
   return PRIVATE_API_CACHE_CONTROL;
 }

@@ -76,10 +76,8 @@ const ALLOWED_EVENT_TYPES = new Set([
   'search_play', 'playlist_add', 'repeat', 'queue_add',
 ]);
 
-const PUBLIC_CACHEABLE_API_PATHS = new Set([
+const LONG_LIVED_PUBLIC_API_PATHS = new Set([
   '/api/music/lyrics',
-  '/api/music/similar',
-  '/api/music/artist-radio',
   '/api/music/spotify-playlist',
   '/api/catalog/search/songs',
   '/api/catalog/search/albums',
@@ -88,6 +86,11 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/artists',
   '/api/catalog/playlists',
   '/api/catalog/trending',
+]);
+
+const SHORT_LIVED_STREAM_API_PATHS = new Set([
+  '/api/music/similar',
+  '/api/music/artist-radio',
 ]);
 
 const CATALOG_SONG_PATH_RE = /^\/api\/catalog\/songs\/[^/]+$/;
@@ -159,13 +162,14 @@ function isPublicCacheableCatalogPath(pathname, searchParams) {
   if (typeof pathname !== 'string' || !pathname.startsWith('/api/catalog/')) return false;
   if (pathname === '/api/catalog/stream-proxy') return false;
   if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return false;
-  if (PUBLIC_CACHEABLE_API_PATHS.has(pathname)) return true;
+  if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname)) return true;
   if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
   if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
   return false;
 }
 
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
+const SHORT_STREAM_API_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
 const COMPRESSIBLE_EXTENSIONS = new Set([
@@ -252,20 +256,34 @@ function isPersonalizedRequest(req, urlOrSearchParams) {
   return false;
 }
 
-function apiCacheControl(req, pathname, status, urlOrSearchParams) {
-  const searchParams = resolveSearchParams(req, urlOrSearchParams);
+function apiCacheControl(req, pathname, status, body, urlOrSearchParams) {
+  let responseBody = body;
+  let paramsSource = urlOrSearchParams;
   if (
-    req &&
-    req.method === 'GET' &&
-    status >= 200 &&
-    status < 300 &&
-    (PUBLIC_CACHEABLE_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams))
+    paramsSource === undefined &&
+    body &&
+    (typeof body.get === 'function' || (body.searchParams && typeof body.searchParams.get === 'function'))
   ) {
-    if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
-    if ((pathname === '/api/music/similar' || pathname === '/api/music/artist-radio') && isPersonalizedRequest(req, urlOrSearchParams)) {
+    paramsSource = body;
+    responseBody = undefined;
+  }
+  const searchParams = resolveSearchParams(req, paramsSource);
+  if (req && req.method === 'GET' && status >= 200 && status < 300) {
+    if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) {
       return PRIVATE_API_CACHE_CONTROL;
     }
-    return PUBLIC_API_CACHE_CONTROL;
+    if (LONG_LIVED_PUBLIC_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams)) {
+      return PUBLIC_API_CACHE_CONTROL;
+    }
+    if (SHORT_LIVED_STREAM_API_PATHS.has(pathname)) {
+      if (isPersonalizedRequest(req, paramsSource)) {
+        return PRIVATE_API_CACHE_CONTROL;
+      }
+      if (responseBody === undefined || (responseBody && Array.isArray(responseBody.songs) && responseBody.songs.length > 0)) {
+        return SHORT_STREAM_API_CACHE_CONTROL;
+      }
+      return PRIVATE_API_CACHE_CONTROL;
+    }
   }
   return PRIVATE_API_CACHE_CONTROL;
 }
@@ -292,7 +310,7 @@ async function sendJson(res, status, body, req = res._dtunesReq, pathname = res.
   });
   const headers = {
     'content-type': 'application/json; charset=utf-8',
-    'cache-control': apiCacheControl(req, pathname, status, searchParams),
+    'cache-control': apiCacheControl(req, pathname, status, body, searchParams),
     'x-content-type-options': 'nosniff',
     ...corsHeaders,
     ...(extraHeaders || {}),
