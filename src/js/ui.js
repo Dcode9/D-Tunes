@@ -1157,8 +1157,208 @@
                 ui.openPlaylist(newName);
                 ui.showToast(`Saved changes to "${newName}"`, 'success');
             },
-            openPlaylist: async (name) => {
+            setPlaylistSaveButtonState: (saved) => {
+                const saveBtn = document.getElementById('playlist-save-library');
+                if (!saveBtn) return;
+                saveBtn.setAttribute('data-saved', saved ? 'true' : 'false');
+                if (saved) {
+                    saveBtn.className = 'w-full py-2.5 px-3 rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-300 text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer';
+                    saveBtn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg><span>Saved</span>`;
+                    saveBtn.title = 'Saved to your Library';
+                } else {
+                    saveBtn.className = 'w-full py-2.5 px-3 rounded-xl border border-white/15 bg-transparent text-zinc-200 text-xs font-bold hover:border-white/30 hover:bg-white/5 hover:text-white transition flex items-center justify-center gap-2 cursor-pointer';
+                    saveBtn.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg><span>Save to Library</span>`;
+                    saveBtn.title = 'Save mix to your Library';
+                }
+            },
+            openPlaylist: async (nameOrMix, options = {}) => {
+                const isTransientMix = Boolean(nameOrMix && typeof nameOrMix === 'object');
                 ui.switchView('playlist');
+
+                const plPlayNext = document.getElementById('playlist-play-next');
+                const plAddQueue = document.getElementById('playlist-add-queue');
+                const saveBtn = document.getElementById('playlist-save-library');
+                const mixFeedbackEl = document.getElementById('playlist-mix-feedback');
+                const mixLikeBtn = document.getElementById('playlist-mix-like');
+                const mixDislikeBtn = document.getElementById('playlist-mix-dislike');
+                const customActions = document.getElementById('playlist-custom-actions');
+                const aiReportBtn = document.getElementById('playlist-ai-report-btn');
+                const listEl = document.getElementById('playlist-songs-list');
+                const artEl = document.getElementById('pl-view-art');
+
+                if (isTransientMix) {
+                    const mix = nameOrMix;
+                    const displayTitle = String(mix.categoryTitle || mix.title || mix.name || 'Daily Mix');
+                    const coverLabel = String(mix.coverLabel || mix.title || displayTitle);
+                    const songs = Array.isArray(mix.songs) ? mix.songs : [];
+
+                    document.getElementById('playlist-view-title').textContent = displayTitle;
+
+                    let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration) || 0), 0);
+                    let durationStr = totalSec > 3600
+                        ? `${Math.floor(totalSec / 3600)} hr ${Math.floor((totalSec % 3600) / 60)} min`
+                        : `${Math.floor(totalSec / 60)} min`;
+                    document.getElementById('playlist-view-count').textContent = `${songs.length} tracks • ${durationStr}`;
+
+                    const collageArts = Array.isArray(mix.collageArts) && mix.collageArts.length >= 4
+                        ? mix.collageArts.slice(0, 4)
+                        : Array.from({ length: 4 }, (_, i) => {
+                            const rawArt = songs.length > 0 ? songs[i % songs.length].img : '';
+                            return (typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function' && rawArt)
+                                ? utils.getThumbArtUrl(rawArt)
+                                : rawArt;
+                        }).filter(Boolean);
+
+                    if (artEl) {
+                        artEl.className = 'relative w-48 h-48 md:w-full md:max-w-[320px] md:h-auto md:aspect-square rounded-2xl shadow-2xl border border-white/10 bg-zinc-900 shadow-violet-950/30 overflow-hidden';
+                        if (collageArts.length > 0) {
+                            const tiles = Array.from({ length: 4 }, (_, i) => {
+                                const raw = collageArts[i % collageArts.length];
+                                const safe = (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function')
+                                    ? utils.sanitizeImageUrl(raw)
+                                    : raw;
+                                return utils.escapeHtml(safe || '');
+                            });
+                            artEl.innerHTML = `
+                                <div class="grid w-full h-full grid-cols-2 grid-rows-2">
+                                    <img src="${tiles[0]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                                    <img src="${tiles[1]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                                    <img src="${tiles[2]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                                    <img src="${tiles[3]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                                </div>
+                                <div class="absolute inset-0 bg-gradient-to-t from-[#160b2e]/95 via-[#1e103d]/45 to-transparent pointer-events-none"></div>
+                                <div class="absolute inset-x-0 bottom-0 p-4 md:p-5 text-left pointer-events-none">
+                                    <span class="block text-lg md:text-2xl font-extrabold tracking-tight text-white drop-shadow-md leading-tight">${utils.escapeHtml(coverLabel)}</span>
+                                </div>
+                            `;
+                        } else {
+                            artEl.innerHTML = `<div class="w-full h-full bg-gradient-to-br from-purple-900 to-black flex items-end p-5"><span class="text-xl font-extrabold text-white">${utils.escapeHtml(coverLabel)}</span></div>`;
+                        }
+                    }
+
+                    if (customActions) customActions.classList.add('hidden');
+
+                    if (plPlayNext) {
+                        plPlayNext.classList.add('hidden');
+                        plPlayNext.classList.remove('flex');
+                    }
+
+                    document.getElementById('playlist-play-all').onclick = () => {
+                        if (typeof mix.onPlayAll === 'function') {
+                            mix.onPlayAll();
+                        } else if (mix.playlistId && window.aiHome && typeof window.aiHome.playEntirePlaylist === 'function') {
+                            window.aiHome.playEntirePlaylist(mix.playlistId);
+                        } else if (songs.length > 0) {
+                            state.queue = [...songs];
+                            state.userQueue = [];
+                            state.idx = 0;
+                            state.shuffledOrder = [];
+                            state.shufflePointer = 0;
+                            player.playDirect(songs[0]);
+                            if (ui.renderQueue) ui.renderQueue();
+                        }
+                    };
+
+                    if (plAddQueue) {
+                        plAddQueue.onclick = () => {
+                            if (typeof mix.onAddQueue === 'function') {
+                                mix.onAddQueue();
+                            } else if (mix.playlistId && window.aiHome && typeof window.aiHome.addPlaylistToQueue === 'function') {
+                                window.aiHome.addPlaylistToQueue(mix.playlistId);
+                            } else if (songs.length > 0) {
+                                state.queue.push(...songs);
+                                if (ui.renderQueue) ui.renderQueue();
+                                if (ui.showToast) ui.showToast(`Added ${songs.length} songs to Queue`);
+                            }
+                        };
+                    }
+
+                    if (saveBtn) {
+                        saveBtn.setAttribute('data-playlist-id', mix.playlistId || '');
+                        ui.setPlaylistSaveButtonState(Boolean(mix.isSaved));
+                        saveBtn.onclick = () => {
+                            if (typeof mix.onSave === 'function') {
+                                mix.onSave();
+                            } else if (mix.playlistId && window.aiHome && typeof window.aiHome.savePlaylistToLibrary === 'function') {
+                                window.aiHome.savePlaylistToLibrary(mix.playlistId);
+                            }
+                        };
+                    }
+
+                    if (mixFeedbackEl) {
+                        if (mix.playlistId && window.aiHome && typeof window.aiHome.rateMix === 'function') {
+                            const rating = typeof window.aiHome.getMixRating === 'function' ? window.aiHome.getMixRating(mix.playlistId) : null;
+                            const isLiked = Boolean(rating && rating.isLiked === true);
+                            const isDisliked = Boolean(rating && rating.isLiked === false);
+                            mixFeedbackEl.classList.remove('hidden');
+                            mixFeedbackEl.classList.add('flex');
+                            if (mixLikeBtn) {
+                                mixLikeBtn.setAttribute('data-playlist-id', mix.playlistId);
+                                mixLikeBtn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+                                mixLikeBtn.className = 'p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ' + (isLiked ? 'text-emerald-300 bg-emerald-500/20 border border-emerald-400/30' : 'text-gray-300 bg-white/10 hover:bg-white/20 hover:text-white border border-transparent');
+                                const svg = mixLikeBtn.querySelector && mixLikeBtn.querySelector('svg');
+                                if (svg && svg.setAttribute) svg.setAttribute('fill', isLiked ? 'currentColor' : 'none');
+                                mixLikeBtn.onclick = () => window.aiHome.rateMix(mix.playlistId);
+                            }
+                            if (mixDislikeBtn) {
+                                mixDislikeBtn.setAttribute('data-playlist-id', mix.playlistId);
+                                mixDislikeBtn.setAttribute('aria-pressed', isDisliked ? 'true' : 'false');
+                                mixDislikeBtn.className = 'p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ' + (isDisliked ? 'text-rose-300 bg-rose-500/20 border border-rose-400/30' : 'text-gray-300 bg-white/10 hover:bg-white/20 hover:text-white border border-transparent');
+                                const svg = mixDislikeBtn.querySelector && mixDislikeBtn.querySelector('svg');
+                                if (svg && svg.setAttribute) svg.setAttribute('fill', isDisliked ? 'currentColor' : 'none');
+                                mixDislikeBtn.onclick = () => window.aiHome.openMixFeedback(mix.playlistId);
+                            }
+                        } else {
+                            mixFeedbackEl.classList.add('hidden');
+                            mixFeedbackEl.classList.remove('flex');
+                        }
+                    }
+
+                    if (listEl) {
+                        listEl.setAttribute('data-ai-mix', 'true');
+                        if (songs.length === 0) {
+                            listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this mix yet.</p>';
+                        } else {
+                            listEl.innerHTML = songs.map((song) => ui.createListRow(song)).join('');
+                        }
+                    }
+
+                    if (aiReportBtn) {
+                        aiReportBtn.classList.remove('hidden');
+                        aiReportBtn.classList.add('flex');
+                        aiReportBtn.onclick = () => {
+                            if (window.aiReportManager) {
+                                window.aiReportManager.openReportModal({
+                                    feature: 'AI Vibe / Mix Playlist',
+                                    contentSummary: `Playlist: "${displayTitle}" (${songs.length} tracks)`,
+                                    context: {
+                                        title: displayTitle,
+                                        trackCount: songs.length,
+                                        sampleTracks: songs.slice(0, 5).map(s => `${s.name || s.title} - ${s.artist || ''}`)
+                                    }
+                                });
+                            }
+                        };
+                    }
+
+                    if (typeof updateMarquees === 'function') updateMarquees();
+                    return;
+                }
+
+                const name = nameOrMix;
+                if (plPlayNext) {
+                    plPlayNext.classList.remove('hidden');
+                    plPlayNext.classList.add('flex');
+                }
+                if (saveBtn) {
+                    saveBtn.classList.add('hidden');
+                    saveBtn.classList.remove('flex');
+                    saveBtn.removeAttribute('data-playlist-id');
+                }
+                if (mixFeedbackEl) {
+                    mixFeedbackEl.classList.add('hidden');
+                    mixFeedbackEl.classList.remove('flex');
+                }
                 document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
                 let songs = [];
                 if (name === 'Liked Songs') { 
@@ -1182,26 +1382,23 @@
                 document.getElementById('pl-view-art').className = `w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden ${style.bg}`;
                 document.getElementById('pl-view-art').innerHTML = style.customHtml || style.icon;
 
-                const customActions = document.getElementById('playlist-custom-actions');
                 if (customActions) {
                     if (name === 'Liked Songs') customActions.classList.add('hidden');
                     else customActions.classList.remove('hidden');
                 }
 
-                const listEl = document.getElementById('playlist-songs-list');
-                if (songs.length === 0) { listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>'; } 
-                else { listEl.innerHTML = songs.map(song => ui.createListRow(song, name)).join(''); }
+                if (listEl) {
+                    if (songs.length === 0) { listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>'; } 
+                    else { listEl.innerHTML = songs.map(song => ui.createListRow(song, name)).join(''); }
+                }
                 
                 document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name);
-                const plPlayNext = document.getElementById('playlist-play-next');
                 if (plPlayNext) plPlayNext.onclick = () => player.addPlaylistNext(name);
-                const plAddQueue = document.getElementById('playlist-add-queue');
                 if (plAddQueue) plAddQueue.onclick = () => player.addPlaylistToQueue(name);
                 const plBtnEdit = document.getElementById('playlist-btn-edit');
                 if (plBtnEdit) plBtnEdit.onclick = () => ui.openPlaylistEditor(name);
                 const plBtnDelete = document.getElementById('playlist-btn-delete');
                 if (plBtnDelete) plBtnDelete.onclick = () => ui.deletePlaylist(name);
-                const aiReportBtn = document.getElementById('playlist-ai-report-btn');
                 const isAiPlaylist = /vibe|capsule|daily|mix|ai|generated/i.test(name) || (state.playlistStyles && (state.playlistStyles[name]?.icon === 'sparkles' || state.playlistStyles[name]?.icon === 'history'));
                 if (listEl) listEl.setAttribute('data-ai-mix', isAiPlaylist ? 'true' : 'false');
                 if (aiReportBtn) {
