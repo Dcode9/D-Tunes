@@ -5790,3 +5790,12 @@ html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
     border-radius: 10px;
 }
 
+/* Scrollbar-free horizontal strip (Home filter pills) */
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+

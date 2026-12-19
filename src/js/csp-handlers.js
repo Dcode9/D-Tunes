@@ -578,16 +578,13 @@
       });
     }
 
-    // Wrapped 2026 seasonal banner visibility & dismiss
+    // Wrapped 2026 seasonal banner visibility & dismiss (guest-gated; auth transitions handled by aiHome.syncHomeLayoutForAuth)
     try {
       var banner = document.getElementById('wrapped-2026-banner');
       if (banner) {
-        var now = new Date();
         var params = new URLSearchParams(window.location.search || '');
         var forceShow = params.get('wrapped') === '1' || localStorage.getItem('dtunes_force_wrapped') === 'true';
-        var dismissed = localStorage.getItem('dtunes_wrapped_2026_dismissed') === 'true';
-        var inSeason = now >= new Date('2026-12-01T00:00:00+05:30') && now < new Date('2027-01-16T00:00:00+05:30');
-        if ((inSeason && !dismissed) || forceShow) {
+        if (forceShow) {
           banner.classList.remove('hidden');
         }
         var dismissBtn = document.getElementById('wrapped-2026-dismiss');
