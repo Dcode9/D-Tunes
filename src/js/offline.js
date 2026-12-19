@@ -6,19 +6,26 @@
         // IndexedDB are useless outside of this origin — only D'Tunes can play them.
         const offlineStore = (() => {
             const DB_NAME = 'dtunes-offline';
-            const DB_VERSION = 1;
+            const DB_VERSION = 2;
             const TRACK_STORE = 'tracks';
             const META_STORE = 'meta';
+            const ARTWORK_STORE = 'artwork';
+            const LYRICS_STORE = 'lyrics';
             const MASTER_KEY_ID = 'master-key';
             const META_PREFIX = 'meta:';
             const AUDIO_MIME = 'audio/mp4';
+            const ARTWORK_MIME = 'image/jpeg';
             const IV_BYTES = 12;
             const MAX_TRACK_BYTES = 200 * 1024 * 1024;
+            const MAX_ARTWORK_BYTES = 5 * 1024 * 1024;
             const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 
             const memoryTracks = new Map();
             const memoryMeta = new Map();
+            const memoryArtwork = new Map();
+            const memoryLyrics = new Map();
             const blobUrls = new Map();
+            const artBlobUrls = new Map();
             const inFlight = new Map();
             const progress = new Map();
             const listeners = new Set();
@@ -79,6 +86,8 @@
                         const db = request.result;
                         if (!db.objectStoreNames.contains(TRACK_STORE)) db.createObjectStore(TRACK_STORE, { keyPath: 'id' });
                         if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE);
+                        if (!db.objectStoreNames.contains(ARTWORK_STORE)) db.createObjectStore(ARTWORK_STORE, { keyPath: 'id' });
+                        if (!db.objectStoreNames.contains(LYRICS_STORE)) db.createObjectStore(LYRICS_STORE, { keyPath: 'id' });
                     };
                     request.onsuccess = () => resolve(request.result);
                     request.onerror = () => { memoryOnly = true; resolve(null); };
@@ -154,12 +163,71 @@
                     .filter(Boolean);
             };
 
+            const readArtwork = async (id) => {
+                const db = await openDb();
+                if (!db) return memoryArtwork.get(id) || null;
+                if (!db.objectStoreNames.contains(ARTWORK_STORE)) return null;
+                const tx = db.transaction(ARTWORK_STORE, 'readonly');
+                return (await requestToPromise(tx.objectStore(ARTWORK_STORE).get(id))) || null;
+            };
+
+            const writeArtwork = async (record) => {
+                const db = await openDb();
+                if (!db) { memoryArtwork.set(record.id, record); return; }
+                if (!db.objectStoreNames.contains(ARTWORK_STORE)) return;
+                const tx = db.transaction(ARTWORK_STORE, 'readwrite');
+                tx.objectStore(ARTWORK_STORE).put(record);
+                await txDone(tx);
+            };
+
+            const deleteArtworkRecord = async (id) => {
+                const db = await openDb();
+                if (!db) { memoryArtwork.delete(id); return; }
+                if (!db.objectStoreNames.contains(ARTWORK_STORE)) return;
+                const tx = db.transaction(ARTWORK_STORE, 'readwrite');
+                tx.objectStore(ARTWORK_STORE).delete(id);
+                await txDone(tx);
+            };
+
+            const readLyrics = async (id) => {
+                const db = await openDb();
+                if (!db) return memoryLyrics.get(id) || null;
+                if (!db.objectStoreNames.contains(LYRICS_STORE)) return null;
+                const tx = db.transaction(LYRICS_STORE, 'readonly');
+                return (await requestToPromise(tx.objectStore(LYRICS_STORE).get(id))) || null;
+            };
+
+            const writeLyrics = async (record) => {
+                const db = await openDb();
+                if (!db) { memoryLyrics.set(record.id, record); return; }
+                if (!db.objectStoreNames.contains(LYRICS_STORE)) return;
+                const tx = db.transaction(LYRICS_STORE, 'readwrite');
+                tx.objectStore(LYRICS_STORE).put(record);
+                await txDone(tx);
+            };
+
+            const deleteLyricsRecord = async (id) => {
+                const db = await openDb();
+                if (!db) { memoryLyrics.delete(id); return; }
+                if (!db.objectStoreNames.contains(LYRICS_STORE)) return;
+                const tx = db.transaction(LYRICS_STORE, 'readwrite');
+                tx.objectStore(LYRICS_STORE).delete(id);
+                await txDone(tx);
+            };
+
             const clearRecords = async () => {
                 const db = await openDb();
-                if (!db) { memoryTracks.clear(); memoryMeta.clear(); return; }
-                const tx = db.transaction([TRACK_STORE, META_STORE], 'readwrite');
-                tx.objectStore(TRACK_STORE).clear();
-                tx.objectStore(META_STORE).clear();
+                if (!db) {
+                    memoryTracks.clear();
+                    memoryMeta.clear();
+                    memoryArtwork.clear();
+                    memoryLyrics.clear();
+                    return;
+                }
+                const stores = [TRACK_STORE, META_STORE, ARTWORK_STORE, LYRICS_STORE].filter((name) => db.objectStoreNames.contains(name));
+                if (stores.length === 0) return;
+                const tx = db.transaction(stores, 'readwrite');
+                stores.forEach((name) => tx.objectStore(name).clear());
                 await txDone(tx);
             };
 
@@ -247,6 +315,85 @@
                     try { URL.revokeObjectURL(url); } catch (_) {}
                 }
                 blobUrls.delete(id);
+            };
+
+            const artBlobUrlFor = (id, bytes, mime) => {
+                if (artBlobUrls.has(id)) return artBlobUrls.get(id);
+                if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+                const url = URL.createObjectURL(new Blob([bytes], { type: mime || ARTWORK_MIME }));
+                artBlobUrls.set(id, url);
+                return url;
+            };
+
+            const releaseArtUrl = (id) => {
+                const url = artBlobUrls.get(id);
+                if (!url) return;
+                if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+                    try { URL.revokeObjectURL(url); } catch (_) {}
+                }
+                artBlobUrls.delete(id);
+            };
+
+            const extractArtworkUrl = (song) => {
+                if (!song) return '';
+                const candidates = [song.img, song.image];
+                for (const candidate of candidates) {
+                    if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate)) return candidate;
+                    if (Array.isArray(candidate) && candidate.length > 0) {
+                        const last = candidate[candidate.length - 1];
+                        const url = (last && (last.url || last.link)) || (typeof last === 'string' ? last : '');
+                        if (typeof url === 'string' && /^https?:\/\//i.test(url)) return url;
+                    }
+                }
+                return '';
+            };
+
+            const fetchAndStoreArtwork = async (id, song, controller) => {
+                const artUrl = extractArtworkUrl(song);
+                if (!artUrl || (controller && controller.signal && controller.signal.aborted)) return null;
+                try {
+                    const res = await fetch(artUrl, { mode: 'cors', credentials: 'omit', signal: controller ? controller.signal : undefined });
+                    if (!res || !res.ok) return null;
+                    const declared = Number(res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-length') : 0) || 0;
+                    if (declared > MAX_ARTWORK_BYTES) return null;
+                    const rawType = res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-type') : '';
+                    const cleanType = rawType ? String(rawType).split(';')[0].trim().toLowerCase() : '';
+                    if (cleanType && !cleanType.startsWith('image/') && cleanType !== 'application/octet-stream') return null;
+                    const bytes = await res.arrayBuffer();
+                    if (!bytes || !bytes.byteLength || bytes.byteLength > MAX_ARTWORK_BYTES) return null;
+                    if (controller && controller.signal && controller.signal.aborted) return null;
+                    const mime = cleanType && cleanType.startsWith('image/') ? cleanType : ARTWORK_MIME;
+                    const record = { id, bytes, mime };
+                    await writeArtwork(record);
+                    releaseArtUrl(id);
+                    return record;
+                } catch (_) {
+                    return null;
+                }
+            };
+
+            const fetchAndStoreLyrics = async (id, song, controller) => {
+                if (!song || (controller && controller.signal && controller.signal.aborted)) return null;
+                try {
+                    let lyrics = song.lyrics && typeof song.lyrics === 'object'
+                        && (song.lyrics.syncedLyrics || song.lyrics.plainLyrics || song.lyrics.instrumental)
+                        ? song.lyrics
+                        : null;
+                    if (!lyrics) {
+                        const lm = (typeof lyricsManager !== 'undefined' && lyricsManager)
+                            || (typeof window !== 'undefined' && window.lyricsManager)
+                            || null;
+                        if (lm && typeof lm.fetchLyricsData === 'function') {
+                            lyrics = await lm.fetchLyricsData(song).catch(() => null);
+                        }
+                    }
+                    if (!lyrics || (controller && controller.signal && controller.signal.aborted)) return null;
+                    if (!lyrics.syncedLyrics && !lyrics.plainLyrics && !lyrics.instrumental) return null;
+                    await writeLyrics({ id, lyrics });
+                    return lyrics;
+                } catch (_) {
+                    return null;
+                }
             };
 
             const readBody = async (response, id, controller) => {
@@ -341,6 +488,11 @@
                         await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: AUDIO_MIME, savedAt });
                         const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt);
                         await writeMeta(metaKey(id), meta);
+                        await Promise.allSettled([
+                            fetchAndStoreArtwork(id, song, controller),
+                            fetchAndStoreLyrics(id, song, controller)
+                        ]);
+                        if (controller.signal.aborted) throw abortError();
                         downloadedIds.add(id);
                         downloadedSizes.set(id, meta.size);
                         setProgress(id, { received: meta.size, total: meta.size, status: 'done' });
@@ -379,10 +531,13 @@
                 }
                 await deleteTrackRecord(key);
                 await deleteMeta(metaKey(key));
+                await deleteArtworkRecord(key);
+                await deleteLyricsRecord(key);
                 downloadedIds.delete(key);
                 downloadedSizes.delete(key);
                 progress.delete(key);
                 releaseUrl(key);
+                releaseArtUrl(key);
                 notify();
             };
 
@@ -398,6 +553,29 @@
                 } catch (_) {
                     return null;
                 }
+            };
+
+            const getArtworkUrl = async (id) => {
+                const key = songId({ id });
+                if (!key) return null;
+                if (artBlobUrls.has(key)) return artBlobUrls.get(key);
+                const record = await readArtwork(key).catch(() => null);
+                if (!record || !record.bytes) return null;
+                return artBlobUrlFor(key, record.bytes, record.mime);
+            };
+
+            const getLyrics = async (id) => {
+                const key = songId({ id });
+                if (!key) return null;
+                const record = await readLyrics(key).catch(() => null);
+                return record && record.lyrics ? record.lyrics : null;
+            };
+
+            const saveLyrics = async (id, lyrics) => {
+                const key = songId({ id });
+                if (!key || !lyrics || typeof lyrics !== 'object') return false;
+                await writeLyrics({ id: key, lyrics });
+                return true;
             };
 
             const offlineStore = {
@@ -428,6 +606,9 @@
                     const key = songId({ id });
                     return key && blobUrls.has(key) ? blobUrls.get(key) : null;
                 },
+                getArtworkUrl,
+                getLyrics,
+                saveLyrics,
                 resolvePlayUrl: async (track, fallbackUrl = null) => {
                     const key = songId(track);
                     if (key && downloadedIds.has(key)) {
@@ -441,9 +622,15 @@
                     return Boolean(key) && downloadedIds.has(key);
                 },
                 getMeta,
-                list: async () => (await readAllMeta().catch(() => []))
-                    .filter(Boolean)
-                    .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || ''))),
+                list: async () => {
+                    const items = (await readAllMeta().catch(() => []))
+                        .filter(Boolean)
+                        .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
+                    return Promise.all(items.map(async (item) => {
+                        const localArt = item && item.id ? await getArtworkUrl(item.id).catch(() => null) : null;
+                        return localArt ? { ...item, img: localArt } : item;
+                    }));
+                },
                 usage: () => ({
                     count: downloadedIds.size,
                     bytes: Array.from(downloadedSizes.values()).reduce((total, size) => total + (Number(size) || 0), 0)
@@ -478,6 +665,7 @@
                     downloadedSizes.clear();
                     progress.clear();
                     Array.from(blobUrls.keys()).forEach(releaseUrl);
+                    Array.from(artBlobUrls.keys()).forEach(releaseArtUrl);
                     notify();
                 },
                 onChange: (listener) => {
@@ -488,7 +676,8 @@
                 supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
                 isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
                 releaseUrl,
-                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
+                releaseArtUrl,
+                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, readArtwork, readLyrics, metaKey, dbName: DB_NAME, dbVersion: DB_VERSION }
             };
 
             return offlineStore;
