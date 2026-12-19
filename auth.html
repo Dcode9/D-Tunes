@@ -9,6 +9,7 @@
   <link rel="icon" type="image/svg+xml" href="DTunes.svg">
   <link rel="stylesheet" href="src/css/brand.css">
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="src/js/announcer.js"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -252,6 +253,24 @@
         try { window.history.replaceState(null, document.title, window.location.pathname); } catch (_) {}
       }
 
+      function announceStatus(message, politeness) {
+        var text = String(message || '').trim();
+        if (!text) return;
+        var level = politeness === 'assertive' ? 'assertive' : 'polite';
+        var run = function () {
+          if (window.announcer && typeof window.announcer.announce === 'function') {
+            window.announcer.announce(text, { politeness: level });
+          }
+        };
+        if (window.announcer && typeof window.announcer.announce === 'function') {
+          run();
+        } else if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', run, { once: true });
+        } else {
+          setTimeout(run, 0);
+        }
+      }
+
       function showError(message) {
         card.classList.add('error');
         document.getElementById('icon').textContent = '!';
@@ -261,6 +280,7 @@
         btn.hidden = true;
         webBtn.hidden = true;
         cleanBrowserUrl();
+        announceStatus("Sign-in didn't finish. " + message, 'assertive');
       }
 
       function showRetry(message) {
@@ -369,6 +389,7 @@
           btn.hidden = true;
           webBtn.hidden = true;
           cleanBrowserUrl();
+          announceStatus("Signed in. Returning you to D'Tunes…", 'polite');
           setTimeout(function () { window.location.replace(window.location.origin + '/'); }, 250);
           return;
         }
@@ -376,10 +397,11 @@
         // Android browser sign-in (user signed in from browser without app launch):
         // Save browser session AND offer one-tap handoff to the installed Android app!
         if (!desktopAuth && isAndroid) {
-          document.getElementById('title').textContent = 'Signed in';
-          document.getElementById('desc').textContent = payload.email
+          var androidDesc = payload.email
             ? ('Signed in as ' + payload.email + '. Open the D\'Tunes app to sync your sign-in, or continue on web.')
             : "Signed in. Open the D'Tunes app to sync your sign-in, or continue on web.";
+          document.getElementById('title').textContent = 'Signed in';
+          document.getElementById('desc').textContent = androidDesc;
           btn.hidden = false;
           btn.href = links.primaryUrl;
           btn.textContent = "Open in D'Tunes App";
@@ -387,6 +409,7 @@
           webBtn.href = window.location.origin + '/';
           hintEl.textContent = 'Tapping Open in D\'Tunes App sends your sign-in directly to the installed app.';
           cleanBrowserUrl();
+          announceStatus(androidDesc, 'polite');
           return;
         }
 
@@ -410,11 +433,14 @@
         btn.href = links.primaryUrl;
         btn.textContent = "Open D'Tunes";
         webBtn.hidden = true;
-        document.getElementById('title').textContent = fromExistingBrowserSession ? 'Browser session found' : 'Signed in';
-        document.getElementById('desc').textContent = fromExistingBrowserSession
+        var appTitle = fromExistingBrowserSession ? 'Browser session found' : 'Signed in';
+        var appDesc = fromExistingBrowserSession
           ? "Using your existing D'Verse browser sign-in to return to D'Tunes…"
           : "Returning you to the D'Tunes app…";
+        document.getElementById('title').textContent = appTitle;
+        document.getElementById('desc').textContent = appDesc;
         hintEl.textContent = "If the app didn't open automatically, tap the button above.";
+        announceStatus(appTitle + '. ' + appDesc, 'polite');
 
         cleanBrowserUrl();
 
@@ -432,6 +458,7 @@
       }
 
       function startGoogleSignIn() {
+        announceStatus("Checking your D'Verse session…", 'polite');
         whenSupabaseReady(function () {
           if (!window.supabase || typeof window.supabase.createClient !== 'function') {
             showRetry('The sign-in service could not be loaded. Check your connection and try again.');
@@ -444,6 +471,7 @@
             document.getElementById('title').textContent = 'Choosing your Google account…';
             document.getElementById('desc').textContent = 'Opening the Google account picker so you can choose which account to use.';
             hintEl.textContent = 'Use the account picker to choose or switch Google accounts.';
+            announceStatus('Choosing your Google account. Opening the Google account picker.', 'polite');
             try {
               supabase.auth.signInWithOAuth({
                 provider: 'google',
@@ -469,6 +497,7 @@
             if (stored && stored.refresh_token) {
               document.getElementById('title').textContent = "Reading browser sign-in…";
               document.getElementById('desc').textContent = "Found your D'Verse session in this browser. Syncing to the app…";
+              announceStatus("Reading browser sign-in. Found your D'Verse session in this browser. Syncing to the app…", 'polite');
               supabase.auth.refreshSession({ refresh_token: stored.refresh_token }).then(function (res) {
                 if (res && !res.error && res.data && res.data.session) {
                   completeHandoff(res.data.session, true);
@@ -532,6 +561,7 @@
           }
           document.getElementById('title').textContent = 'Finishing sign-in…';
           document.getElementById('desc').textContent = 'Verifying your Google session…';
+          announceStatus('Finishing sign-in. Verifying your Google session…', 'polite');
           try {
             var supabase = createSupabaseClient();
             supabase.auth.exchangeCodeForSession(code).then(function (result) {

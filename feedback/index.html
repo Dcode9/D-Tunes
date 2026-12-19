@@ -8,6 +8,7 @@
   <meta name="description" content="Help us make D'Tunes better. Send your feedback, feature requests, or report bugs directly to our engineering team.">
   <link rel="stylesheet" href="../src/css/brand.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="../src/js/announcer.js"></script>
   <style>
     body {
       min-height: 100vh;
@@ -373,7 +374,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
           </svg>
         </div>
-        <h2 class="success-title">Thank You!</h2>
+        <h2 class="success-title" id="successHeading" tabindex="-1">Thank You!</h2>
         <p class="success-msg">Your feedback has been successfully submitted to our team. We appreciate your help in making D'Tunes better.</p>
         <button class="btn-secondary" onclick="resetForm()">Submit Another Feedback</button>
       </div>
@@ -456,6 +457,9 @@
       submitBtn.disabled = true;
       btnSpinner.style.display = 'inline-block';
       btnText.textContent = 'Submitting...';
+      if (window.announcer) {
+        window.announcer.announce('Submitting...', { politeness: 'polite', key: 'feedback-submit' });
+      }
 
       try {
         if (!supabaseClient) {
@@ -481,11 +485,23 @@
         // Show Success Card
         formCard.style.display = 'none';
         successCard.style.display = 'block';
+        if (window.announcer) {
+          window.announcer.announce('Thank you! Your feedback has been successfully submitted.', {
+            politeness: 'polite',
+            key: 'feedback-submit'
+          });
+        }
+        const successHeading = document.getElementById('successHeading');
+        if (successHeading) successHeading.focus();
 
       } catch (err) {
         console.error('Feedback submission error:', err);
-        errorBanner.textContent = `Submission failed: ${err.message || 'Please check your connection and try again.'}`;
+        const errMsg = `Submission failed: ${err.message || 'Please check your connection and try again.'}`;
+        errorBanner.textContent = errMsg;
         errorBanner.style.display = 'block';
+        if (window.announcer) {
+          window.announcer.announce(errMsg, { politeness: 'assertive', key: 'feedback-error' });
+        }
       } finally {
         submitBtn.disabled = false;
         btnSpinner.style.display = 'none';
