@@ -445,8 +445,12 @@
     }
 
     // 2b. Check for short-lived access-token-only handoff from Android (e.g. D'Tunes Wrapped)
-    if (hashText && hashText.includes('dtunes_handoff_token=')) {
+    if (hashText && (hashText.includes('dtunes_handoff_token=') || hashText.includes('src=android'))) {
       const params = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
+      if (params.get('src') === 'android') {
+        window.__DTUNES_FROM_ANDROID__ = true;
+        try { sessionStorage.setItem('dtunes_src_android', '1'); } catch (_) {}
+      }
       const handoffToken = params.get('dtunes_handoff_token');
       params.delete('dtunes_handoff_token');
       params.delete('src');
