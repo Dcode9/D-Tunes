@@ -84,6 +84,7 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/search/songs',
   '/api/catalog/search/albums',
   '/api/catalog/search/artists',
+  '/api/catalog/search/playlists',
   '/api/catalog/albums',
   '/api/catalog/artists',
   '/api/catalog/playlists',
@@ -842,6 +843,14 @@ async function handleApi(req, res, url) {
         const limit = Number(url.searchParams.get('limit') || 8);
         const data = await saavnClient.proxySearchArtists(query, limit, { signal });
         if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/search/playlists') {
+        const query = url.searchParams.get('query') || url.searchParams.get('q') || '';
+        if (!query.trim()) return sendJson(res, 400, { error: 'query parameter is required' });
+        const limit = Number(url.searchParams.get('limit') || 8);
+        const data = await saavnClient.proxySearchPlaylists(query, limit);
         return sendJson(res, 200, data);
       }
 
