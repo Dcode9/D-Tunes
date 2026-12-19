@@ -57,6 +57,14 @@
             return `<div class="${sizeClass} flex items-center justify-center text-white overflow-hidden" style="background:${color}; ${shapeStyle}">${iconWrap}</div>`;
         }
         
+        const isSearchOffline = () => {
+            if (typeof isNetworkOffline === 'function') return isNetworkOffline();
+            if (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function') {
+                return window.__dtunesIsOffline();
+            }
+            return typeof navigator !== 'undefined' && navigator.onLine === false;
+        };
+
         const searchManager = {
             activeFilter: 'all',
             setFilter: (filter) => {
@@ -140,7 +148,9 @@
                             searchManager.renderSearchHistory();
                             document.getElementById('search-history-section')?.classList.remove('hidden');
                             document.getElementById('search-content')?.classList.add('hidden');
+                            document.getElementById('search-empty-state')?.classList.add('hidden');
                             document.getElementById('search-loading')?.classList.add('hidden');
+                            document.getElementById('search-offline-badge')?.classList.add('hidden');
                             const title = document.getElementById('search-title');
                             if (title) title.textContent = 'Search';
                         }
@@ -157,21 +167,28 @@
                     results.classList.add('is-updating');
                     const requestedQuery = query;
                     state.searchDebounce = setTimeout(async () => {
+                        const offline = isSearchOffline();
                         const songs = await jiosaavnAPI.searchSongs(requestedQuery, 5);
                         if (input.value.trim() !== requestedQuery) return;
                         results.classList.remove('is-updating');
                         if(songs.length === 0) {
-                            results.innerHTML = '<div class="p-4 text-center text-zinc-400 text-sm font-medium">No songs found</div>';
+                            const emptyMsg = offline
+                                ? 'No downloaded songs found offline'
+                                : 'No songs found';
+                            results.innerHTML = `<div class="p-4 text-center text-zinc-400 text-sm font-medium">${emptyMsg}</div>`;
                             return;
                         }
                         const safeQ = utils.escapeHtml(requestedQuery);
                         const jsQ = utils.escapeJs(requestedQuery);
-                        results.innerHTML = songs.map(song => {
+                        const offlineHeader = offline
+                            ? `<div class="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 flex items-center justify-between border-b border-white/5 mb-1"><span>Offline · Downloaded songs</span><span>${songs.length} match${songs.length === 1 ? '' : 'es'}</span></div>`
+                            : '';
+                        results.innerHTML = offlineHeader + songs.map(song => {
                             const storeId = songStore.add(song);
                             return ui.createPlayerListPill(song, `ui.playFromQuickSearch('${storeId}')`, 'quicksearch');
                         }).join('') + `
                         <button type="button" class="quick-search-all-btn" onclick="document.getElementById('search-dropdown')?.classList.remove('active'); document.getElementById('search-input')?.blur(); searchManager.performFullSearch('${jsQ}');">
-                            <span>See all results for "${safeQ}"</span>
+                            <span>${offline ? `See all offline results for "${safeQ}"` : `See all results for "${safeQ}"`}</span>
                             <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
                         </button>`;
                         stripTouchHoverClasses();
@@ -408,20 +425,72 @@
 
             performFullSearch: async (query) => {
                 ui.switchView('search');
-                document.getElementById('search-title').textContent = `Results for "${query}"`;
-                document.getElementById('search-history-section')?.classList.add('hidden');
-                document.getElementById('search-content').classList.add('hidden');
-                document.getElementById('search-loading').classList.remove('hidden');
+                const offlineAtStart = isSearchOffline();
+                const titleEl = document.getElementById('search-title');
+                const offlineBadgeEl = document.getElementById('search-offline-badge');
+                const historyEl = document.getElementById('search-history-section');
+                const contentEl = document.getElementById('search-content');
+                const emptyStateEl = document.getElementById('search-empty-state');
+                const loadingEl = document.getElementById('search-loading');
 
-                const data = await jiosaavnAPI.searchAll(query);
-                document.getElementById('search-loading').classList.add('hidden');
-                document.getElementById('search-content').classList.remove('hidden');
-                if(!data.top) { document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>'; return; }
+                if (titleEl) {
+                    titleEl.textContent = offlineAtStart
+                        ? `Downloaded results for "${query}"`
+                        : `Results for "${query}"`;
+                }
+                if (offlineBadgeEl) offlineBadgeEl.classList.toggle('hidden', !offlineAtStart);
+                if (historyEl) historyEl.classList.add('hidden');
+                if (contentEl) contentEl.classList.add('hidden');
+                if (emptyStateEl) emptyStateEl.classList.add('hidden');
+                if (loadingEl) loadingEl.classList.remove('hidden');
+
+                const data = (await jiosaavnAPI.searchAll(query)) || { top: null, songs: [], albums: [], artists: [] };
+                const isOfflineResult = Boolean(data.offline) || offlineAtStart;
+
+                if (titleEl) {
+                    titleEl.textContent = isOfflineResult
+                        ? `Downloaded results for "${query}"`
+                        : `Results for "${query}"`;
+                }
+                if (offlineBadgeEl) offlineBadgeEl.classList.toggle('hidden', !isOfflineResult);
+                if (loadingEl) loadingEl.classList.add('hidden');
+
+                if (!data.top) {
+                    if (contentEl) contentEl.classList.add('hidden');
+                    if (emptyStateEl) {
+                        const safeQ = utils.escapeHtml(query);
+                        emptyStateEl.innerHTML = isOfflineResult
+                            ? `
+                                <div class="glass-panel rounded-2xl p-8 border border-white/10 max-w-xl mx-auto text-center">
+                                    <div class="w-12 h-12 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-zinc-300 mx-auto mb-3">
+                                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M8.111 8.111A7.5 7.5 0 0119.5 12m-3.611 3.611A3.75 3.75 0 019 12m3 4.5h.008v.008H12v-.008z"/></svg>
+                                    </div>
+                                    <h3 class="text-lg font-semibold text-white">No downloaded songs matched</h3>
+                                    <p class="text-sm text-zinc-400 mt-1.5">No downloaded songs matched "${safeQ}" while offline. Reconnect to search the full catalog.</p>
+                                </div>`
+                            : `
+                                <div class="glass-panel rounded-2xl p-8 border border-white/10 max-w-xl mx-auto text-center">
+                                    <h3 class="text-lg font-semibold text-white">No results found</h3>
+                                    <p class="text-sm text-zinc-400 mt-1.5">We couldn't find any matches for "${safeQ}". Try another title, artist, or album.</p>
+                                </div>`;
+                        emptyStateEl.classList.remove('hidden');
+                    }
+                    return;
+                }
+
+                if (emptyStateEl) emptyStateEl.classList.add('hidden');
+                if (contentEl) contentEl.classList.remove('hidden');
+
+                const topResultEl = document.getElementById('search-top-result');
+                const songsListEl = document.getElementById('search-songs-list');
+                const albumsGridEl = document.getElementById('search-albums-grid');
+                const artistsGridEl = document.getElementById('search-artists-grid');
 
                 const topStoreId = songStore.add(data.top);
                 const topBlocked = ui.isOfflineUnavailable(data.top);
                 const topLikeAttr = topBlocked ? '' : `ondblclick="player.likeSong('${utils.escapeJs(data.top.id)}')"`;
-                document.getElementById('search-top-result').innerHTML = `
+                if (topResultEl) {
+                    topResultEl.innerHTML = `
                     <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
                         <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
                     </div>
@@ -453,10 +522,32 @@
                             </button>
                         </div>`}
                     </div>`;
-                document.getElementById('search-songs-list').innerHTML = data.songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
-                document.getElementById('search-albums-grid').innerHTML = data.albums.map(item => ui.createCard(item)).join('');
-                document.getElementById('search-artists-grid').innerHTML = data.artists.map(item => ui.createCard(item)).join('');
-                updateMarquees();
+                }
+
+                const songs = Array.isArray(data.songs) ? data.songs : [];
+                const albums = Array.isArray(data.albums) ? data.albums : [];
+                const artists = Array.isArray(data.artists) ? data.artists : [];
+
+                if (songsListEl) {
+                    songsListEl.innerHTML = songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
+                }
+                if (albumsGridEl) {
+                    albumsGridEl.innerHTML = albums.map(item => ui.createCard(item)).join('');
+                }
+                if (artistsGridEl) {
+                    artistsGridEl.innerHTML = artists.map(item => ui.createCard(item)).join('');
+                }
+
+                const albumsSection = albumsGridEl?.closest?.('.mb-12');
+                const artistsSection = artistsGridEl?.closest?.('.mb-12');
+                const hideAlbums = (isOfflineResult && albums.length === 0)
+                    || (searchManager.activeFilter !== 'all' && searchManager.activeFilter !== 'albums');
+                const hideArtists = (isOfflineResult && artists.length === 0)
+                    || (searchManager.activeFilter !== 'all' && searchManager.activeFilter !== 'artists');
+                if (albumsSection) albumsSection.classList.toggle('hidden', hideAlbums);
+                if (artistsSection) artistsSection.classList.toggle('hidden', hideArtists);
+
+                if (typeof updateMarquees === 'function') updateMarquees();
             }
         };
 
