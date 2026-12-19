@@ -959,8 +959,14 @@ async function renderOfflineHome(container) {
                         seen.add(String(item.id));
                         downloads.push({
                             id: String(item.id),
-                            name: item.name || "Unknown",
-                            artist: item.artist || "Unknown Artist",
+                            name: item.name || item.title || "Unknown",
+                            title: item.title || item.name || "Unknown",
+                            artist: item.artist || item.primary_artists || item.primaryArtists || "Unknown Artist",
+                            primary_artists: item.primary_artists || item.primaryArtists || item.artist || "Unknown Artist",
+                            featured_artists: item.featured_artists || item.featuredArtists || "",
+                            album: typeof item.album === 'object' && item.album ? (item.album.name || item.album.title || '') : (item.album || ""),
+                            language: item.language || "",
+                            year: item.year ?? item.releaseYear ?? null,
                             img: item.img || "",
                             duration: item.duration || 0,
                             url: window.dtunesOfflineUrl ? window.dtunesOfflineUrl(item.id) : "",
@@ -1388,18 +1394,45 @@ async function renderOfflineHome(container) {
     }
 
     // React to connectivity transitions without a page reload: offline shows the
-    // local-only home, coming back online refreshes trending and daily mixes.
+    // local-only home, coming back online drains the offline outbox and refreshes
+    // trending and daily mixes.
     let _lastConnectivityOffline = isOfflineMode();
-    const handleConnectivityChange = () => {
-        const offline = isOfflineMode();
-        if (offline === _lastConnectivityOffline) return;
+    const handleConnectivityChange = (event) => {
+        const isExplicitRestore = Boolean(event && event.type === 'dtunes:network-restored');
+        const offline = isExplicitRestore ? false : isOfflineMode();
+        if (!isExplicitRestore && offline === _lastConnectivityOffline) return;
         _lastConnectivityOffline = offline;
         if (!document.getElementById('ai-hub-container')) return;
         const refreshHome = async () => {
-            if (!offline && window.cloudLibrary?.init) {
-                try { await window.cloudLibrary.init(); } catch (_) {}
+            let replayedCount = 0;
+            if (!offline) {
+                if (window.cloudLibrary && typeof window.cloudLibrary.syncOnReconnect === 'function') {
+                    try {
+                        const res = await window.cloudLibrary.syncOnReconnect();
+                        replayedCount = Number(res?.replayed) || 0;
+                    } catch (_) {}
+                } else {
+                    if (window.offlineOutbox && typeof window.offlineOutbox.flush === 'function') {
+                        try {
+                            const res = await window.offlineOutbox.flush({ force: true });
+                            replayedCount = Number(res?.replayed) || 0;
+                        } catch (_) {}
+                    }
+                    if (window.cloudLibrary?.init) {
+                        try { await window.cloudLibrary.init(); } catch (_) {}
+                    }
+                }
             }
-            await renderAIHome();
+            if (replayedCount > 0) {
+                _cachedDailyPlaylists = null;
+                clearDailyMixCache();
+                if (window.recommendationClient?.clearCache) {
+                    window.recommendationClient.clearCache();
+                }
+                await renderAIHome(true);
+            } else {
+                await renderAIHome();
+            }
             loadTrendingHits();
             loadRecentlyPlayed();
         };
@@ -1408,6 +1441,7 @@ async function renderOfflineHome(container) {
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('offline', handleConnectivityChange);
         window.addEventListener('online', handleConnectivityChange);
+        window.addEventListener('dtunes:network-restored', handleConnectivityChange);
     }
 
     // Re-render only when auth identity actually changes (ignore tab focus/token refresh)

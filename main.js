@@ -1196,9 +1196,10 @@ function createOfflineManager(options = {}) {
       }
 
       const trackName = data.name || data.title || 'Unknown Track';
+      const artistName = data.artist || data.primary_artists || data.primaryArtists || '';
       const normalizedAlbum = (data.album && typeof data.album === 'object')
         ? String(data.album.name || data.album.title || '')
-        : String(data.album || '');
+        : String(data.album || data.album_name || '');
       const normalizedAlbumId = String(
         (data.album && typeof data.album === 'object' ? data.album.id : '') ||
         data.albumId || data.album_id || ''
@@ -1211,11 +1212,15 @@ function createOfflineManager(options = {}) {
         index[trackId] = {
           id: trackId,
           name: trackName,
-          artist: data.artist || '',
+          artist: artistName,
           album: normalizedAlbum,
           albumId: normalizedAlbumId,
           artistId: normalizedArtistId,
           artistIds: normalizedArtistIds,
+          language: data.language || '',
+          year: data.year ?? data.releaseYear ?? null,
+          primary_artists: data.primary_artists || data.primaryArtists || artistName,
+          featured_artists: data.featured_artists || data.featuredArtists || '',
           img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
           artFile: artFile || undefined,
           duration: Number(data.duration) || 0,
