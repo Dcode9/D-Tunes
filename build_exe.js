@@ -21,7 +21,7 @@ async function build() {
     platform: 'win32',
     arch: 'x64',
     icon: path.join(__dirname, 'assets', 'icon.ico'),
-    appVersion: '1.4.0',
+    appVersion: '1.5.0',
     appCopyright: 'Copyright © 2026 D-Tunes',
     win32metadata: {
       CompanyName: 'D-Tunes',
