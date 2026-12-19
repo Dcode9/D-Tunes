@@ -708,6 +708,15 @@
                 if(key === 'quality') {
                     state.quality = val;
                     localStorage.setItem('audioQuality', val);
+                } else if (key === 'characterShortcutsEnabled') {
+                    const enabled = Boolean(val);
+                    state.characterShortcutsEnabled = enabled;
+                    const serialized = enabled ? 'true' : 'false';
+                    if (typeof safeStorage !== 'undefined' && safeStorage.set) {
+                        safeStorage.set('characterShortcutsEnabled', serialized);
+                    } else {
+                        try { localStorage.setItem('characterShortcutsEnabled', serialized); } catch (_) {}
+                    }
                 }
             },
             renderEqualizerSettings: () => {
@@ -828,7 +837,7 @@
                 Object.keys(localStorage).forEach((key) => {
                     if ([
                         'likedIds', 'libraryIds', 'likedArtists', 'playHistory', 'artistPlayCounts', 'playlists', 'username',
-                        'audioQuality', 'equalizerSettings', 'playbackState', 'preferredLanguage'
+                        'audioQuality', 'characterShortcutsEnabled', 'equalizerSettings', 'playbackState', 'preferredLanguage'
                     ].includes(key) || key.startsWith('recommendation')) {
                         localStorage.removeItem(key);
                     }
@@ -848,6 +857,9 @@
                 state.playlists = {};
                 state.username = 'Guest User';
                 state.quality = 'high';
+                state.characterShortcutsEnabled = true;
+                const characterShortcutsToggle = document.getElementById('setting-character-shortcuts');
+                if (characterShortcutsToggle) characterShortcutsToggle.checked = true;
                 state.equalizer = { ...FLAT_EQUALIZER };
                 state.forYouSongs = [];
                 state.queueExpanded = false;
