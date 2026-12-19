@@ -582,6 +582,7 @@ Requirements:
         clearCache,
         fetchServerMixes,
         fetchServerAutoplay,
+        getFallbackPlaylists,
         getLocalYourMix
     };
 })();

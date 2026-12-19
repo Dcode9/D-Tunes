@@ -1,13 +1,199 @@
 (function () {
     const COVER_STYLES = [
-        { bg: "from-purple-900 to-black", blend: "mix-blend-overlay", textPos: "justify-end items-start" },
-        { bg: "from-emerald-800 to-gray-900", blend: "mix-blend-luminosity", textPos: "justify-center items-center text-center" },
-        { bg: "from-orange-600 to-red-900", blend: "mix-blend-multiply", textPos: "justify-start items-start" },
-        { bg: "from-blue-700 to-cyan-900", blend: "mix-blend-color-burn", textPos: "justify-end items-end text-right" },
-        { bg: "from-pink-600 to-purple-900", blend: "mix-blend-hard-light", textPos: "justify-start items-center" },
-        { bg: "from-gray-800 to-black", blend: "mix-blend-exclusion", textPos: "justify-end items-center" },
-        { bg: "from-rose-800 to-indigo-900", blend: "mix-blend-color-dodge", textPos: "justify-center items-end text-center" }
+        { bg: "from-purple-900 to-black", blend: "mix-blend-overlay", textPos: "justify-end items-start", accent: "#a855f7", tag: "DAILY MIX" },
+        { bg: "from-emerald-800 to-gray-900", blend: "mix-blend-luminosity", textPos: "justify-end items-start", accent: "#34d399", tag: "MIX" },
+        { bg: "from-orange-600 to-red-900", blend: "mix-blend-multiply", textPos: "justify-end items-start", accent: "#fb923c", tag: "DISCOVER" },
+        { bg: "from-blue-700 to-cyan-900", blend: "mix-blend-color-burn", textPos: "justify-end items-start", accent: "#38bdf8", tag: "CHILL" },
+        { bg: "from-pink-600 to-purple-900", blend: "mix-blend-hard-light", textPos: "justify-end items-start", accent: "#f472b6", tag: "MOOD" },
+        { bg: "from-zinc-700 to-black", blend: "mix-blend-exclusion", textPos: "justify-end items-start", accent: "#d4ff00", tag: "YOUR MIX" },
+        { bg: "from-rose-800 to-indigo-900", blend: "mix-blend-color-dodge", textPos: "justify-end items-start", accent: "#fb7185", tag: "FEATURED" }
     ];
+
+    function safeEscapeHtml(value) {
+        if (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function') {
+            return utils.escapeHtml(value);
+        }
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function safeEscapeJs(value) {
+        if (typeof utils !== 'undefined' && typeof utils.escapeJs === 'function') {
+            return utils.escapeJs(value);
+        }
+        return String(value ?? '')
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'")
+            .replace(/"/g, '\\"')
+            .replace(/\r/g, '\\r')
+            .replace(/\n/g, '\\n');
+    }
+
+    function safeSanitizeImg(rawArt, useThumb = false) {
+        const fallback = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
+        if (!rawArt || typeof rawArt !== 'string') return fallback;
+        const sized = (useThumb && typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function')
+            ? utils.getThumbArtUrl(rawArt)
+            : rawArt;
+        if (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function') {
+            return utils.sanitizeImageUrl(sized);
+        }
+        if (typeof sanitizeImageUrl === 'function') {
+            return sanitizeImageUrl(sized);
+        }
+        return /^https?:\/\//i.test(sized) ? sized : fallback;
+    }
+
+    function getGreetingText() {
+        const hour = new Date().getHours();
+        let base = 'Good evening';
+        if (hour < 12) base = 'Good morning';
+        else if (hour < 17) base = 'Good afternoon';
+        try {
+            const meta = window.cloudLibrary?.session?.user?.user_metadata || {};
+            const fullName = meta.full_name || meta.name || '';
+            const firstName = String(fullName).trim().split(/\s+/)[0];
+            if (firstName && firstName.length <= 20) {
+                return `${base}, ${firstName}`;
+            }
+        } catch (_) {}
+        return base;
+    }
+
+    function extractArtistPreview(songs, maxCount = 3) {
+        const names = [];
+        const seen = new Set();
+        for (const s of (songs || [])) {
+            const raw = String(s?.artist || s?.primary_artists || '').split(',')[0].trim();
+            if (!raw || /^unknown/i.test(raw)) continue;
+            const key = raw.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            names.push(raw);
+            if (names.length >= maxCount) break;
+        }
+        if (names.length === 0) return '';
+        return names.length >= maxCount ? `${names.join(', ')} and more` : names.join(', ');
+    }
+
+    function extractUniqueArtists(hydratedMixes, maxCount = 10) {
+        const artists = [];
+        const seen = new Set();
+        const pushArtist = (name, img, id = '', subtitle = 'Artist') => {
+            const cleanName = String(name || '').trim();
+            if (!cleanName || /^unknown/i.test(cleanName)) return;
+            const key = cleanName.toLowerCase();
+            if (seen.has(key)) return;
+            const validImg = img && typeof img === 'string' && img.startsWith('http') && !img.includes('DTunes.svg');
+            if (!validImg) return;
+            seen.add(key);
+            artists.push({
+                id: id ? String(id) : '',
+                name: cleanName,
+                img: safeSanitizeImg(img, true),
+                subtitle
+            });
+        };
+
+        // 1. Liked artists first
+        if (Array.isArray(state.likedArtists)) {
+            for (const a of state.likedArtists) {
+                if (artists.length >= maxCount) break;
+                if (a && a.name) pushArtist(a.name, a.img, a.id || '', 'Following');
+            }
+        }
+
+        // 2. Top played artists matched with artwork from history or mixes
+        const artByArtist = new Map();
+        const allPoolSongs = [
+            ...(Array.isArray(state.playHistory) ? state.playHistory : []),
+            ...hydratedMixes.flatMap(m => m.validSongs || [])
+        ];
+        for (const s of allPoolSongs) {
+            const primary = String(s?.artist || s?.primary_artists || '').split(',')[0].trim();
+            if (primary && !artByArtist.has(primary.toLowerCase()) && s?.img && String(s.img).startsWith('http')) {
+                artByArtist.set(primary.toLowerCase(), s.img);
+            }
+        }
+
+        if (state.artistPlayCounts && typeof state.artistPlayCounts === 'object') {
+            const sorted = Object.entries(state.artistPlayCounts)
+                .sort((a, b) => (Number(b[1]) || 0) - (Number(a[1]) || 0));
+            for (const [name] of sorted) {
+                if (artists.length >= maxCount) break;
+                const primary = String(name).split(',')[0].trim();
+                const img = artByArtist.get(primary.toLowerCase());
+                if (img) pushArtist(primary, img, '', 'In your rotation');
+            }
+        }
+
+        // 3. Fill from hydrated mixes so every signed-in listener gets a rich artist shelf
+        for (const mix of hydratedMixes) {
+            for (const song of (mix.validSongs || [])) {
+                if (artists.length >= maxCount) break;
+                const primary = String(song.artist || song.primary_artists || '').split(',')[0].trim();
+                pushArtist(primary, song.img, song.artistId || '', 'Artist');
+            }
+            if (artists.length >= maxCount) break;
+        }
+
+        return artists;
+    }
+
+    function extractReleaseItems(hydratedMixes, maxCount = 10) {
+        const items = [];
+        const seenAlbum = new Set();
+        const seenImg = new Set();
+        const pool = [
+            ...hydratedMixes.slice(1).flatMap(m => m.validSongs || []),
+            ...(hydratedMixes[0]?.validSongs || []),
+            ...(Array.isArray(state.playHistory) ? state.playHistory.slice(0, 12) : [])
+        ];
+
+        for (const song of pool) {
+            if (items.length >= maxCount) break;
+            if (!song || !song.img || !String(song.img).startsWith('http') || String(song.img).includes('DTunes.svg')) continue;
+            const rawAlbum = typeof song.album === 'object' ? (song.album?.name || '') : (song.album || '');
+            const title = String(rawAlbum || song.name || song.title || '').trim();
+            if (!title) continue;
+            const albumKey = title.toLowerCase();
+            const imgKey = String(song.img).trim();
+            if (seenAlbum.has(albumKey) || seenImg.has(imgKey)) continue;
+            seenAlbum.add(albumKey);
+            seenImg.add(imgKey);
+
+            const storeId = (window.songStore && typeof window.songStore.add === 'function')
+                ? window.songStore.add(song)
+                : '';
+            const albumId = song.albumId || (typeof song.album === 'object' ? song.album?.id : '') || '';
+            items.push({
+                storeId: storeId || '',
+                albumId: albumId ? String(albumId) : '',
+                title,
+                artist: String(song.artist || song.primary_artists || 'Artist').split(',')[0].trim(),
+                img: safeSanitizeImg(song.img, false),
+                badge: rawAlbum && rawAlbum.toLowerCase() !== String(song.name || '').toLowerCase() ? 'Album' : 'Single',
+                year: song.year ? String(song.year) : ''
+            });
+        }
+
+        return items;
+    }
+
+    function buildCollageMarkup(arts, sizeClass = 'w-full h-full') {
+        return `
+            <div class="${sizeClass} grid grid-cols-2 grid-rows-2">
+                <img src="${arts[0]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                <img src="${arts[1]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                <img src="${arts[2]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                <img src="${arts[3]}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+            </div>
+        `;
+    }
 
     const searchCache = new Map();
 
@@ -342,9 +528,12 @@
     }
 
     function isPlayableApiSong(song) {
-        return Boolean(song && song.url && typeof song.url === 'string' && song.url.startsWith('http') &&
-            song.img && typeof song.img === 'string' && song.img.startsWith('http') &&
-            !song.img.includes('DTunes.svg') && song.img !== FALLBACK_ART);
+        if (!song || typeof song.url !== 'string' || typeof song.img !== 'string') return false;
+        const url = song.url.trim();
+        const img = song.img.trim();
+        const hasValidUrl = url.startsWith('http') || url.startsWith('/api/catalog/stream-proxy?');
+        const hasValidImg = img.startsWith('http') && !img.includes('DTunes.svg') && img !== FALLBACK_ART;
+        return Boolean(hasValidUrl && hasValidImg);
     }
 
     async function hydrateApiSongs(songs) {
@@ -540,54 +729,63 @@
 
     const aiPlaylistsStore = new Map();
 
-    // Render skeleton layout with shimmering placeholders
+    // Render skeleton layout mirroring the varied Home feed (shortcuts + mix cards + track shelf)
     function renderSkeletons(container) {
-        let skeletonShelves = '';
-        for (let i = 0; i < 3; i++) {
-            skeletonShelves += `
-                <div class="mb-10 animate-fade-in">
-                    <div class="flex items-center justify-between px-4 md:px-8 mb-4">
-                        <div>
-                            <div class="h-6 w-48 bg-white/10 rounded-md animate-pulse mb-2"></div>
-                            <div class="h-3 w-64 bg-white/5 rounded animate-pulse"></div>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <div class="h-7 w-16 bg-white/10 rounded-full animate-pulse"></div>
-                            <div class="h-7 w-24 bg-white/5 rounded-full animate-pulse"></div>
-                        </div>
-                    </div>
-                    <div class="relative group/track">
-                        <div class="row-blur-left"></div>
-                        <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                            <!-- 1 Cover skeleton + 4 song skeletons -->
-                            <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
-                                <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
-                                <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
-                                <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
-                            </div>
-                            ${Array(4).fill(`
-                                <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
-                                    <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
-                                    <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
-                                    <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
-                                </div>
-                            `).join('')}
-                        </div>
-                        <div class="row-blur-right"></div>
-                    </div>
+        const shortcutSkeletons = Array(6).fill(`
+            <div class="home-shortcut-tile h-14 md:h-16 rounded-xl bg-white/[0.04] border border-white/10 flex items-center gap-3 overflow-hidden animate-pulse">
+                <div class="w-14 h-14 md:w-16 md:h-16 bg-white/10 flex-shrink-0"></div>
+                <div class="flex-1 pr-3">
+                    <div class="h-3.5 w-3/4 bg-white/10 rounded mb-1.5"></div>
+                    <div class="h-2.5 w-1/3 bg-white/5 rounded"></div>
                 </div>
-            `;
-        }
+            </div>
+        `).join('');
+
+        const mixCardSkeletons = Array(5).fill(`
+            <div class="home-mix-card flex-shrink-0 rounded-2xl bg-white/[0.04] border border-white/10 p-3 animate-pulse">
+                <div class="aspect-square rounded-xl bg-white/10 mb-3"></div>
+                <div class="h-3.5 w-4/5 bg-white/10 rounded mb-2"></div>
+                <div class="h-2.5 w-3/5 bg-white/5 rounded"></div>
+            </div>
+        `).join('');
+
+        const trackSkeletons = Array(6).fill(`
+            <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
+                <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
+                <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
+                <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
+            </div>
+        `).join('');
 
         container.innerHTML = `
-            <div class="pt-2 animate-fade-in">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
-                    <div>
+            <div class="pt-1 animate-fade-in">
+                <div class="px-4 md:px-8 mb-8">
+                    <div class="h-7 w-52 bg-white/10 rounded-lg animate-pulse mb-4"></div>
+                    <div class="home-shortcuts-grid">
+                        ${shortcutSkeletons}
+                    </div>
+                </div>
+
+                <div class="mb-10">
+                    <div class="px-4 md:px-8 mb-4">
+                        <div class="h-2.5 w-24 bg-white/10 rounded animate-pulse mb-2"></div>
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
                         <p class="text-xs md:text-sm text-neutral-400 mt-1">Playlists personalized to your taste and favorites, updated daily.</p>
                     </div>
+                    <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                        ${mixCardSkeletons}
+                    </div>
                 </div>
-                ${skeletonShelves}
+
+                <div class="mb-10">
+                    <div class="px-4 md:px-8 mb-4">
+                        <div class="h-5 w-44 bg-white/10 rounded animate-pulse mb-2"></div>
+                        <div class="h-3 w-64 bg-white/5 rounded animate-pulse"></div>
+                    </div>
+                    <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                        ${trackSkeletons}
+                    </div>
+                </div>
             </div>
         `;
     }
@@ -603,42 +801,285 @@
         { src: 'https://c.saavncdn.com/396/The-Highlights-English-2021-20240207045714-150x150.jpg', alt: 'Blinding Lights' }
     ];
 
-    // Render clean prompt when user is not signed in
-    function renderSignedOutState(container) {
-        const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
-        const marqueeTilesHtml = [...SIGNIN_MARQUEE_COVERS, ...SIGNIN_MARQUEE_COVERS].map((cover, idx) => `
-            <div class="signin-art-tile w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 shadow-md bg-white/5" ${idx >= SIGNIN_MARQUEE_COVERS.length ? 'aria-hidden="true"' : ''}>
-                <img src="${cover.src}" alt="${utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'" class="w-full h-full object-cover" />
-            </div>
-        `).join('');
+    const GUEST_USER_ID = 'guest';
 
-        renderPlaylistView(container, [], {
-            prependHtml: `
-                <div class="pt-2 animate-fade-in mx-3.5 md:mx-8 mb-6">
-                    <div class="mezzotint-surface glass-panel relative overflow-hidden p-5 md:p-7 rounded-[1.5rem] md:rounded-[1.75rem] border border-white/15 bg-[#0a0a0e]/90 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)] flex flex-col gap-5">
-                        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
-                            <div class="max-w-xl min-w-0">
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/10 text-zinc-200 text-[10px] font-bold uppercase tracking-[0.14em] mb-2.5">
-                                    <span>Daily Mixes</span>
-                                </span>
-                                <h2 class="text-xl sm:text-2xl md:text-3xl font-bold font-display text-white tracking-tight leading-snug">Your Music, Tailored For You</h2>
-                                <p class="text-xs sm:text-sm text-zinc-400 mt-1.5 leading-relaxed">Sign in to unlock personalized daily mixes tuned to your listening history, liked tracks, and custom playlists.</p>
-                            </div>
-                            <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="w-full md:w-auto justify-center px-5 py-3 rounded-full bg-white text-black font-bold text-xs sm:text-sm hover:bg-zinc-100 active:scale-[0.97] transition shadow-lg shadow-black/40 flex-shrink-0 cursor-pointer inline-flex items-center gap-2">
-                                <span>Sign In to D'Tunes</span>
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/></svg>
-                            </button>
-                        </div>
-                        <div class="signin-art-marquee relative z-10 w-full overflow-hidden rounded-2xl" aria-label="Featured album artwork">
-                            <div class="signin-art-track flex items-center gap-3 w-max">
-                                ${marqueeTilesHtml}
-                            </div>
-                        </div>
+    function buildGuestSignInStripHtml() {
+        return `
+            <div class="animate-fade-in px-4 md:px-8 mb-6">
+                <div data-daily-mixes-signin-strip="true" class="flex flex-col items-start justify-between gap-3.5 rounded-2xl border border-white/10 bg-[#121212]/90 backdrop-blur-md px-5 py-3 sm:flex-row sm:items-center sm:gap-4 md:px-6 md:py-3.5">
+                    <div class="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0">
+                        <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-neutral-300 shrink-0">
+                            PERSONALIZE
+                        </span>
+                        <p class="text-xs sm:text-sm text-neutral-300 leading-snug">
+                            <span class="font-semibold text-white">Your Music, Tailored For You</span>
+                            <span class="mx-1.5 text-neutral-500">&mdash;</span>
+                            <span class="text-neutral-400">Sign in to personalize daily mixes and sync your library across devices.</span>
+                        </p>
                     </div>
+                    <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="inline-flex w-full sm:w-auto shrink-0 items-center justify-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-semibold text-black transition-transform hover:scale-[1.02] hover:bg-neutral-200 active:scale-[0.98] cursor-pointer">
+                        <span>Sign In to D'Tunes</span>
+                        <svg aria-hidden="true" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 24 24">
+                            <line x1="5" x2="19" y1="12" y2="12"></line>
+                            <polyline points="12 5 19 12 12 19"></polyline>
+                        </svg>
+                    </button>
                 </div>
-            `,
+            </div>
+        `;
+    }
+
+    // Render compact single-row Daily Mixes sign-in strip + optional recovery card when guest mixes cannot load
+    function renderSignedOutState(container, options = {}) {
+        const { unavailable = false } = options;
+        const recoveryHtml = unavailable ? `
+            <div class="px-4 md:px-8 mb-10 animate-fade-in" data-guest-unavailable="true">
+                <div class="glass-panel rounded-2xl border border-white/10 px-6 py-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div>
+                        <span class="home-section-eyebrow">CURATED DAILY</span>
+                        <h3 class="text-lg font-bold text-white tracking-tight mt-1">Couldn't load curated mixes right now</h3>
+                        <p class="text-xs text-neutral-400 mt-1">The music catalog is temporarily unreachable. Try refreshing or use search to play any track.</p>
+                    </div>
+                    <button type="button" data-guest-retry="true" onclick="window.aiHome && window.aiHome.renderAIHome(true)" class="px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-zinc-200 active:scale-95 transition shadow-md shrink-0 cursor-pointer">
+                        Try again
+                    </button>
+                </div>
+            </div>
+        ` : '';
+        renderPlaylistView(container, [], {
+            userId: GUEST_USER_ID,
+            prependHtml: buildGuestSignInStripHtml(),
+            appendHtml: recoveryHtml,
             description: "Sign in to unlock your full personal daily mixes."
         });
+    }
+
+    async function buildGuestPlaylists(preferredLanguage = '') {
+        const api = (typeof window !== 'undefined' && window.jiosaavnAPI) ? window.jiosaavnAPI : jiosaavnAPI;
+        const langPrefix = preferredLanguage ? `${preferredLanguage} ` : '';
+        const dedupeList = (list) => {
+            const valid = (Array.isArray(list) ? list : []).filter(isPlayableApiSong);
+            return (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+                ? utils.deduplicateSongs(valid, { deprioritizeCompilations: true })
+                : valid;
+        };
+
+        // 1. Define curated mood shelves and fetch trending + mood searches in parallel
+        const blueprints = [
+            {
+                key: 'guest-top-mix',
+                categoryTitle: "Today's Top Mix",
+                title: "Today's Top Mix",
+                description: 'Chart-topping hits and viral favorites playing right now.',
+                styleIndex: 0,
+                useTrending: true,
+                query: `${langPrefix}Top Hits 2026`.trim()
+            },
+            {
+                key: 'guest-midnight-velvet',
+                categoryTitle: 'Midnight Velvet',
+                title: 'Midnight Velvet',
+                description: 'Deep nocturnal rhythms, chill indie, and atmospheric melodies.',
+                styleIndex: 1,
+                query: `${langPrefix}Chill Indie Lo-Fi Hits`.trim()
+            },
+            {
+                key: 'guest-acoustic-soulful',
+                categoryTitle: 'Acoustic & Soulful',
+                title: 'Acoustic & Soulful',
+                description: 'Intimate vocals, warm acoustic guitar, and piano warmth.',
+                styleIndex: 2,
+                query: `${langPrefix}Acoustic Unplugged Hits`.trim()
+            },
+            {
+                key: 'guest-peak-energy',
+                categoryTitle: 'Peak Energy & Flow',
+                title: 'Peak Energy & Flow',
+                description: 'High-octane beats to fuel your focus, drive, and pace.',
+                styleIndex: 3,
+                query: `${langPrefix}Upbeat Dance Pop Hits`.trim()
+            }
+        ];
+
+        let trendingPool = dedupeList(readTrendingCache()?.songs || []);
+        const trendingPromise = (trendingPool.length < 6 && api && typeof api.getTrending === 'function')
+            ? Promise.resolve(api.getTrending(24))
+                .then((fetched) => {
+                    const validTrending = dedupeList(fetched);
+                    if (validTrending.length > 0) {
+                        trendingPool = validTrending;
+                        writeTrendingCache(validTrending);
+                    }
+                    return validTrending;
+                })
+                .catch((e) => {
+                    console.warn('[Guest Mixes] Trending fetch failed:', e);
+                    return [];
+                })
+            : Promise.resolve(trendingPool);
+
+        const searchPromises = blueprints.map((bp) => {
+            if (bp.useTrending) {
+                return trendingPromise.then((tPool) => {
+                    if (tPool && tPool.length >= 6) return tPool.slice(0, 10);
+                    if (api && typeof api.searchSongs === 'function') {
+                        return api.searchSongs(bp.query, 8)
+                            .then((res) => dedupeList(res))
+                            .catch(() => tPool || []);
+                    }
+                    return tPool || [];
+                });
+            }
+            if (api && typeof api.searchSongs === 'function') {
+                return api.searchSongs(bp.query, 8)
+                    .then((res) => dedupeList(res))
+                    .catch(() => []);
+            }
+            return Promise.resolve([]);
+        });
+
+        const searchResults = await Promise.all(searchPromises);
+
+        const playlists = [];
+        const usedKeys = new Set();
+        const songKey = (s) => String(s?.saavn_id || s?.id || s?.url || `${s?.name || ''}::${s?.artist || ''}`).toLowerCase();
+
+        // Optional: if guest has local listening history or likes, lead with a personal-feeling mix
+        const localGuestSongs = dedupeList([
+            ...(Array.isArray(state.playHistory) ? state.playHistory : []),
+            ...((Array.isArray(state.likedIds) ? state.likedIds : []).map(resolveTasteSong).filter(Boolean))
+        ]);
+        if (localGuestSongs.length >= 3) {
+            const pickedLocal = localGuestSongs.slice(0, 8);
+            pickedLocal.forEach((s) => usedKeys.add(songKey(s)));
+            playlists.push({
+                key: 'guest-recent-vibe',
+                categoryTitle: 'Your Recent Vibe',
+                title: 'Your Recent Vibe',
+                description: 'Inspired by tracks you recently played and liked on this device.',
+                styleIndex: 5,
+                songs: pickedLocal
+            });
+        }
+
+        for (let i = 0; i < blueprints.length; i++) {
+            const bp = blueprints[i];
+            const candidates = Array.isArray(searchResults[i]) ? searchResults[i] : [];
+            const uniqueSongs = [];
+            for (const s of candidates) {
+                const k = songKey(s);
+                if (!usedKeys.has(k)) {
+                    usedKeys.add(k);
+                    uniqueSongs.push(s);
+                }
+                if (uniqueSongs.length >= 8) break;
+            }
+            // If trending has unused tracks and this mix is sparse, backfill cleanly
+            if (uniqueSongs.length < 3 && trendingPool.length > 0) {
+                for (const s of trendingPool) {
+                    const k = songKey(s);
+                    if (!usedKeys.has(k)) {
+                        usedKeys.add(k);
+                        uniqueSongs.push(s);
+                    }
+                    if (uniqueSongs.length >= 6) break;
+                }
+            }
+            const finalSongs = uniqueSongs.length > 0 ? uniqueSongs : candidates.slice(0, 8);
+            if (finalSongs.length > 0) {
+                playlists.push({
+                    key: bp.key,
+                    categoryTitle: bp.categoryTitle,
+                    title: bp.title,
+                    description: bp.description,
+                    styleIndex: bp.styleIndex,
+                    songs: finalSongs
+                });
+            }
+        }
+
+        // 3. Fallback: only attempt fallback playlist hydration if catalog search wasn't completely unreachable
+        //    (avoids hanging on 30+ sequential doomed requests when the catalog API is down).
+        const hadAnyCatalogData = trendingPool.length > 0 || searchResults.some((arr) => Array.isArray(arr) && arr.length > 0);
+        if (playlists.length === 0 && hadAnyCatalogData && window.ai && typeof window.ai.getFallbackPlaylists === 'function') {
+            const fallbackDefs = (window.ai.getFallbackPlaylists() || []).slice(0, 2);
+            for (let i = 0; i < fallbackDefs.length; i++) {
+                const pl = fallbackDefs[i];
+                const hydrated = await hydrateApiSongs((pl.songs || []).slice(0, 6));
+                if (hydrated.length === 0) continue;
+                playlists.push({
+                    key: pl.key || `guest-fallback-${i + 1}`,
+                    categoryTitle: pl.categoryTitle || pl.title || 'Mix',
+                    title: pl.title || pl.categoryTitle || 'Mix',
+                    description: pl.description || '',
+                    styleIndex: pl.styleIndex !== undefined ? pl.styleIndex : i,
+                    songs: hydrated
+                });
+            }
+        }
+
+        return playlists;
+    }
+
+    async function renderGuestHome(container, forceRefresh = false) {
+        const todayKey = localDateKey();
+        let activeLanguage = '';
+        try {
+            if (typeof localStorage !== 'undefined') {
+                activeLanguage = String(localStorage.getItem('preferredLanguage') || '').trim();
+            }
+        } catch (_) {}
+        const guestDescription = 'Curated mixes ready to play — sign in anytime to personalize to your taste.';
+
+        const hasExistingCards = Boolean(container.querySelector('.home-mix-card, .home-shortcuts-grid, .scroll-card'));
+        if (!forceRefresh && _lastRenderedUserId === GUEST_USER_ID && _lastRenderedDateKey === todayKey && _cachedDailyPlaylists && _cachedDailyPlaylists.length > 0 && hasExistingCards) {
+            return;
+        }
+
+        const localCache = readDailyMixCache();
+        const cacheIsFromToday = localCache?.dateKey === todayKey;
+        const cacheMatchesLanguage = String(localCache?.language || '').trim() === activeLanguage;
+        if (!forceRefresh && cacheIsFromToday && cacheMatchesLanguage && localCache.userId === GUEST_USER_ID && localCache.playlists?.length) {
+            renderPlaylistView(container, localCache.playlists, {
+                userId: GUEST_USER_ID,
+                todayKey: localCache.dateKey || todayKey,
+                language: activeLanguage,
+                expiresAt: localCache.expiresAt,
+                prependHtml: buildGuestSignInStripHtml(),
+                description: guestDescription
+            });
+            return;
+        }
+
+        if (_isRenderingAIHome) return;
+        _isRenderingAIHome = true;
+        renderSkeletons(container);
+
+        try {
+            const guestPlaylists = await buildGuestPlaylists(activeLanguage);
+            if (!guestPlaylists || guestPlaylists.length === 0) {
+                renderSignedOutState(container, { unavailable: true });
+                return;
+            }
+            const cachePayload = writeDailyMixCache(GUEST_USER_ID, guestPlaylists, {
+                language: activeLanguage,
+                degraded: false,
+                source: 'guest'
+            });
+            renderPlaylistView(container, guestPlaylists, {
+                userId: GUEST_USER_ID,
+                todayKey,
+                language: activeLanguage,
+                expiresAt: cachePayload?.expiresAt || null,
+                prependHtml: buildGuestSignInStripHtml(),
+                description: guestDescription
+            });
+        } catch (err) {
+            console.warn('[Guest Mixes] Render error:', err);
+            renderSignedOutState(container, { unavailable: true });
+        } finally {
+            _isRenderingAIHome = false;
+        }
     }
 
     function renderPlaylistView(container, playlists, options = {}) {
@@ -654,22 +1095,17 @@
         } = options;
 
         aiPlaylistsStore.clear();
-        let sectionsHtml = '';
+        const hydratedMixes = [];
 
-        for (let pIdx = 0; pIdx < playlists.length; pIdx++) {
+        for (let pIdx = 0; pIdx < (playlists || []).length; pIdx++) {
             const playlist = playlists[pIdx];
             const playlistId = 'pl_daily_' + pIdx;
-            const style = COVER_STYLES[(playlist.styleIndex || pIdx) % COVER_STYLES.length];
+            const style = COVER_STYLES[(playlist.styleIndex ?? pIdx) % COVER_STYLES.length];
             const mixRating = readMixFeedbackState()[getMixKey(playlist)] || {};
             const mixLiked = mixRating.isLiked === true;
             const mixDisliked = mixRating.isLiked === false;
 
-            // Ensure every song is stored in songStore
-            const validSongs = (playlist.songs || []).filter(s =>
-                s && s.url && typeof s.url === 'string' && s.url.startsWith('http') &&
-                s.img && typeof s.img === 'string' && s.img.startsWith('http') &&
-                !s.img.includes('DTunes.svg') && s.img !== FALLBACK_ART
-            );
+            const validSongs = (playlist.songs || []).filter(isPlayableApiSong);
 
             validSongs.forEach(s => {
                 if (s && window.songStore && window.songStore.add) window.songStore.add(s);
@@ -682,117 +1118,506 @@
                 songs: validSongs
             });
 
-            // Extract 4 genuine cover art images for the 2x2 collage (no fallback art)
             const collageArts = [];
             for (let c = 0; c < 4; c++) {
                 const rawArt = validSongs[c % validSongs.length].img;
-                collageArts.push((typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(rawArt) : rawArt);
+                collageArts.push(safeEscapeHtml(safeSanitizeImg(rawArt, true)));
             }
 
-            // Render native D-Tunes song cards with progressive unblur & fade-in animation
-            const songCardsHtml = validSongs.map(song => {
-                let cardHtml = ui.createCard(song);
-                cardHtml = cardHtml.replace(
-                    'class="w-full h-full object-cover sc-art-img"',
-                    'class="w-full h-full object-cover sc-art-img reveal-blur-img" onload="this.classList.add(\'revealed\'); const p=this.closest(\'.scroll-card\'); if(p) p.querySelectorAll(\'.reveal-text\').forEach(el=>el.classList.add(\'revealed\'));"'
-                );
-                cardHtml = cardHtml.replace(
-                    /<div class="marquee-container w-full">/g,
-                    '<div class="marquee-container w-full reveal-text">'
-                );
-                return cardHtml;
-            }).join('');
+            hydratedMixes.push({
+                playlist,
+                playlistId,
+                style,
+                mixLiked,
+                mixDisliked,
+                validSongs,
+                collageArts,
+                heroArt: safeEscapeHtml(safeSanitizeImg(validSongs[0].img, false)),
+                artistPreview: extractArtistPreview(validSongs, 3)
+            });
+        }
 
-            sectionsHtml += `
-                <div class="mb-10 animate-fade-in" data-ai-mix="true">
-                    <!-- Playlist Row Header: Title + Mix Feedback -->
-                    <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
-                        <div class="min-w-0">
-                            <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2 truncate">
-                                <span class="truncate">${utils.escapeHtml(playlist.categoryTitle || playlist.title)}</span>
-                            </h3>
+        const renderRevealSongCard = (song) => {
+            let cardHtml = ui.createCard(song);
+            cardHtml = cardHtml.replace(
+                'class="w-full h-full object-cover sc-art-img"',
+                'class="w-full h-full object-cover sc-art-img reveal-blur-img" onload="this.classList.add(\'revealed\'); const p=this.closest(\'.scroll-card\'); if(p) p.querySelectorAll(\'.reveal-text\').forEach(el=>el.classList.add(\'revealed\'));"'
+            );
+            cardHtml = cardHtml.replace(
+                /<div class="marquee-container w-full">/g,
+                '<div class="marquee-container w-full reveal-text">'
+            );
+            return cardHtml;
+        };
+
+        let feedBodyHtml = '';
+
+        if (offline) {
+            // Preserve compact offline Made For You shelves for local-only desktop mode
+            let offlineShelvesHtml = '';
+            for (const mix of hydratedMixes) {
+                const songCardsHtml = mix.validSongs.map((song) => renderRevealSongCard(song)).join('');
+                offlineShelvesHtml += `
+                    <div class="mb-10 animate-fade-in" data-ai-mix="true">
+                        <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
+                            <div class="min-w-0">
+                                <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2 truncate">
+                                    <span class="truncate">${safeEscapeHtml(mix.playlist.categoryTitle || mix.playlist.title)}</span>
+                                </h3>
+                            </div>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <button data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
-                                <svg width="14" height="14" fill="${mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
-                            </button>
-                            <button data-mix-feedback-btn="dislike" data-playlist-id="${playlistId}" aria-pressed="${mixDisliked ? 'true' : 'false'}" onclick="window.aiHome.openMixFeedback('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
-                                <svg width="14" height="14" fill="${mixDisliked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/></svg>
-                            </button>
+                        <div class="relative group/track">
+                            <div class="row-blur-left"></div>
+                            <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                                <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${mix.playlistId}')">
+                                    <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
+                                        ${buildCollageMarkup(mix.collageArts, 'absolute inset-0')}
+                                        <div class="absolute inset-0 bg-gradient-to-br ${mix.style.bg} ${mix.style.blend} opacity-70"></div>
+                                        <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
+                                        <div class="absolute inset-0 p-2.5 flex flex-col ${mix.style.textPos} z-10">
+                                            <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${safeEscapeHtml(mix.playlist.title || 'Mix')}</h4>
+                                        </div>
+                                    </div>
+                                    <p class="text-[11px] text-zinc-400 font-medium truncate">${mix.validSongs.length} Tracks</p>
+                                </div>
+                                ${songCardsHtml}
+                            </div>
+                            <div class="row-blur-right"></div>
                         </div>
                     </div>
+                `;
+            }
 
+            const emptyHtml = !offlineShelvesHtml && emptyMessage
+                ? `<div class="px-4 md:px-8 mb-10"><div class="glass-panel rounded-xl px-5 py-6 text-sm text-neutral-400 leading-relaxed">${safeEscapeHtml(emptyMessage)}</div></div>`
+                : '';
+
+            feedBodyHtml = (hydratedMixes.length > 0)
+                ? `<div class="pt-2 animate-fade-in">
+                        <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                            <div class="min-w-0">
+                                <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
+                                <p class="text-xs md:text-sm text-neutral-400 mt-1">${safeEscapeHtml(description)}</p>
+                            </div>
+                        </div>
+                        ${offlineShelvesHtml}
+                        ${emptyHtml}
+                   </div>`
+                : (emptyHtml ? `<div class="pt-2">${emptyHtml}</div>` : '');
+        } else if (hydratedMixes.length > 0) {
+            // =====================================================================
+            // ONLINE SIGNED-IN HOME FEED: Varied Spotify-Parity Mezzotint Sections
+            // =====================================================================
+
+            // 1. TOP QUICK-PICKS / SHORTCUTS GRID
+            const shortcutItems = [];
+            if (Array.isArray(state.likedIds) && state.likedIds.length > 0) {
+                shortcutItems.push({
+                    title: 'Liked Songs',
+                    subtitle: `${state.likedIds.length} ${state.likedIds.length === 1 ? 'track' : 'tracks'}`,
+                    type: 'liked',
+                    openAction: "ui.openPlaylist('Liked Songs')",
+                    playAction: "ui.playPlaylist('Liked Songs')",
+                    artHtml: `<div class="w-full h-full bg-gradient-to-br from-rose-500/80 via-fuchsia-600/70 to-indigo-900 flex items-center justify-center text-white"><svg class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></div>`,
+                    ambientImg: ''
+                });
+            }
+
+            if (state.playlists && typeof state.playlists === 'object') {
+                const customNames = Object.keys(state.playlists)
+                    .filter(name => Array.isArray(state.playlists[name]) && state.playlists[name].length > 0)
+                    .slice(0, 2);
+                for (const plName of customNames) {
+                    const plSongs = state.playlists[plName];
+                    const firstArt = plSongs.find(s => s && s.img && String(s.img).startsWith('http'))?.img || '';
+                    const safeName = safeEscapeJs(plName);
+                    const safeArt = firstArt ? safeEscapeHtml(safeSanitizeImg(firstArt, true)) : '';
+                    shortcutItems.push({
+                        title: plName,
+                        subtitle: 'Playlist',
+                        type: 'playlist',
+                        openAction: `ui.openPlaylist('${safeName}')`,
+                        playAction: `ui.playPlaylist('${safeName}')`,
+                        artHtml: safeArt
+                            ? `<img src="${safeArt}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" />`
+                            : `<div class="w-full h-full bg-gradient-to-br from-zinc-700 to-zinc-900 flex items-center justify-center text-zinc-300"><svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>`,
+                        ambientImg: safeArt
+                    });
+                }
+            }
+
+            for (const mix of hydratedMixes) {
+                if (shortcutItems.length >= 8) break;
+                shortcutItems.push({
+                    title: mix.playlist.categoryTitle || mix.playlist.title || 'Mix',
+                    subtitle: `${mix.validSongs.length} tracks`,
+                    type: 'mix',
+                    openAction: `window.aiHome.openMixPlaylist('${mix.playlistId}')`,
+                    playAction: `window.aiHome.playEntirePlaylist('${mix.playlistId}')`,
+                    artHtml: buildCollageMarkup(mix.collageArts),
+                    ambientImg: mix.collageArts[0]
+                });
+            }
+
+            const shortcutsGridHtml = shortcutItems.length > 0 ? `
+                <section class="px-4 md:px-8 mb-9 animate-fade-in" data-home-section="shortcuts">
+                    <div class="flex items-end justify-between gap-3 mb-4">
+                        <div class="min-w-0">
+                            <span class="home-section-eyebrow">QUICK ACCESS</span>
+                            <h1 class="text-2xl sm:text-3xl font-bold font-display text-white tracking-tight truncate">${safeEscapeHtml(getGreetingText())}</h1>
+                        </div>
+                        <button type="button" onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/10 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer flex-shrink-0">
+                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        </button>
+                    </div>
+                    <div class="home-shortcuts-grid">
+                        ${shortcutItems.slice(0, 8).map(tile => `
+                            <div class="home-shortcut-tile mezzotint-surface group" onclick="${tile.openAction}" role="button" tabindex="0">
+                                ${tile.ambientImg ? `<img src="${tile.ambientImg}" alt="" aria-hidden="true" class="absolute home-shortcut-ambient" loading="lazy" decoding="async" />` : ''}
+                                <div class="home-shortcut-art">
+                                    ${tile.artHtml}
+                                </div>
+                                <div class="home-shortcut-meta">
+                                    <span class="home-shortcut-title">${safeEscapeHtml(tile.title)}</span>
+                                    <span class="home-shortcut-sub">${safeEscapeHtml(tile.subtitle)}</span>
+                                </div>
+                                <button type="button" class="home-shortcut-play" onclick="event.stopPropagation(); ${tile.playAction}" title="Play ${safeEscapeHtml(tile.title)}" aria-label="Play ${safeEscapeHtml(tile.title)}">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                                </button>
+                            </div>
+                        `).join('')}
+                    </div>
+                </section>
+            ` : '';
+
+            // 2. MADE FOR YOU — EDITORIAL MIX CARDS SHELF
+            const mixCardsHtml = hydratedMixes.map((mix, idx) => {
+                const mixTitle = mix.playlist.categoryTitle || mix.playlist.title || 'Mix';
+                const mixDesc = mix.playlist.description || (mix.artistPreview ? `Featuring ${mix.artistPreview}` : `${mix.validSongs.length} curated tracks`);
+                const badgeLabel = mix.playlist.key === 'your-mix' ? 'YOUR MIX' : (mix.style.tag || `MIX 0${idx + 1}`);
+                return `
+                    <article class="home-mix-card mezzotint-surface group" data-ai-mix="true" onclick="window.aiHome.openMixPlaylist('${mix.playlistId}')">
+                        <div class="home-mix-cover">
+                            ${buildCollageMarkup(mix.collageArts, 'absolute inset-0 home-mix-collage')}
+                            <div class="absolute inset-0 bg-gradient-to-br ${mix.style.bg} ${mix.style.blend} opacity-65 group-hover:opacity-55 transition-opacity"></div>
+                            <div class="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent"></div>
+                            <div class="home-mix-accent-bar" style="background: ${mix.style.accent};"></div>
+                            <div class="home-mix-cover-content">
+                                <span class="home-mix-tag" style="color: ${mix.style.accent};">${safeEscapeHtml(badgeLabel)}</span>
+                                <h3 class="home-mix-cover-title">${safeEscapeHtml(mixTitle)}</h3>
+                            </div>
+                            <button type="button" class="home-card-play-fab" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${mix.playlistId}')" title="Play ${safeEscapeHtml(mixTitle)}" aria-label="Play ${safeEscapeHtml(mixTitle)}">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                            </button>
+                        </div>
+                        <div class="home-mix-body">
+                            <p class="home-mix-desc">${safeEscapeHtml(mixDesc)}</p>
+                            <div class="home-mix-footer">
+                                <span class="home-mix-count">${mix.validSongs.length} tracks</span>
+                                <div class="flex items-center gap-1.5" onclick="event.stopPropagation()">
+                                    <button type="button" onclick="window.aiHome.addPlaylistToQueue('${mix.playlistId}')" class="p-1.5 rounded-full text-zinc-300 bg-white/10 hover:bg-white/20 hover:text-white active:scale-95 transition cursor-pointer" title="Add mix to queue" aria-label="Add mix to queue">
+                                        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                    </button>
+                                    <button type="button" data-mix-feedback-btn="like" data-playlist-id="${mix.playlistId}" aria-pressed="${mix.mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${mix.playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mix.mixLiked)}" title="Like this mix" aria-label="Like this mix">
+                                        <svg width="13" height="13" fill="${mix.mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
+                                    </button>
+                                    <button type="button" data-mix-feedback-btn="dislike" data-playlist-id="${mix.playlistId}" aria-pressed="${mix.mixDisliked ? 'true' : 'false'}" onclick="window.aiHome.openMixFeedback('${mix.playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mix.mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
+                                        <svg width="13" height="13" fill="${mix.mixDisliked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            const mixesShelfHtml = `
+                <section class="mb-10 animate-fade-in" data-home-section="mixes">
+                    <div class="home-section-header px-4 md:px-8 mb-4">
+                        <div class="min-w-0">
+                            <span class="home-section-eyebrow">CURATED DAILY</span>
+                            <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">Made For You</h2>
+                            <p class="text-xs text-zinc-400 mt-0.5">${safeEscapeHtml(description)}</p>
+                        </div>
+                    </div>
                     <div class="relative group/track">
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
-                            <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
-                                <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
-                                    <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
-                                        <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[2]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[3]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                    </div>
-                                    <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
-                                    <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
-                                    <div class="absolute inset-0 p-2.5 flex flex-col ${style.textPos} z-10">
-                                        <h4 class="text-white font-bold text-xs sm:text-sm uppercase leading-tight drop-shadow-md mt-auto">${utils.escapeHtml(playlist.title || 'Mix')}</h4>
-                                    </div>
-                                </div>
-                                <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
-                                    <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
-                                    ${offline ? '' : `<div class="flex items-center gap-1.5">
-                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
-                                            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                                            <span>Play</span>
-                                        </button>
-                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.addPlaylistToQueue('${playlistId}')" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
-                                            <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
-                                            <span>Queue</span>
-                                        </button>
-                                    </div>`}
-                                </div>
-                            </div>
-
-                            <!-- Native Verified Song Cards -->
-                            ${songCardsHtml}
+                            ${mixCardsHtml}
                         </div>
                         <div class="row-blur-right"></div>
                     </div>
+                </section>
+            `;
+
+            // 3. FEATURED MIX SPOTLIGHT HERO (Breaks horizontal-shelf repetition)
+            const spotlightMix = hydratedMixes.find(m => m.playlist.key === 'your-mix' || m.playlist.mixKey === 'your-mix') || hydratedMixes[0];
+            const spotlightTitle = spotlightMix.playlist.categoryTitle || spotlightMix.playlist.title || 'Featured Mix';
+            const spotlightDesc = spotlightMix.playlist.description || (spotlightMix.artistPreview ? `Built around ${spotlightMix.artistPreview} and fresh discoveries tuned to your taste.` : 'A handpicked rotation tailored to your recent listening.');
+            const spotlightTracks = spotlightMix.validSongs.slice(0, 3);
+            const spotlightPreviewRows = spotlightTracks.map((song, sIdx) => {
+                const sid = (window.songStore && typeof window.songStore.add === 'function') ? window.songStore.add(song) : '';
+                const thumb = safeEscapeHtml(safeSanitizeImg(song.img, true));
+                const clickPlay = sid ? `playSongById('${safeEscapeJs(sid)}')` : `window.aiHome.playEntirePlaylist('${spotlightMix.playlistId}')`;
+                return `
+                    <button type="button" class="home-spotlight-track" onclick="event.stopPropagation(); ${clickPlay}">
+                        <span class="home-spotlight-track-num">${sIdx + 1}</span>
+                        <img src="${thumb}" alt="" loading="lazy" decoding="async" class="w-9 h-9 rounded-lg object-cover flex-shrink-0 border border-white/10" />
+                        <span class="min-w-0 flex-1 text-left">
+                            <span class="block text-xs font-semibold text-white truncate">${safeEscapeHtml(song.name || song.title || 'Track')}</span>
+                            <span class="block text-[11px] text-zinc-400 truncate">${safeEscapeHtml(song.artist || song.primary_artists || 'Artist')}</span>
+                        </span>
+                        <span class="home-spotlight-track-play" aria-hidden="true">
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                        </span>
+                    </button>
+                `;
+            }).join('');
+
+            const spotlightHtml = `
+                <section class="px-4 md:px-8 mb-10 animate-fade-in" data-home-section="spotlight">
+                    <div class="home-section-header mb-4">
+                        <div class="min-w-0">
+                            <span class="home-section-eyebrow">PICKED FOR YOU</span>
+                            <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">Today's Spotlight</h2>
+                        </div>
+                    </div>
+                    <div class="home-spotlight-card mezzotint-surface group" data-ai-mix="true" onclick="window.aiHome.openMixPlaylist('${spotlightMix.playlistId}')">
+                        <img src="${spotlightMix.heroArt}" alt="" aria-hidden="true" class="absolute home-spotlight-ambient" loading="lazy" decoding="async" />
+                        <div class="home-spotlight-inner">
+                            <div class="home-spotlight-cover">
+                                ${buildCollageMarkup(spotlightMix.collageArts, 'absolute inset-0')}
+                                <div class="absolute inset-0 bg-gradient-to-br ${spotlightMix.style.bg} ${spotlightMix.style.blend} opacity-55"></div>
+                                <div class="home-mix-accent-bar" style="background: ${spotlightMix.style.accent};"></div>
+                            </div>
+                            <div class="home-spotlight-copy">
+                                <span class="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] mb-1.5" style="color: ${spotlightMix.style.accent};">
+                                    <span>${safeEscapeHtml(spotlightMix.playlist.key === 'your-mix' ? 'PERSONAL BLEND' : 'FEATURED MIX')}</span>
+                                    <span class="text-white/30">•</span>
+                                    <span class="text-zinc-300">${spotlightMix.validSongs.length} TRACKS</span>
+                                </span>
+                                <h3 class="text-xl sm:text-2xl md:text-[1.65rem] font-extrabold font-display text-white tracking-tight leading-tight">${safeEscapeHtml(spotlightTitle)}</h3>
+                                <p class="text-xs sm:text-sm text-zinc-300/90 mt-1.5 line-clamp-2 max-w-xl leading-relaxed">${safeEscapeHtml(spotlightDesc)}</p>
+                                <div class="flex flex-wrap items-center gap-2 mt-4" onclick="event.stopPropagation()">
+                                    <button type="button" onclick="window.aiHome.playEntirePlaylist('${spotlightMix.playlistId}')" class="px-4 py-2 rounded-full bg-white text-black text-xs font-extrabold hover:scale-[1.03] active:scale-95 transition inline-flex items-center gap-1.5 shadow-lg cursor-pointer">
+                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                                        <span>Play Mix</span>
+                                    </button>
+                                    <button type="button" onclick="window.aiHome.openMixPlaylist('${spotlightMix.playlistId}')" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold active:scale-95 transition cursor-pointer">
+                                        Open Tracklist
+                                    </button>
+                                    <button type="button" onclick="window.aiHome.addPlaylistToQueue('${spotlightMix.playlistId}')" class="px-3 py-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-zinc-200 text-xs font-semibold active:scale-95 transition inline-flex items-center gap-1 cursor-pointer" title="Add all songs to queue">
+                                        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                        <span>Queue</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="home-spotlight-tracks" onclick="event.stopPropagation()">
+                                <span class="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-400 px-2 mb-1 block">Up First</span>
+                                ${spotlightPreviewRows}
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            `;
+
+            // 4. COMPACT STACKED TRACK COLUMNS ("Quick Picks" — 3 rows per scrollable column)
+            const quickPickSongs = [];
+            const seenQuickIds = new Set();
+            const quickSourceMixes = hydratedMixes.length > 1
+                ? [hydratedMixes[0], hydratedMixes[1], ...hydratedMixes.slice(2)]
+                : hydratedMixes;
+            for (const mix of quickSourceMixes) {
+                for (const s of mix.validSongs) {
+                    const key = String(s.id || s.saavn_id || s.name || '');
+                    if (!key || seenQuickIds.has(key)) continue;
+                    seenQuickIds.add(key);
+                    quickPickSongs.push(s);
+                    if (quickPickSongs.length >= 15) break;
+                }
+                if (quickPickSongs.length >= 15) break;
+            }
+
+            let compactShelfHtml = '';
+            if (quickPickSongs.length >= 3) {
+                const columnsHtml = [];
+                for (let i = 0; i < quickPickSongs.length; i += 3) {
+                    const chunk = quickPickSongs.slice(i, i + 3);
+                    const rowsHtml = chunk.map(song => {
+                        const sid = (window.songStore && typeof window.songStore.add === 'function') ? window.songStore.add(song) : '';
+                        const safeSid = safeEscapeJs(sid);
+                        const thumb = safeEscapeHtml(safeSanitizeImg(song.img, true));
+                        return `
+                            <div class="home-compact-track group" onclick="${sid ? `playSongById('${safeSid}')` : ''}" role="button" tabindex="0">
+                                <div class="home-compact-art">
+                                    <img src="${thumb}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                    <span class="home-compact-play" aria-hidden="true">
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                                    </span>
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="text-xs sm:text-[13px] font-semibold text-white truncate leading-snug">${safeEscapeHtml(song.name || song.title || 'Unknown')}</div>
+                                    <div class="text-[11px] text-zinc-400 truncate mt-0.5">${safeEscapeHtml(song.artist || song.primary_artists || 'Artist')}</div>
+                                </div>
+                                ${sid ? `<button type="button" class="home-compact-menu" onclick="event.stopPropagation(); ctxMenu.showSong(event, '${safeSid}')" title="More Options" aria-label="More Options">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                                </button>` : ''}
+                            </div>
+                        `;
+                    }).join('');
+                    columnsHtml.push(`<div class="home-compact-col">${rowsHtml}</div>`);
+                }
+
+                compactShelfHtml = `
+                    <section class="mb-10 animate-fade-in" data-home-section="quick-picks">
+                        <div class="home-section-header px-4 md:px-8 mb-4">
+                            <div class="min-w-0">
+                                <span class="home-section-eyebrow">START RADIO FROM A SONG</span>
+                                <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">Quick Picks</h2>
+                            </div>
+                        </div>
+                        <div class="relative group/track">
+                            <div class="row-blur-left"></div>
+                            <div class="horizontal-scroll home-compact-shelf px-4 md:px-8 gap-3.5">
+                                ${columnsHtml.join('')}
+                            </div>
+                            <div class="row-blur-right"></div>
+                        </div>
+                    </section>
+                `;
+            }
+
+            // 5. CIRCULAR ARTIST CARDS SHELF
+            const uniqueArtists = extractUniqueArtists(hydratedMixes, 10);
+            const hasUserHistory = (Array.isArray(state.likedArtists) && state.likedArtists.length > 0) ||
+                (state.artistPlayCounts && Object.keys(state.artistPlayCounts).length > 0);
+            const artistsShelfHtml = uniqueArtists.length >= 2 ? `
+                <section class="mb-10 animate-fade-in" data-home-section="artists">
+                    <div class="home-section-header px-4 md:px-8 mb-4">
+                        <div class="min-w-0">
+                            <span class="home-section-eyebrow">YOUR ROTATION</span>
+                            <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">${hasUserHistory ? 'Your Favorite Artists' : 'Artists In Your Mixes'}</h2>
+                        </div>
+                    </div>
+                    <div class="relative group/track">
+                        <div class="row-blur-left"></div>
+                        <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                            ${uniqueArtists.map(artist => `
+                                <div class="home-artist-card group" onclick="ui.openArtist('${safeEscapeJs(artist.id)}', '${safeEscapeJs(artist.name)}')" role="button" tabindex="0">
+                                    <div class="home-artist-avatar-wrap">
+                                        <img src="${safeEscapeHtml(artist.img)}" alt="${safeEscapeHtml(artist.name)}" loading="lazy" decoding="async" class="home-artist-avatar reveal-blur-img" onload="this.classList.add('revealed')" />
+                                        <span class="home-artist-play" aria-hidden="true">
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                                        </span>
+                                    </div>
+                                    <h3 class="home-artist-name">${safeEscapeHtml(artist.name)}</h3>
+                                    <p class="home-artist-sub">${safeEscapeHtml(artist.subtitle)}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+                        <div class="row-blur-right"></div>
+                    </div>
+                </section>
+            ` : '';
+
+            // 6. CLASSIC MEZZOTINT TRACK SHELVES (1-2 featured mixes using signature bezel-less .sc-card)
+            const shelfMixCandidates = hydratedMixes.filter(m => m.playlistId !== spotlightMix.playlistId);
+            const featuredTrackMixes = shelfMixCandidates.length > 0 ? shelfMixCandidates.slice(0, 2) : [spotlightMix];
+            const trackShelvesHtml = featuredTrackMixes.map((mix, idx) => {
+                const eyebrow = idx === 0 ? 'FRESH ROTATION' : 'MORE FOR YOUR VIBE';
+                const mixTitle = mix.playlist.categoryTitle || mix.playlist.title || 'Recommended Tracks';
+                const songCardsHtml = mix.validSongs.map((song, index) => renderRevealSongCard(song, index, mix.mixShelfId)).join('');
+                return `
+                    <section class="mb-10 animate-fade-in" data-ai-mix="true" data-home-section="featured-tracks">
+                        <div class="flex items-end justify-between gap-3 px-4 md:px-8 mb-4">
+                            <div class="min-w-0">
+                                <span class="home-section-eyebrow">${eyebrow}</span>
+                                <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight truncate">${safeEscapeHtml(mixTitle)}</h2>
+                                ${mix.playlist.description ? `<p class="text-xs text-zinc-400 mt-0.5 truncate">${safeEscapeHtml(mix.playlist.description)}</p>` : ''}
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <button type="button" onclick="window.aiHome.playEntirePlaylist('${mix.playlistId}')" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/10 text-white text-xs font-semibold active:scale-95 transition cursor-pointer">
+                                    Play all
+                                </button>
+                                <button type="button" data-mix-feedback-btn="like" data-playlist-id="${mix.playlistId}" aria-pressed="${mix.mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${mix.playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mix.mixLiked)}" title="Like this mix" aria-label="Like this mix">
+                                    <svg width="14" height="14" fill="${mix.mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
+                                </button>
+                                <button type="button" data-mix-feedback-btn="dislike" data-playlist-id="${mix.playlistId}" aria-pressed="${mix.mixDisliked ? 'true' : 'false'}" onclick="window.aiHome.openMixFeedback('${mix.playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mix.mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
+                                    <svg width="14" height="14" fill="${mix.mixDisliked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="relative group/track">
+                            <div class="row-blur-left"></div>
+                            <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                                ${songCardsHtml}
+                            </div>
+                            <div class="row-blur-right"></div>
+                        </div>
+                    </section>
+                `;
+            }).join('');
+
+            // 7. ALBUMS & RELEASES SHELF (Distinct sleeve-framed release cards)
+            const releaseItems = extractReleaseItems(hydratedMixes, 10);
+            const releasesShelfHtml = releaseItems.length >= 2 ? `
+                <section class="mb-10 animate-fade-in" data-home-section="releases">
+                    <div class="home-section-header px-4 md:px-8 mb-4">
+                        <div class="min-w-0">
+                            <span class="home-section-eyebrow">ALBUMS &amp; SINGLES</span>
+                            <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">Releases For You</h2>
+                        </div>
+                    </div>
+                    <div class="relative group/track">
+                        <div class="row-blur-left"></div>
+                        <div class="horizontal-scroll px-4 md:px-8 gap-4">
+                            ${releaseItems.map(item => {
+                                const openAction = item.albumId
+                                    ? `ui.openAlbum('${safeEscapeJs(item.albumId)}')`
+                                    : (item.storeId ? `playSongById('${safeEscapeJs(item.storeId)}')` : '');
+                                const playAction = item.storeId ? `playSongById('${safeEscapeJs(item.storeId)}')` : openAction;
+                                return `
+                                    <article class="home-album-card mezzotint-surface group" onclick="${openAction}" role="button" tabindex="0">
+                                        <div class="home-album-sleeve" aria-hidden="true"></div>
+                                        <div class="home-album-cover">
+                                            <img src="${safeEscapeHtml(item.img)}" alt="${safeEscapeHtml(item.title)}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                            <span class="home-album-badge">${safeEscapeHtml(item.year ? `${item.badge} • ${item.year}` : item.badge)}</span>
+                                            <button type="button" class="home-card-play-fab" onclick="event.stopPropagation(); ${playAction}" title="Play ${safeEscapeHtml(item.title)}" aria-label="Play ${safeEscapeHtml(item.title)}">
+                                                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                                            </button>
+                                        </div>
+                                        <div class="home-album-meta">
+                                            <h3 class="home-album-title">${safeEscapeHtml(item.title)}</h3>
+                                            <p class="home-album-artist">${safeEscapeHtml(item.artist)}</p>
+                                        </div>
+                                    </article>
+                                `;
+                            }).join('')}
+                        </div>
+                        <div class="row-blur-right"></div>
+                    </div>
+                </section>
+            ` : '';
+
+            feedBodyHtml = `
+                <div class="pt-1">
+                    ${shortcutsGridHtml}
+                    ${mixesShelfHtml}
+                    ${spotlightHtml}
+                    ${compactShelfHtml}
+                    ${artistsShelfHtml}
+                    ${trackShelvesHtml}
+                    ${releasesShelfHtml}
                 </div>
             `;
+        } else if (emptyMessage) {
+            feedBodyHtml = `<div class="pt-2 px-4 md:px-8 mb-10"><div class="glass-panel rounded-xl px-5 py-6 text-sm text-neutral-400 leading-relaxed">${safeEscapeHtml(emptyMessage)}</div></div>`;
         }
-
-        
-
-        const emptyHtml = !sectionsHtml && emptyMessage
-            ? `<div class="px-4 md:px-8 mb-10">
-                    <div class="glass-panel rounded-xl px-5 py-6 text-sm text-neutral-400 leading-relaxed">${utils.escapeHtml(emptyMessage)}</div>
-               </div>`
-            : '';
 
         container.innerHTML = `
             ${prependHtml}
-            ${(playlists && playlists.length > 0) ? `
-            <div class="pt-2 animate-fade-in">
-                <!-- Clean Made For You header with inline top-right Refresh button -->
-                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
-                    <div class="min-w-0">
-                        <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
-                        <p class="text-xs md:text-sm text-neutral-400 mt-1">${utils.escapeHtml(description)}</p>
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                        ${offline ? '' : `<button onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
-                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                        </button>`}
-                    </div>
-                </div>
-
-                ${sectionsHtml}
-                ${emptyHtml}
-            </div>` : (emptyHtml ? `<div class="pt-2">${emptyHtml}</div>` : "")}
-            ${appendHtml || ""}
+            ${feedBodyHtml}
+            ${appendHtml || ''}
         `;
 
         // Reveal any images that are already complete from cache
@@ -1018,14 +1843,23 @@ async function renderOfflineHome(container) {
             return;
         }
 
-        // 1. Session check: only work if signed in
-        const session = (window.cloudLibrary && cloudLibrary.session) ||
-                        (window.dverse && window.dverse.getSession ? await window.dverse.getSession() : null);
+        // 1. Session check: render guest curated recommendations when signed out
+        let session = (window.cloudLibrary && window.cloudLibrary.session) || null;
+        if (!session && window.dverse && typeof window.dverse.getSession === 'function') {
+            try {
+                let timer;
+                session = await Promise.race([
+                    Promise.resolve(window.dverse.getSession()).catch(() => null),
+                    new Promise((resolve) => { timer = setTimeout(() => resolve(null), 3000); })
+                ]);
+                clearTimeout(timer);
+            } catch (_) {
+                session = null;
+            }
+        }
 
         if (!session || !session.user || !session.user.id) {
-            _lastRenderedUserId = null;
-            _cachedDailyPlaylists = null;
-            renderSignedOutState(container);
+            await renderGuestHome(container, forceRefresh);
             return;
         }
 
@@ -1161,6 +1995,26 @@ async function renderOfflineHome(container) {
         }
     }
 
+    function openMixPlaylist(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0) return;
+        if (window.ui && typeof ui.openGeneratedPlaylist === 'function') {
+            const arts = [];
+            for (let c = 0; c < 4; c++) {
+                arts.push(safeEscapeHtml(safeSanitizeImg(item.songs[c % item.songs.length].img, false)));
+            }
+            const style = COVER_STYLES[(item.styleIndex || 0) % COVER_STYLES.length];
+            const coverHtml = `
+                <div class="relative w-full h-full overflow-hidden">
+                    ${buildCollageMarkup(arts, 'absolute inset-0')}
+                    <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-55"></div>
+                </div>
+            `;
+            ui.openGeneratedPlaylist(item.categoryTitle || item.title || 'Mix', item.songs, coverHtml);
+            return;
+        }
+        playEntirePlaylist(playlistId);
+    }
     function playEntirePlaylist(playlistId) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item || !item.songs || item.songs.length === 0) return;
@@ -1290,6 +2144,7 @@ async function renderOfflineHome(container) {
         writeTrendingCache,
         readTrendingCache,
         renderOfflineHome,
+        openMixPlaylist,
         playEntirePlaylist,
         addPlaylistToQueue,
         savePlaylistToLibrary,
@@ -1415,11 +2270,13 @@ async function renderOfflineHome(container) {
         window.dverse.onAuthStateChange((event, session) => {
             const currentUid = session?.user?.id || null;
             if (event === 'SIGNED_OUT' || !currentUid) {
+                if (event === 'INITIAL_SESSION' && (_lastRenderedUserId === GUEST_USER_ID || _isRenderingAIHome)) {
+                    return;
+                }
                 _lastRenderedUserId = null;
                 _cachedDailyPlaylists = null;
                 clearDailyMixCache();
-                const container = document.getElementById('ai-hub-container');
-                if (container) renderSignedOutState(container);
+                renderAIHome(false);
                 return;
             }
             // Ignore focus-triggered token refresh or identical user events!

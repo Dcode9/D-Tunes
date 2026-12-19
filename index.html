@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.5.6" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.5.6" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.5.7" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.5.8" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.5.6">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.5.7">
     <script>
       (function () {
         try {
@@ -169,7 +169,7 @@
         } catch (_) {}
       })();
     </script>
-    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.6">
+    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.7">
 
 </head>
 <body>
@@ -1052,11 +1052,12 @@
             </section>
 
             <!-- Trending Section -->
-            <section id="section-trending" class="mb-12">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6">
+            <section id="section-trending" class="mb-10">
+                <div class="home-section-header flex items-end justify-between px-4 md:px-8 mb-4">
                     <div>
-                        <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">Trending Right Now</h2>
-                        <p class="text-xs text-gray-400 mt-1">Today's most played global and regional hits.</p>
+                        <span class="home-section-eyebrow">CHARTS</span>
+                        <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">Trending Right Now</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Today's most played global and regional hits.</p>
                     </div>
                 </div>
                 <div class="relative group/track">
@@ -1068,10 +1069,11 @@
 
             <!-- Recently Played Section -->
             <section id="section-recent" class="mb-12 hidden">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6">
+                <div class="home-section-header flex items-end justify-between px-4 md:px-8 mb-4">
                     <div>
-                        <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">Recently Played</h2>
-                        <p class="text-xs text-gray-400 mt-1">Songs you listened to recently.</p>
+                        <span class="home-section-eyebrow">JUMP BACK IN</span>
+                        <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">Recently Played</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Songs you listened to recently.</p>
                     </div>
                 </div>
                 <div class="relative group/track">
@@ -2156,7 +2158,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.5.6"></script>
+    <script defer src="dist/app.min.js?v=1.5.8"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>
