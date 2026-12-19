@@ -477,11 +477,17 @@
         try {
             let mix = null;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
+                const disliked = state.dislikedSongs || [];
+                const taste = await buildDailyMixTastePayload();
                 const serverMixes = await window.ai.fetchServerMixes({
                     userId,
                     type: 'your-mix',
                     limit: 20,
-                    currentQueueIds: state.queue || []
+                    currentQueueIds: state.queue || [],
+                    sessionHistory: (state.playHistory || []).slice(0, 10),
+                    dislikedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
+                    negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : '').filter(Boolean),
+                    taste: taste || undefined
                 });
                 if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
             }
