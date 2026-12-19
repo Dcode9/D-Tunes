@@ -162,3 +162,360 @@ test('Made For You: renderAIHome renders hydrated shelves end-to-end', async () 
     assert.ok(container.innerHTML.includes('Song One'), 'Valid songs must render as cards');
     assert.ok(songStore.songs.size >= 2, 'Every hydrated song must be registered in songStore');
 });
+
+function loadAiHubCustom(env, {
+    jiosaavnAPI,
+    state,
+    ui,
+    ai,
+    dverse,
+    cloudLibrary = null,
+    recommendationClient = null,
+    fetchImpl = null,
+    sessionStorageImpl = null
+}) {
+    const songStore = createRealShapedSongStore();
+    env.window.songStore = songStore;
+    env.window.jiosaavnAPI = jiosaavnAPI;
+    env.window.dverse = dverse;
+    env.window.ai = ai;
+    if (cloudLibrary) env.window.cloudLibrary = cloudLibrary;
+    if (recommendationClient) env.window.recommendationClient = recommendationClient;
+    if (fetchImpl) env.window.fetch = fetchImpl;
+
+    const sessionStore = new Map();
+    const sessionStorage = sessionStorageImpl || {
+        getItem: (k) => (sessionStore.has(k) ? sessionStore.get(k) : null),
+        setItem: (k, v) => sessionStore.set(k, String(v)),
+        removeItem: (k) => sessionStore.delete(k),
+        clear: () => sessionStore.clear()
+    };
+
+    const context = vm.createContext({
+        window: env.window,
+        document: env.document,
+        localStorage: env.localStorage,
+        sessionStorage,
+        fetch: fetchImpl || (async () => ({ ok: true, json: async () => ({}) })),
+        console: { warn: () => {}, log: () => {}, error: () => {} },
+        setTimeout,
+        clearTimeout,
+        JSON,
+        Map,
+        Date,
+        Promise,
+        Array,
+        Object,
+        String,
+        Number,
+        Math,
+        RegExp,
+        Error,
+        FALLBACK_ART: 'assets/DTunes.svg',
+        state,
+        songStore,
+        ui,
+        cloudLibrary,
+        utils: { escapeHtml: (s) => String(s ?? '') },
+        player: { playDirect: () => {} },
+        jiosaavnAPI
+    });
+
+    vm.runInContext(aiHubSource, context);
+    return { songStore, context, sessionStorage };
+}
+
+test('Guest daily mixes: signed-out visit renders playable mixes + sync banner without Supabase or listening stats calls', async () => {
+    const env = createTestEnvironment();
+    let supabaseCalls = 0;
+    let listeningStatsCalls = 0;
+    const mixRequests = [];
+
+    const { context } = loadAiHubCustom(env, {
+        jiosaavnAPI: { searchSongs: async (query) => [makeSong(query, 1)] },
+        state: {
+            playHistory: [{ id: 'h1', name: 'Blinding Lights', artist: 'The Weeknd', duration: 200 }],
+            likedIds: [],
+            libraryIds: [],
+            dislikedSongs: [],
+            artistPlayCounts: { 'The Weeknd': 3 },
+            playlists: {},
+            queue: []
+        },
+        ui: {
+            createCard: (song) => `<div class="scroll-card"><h3 class="marquee-text">${song.name}</h3></div>`
+        },
+        recommendationClient: {
+            getUserId: () => 'anon_guest_001'
+        },
+        dverse: {
+            getSession: async () => null,
+            supabase: {
+                from: () => {
+                    supabaseCalls++;
+                    throw new Error('Supabase must never be called for anonymous guests');
+                }
+            },
+            dtunes: {
+                fetchListeningStats: async () => {
+                    listeningStatsCalls++;
+                    throw new Error('fetchListeningStats must be skipped for guests');
+                }
+            }
+        },
+        ai: {
+            fetchServerMixes: async (opts) => {
+                mixRequests.push(opts);
+                if (opts.type === 'your-mix') return null;
+                return [{
+                    key: 'daily-mix-1',
+                    categoryTitle: 'After Hours Resonance',
+                    title: 'Midnight Velvet',
+                    description: 'Moody synthwave',
+                    styleIndex: 0,
+                    songs: [
+                        makeSong('Blinding Lights', 1),
+                        makeSong('Midnight City', 2)
+                    ]
+                }];
+            }
+        }
+    });
+
+    await context.window.aiHome.renderAIHome(false);
+
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('Made For You'), 'Made For You heading must render for guests');
+    assert.ok(html.includes('After Hours Resonance'), 'Playable guest mix shelf must render');
+    assert.ok(html.includes('guest-sync-banner'), 'Compact guest sync banner must render');
+    assert.ok(html.includes('Listening as guest'), 'Guest sync banner copy must render');
+    assert.equal(html.includes('Your Music, Tailored For You'), false, 'Legacy sign-in wall must not render');
+    assert.equal(supabaseCalls, 0, 'Guest sessions must never call Supabase dtunes_daily_mixes');
+    assert.equal(listeningStatsCalls, 0, 'buildDailyMixTastePayload must skip fetchListeningStats when signed out');
+    assert.ok(mixRequests.length >= 1, 'fetchServerMixes must be called');
+    assert.equal(mixRequests[0].userId, 'anon_guest_001', 'API request must use anon_* userId');
+    assert.equal(mixRequests[0].taste.history.length, 1, 'Local taste history must be sent for guests');
+
+    const cached = JSON.parse(env.localStorage.getItem('dtunes_daily_mixes_cache_v1'));
+    assert.equal(cached.userId, 'anon_guest_001', 'Local cache must be scoped to anon_* userId');
+    assert.equal(cached.playlists[0].categoryTitle, 'After Hours Resonance');
+
+    // Dismissing the banner removes it and keeps it dismissed on re-render
+    context.window.aiHome.dismissGuestSyncBanner();
+    await context.window.aiHome.renderAIHome(true);
+    const afterDismissHtml = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.equal(afterDismissHtml.includes('guest-sync-banner'), false, 'Dismissed guest banner must stay hidden');
+});
+
+test('Guest daily mixes: same-day reload paints from localStorage cache without duplicate /api/music/mixes calls', async () => {
+    const env = createTestEnvironment();
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    env.localStorage.setItem('dtunes_daily_mixes_cache_v1', JSON.stringify({
+        userId: 'anon_repeat_user',
+        dateKey: todayKey,
+        generatedAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 12 * 3600000).toISOString(),
+        playlists: [{
+            key: 'your-mix',
+            categoryTitle: 'Cached Guest Mix',
+            title: 'Cached Guest Mix',
+            description: 'Served from local cache',
+            styleIndex: 1,
+            songs: [makeSong('Cached One', 1), makeSong('Cached Two', 2)]
+        }]
+    }));
+
+    let apiCalls = 0;
+    const { context } = loadAiHubCustom(env, {
+        jiosaavnAPI: { searchSongs: async () => [] },
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], queue: [] },
+        ui: { createCard: (song) => `<div class="scroll-card">${song.name}</div>` },
+        recommendationClient: { getUserId: () => 'anon_repeat_user' },
+        dverse: { getSession: async () => null },
+        ai: {
+            fetchServerMixes: async () => {
+                apiCalls++;
+                return null;
+            }
+        }
+    });
+
+    await context.window.aiHome.renderAIHome(false);
+
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('Cached Guest Mix'), 'Cached guest mix must paint immediately');
+    assert.ok(html.includes('guest-sync-banner'), 'Guest sync banner must still render from cache');
+    assert.equal(apiCalls, 0, 'Reloading on the same day must not issue duplicate /api/music/mixes calls');
+});
+
+test('Guest daily mixes: liking a guest mix persists locally and posts anon_* ID to /api/music/feedback', async () => {
+    const env = createTestEnvironment();
+    const feedbackPosts = [];
+    const { context } = loadAiHubCustom(env, {
+        jiosaavnAPI: { searchSongs: async () => [] },
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], queue: [] },
+        ui: {
+            createCard: (song) => `<div class="scroll-card">${song.name}</div>`,
+            showToast: () => {}
+        },
+        recommendationClient: { getUserId: () => 'anon_feedback_42' },
+        dverse: { getSession: async () => null },
+        fetchImpl: async (url, init) => {
+            feedbackPosts.push({ url, body: JSON.parse(init.body) });
+            return { ok: true, json: async () => ({ ok: true }) };
+        },
+        ai: {
+            fetchServerMixes: async (opts) => opts.type === 'your-mix' ? null : [{
+                key: 'daily-mix-1',
+                categoryTitle: 'Golden Hour Glow',
+                title: 'Sun-Drenched Waves',
+                description: 'Warm vibes',
+                styleIndex: 0,
+                songs: [makeSong('Heat Waves', 1), makeSong('Sunflower', 2)]
+            }]
+        }
+    });
+
+    await context.window.aiHome.renderAIHome(false);
+    const ok = await context.window.aiHome.rateMix('pl_daily_0');
+
+    assert.equal(ok, true);
+    assert.equal(feedbackPosts.length, 1);
+    assert.equal(feedbackPosts[0].url, '/api/music/feedback');
+    assert.equal(feedbackPosts[0].body.userId, 'anon_feedback_42');
+    assert.equal(feedbackPosts[0].body.isLiked, true);
+
+    const storedFeedback = JSON.parse(env.localStorage.getItem('dtunes_mix_feedback_v1'));
+    assert.equal(storedFeedback['Golden Hour Glow'].isLiked, true);
+});
+
+test('Guest daily mixes: HTTP 401 / API failure falls back to getLocalYourMix without uncaught errors', async () => {
+    const env = createTestEnvironment();
+    let searchIdx = 0;
+
+    const { context } = loadAiHubCustom(env, {
+        jiosaavnAPI: {
+            searchSongs: async (query) => [makeSong(query, ++searchIdx)]
+        },
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], queue: [] },
+        ui: { createCard: (song) => `<div class="scroll-card">${song.name}</div>` },
+        recommendationClient: { getUserId: () => 'anon_auth_401' },
+        dverse: { getSession: async () => null },
+        ai: {
+            // Simulates /api/music/mixes returning 401 -> postMusicApi returns null -> fetchServerMixes returns null
+            fetchServerMixes: async () => null,
+            generateCustomPlaylists: async () => { throw new Error('LLM unavailable'); },
+            getLocalYourMix: () => ({
+                key: 'your-mix',
+                categoryTitle: 'Your Mix',
+                title: 'Local Fallback Mix',
+                description: 'Works even under DTUNES_REQUIRE_AUTH=1',
+                styleIndex: 0,
+                songs: [
+                    { title: 'Starboy', artist: 'The Weeknd' },
+                    { title: 'Levitating', artist: 'Dua Lipa' }
+                ]
+            })
+        }
+    });
+
+    await context.window.aiHome.renderAIHome(false);
+
+    const html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('Made For You'), 'Header must render on fallback');
+    assert.ok(html.includes('Local Fallback Mix'), 'Fallback mix from getLocalYourMix must render');
+    assert.ok(html.includes('guest-sync-banner'), 'Guest sync banner must render with fallback mixes');
+});
+
+test('Guest daily mixes: signing in loads cloud mixes and signing out restores guest mixes cleanly', async () => {
+    const env = createTestEnvironment();
+    let activeSession = null;
+    let authCallback = null;
+    let supabaseReadCount = 0;
+
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    const cloudLibrary = {
+        get session() { return activeSession; }
+    };
+
+    const { context } = loadAiHubCustom(env, {
+        jiosaavnAPI: { searchSongs: async (query) => [makeSong(query, 1)] },
+        state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [], queue: [] },
+        ui: { createCard: (song) => `<div class="scroll-card">${song.name}</div>` },
+        cloudLibrary,
+        recommendationClient: {
+            getUserId: () => activeSession?.user?.id || 'anon_transition_user'
+        },
+        dverse: {
+            getSession: async () => activeSession,
+            onAuthStateChange: (cb) => { authCallback = cb; },
+            supabase: {
+                from: () => ({
+                    select: () => ({
+                        eq: () => ({
+                            maybeSingle: async () => {
+                                supabaseReadCount++;
+                                return {
+                                    data: {
+                                        date_key: todayKey,
+                                        playlists: [{
+                                            key: 'your-mix',
+                                            categoryTitle: 'Cloud Account Mix',
+                                            title: 'Cloud Account Mix',
+                                            description: 'Synced from Supabase',
+                                            styleIndex: 2,
+                                            songs: [makeSong('Cloud One', 1), makeSong('Cloud Two', 2)]
+                                        }]
+                                    },
+                                    error: null
+                                };
+                            }
+                        })
+                    })
+                })
+            }
+        },
+        ai: {
+            fetchServerMixes: async (opts) => opts.type === 'your-mix' ? null : [{
+                key: 'your-mix',
+                categoryTitle: 'Guest Device Mix',
+                title: 'Guest Device Mix',
+                description: 'Local guest mix',
+                styleIndex: 0,
+                songs: [makeSong('Guest One', 1), makeSong('Guest Two', 2)]
+            }]
+        }
+    });
+
+    // 1. Initial guest render
+    await context.window.aiHome.renderAIHome(false);
+    let html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('Guest Device Mix'), 'Guest mix renders initially');
+    assert.ok(html.includes('guest-sync-banner'), 'Guest sync banner renders initially');
+    assert.equal(supabaseReadCount, 0, 'Supabase not called while signed out');
+
+    // 2. Sign in -> transitions to cloud mixes and hides guest banner
+    activeSession = { user: { id: 'user-uuid-999' } };
+    authCallback('SIGNED_IN', activeSession);
+    await new Promise((r) => setTimeout(r, 30));
+
+    html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('Cloud Account Mix'), 'Cloud mix replaces guest mix on sign-in');
+    assert.equal(html.includes('guest-sync-banner'), false, 'Guest sync banner hidden when signed in');
+    assert.equal(supabaseReadCount, 1, 'Supabase dtunes_daily_mixes read for authenticated user');
+
+    // 3. Sign out -> clears account cache and restores guest mixes (no legacy sign-in wall)
+    activeSession = null;
+    authCallback('SIGNED_OUT', null);
+    await new Promise((r) => setTimeout(r, 30));
+
+    html = env.document.getElementById('ai-hub-container').innerHTML;
+    assert.ok(html.includes('Guest Device Mix'), 'Guest mix restored after sign-out');
+    assert.ok(html.includes('guest-sync-banner'), 'Guest sync banner restored after sign-out');
+    assert.equal(html.includes('Your Music, Tailored For You'), false, 'Legacy sign-in wall must not reappear on sign-out');
+    const cachedAfterSignOut = JSON.parse(env.localStorage.getItem('dtunes_daily_mixes_cache_v1'));
+    assert.equal(cachedAfterSignOut.userId, 'anon_transition_user', 'Cache scoped back to guest anon_* ID');
+});
