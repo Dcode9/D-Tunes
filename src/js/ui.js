@@ -944,16 +944,75 @@
                 ui.renderPlaylists(); ui.switchView('home');
             },
             playPlaylist: async (name) => {
+                const isOffline = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                    ? window.__dtunesIsOffline()
+                    : (typeof navigator !== 'undefined' && navigator.onLine === false);
                 let songs = [];
-                if (name === 'Liked Songs') { 
-                    songs = state.likedIds.map(item => typeof item === 'object' ? item : null).filter(Boolean);
-                    if(songs.length !== state.likedIds.length) {
+                if (name === 'Liked Songs') {
+                    songs = state.likedIds.map(item => {
+                        if (typeof item === 'object' && item) return item;
+                        if (typeof item === 'string' && typeof songStore !== 'undefined' && songStore?.get) {
+                            return songStore.get(item) || null;
+                        }
+                        return null;
+                    }).filter(Boolean);
+                    if (!isOffline && songs.length !== state.likedIds.length) {
                         const fetched = await Promise.all(state.likedIds.map(async id => typeof id === 'string' ? await jiosaavnAPI.getSong(id) : id));
                         songs = fetched.filter(Boolean);
                     }
-                } 
-                else { songs = state.playlists[name] || []; }
-                if (songs.length > 0) { state.queue = [...songs]; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
+                } else {
+                    songs = state.playlists[name] || [];
+                }
+                if (songs.length === 0) {
+                    if (isOffline && name === 'Liked Songs' && state.likedIds.length > 0 && ui.showToast) {
+                        ui.showToast('No downloaded songs in this playlist for offline playback', 'warning');
+                    }
+                    return;
+                }
+                if (isOffline) {
+                    const hasPlayable = songs.some(song => song && !ui.isOfflineUnavailable(song));
+                    if (!hasPlayable) {
+                        if (ui.showToast) ui.showToast('No downloaded songs in this playlist for offline playback', 'warning');
+                        return;
+                    }
+                }
+
+                state.queue = [...songs];
+                state.userQueue = [];
+                let startIdx = 0;
+
+                if (state.shuffle) {
+                    state.idx = -1;
+                    if (typeof player !== 'undefined' && typeof player.generateShuffledQueue === 'function') {
+                        player.generateShuffledQueue({ preserveCurrent: false });
+                    } else if (typeof generateShuffledQueue === 'function') {
+                        generateShuffledQueue({ preserveCurrent: false });
+                    } else {
+                        state.shuffledOrder = state.queue.map((_, i) => i);
+                        state.shufflePointer = 0;
+                    }
+                    if (isOffline) {
+                        const ptr = state.shuffledOrder.findIndex(i => state.queue[i] && !ui.isOfflineUnavailable(state.queue[i]));
+                        if (ptr === -1) {
+                            if (ui.showToast) ui.showToast('No downloaded songs in this playlist for offline playback', 'warning');
+                            return;
+                        }
+                        state.shufflePointer = ptr;
+                        startIdx = state.shuffledOrder[ptr];
+                    } else {
+                        state.shufflePointer = 0;
+                        startIdx = state.shuffledOrder[0] ?? 0;
+                    }
+                } else if (isOffline) {
+                    startIdx = state.queue.findIndex(song => song && !ui.isOfflineUnavailable(song));
+                    if (startIdx === -1) {
+                        if (ui.showToast) ui.showToast('No downloaded songs in this playlist for offline playback', 'warning');
+                        return;
+                    }
+                }
+
+                state.idx = startIdx;
+                player.playDirect(state.queue[startIdx]);
             },
             getPlaylistStyle: (name) => {
                 if (name === 'Liked Songs') return { bg: 'bg-gradient-to-br from-red-900/70 via-zinc-950 to-black', icon: '<svg class="w-20 h-20 text-red-500 drop-shadow-xl" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>', customHtml: null };
@@ -1791,8 +1850,14 @@
                     ? window.__dtunesIsOffline()
                     : (typeof navigator !== 'undefined' && navigator.onLine === false);
                 if (!offline) return false;
+                const trackId = song.saavn_id || song.id;
+                const inDesktopOffline = typeof window !== 'undefined' &&
+                    typeof window.dtunesIsOfflineTrack === 'function' &&
+                    Boolean(trackId) &&
+                    (window.dtunesIsOfflineTrack(trackId) || (song.id && window.dtunesIsOfflineTrack(song.id)));
+                if (inDesktopOffline) return false;
                 if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(song.saavn_id || song.id);
+                return !offlineStore.isDownloaded(trackId);
             },
             notifyOfflineUnavailable: (name) => {
                 const label = name ? `"${name}" is not downloaded` : 'This song is not downloaded';

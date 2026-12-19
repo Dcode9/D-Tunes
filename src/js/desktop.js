@@ -253,17 +253,25 @@
 
     state.queue = [...appSongs];
     state.userQueue = [];
-    state.idx = 0;
+    let startIdx = 0;
 
     if (shuffle) {
       state.shuffle = true;
       localStorage.setItem('playShuffle', 'true');
       if (window.ui && ui.updateShuffleBtn) ui.updateShuffleBtn();
-      if (window.player && player.generateShuffledQueue) player.generateShuffledQueue();
+      state.idx = -1;
+      if (window.player && typeof player.generateShuffledQueue === 'function') {
+        player.generateShuffledQueue({ preserveCurrent: false });
+      }
+      if (Array.isArray(state.shuffledOrder) && state.shuffledOrder.length > 0) {
+        state.shufflePointer = 0;
+        startIdx = state.shuffledOrder[0];
+      }
     }
 
+    state.idx = startIdx;
     if (window.ui && ui.renderQueue) ui.renderQueue();
-    if (window.player && player.playDirect) player.playDirect(appSongs[0]);
+    if (window.player && player.playDirect) player.playDirect(appSongs[startIdx]);
     if (window.deviceMode && deviceMode.isMobileUI && deviceMode.isMobileUI() && window.ui) {
       ui.toggleMobilePlayer(true);
     }
