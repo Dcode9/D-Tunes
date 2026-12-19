@@ -588,3 +588,7 @@ commit;
 -- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+
+-- Apply migration 014 (behavioral events pipeline) and verify idempotency.
+\i db/migrations/014_behavioral_events.sql
+\i db/migrations/014_behavioral_events.sql

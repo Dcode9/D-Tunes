@@ -1255,6 +1255,9 @@
                     const uid = userSession?.user?.id;
                     if (!uid) return;
                     cloudLibrary.connectRealtime(uid);
+                    if (userSession?.access_token && window.recommendationClient && typeof window.recommendationClient.flushPendingEvents === 'function') {
+                        window.recommendationClient.flushPendingEvents().catch(() => {});
+                    }
                     if (cloudLibrary._loadedUserId === uid && source !== 'MANUAL_FORCE') return;
                     cloudLibrary._loadedUserId = uid;
                     await cloudLibrary.load();
