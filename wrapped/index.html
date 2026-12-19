@@ -43,17 +43,20 @@
       <header class="story-hud">
         <div id="story-progress" class="story-progress hidden" role="progressbar" aria-label="Story progress"></div>
         <div class="story-topbar">
-          <a href="/" class="brand-pill">
+          <a href="/" id="brand-home-link" class="brand-pill">
             <img src="../DTunes.svg" alt="D'Tunes">
             <span class="brand-word">D'Tunes</span>
             <span class="brand-year">26</span>
             <span id="demo-badge" class="demo-tag hidden">DEMO</span>
           </a>
           <div class="hud-actions">
+            <button type="button" id="btn-return-app" class="brand-pill hidden" style="cursor:pointer;border:1px solid rgba(255,255,255,0.18);padding:6px 12px;font-size:12px;font-weight:600;color:#fff;" aria-label="Return to D'Tunes app">
+              Return to App
+            </button>
             <button type="button" id="btn-pause" class="hud-btn hidden" aria-label="Pause story">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
             </button>
-            <a href="/" class="hud-btn" aria-label="Close Wrapped">
+            <a href="/" id="btn-close-wrapped" class="hud-btn" aria-label="Close Wrapped">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </a>
           </div>
@@ -80,9 +83,9 @@
   <div id="wrapped-toast" class="wrapped-toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="../src/js/dverseClient.js?v=1.7.0"></script>
+  <script src="../src/js/dverseClient.js?v=1.7.1"></script>
   <script src="../src/js/wrappedEngine.js?v=1.0.0"></script>
-  <script src="../src/js/wrapped.js?v=2.1.0"></script>
+  <script src="../src/js/wrapped.js?v=2.1.1"></script>
 <script src="/haptics.js" defer></script>
 </body>
 </html>
