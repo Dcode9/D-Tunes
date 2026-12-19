@@ -24,6 +24,31 @@
     return document.getElementById(id);
   }
 
+  function isFromAndroidApp() {
+    if (typeof window === 'undefined') return false;
+    if (window.__DTUNES_FROM_ANDROID__) return true;
+    try {
+      if (sessionStorage.getItem('dtunes_src_android') === '1') return true;
+    } catch (_) {}
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    if (hash.includes('src=android') || search.includes('src=android')) {
+      window.__DTUNES_FROM_ANDROID__ = true;
+      try { sessionStorage.setItem('dtunes_src_android', '1'); } catch (_) {}
+      return true;
+    }
+    return false;
+  }
+
+  function returnToAndroidApp() {
+    try {
+      window.location.href = 'dtunes://track';
+    } catch (_) {}
+    setTimeout(() => {
+      try { window.close(); } catch (_) {}
+    }, 350);
+  }
+
   function escapeHtml(value) {
     return String(value ?? '')
       .replace(/&/g, '&amp;')
@@ -71,35 +96,10 @@
     return `<div class="art-monogram">${escapeHtml(initialsOf(fallbackText))}</div>`;
   }
 
-  function syncReducedMotionPreference() {
-    try {
-      if (localStorage.getItem('reduceMotion') === 'true') {
-        document.documentElement.setAttribute('data-reduced-motion', 'true');
-      } else {
-        document.documentElement.removeAttribute('data-reduced-motion');
-      }
-    } catch (_) {}
-  }
-
-  function isReducedMotionActive() {
-    if (document.documentElement && document.documentElement.getAttribute('data-reduced-motion') === 'true') {
-      return true;
-    }
-    try {
-      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    } catch (_) {
-      return false;
-    }
-  }
-
   function animateCountUp(el, targetValue, durationMs = 950) {
     if (!el) return;
     if (appState.countRaf) cancelAnimationFrame(appState.countRaf);
     const target = Number(targetValue) || 0;
-    if (isReducedMotionActive()) {
-      el.textContent = formatNumber(target);
-      return;
-    }
     const start = performance.now();
     const step = (now) => {
       const t = Math.min(1, (now - start) / durationMs);
@@ -461,7 +461,9 @@
                   ${appState.savedPlaylist ? 'Saved "Your Top Songs 2026"' : 'Save "Your Top Songs 2026" Playlist'}
                 </button>
               ` : ''}
-              <a href="/" class="btn-secondary">Back to D'Tunes</a>
+              ${isFromAndroidApp()
+                ? `<button type="button" class="btn-secondary js-return-app">Return to App</button>`
+                : `<a href="/" class="btn-secondary">Back to D'Tunes</a>`}
             </div>
           </div>
         `;
@@ -561,8 +563,6 @@
     const nextPaused = typeof forceState === 'boolean' ? forceState : !appState.paused;
     if (nextPaused === appState.paused) return;
     appState.paused = nextPaused;
-    const shell = $('story-shell');
-    if (shell) shell.classList.toggle('is-paused', appState.paused);
     const btn = $('btn-pause');
     if (btn) {
       btn.setAttribute('aria-label', appState.paused ? 'Resume story' : 'Pause story');
@@ -851,17 +851,9 @@
       }))
     };
 
-    const headers = { 'Content-Type': 'application/json' };
-    try {
-      const token = appState.session?.access_token || window.cloudLibrary?.session?.access_token;
-      if (typeof token === 'string' && token.trim()) {
-        headers.Authorization = `Bearer ${token.trim()}`;
-      }
-    } catch (_) {}
-
     appState.personaPromise = fetch('/api/music/wrapped-persona', {
       method: 'POST',
-      headers,
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     })
       .then((res) => (res.ok ? res.json() : null))
@@ -884,7 +876,6 @@
     appState.slides = buildSlides(wrappedData);
     appState.currentIndex = 0;
     appState.paused = false;
-    $('story-shell')?.classList.remove('is-paused');
 
     $('state-screen').classList.add('hidden');
     $('story-progress').classList.remove('hidden');
@@ -903,8 +894,6 @@
 
   function showGateScreen({ mode, localCount = 0 }) {
     stopProgressLoop();
-    appState.paused = false;
-    $('story-shell')?.classList.remove('is-paused');
     applyTheme('intro', '<div class="bg-ribbon r1"></div><div class="bg-ribbon r2"></div><div class="bg-watermark">2026</div>');
     $('story-progress').classList.add('hidden');
     $('story-viewport').classList.add('hidden');
@@ -937,7 +926,9 @@
             <button type="button" id="gate-signin" class="btn-primary">Sign in with Google</button>
             ${localCount > 0 ? `<button type="button" id="gate-local" class="btn-secondary">Use This Device (${localCount} plays)</button>` : ''}
             <button type="button" id="gate-demo" class="btn-secondary">Preview Demo Wrapped</button>
-            <a href="/" class="btn-secondary">Back to D'Tunes</a>
+            ${isFromAndroidApp()
+              ? `<button type="button" class="btn-secondary js-return-app">Return to App</button>`
+              : `<a href="/" class="btn-secondary">Back to D'Tunes</a>`}
           </div>
         </div>
       `;
@@ -948,7 +939,9 @@
           <h1 class="display-lg anim-up d2">Not enough <span class="serif-italic">plays yet.</span></h1>
           <p class="editorial-sub anim-up d3">Play a few songs on D'Tunes while signed in and your personalized ${WRAPPED_YEAR} Wrapped will unlock right here.</p>
           <div class="btn-stack anim-up d4" style="margin-top:10px;">
-            <a href="/" class="btn-primary">Start Listening</a>
+            ${isFromAndroidApp()
+              ? `<button type="button" class="btn-primary js-return-app">Return to App</button>`
+              : `<a href="/" class="btn-primary">Start Listening</a>`}
             <button type="button" id="gate-demo" class="btn-secondary">Preview Demo Wrapped</button>
           </div>
         </div>
@@ -1014,7 +1007,6 @@
         return;
       }
       if (!$('state-screen').classList.contains('hidden')) return;
-      if (e.target.closest('button, a, [data-interactive="true"], .story-hud')) return;
       const dx = e.clientX - touchStartX;
       const dy = e.clientY - touchStartY;
       if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
@@ -1026,6 +1018,35 @@
     shell.addEventListener('pointercancel', () => {
       clearTimeout(holdTimer);
       if (heldToPause) togglePause(false);
+    });
+
+    if (isFromAndroidApp()) {
+      const returnBtn = $('btn-return-app');
+      if (returnBtn) {
+        returnBtn.classList.remove('hidden');
+        returnBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          returnToAndroidApp();
+        });
+      }
+      $('btn-close-wrapped')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        returnToAndroidApp();
+      });
+      $('brand-home-link')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        returnToAndroidApp();
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('.js-return-app')) {
+        e.preventDefault();
+        e.stopPropagation();
+        returnToAndroidApp();
+      }
     });
 
     $('btn-pause')?.addEventListener('click', (e) => {
@@ -1050,10 +1071,6 @@
   }
 
   async function init() {
-    syncReducedMotionPreference();
-    window.addEventListener('storage', (e) => {
-      if (e.key === 'reduceMotion' || e.key === null) syncReducedMotionPreference();
-    });
     wireInteractions();
 
     const params = new URLSearchParams(window.location.search || '');
