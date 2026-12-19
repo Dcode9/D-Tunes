@@ -174,26 +174,41 @@
                     shouldCache: (res) => Boolean(res && (res.top || res.albums?.length || res.artists?.length))
                 });
             },
-            getTrending: async (limit = 25) => {
+            getTrending: async (limit = 25, filterKey = 'all') => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) return [];
                 if (isNetworkOffline()) return [];
-                const cacheKey = `trending:${limit}:${getQualityKey()}`;
+                const normalizedFilter = String(filterKey || 'all').trim().toLowerCase() || 'all';
+                const filterMap = {
+                    all: { playlists: ['47599074', '1297282877'], fallbackQuery: 'Top Bollywood Hits 2026' },
+                    hindi: { playlists: ['110858205', '47599074'], fallbackQuery: 'Trending Today Hindi' },
+                    english: { playlists: ['82914609', '1297282877'], fallbackQuery: 'Top English Hits 2026' },
+                    punjabi: { playlists: ['1134543272'], fallbackQuery: 'Top Punjabi Hits 2026' },
+                    tamil: { playlists: ['1134543511'], fallbackQuery: 'Top Tamil Hits 2026' },
+                    telugu: { playlists: ['1134543536'], fallbackQuery: 'Top Telugu Hits 2026' },
+                    chill: { playlists: [], fallbackQuery: 'Chill Lofi Acoustic Hits' },
+                    workout: { playlists: [], fallbackQuery: 'Workout Gym Energy Hits' },
+                    party: { playlists: [], fallbackQuery: 'Party Dance Bollywood Hits' }
+                };
+                const config = filterMap[normalizedFilter] || filterMap.all;
+                const effectiveFilter = filterMap[normalizedFilter] ? normalizedFilter : 'all';
+                const cacheKey = `trending:${effectiveFilter}:${limit}:${getQualityKey()}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
-                    const primaryPlaylists = ['47599074', '1297282877'];
                     const allSongs = [];
-                    const results = await Promise.allSettled(
-                        primaryPlaylists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}`))
-                    );
-                    for (const res of results) {
-                        if (res.status === 'fulfilled' && res.value?.data?.songs) {
-                            const songs = res.value.data.songs.map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                            allSongs.push(...songs);
+                    if (config.playlists.length > 0) {
+                        const results = await Promise.allSettled(
+                            config.playlists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}`))
+                        );
+                        for (const res of results) {
+                            if (res.status === 'fulfilled' && res.value?.data?.songs) {
+                                const songs = res.value.data.songs.map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                                allSongs.push(...songs);
+                            }
                         }
                     }
                     if (allSongs.length < limit) {
                         try {
-                            const fallback = await jiosaavnAPI.searchSongs('Top Bollywood Hits 2026', limit);
+                            const fallback = await jiosaavnAPI.searchSongs(config.fallbackQuery, limit);
                             allSongs.push(...fallback);
                         } catch (e) {}
                     }
