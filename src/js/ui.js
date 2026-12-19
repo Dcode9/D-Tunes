@@ -905,8 +905,8 @@
                 if(stagedPlaylistSongs.length > 0) {
                     area.classList.remove('hidden');
                     list.innerHTML = stagedPlaylistSongs.map(song => `
-                        <div class="flex items-center gap-3 p-2 bg-white/5 rounded-lg border border-white/5">
-                            <img src="${song.img}" class="w-8 h-8 rounded-md object-cover" loading="lazy" decoding="async">
+                        <div class="flex items-center gap-3 p-2 bg-white/[0.05] rounded-xl border border-white/10">
+                            <img src="${song.img}" class="w-8 h-8 rounded-lg object-cover" loading="lazy" decoding="async">
                             <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p></div>
                         </div>
                     `).join('');
@@ -973,14 +973,18 @@
                 const container = document.getElementById('toast-container');
                 if (!container) return;
                 const toast = document.createElement('div');
-                const borderClass = type === 'error' ? 'border-red-500/40 bg-red-950/90 text-red-200' : (type === 'success' ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200' : 'border-white/15 bg-zinc-900/90 text-white');
+                const borderClass = type === 'error'
+                    ? 'border-red-500/30 bg-red-950/90 text-red-200'
+                    : (type === 'success'
+                        ? 'border-emerald-500/30 bg-emerald-950/90 text-emerald-200'
+                        : 'border-white/15 bg-[#0e0e12]/92 text-white');
                 const iconHtml = type === 'error'
                     ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>'
                     : (type === 'success'
                         ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'
                         : '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>');
 
-                toast.className = `flex items-center gap-2 px-4 py-2.5 rounded-2xl glass-panel shadow-2xl border text-xs font-bold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0 ${borderClass}`;
+                toast.className = `flex items-center gap-2 px-4 py-2.5 rounded-full glass-panel shadow-2xl border text-xs font-semibold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0 ${borderClass}`;
                 toast.innerHTML = `<span>${iconHtml}</span><span>${utils.escapeHtml(message)}</span>`;
                 container.appendChild(toast);
 
@@ -1179,8 +1183,11 @@
                 document.getElementById('playlist-view-count').textContent = `${songs.length} tracks • ${durationStr}`;
                 
                 const style = ui.getPlaylistStyle(name);
-                document.getElementById('pl-view-art').className = `w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden ${style.bg}`;
-                document.getElementById('pl-view-art').innerHTML = style.customHtml || style.icon;
+                const artEl = document.getElementById('pl-view-art');
+                if (artEl) {
+                    artEl.className = `relative z-10 w-52 h-52 sm:w-56 sm:h-56 md:w-full md:h-auto md:aspect-square rounded-[24px] shadow-2xl border border-white/15 flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden ${style.bg}`;
+                    artEl.innerHTML = style.customHtml || style.icon;
+                }
 
                 const customActions = document.getElementById('playlist-custom-actions');
                 if (customActions) {
@@ -1189,7 +1196,7 @@
                 }
 
                 const listEl = document.getElementById('playlist-songs-list');
-                if (songs.length === 0) { listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>'; } 
+                if (songs.length === 0) { listEl.innerHTML = '<p class="text-zinc-400 text-sm py-4">No songs in this playlist yet.</p>'; }
                 else { listEl.innerHTML = songs.map(song => ui.createListRow(song, name)).join(''); }
                 
                 document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name);
@@ -1310,12 +1317,12 @@
                 if (nameEl) nameEl.textContent = fallbackName;
                 if (subtitleEl) subtitleEl.textContent = 'Loading artist...';
                 if (avatarEl) avatarEl.src = FALLBACK_ART;
-                if (topSongsEl) topSongsEl.innerHTML = '<div class="text-gray-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading top songs...</div>';
+                if (topSongsEl) topSongsEl.innerHTML = '<div class="text-zinc-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading top songs...</div>';
                 if (albumsGridEl) albumsGridEl.innerHTML = '';
 
                 const isFollowing = state.likedArtists.some(a => (a.id || a.name) === artistId || a.name === fallbackName);
                 if (followText) followText.textContent = isFollowing ? 'Following' : 'Follow';
-                if (followBtn) followBtn.className = isFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs font-bold transition flex items-center gap-1.5' : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5';
+                if (followBtn) followBtn.className = isFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer' : 'px-5 py-2.5 rounded-full border border-white/14 bg-white/8 text-white text-xs font-semibold hover:bg-white/14 active:scale-95 transition flex items-center gap-1.5 cursor-pointer';
 
                 try {
                     let artistData = null;
@@ -1346,7 +1353,7 @@
                             ui.toggleArtistLike({ id: artistId || name, name, img, type: 'artist' });
                             const nowFollowing = state.likedArtists.some(a => (a.id || a.name) === (artistId || name));
                             if (followText) followText.textContent = nowFollowing ? 'Following' : 'Follow';
-                            followBtn.className = nowFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs font-bold transition flex items-center gap-1.5' : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5';
+                            followBtn.className = nowFollowing ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs active:scale-95 transition flex items-center gap-1.5 cursor-pointer' : 'px-5 py-2.5 rounded-full border border-white/14 bg-white/8 text-white text-xs font-semibold hover:bg-white/14 active:scale-95 transition flex items-center gap-1.5 cursor-pointer';
                         };
                     }
 
@@ -1390,8 +1397,8 @@
                                 const albImg = alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART;
                                 const albId = utils.escapeJs(alb.id || alb.albumId || '');
                                 return `
-                                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
-                                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
+                                <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
+                                    <div class="relative aspect-square rounded-xl overflow-hidden mb-3 bg-zinc-900 shadow-md">
                                         <img src="${albImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
                                         <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
                                             <span class="bg-white text-black font-bold p-3 rounded-full shadow-xl transform scale-75 group-hover:scale-100 transition"><svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
@@ -1399,7 +1406,7 @@
                                     </div>
                                     <div class="w-full min-w-0 flex-1">
                                         <div class="marquee-container w-full"><h4 class="font-bold text-white text-xs marquee-text">${utils.escapeHtml(alb.name || alb.title || 'Album')}</h4></div>
-                                        <p class="text-[11px] text-gray-400 mt-1">${alb.year ? alb.year : 'Album'}</p>
+                                        <p class="text-[11px] text-zinc-400 mt-1">${alb.year ? utils.escapeHtml(alb.year) : 'Album'}</p>
                                     </div>
                                 </div>`;
                             }).join('');
@@ -1766,14 +1773,14 @@
             createArtistCard: (artist) => {
                 const id = utils.escapeJs(artist.id || artist.name);
                 return `
-                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
-                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
+                <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
+                    <div class="relative aspect-square rounded-xl overflow-hidden mb-3 bg-zinc-900 shadow-md">
                         <img src="${artist.img || FALLBACK_ART}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
                         <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artist.img || FALLBACK_ART)}', type: 'artist' })" title="Unlike artist">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                         </button>
                     </div>
-                    <div class="min-w-0"><div class="marquee-container"><h4 class="text-sm font-bold text-white marquee-text">${utils.escapeHtml(artist.name)}</h4></div><p class="text-xs text-gray-400">Artist</p></div>
+                    <div class="min-w-0"><div class="marquee-container"><h4 class="text-sm font-bold text-white marquee-text">${utils.escapeHtml(artist.name)}</h4></div><p class="text-xs text-zinc-400">Artist</p></div>
                 </div>`;
             },
             toggleArtistLike: (artist) => {
@@ -2016,7 +2023,7 @@
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
-                        <div class="glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 bg-[#121212]/95 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
+                        <div class="glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-lg w-full border border-white/[0.08] bg-white/[0.04] opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             ${ui.createSongPillInner(song)}
                             ${ui.notDownloadedBadge('ml-2')}
                         </div>
@@ -2024,7 +2031,7 @@
                 }
                 const hoverBtnVis = context === 'quicksearch' ? 'opacity-100' : 'opacity-100 md:opacity-0 group-hover:opacity-100';
                 const playedTs = song.playedAt || song.played_at || null;
-                const timeBadge = playedTs ? `<span class="text-[10px] text-gray-400 font-mono px-2 py-0.5 rounded-md bg-white/5 flex-shrink-0 mr-1.5">${ui.formatRelativeTime(playedTs)}</span>` : '';
+                const timeBadge = playedTs ? `<span class="text-[10px] text-zinc-400 font-mono px-2 py-0.5 rounded-full bg-white/[0.06] flex-shrink-0 mr-1.5">${ui.formatRelativeTime(playedTs)}</span>` : '';
 
                 return `
                 <div class="swipe-song relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full" data-store-id="${storeId}">
@@ -2040,7 +2047,7 @@
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 transition-colors bg-[#121212]/95 cursor-pointer relative z-10" onclick="${clickHandlerStr}" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                    <div class="swipe-song-card glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-lg w-full border border-white/[0.08] hover:border-white/15 transition-colors bg-white/[0.04] hover:bg-white/[0.08] cursor-pointer relative z-10" onclick="${clickHandlerStr}" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         ${ui.createSongPillInner(song)}
                         ${timeBadge}
                         <div class="flex items-center gap-0.5 ml-auto mr-1 flex-shrink-0" onclick="event.stopPropagation()">
@@ -2063,13 +2070,13 @@
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
-                        <div class="flex items-center gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
-                            <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden cursor-not-allowed">
+                        <div class="flex items-center gap-3.5 p-2 rounded-2xl glass-panel w-full bg-white/[0.04] border border-white/[0.08] opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
+                            <div class="relative w-12 h-12 flex-shrink-0 rounded-xl overflow-hidden cursor-not-allowed">
                                 <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             </div>
                             <div class="flex-1 min-w-0 flex flex-col justify-center cursor-not-allowed">
-                                <div class="marquee-container w-full"><h4 class="text-gray-400 font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
-                                <div class="marquee-container w-full mt-0.5"><p class="text-gray-500 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
+                                <div class="marquee-container w-full"><h4 class="text-zinc-400 font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
+                                <div class="marquee-container w-full mt-0.5"><p class="text-zinc-500 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                             </div>
                             <div class="flex items-center gap-2 mr-2">
                                 ${ui.notDownloadedBadge()}
@@ -2093,18 +2100,18 @@
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
-                        <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-md overflow-hidden" onclick="playSongById('${storeId}')">
+                    <div class="swipe-song-card flex items-center gap-3.5 p-2 rounded-2xl glass-panel bg-white/[0.04] hover:bg-white/[0.09] transition relative z-10 w-full border border-white/[0.08] hover:border-white/15" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                        <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-xl overflow-hidden" onclick="playSongById('${storeId}')">
                             <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
                         </div>
                         <div class="flex-1 min-w-0 cursor-pointer flex flex-col justify-center" onclick="playSongById('${storeId}')">
                             <div class="marquee-container w-full"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
-                            <div class="marquee-container w-full mt-0.5"><p class="text-gray-400 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
+                            <div class="marquee-container w-full mt-0.5"><p class="text-zinc-400 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                         </div>
                         <div class="flex items-center gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition mr-2">
-                            <button class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
-                            <button class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Add to Queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
+                            <button class="p-2 text-zinc-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
+                            <button class="p-2 text-zinc-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Add to Queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
                             ${removeBtnHtml}
                         </div>
                     </div>
@@ -3456,37 +3463,37 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 const overlay = document.createElement('div');
                 overlay.id = this.MODAL_ID;
-                overlay.className = 'fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4';
+                overlay.className = 'fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-md p-4';
                 overlay.innerHTML = `
-                    <div class="w-full max-w-md rounded-2xl glass-panel border border-white/10 shadow-2xl overflow-hidden animate-fade-in">
-                        <div class="px-5 pt-5 pb-4 border-b border-white/10">
+                    <div class="mezzotint-modal-card w-full max-w-md shadow-2xl overflow-hidden animate-fade-in">
+                        <div class="px-6 pt-5 pb-4 border-b border-white/10">
                             <div class="flex items-start justify-between gap-3">
                                 <div class="min-w-0">
-                                    <h3 class="text-lg font-bold text-white tracking-tight">Help us improve this mix</h3>
-                                    <p class="text-xs text-neutral-400 mt-1">Tell us what didn't work for <span class="text-white/80">${this.escapeHtml(options.mixTitle || 'this mix')}</span>.</p>
+                                    <h3 class="text-lg font-bold font-display text-white tracking-tight">Help us improve this mix</h3>
+                                    <p class="text-xs text-zinc-400 mt-1">Tell us what didn't work for <span class="text-white/85">${this.escapeHtml(options.mixTitle || 'this mix')}</span>.</p>
                                 </div>
-                                <button type="button" data-mix-feedback-close class="p-1 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition flex-shrink-0" aria-label="Close feedback">
+                                <button type="button" data-mix-feedback-close class="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/15 border border-white/10 text-zinc-400 hover:text-white flex items-center justify-center transition flex-shrink-0 cursor-pointer" aria-label="Close feedback">
                                     <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
                                 </button>
                             </div>
                         </div>
-                        <div class="px-5 py-4">
-                            <p class="text-[11px] uppercase tracking-wider text-neutral-500 font-semibold mb-2">What should we change?</p>
+                        <div class="px-6 py-4">
+                            <p class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold mb-2.5">What should we change?</p>
                             <div class="space-y-2">
                                 ${this.REASONS.map((reason, index) => `
-                                    <button type="button" data-mix-reason="${index}" class="mix-reason-option w-full text-left px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.08] text-sm text-neutral-200 transition flex items-center gap-3">
-                                        <span class="mix-reason-dot w-3.5 h-3.5 rounded-full border border-neutral-500 flex-shrink-0"></span>
+                                    <button type="button" data-mix-reason="${index}" class="mix-reason-option w-full text-left px-3.5 py-2.5 rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.09] text-sm text-zinc-200 transition flex items-center gap-3 cursor-pointer">
+                                        <span class="mix-reason-dot w-3.5 h-3.5 rounded-full border border-zinc-500 flex-shrink-0"></span>
                                         <span>${this.escapeHtml(reason)}</span>
                                     </button>
                                 `).join('')}
                             </div>
-                            <label for="mix-feedback-review" class="block text-[11px] uppercase tracking-wider text-neutral-500 font-semibold mt-4 mb-2">Anything else? (optional)</label>
-                            <textarea id="mix-feedback-review" rows="3" maxlength="500" placeholder="Share a quick note with us..." class="w-full rounded-xl bg-black/30 border border-white/10 text-sm text-white placeholder-neutral-500 px-3 py-2.5 resize-none focus:outline-none focus:border-[var(--accent-color)]"></textarea>
+                            <label for="mix-feedback-review" class="block text-[11px] uppercase tracking-wider text-zinc-400 font-semibold mt-4 mb-2">Anything else? (optional)</label>
+                            <textarea id="mix-feedback-review" rows="3" maxlength="500" placeholder="Share a quick note with us..." class="w-full rounded-2xl bg-white/[0.06] border border-white/12 text-sm text-white placeholder-zinc-500 px-3.5 py-2.5 resize-none focus:outline-none focus:border-white/30 transition"></textarea>
                             <p data-mix-feedback-error class="hidden text-xs text-rose-300 mt-2"></p>
                         </div>
-                        <div class="px-5 pb-5 flex items-center justify-end gap-2">
-                            <button type="button" data-mix-feedback-close class="px-4 py-2 rounded-full text-xs font-bold text-neutral-300 hover:text-white hover:bg-white/10 transition">Cancel</button>
-                            <button type="button" data-mix-feedback-submit class="px-4 py-2 rounded-full bg-[var(--accent-color)] text-black text-xs font-bold hover:brightness-110 active:scale-95 transition">Send feedback</button>
+                        <div class="px-6 pb-5 flex items-center justify-end gap-2">
+                            <button type="button" data-mix-feedback-close class="px-4 py-2 rounded-full text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/10 transition cursor-pointer">Cancel</button>
+                            <button type="button" data-mix-feedback-submit class="px-5 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-zinc-200 active:scale-95 transition cursor-pointer">Send feedback</button>
                         </div>
                     </div>
                 `;
