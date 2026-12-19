@@ -23,6 +23,7 @@ const SHELL = [
   '/assets/mezzotint-grain.png',
   '/dist/app.min.css',
   '/dist/glass-ios.min.css',
+  '/dist/auth-handoff.min.js',
   '/dist/app.min.js',
   '/wrapped/index.html',
   '/dist/wrapped.min.css',

@@ -8,6 +8,7 @@
   <title>Signing in | D'Tunes</title>
   <link rel="icon" type="image/svg+xml" href="DTunes.svg">
   <link rel="stylesheet" href="src/css/brand.css">
+  <script src="dist/auth-handoff.min.js?v=1.5.6"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * {
@@ -153,18 +154,29 @@
 
   <script>
     (function () {
-      var PACKAGE = 'com.dcode9.dtunes';
+      var handoff = window.DTunesAuthHandoff;
       var SUPABASE_URL = window.DVERSE_SUPABASE_URL || 'https://gmwieijbrrztukqpfwkg.supabase.co';
       var SUPABASE_ANON_KEY = window.DVERSE_SUPABASE_ANON_KEY || 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE';
       var DVERSE_TOKENS_COOKIE = 'dverse_auth_tokens';
 
-      var searchParams = new URLSearchParams(window.location.search);
-      var hash = window.location.hash ? window.location.hash.replace(/^#\/?/, '') : '';
-      var hashParams = new URLSearchParams(hash.charAt(0) === '?' ? hash.slice(1) : hash);
+      var parsedAuth = handoff ? handoff.parseAuthParams(window.location) : null;
+      var searchParams = parsedAuth ? parsedAuth.searchParams : new URLSearchParams(window.location.search);
+      var hashParams = parsedAuth ? parsedAuth.hashParams : new URLSearchParams(
+        window.location.hash ? window.location.hash.replace(/^#\/?/, '') : ''
+      );
 
-      var desktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
-      var switchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
-      var isAndroid = /Android/i.test(navigator.userAgent || '');
+      var desktopAuth = parsedAuth
+        ? parsedAuth.isDesktopAuth
+        : (searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1');
+      var desktopNonce = parsedAuth
+        ? parsedAuth.desktopNonce
+        : (searchParams.get('nonce') || hashParams.get('nonce') || '');
+      var switchAccount = parsedAuth
+        ? parsedAuth.isSwitchAccount
+        : (searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1');
+      var isAndroid = handoff
+        ? handoff.isAndroidUserAgent()
+        : /Android/i.test(navigator.userAgent || '');
 
       var AUTH_START_URL = window.location.origin + '/auth.html?start=1'
         + (desktopAuth ? '&desktop_auth=1' : '')
@@ -179,17 +191,6 @@
           return JSON.parse(new TextDecoder().decode(bytes));
         } catch (e) {
           return null;
-        }
-      }
-
-      function base64UrlEncode(value) {
-        try {
-          var bytes = new TextEncoder().encode(value);
-          var binary = '';
-          for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-          return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        } catch (e) {
-          return '';
         }
       }
 
@@ -295,25 +296,30 @@
       }
 
       function buildAppDeepLinks(payload) {
-        // Put tokens in the URL fragment (#) so they are never logged in HTTP/proxy access logs.
+        // Put tokens in the URL fragment (#) on dtunes:// while keeping query (?) on intent://
+        // for Android Intent.parseUri compatibility.
+        var handoffState = (parsedAuth && parsedAuth.state) || searchParams.get('state') || hashParams.get('state');
+        if (handoff && typeof handoff.buildDeepLinks === 'function') {
+          return handoff.buildDeepLinks(payload, {
+            includeEncodedSession: true,
+            schemeSeparator: '#',
+            isAndroid: isAndroid,
+            state: handoffState
+          });
+        }
         var handoffParams = new URLSearchParams();
-        handoffParams.set('dverse_session', base64UrlEncode(JSON.stringify(payload)));
-        handoffParams.set('access_token', payload.access_token);
-        handoffParams.set('refresh_token', payload.refresh_token);
-        handoffParams.set('expires_in', String(payload.expires_in));
-        handoffParams.set('token_type', payload.token_type);
+        if (payload.access_token) handoffParams.set('access_token', payload.access_token);
+        if (payload.refresh_token) handoffParams.set('refresh_token', payload.refresh_token);
+        if (payload.expires_in) handoffParams.set('expires_in', String(payload.expires_in));
+        if (payload.token_type) handoffParams.set('token_type', payload.token_type);
+        if (handoffState) {
+          handoffParams.set('state', handoffState);
+        }
         var frag = handoffParams.toString();
-        var dtunesUrl = 'dtunes://auth#' + frag;
-        var intentUrl = 'intent://auth#' + frag +
-          ';#Intent;scheme=dtunes;package=' + PACKAGE +
-          ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
-        // Standard Chrome Intent URI puts fragment right before #Intent:
-        intentUrl = 'intent://auth#Intent;scheme=dtunes;package=' + PACKAGE +
-          ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
-        // Keep query on intent:// for Android Intent.parseUri compatibility (Intent.parseUri strips
-        // fragment after #Intent), while using # on dtunes:// custom scheme.
-        intentUrl = 'intent://auth?' + frag +
-          '#Intent;scheme=dtunes;package=' + PACKAGE +
+        var stateQuery = handoffState ? ('?state=' + encodeURIComponent(handoffState)) : '';
+        var dtunesUrl = 'dtunes://auth' + stateQuery + '#' + frag;
+        var intentUrl = 'intent://auth?' + frag +
+          '#Intent;scheme=dtunes;package=com.dcode9.dtunes' +
           ';action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
         return { dtunesUrl: dtunesUrl, intentUrl: intentUrl, primaryUrl: isAndroid ? intentUrl : dtunesUrl };
       }
@@ -390,20 +396,29 @@
           return;
         }
 
-        // Desktop (Electron) listener; harmless no-op elsewhere.
-        if (!isAndroid) {
-          try {
-            fetch('http://127.0.0.1:49200/token', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
+        // Desktop (Electron) listener; only post when a desktop login nonce is present.
+        // Without an active desktop login nonce, rely on the dtunes:// deep link fallback.
+        if (!isAndroid && desktopNonce) {
+          var handoffState = (parsedAuth && parsedAuth.state) || searchParams.get('state') || hashParams.get('state');
+          if (handoff && typeof handoff.postTokensToLoopback === 'function') {
+            handoff.postTokensToLoopback(payload, desktopNonce, handoffState);
+          } else {
+            try {
+              var tokenPayload = {
                 access_token: payload.access_token,
                 refresh_token: payload.refresh_token,
                 expires_in: payload.expires_in,
-                token_type: payload.token_type
-              })
-            }).catch(function () {});
-          } catch (_) {}
+                token_type: payload.token_type,
+                nonce: desktopNonce
+              };
+              if (handoffState) tokenPayload.state = handoffState;
+              fetch('http://127.0.0.1:49200/token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(tokenPayload)
+              }).catch(function () {});
+            } catch (_) {}
+          }
         }
 
         btn.hidden = false;
