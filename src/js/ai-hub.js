@@ -10,6 +10,8 @@
     ];
 
     const searchCache = new Map();
+    const searchInflight = new Map();
+    const DEFAULT_HYDRATE_CONCURRENCY = 6;
 
     let _lastRenderedUserId = null;
     let _lastRenderedDateKey = null;
@@ -310,35 +312,43 @@
      * so that the track is NOT displayed.
      */
     async function searchTrackData(title, artist) {
-        const query = `${title} ${artist}`.trim();
+        const query = `${title || ''} ${artist || ''}`.trim();
         if (!query) return null;
         if (searchCache.has(query)) return searchCache.get(query);
+        if (searchInflight.has(query)) return searchInflight.get(query);
 
-        try {
-            // 1. JioSaavn API query
-            if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
-                const results = await jiosaavnAPI.searchSongs(query, 1);
-                if (results && results.length > 0 && results[0]) {
-                    const song = results[0];
-                    const hasValidUrl = song.url && typeof song.url === 'string' && song.url.startsWith('http');
-                    const hasValidArt = song.img && typeof song.img === 'string' &&
-                                        song.img.startsWith('http') &&
-                                        !song.img.includes('DTunes.svg') &&
-                                        song.img !== FALLBACK_ART;
-                    if (hasValidUrl && hasValidArt) {
-                        searchCache.set(query, song);
-                        if (window.songStore && window.songStore.add) window.songStore.add(song);
-                        return song;
+        const pending = (async () => {
+            try {
+                // 1. JioSaavn API query
+                if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
+                    const results = await jiosaavnAPI.searchSongs(query, 1);
+                    if (results && results.length > 0 && results[0]) {
+                        const song = results[0];
+                        const hasValidUrl = song.url && typeof song.url === 'string' && song.url.startsWith('http');
+                        const hasValidArt = song.img && typeof song.img === 'string' &&
+                                            song.img.startsWith('http') &&
+                                            !song.img.includes('DTunes.svg') &&
+                                            song.img !== FALLBACK_ART;
+                        if (hasValidUrl && hasValidArt) {
+                            searchCache.set(query, song);
+                            if (window.songStore && window.songStore.add) window.songStore.add(song);
+                            return song;
+                        }
                     }
                 }
+            } catch (e) {
+                console.warn(`[Track Search] Search failed for "${query}":`, e);
             }
-        } catch (e) {
-            console.warn(`[Track Search] Search failed for "${query}":`, e);
-        }
 
-        // Return null if playable track or artwork failed to load
-        searchCache.set(query, null);
-        return null;
+            // Return null if playable track or artwork failed to load
+            searchCache.set(query, null);
+            return null;
+        })().finally(() => {
+            searchInflight.delete(query);
+        });
+
+        searchInflight.set(query, pending);
+        return pending;
     }
 
     function isPlayableApiSong(song) {
@@ -347,11 +357,11 @@
             !song.img.includes('DTunes.svg') && song.img !== FALLBACK_ART);
     }
 
-    async function hydrateApiSongs(songs) {
+    async function hydrateApiSongs(songs, options = {}) {
         const list = Array.isArray(songs) ? songs : [];
         if (list.length === 0) return [];
         const results = new Array(list.length).fill(null);
-        const CONCURRENCY = 6;
+        const concurrency = Math.max(1, Number(options.concurrency) || DEFAULT_HYDRATE_CONCURRENCY);
         let nextIndex = 0;
 
         const worker = async () => {
@@ -360,15 +370,87 @@
                 const raw = list[idx];
                 if (!raw) continue;
                 let track = isPlayableApiSong(raw) ? raw : null;
-                if (!track) {
+                if (track) {
+                    if (window.songStore && window.songStore.add) window.songStore.add(track);
+                } else {
                     track = await searchTrackData(raw.title || raw.name, raw.artist || raw.primary_artists || '');
                 }
                 if (isPlayableApiSong(track)) results[idx] = track;
             }
         };
 
-        await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, () => worker()));
+        await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, () => worker()));
         return results.filter(Boolean);
+    }
+
+    async function hydrateMixes(rawMixes, options = {}) {
+        const list = Array.isArray(rawMixes) ? rawMixes : [];
+        if (list.length === 0) return [];
+        const concurrency = Math.max(1, Number(options.concurrency) || DEFAULT_HYDRATE_CONCURRENCY);
+        const perMixSongs = list.map((mix) => {
+            const rawSongs = Array.isArray(mix && mix.songs) ? mix.songs : [];
+            return new Array(rawSongs.length).fill(null);
+        });
+
+        const flatTasks = [];
+        for (let mixIdx = 0; mixIdx < list.length; mixIdx++) {
+            const rawSongs = Array.isArray(list[mixIdx] && list[mixIdx].songs) ? list[mixIdx].songs : [];
+            for (let songIdx = 0; songIdx < rawSongs.length; songIdx++) {
+                const raw = rawSongs[songIdx];
+                if (!raw) continue;
+                if (isPlayableApiSong(raw)) {
+                    perMixSongs[mixIdx][songIdx] = raw;
+                    if (window.songStore && window.songStore.add) window.songStore.add(raw);
+                } else {
+                    flatTasks.push({ mixIdx, songIdx, raw });
+                }
+            }
+        }
+
+        if (flatTasks.length > 0) {
+            let nextIndex = 0;
+            const worker = async () => {
+                while (nextIndex < flatTasks.length) {
+                    const task = flatTasks[nextIndex++];
+                    const track = await searchTrackData(
+                        task.raw.title || task.raw.name,
+                        task.raw.artist || task.raw.primary_artists || ''
+                    );
+                    if (isPlayableApiSong(track)) {
+                        perMixSongs[task.mixIdx][task.songIdx] = track;
+                    }
+                }
+            };
+            await Promise.all(Array.from({ length: Math.min(concurrency, flatTasks.length) }, () => worker()));
+        }
+
+        const playlists = [];
+        for (let i = 0; i < list.length; i++) {
+            const mix = list[i];
+            if (!mix) continue;
+            const songs = perMixSongs[i].filter(Boolean);
+            if (songs.length < 2) continue;
+            const styleVal = mix.styleIndex !== undefined && mix.styleIndex !== null ? Number(mix.styleIndex) : NaN;
+            playlists.push({
+                key: mix.key || mix.mixKey || `daily-mix-${i + 1}`,
+                categoryTitle: mix.categoryTitle || mix.title || 'Mix',
+                title: mix.title || mix.categoryTitle || 'Mix',
+                description: mix.description || '',
+                styleIndex: Number.isFinite(styleVal) ? styleVal : i,
+                songs
+            });
+        }
+        return playlists;
+    }
+
+    async function fetchListeningStatsRows() {
+        try {
+            if (window.dverse && window.dverse.dtunes && typeof window.dverse.dtunes.fetchListeningStats === 'function') {
+                const rows = await window.dverse.dtunes.fetchListeningStats(15);
+                return Array.isArray(rows) ? rows : [];
+            }
+        } catch (_) {}
+        return [];
     }
 
     function resolveTasteSong(item) {
@@ -377,7 +459,7 @@
             (state.playHistory || []).find(h => h.id === item) || null;
     }
 
-    async function buildDailyMixTastePayload() {
+    async function buildDailyMixTastePayload(prefetchedStats) {
         try {
             const toPair = (item) => {
                 const song = resolveTasteSong(item);
@@ -414,18 +496,18 @@
 
             let stats = [];
             try {
-                if (window.dverse && window.dverse.dtunes && window.dverse.dtunes.fetchListeningStats) {
-                    const rows = await window.dverse.dtunes.fetchListeningStats(15);
-                    stats = (Array.isArray(rows) ? rows : []).map(row => {
-                        const track = row.dtunes_tracks || {};
-                        return {
-                            title: track.title || '',
-                            artist: track.artist || 'Artist',
-                            playCount: Number(row.play_count) || 0,
-                            durationMs: Number(row.total_duration_ms) || 0
-                        };
-                    }).filter(s => s.title);
-                }
+                const rows = Array.isArray(prefetchedStats)
+                    ? prefetchedStats
+                    : await fetchListeningStatsRows();
+                stats = (Array.isArray(rows) ? rows : []).map(row => {
+                    const track = row.dtunes_tracks || {};
+                    return {
+                        title: track.title || row.title || '',
+                        artist: track.artist || row.artist || 'Artist',
+                        playCount: Number(row.play_count ?? row.playCount) || 0,
+                        durationMs: Number(row.total_duration_ms ?? row.durationMs) || 0
+                    };
+                }).filter(s => s.title);
             } catch (_) {}
 
             return {
@@ -442,10 +524,10 @@
         }
     }
 
-    async function fetchDailyMixesFromApi(userId) {
+    async function fetchDailyMixesFromApi(userId, prefetchedStats) {
         if (!window.ai || typeof window.ai.fetchServerMixes !== 'function') return null;
         const disliked = state.dislikedSongs || [];
-        const taste = await buildDailyMixTastePayload();
+        const taste = await buildDailyMixTastePayload(prefetchedStats);
         const mixes = await window.ai.fetchServerMixes({
             userId,
             limit: 20,
@@ -456,20 +538,7 @@
             taste: taste || undefined
         });
         if (!mixes || mixes.length === 0) return null;
-        const playlists = [];
-        for (let i = 0; i < mixes.length; i++) {
-            const mix = mixes[i];
-            const songs = await hydrateApiSongs(mix.songs);
-            if (songs.length < 2) continue;
-            playlists.push({
-                key: mix.key || `daily-mix-${i + 1}`,
-                categoryTitle: mix.categoryTitle || mix.title || 'Mix',
-                title: mix.title || mix.categoryTitle || 'Mix',
-                description: mix.description || '',
-                styleIndex: Number.isFinite(mix.styleIndex) ? mix.styleIndex : i,
-                songs
-            });
-        }
+        const playlists = await hydrateMixes(mixes);
         return playlists.length > 0 ? playlists : null;
     }
 
@@ -1060,9 +1129,11 @@ async function renderOfflineHome(container) {
 
         try {
             let playlists = null;
+            let shouldPersistToCloud = false;
             const supabase = window.dverse?.supabase;
 
-            // 3. First check Supabase for today's saved mixes
+            // 3. Overlap Supabase daily-mix read with listening-stats pre-flight
+            const listeningStatsPromise = fetchListeningStatsRows();
             if (!forceRefresh && supabase) {
                 try {
                     const { data, error } = await supabase
@@ -1079,9 +1150,10 @@ async function renderOfflineHome(container) {
                 }
             }
 
-            // 4. If not generated for today, generate and hydrate
+            // 4. If not generated for today, generate and hydrate in a shared cross-mix pool
             if (!playlists || playlists.length === 0) {
-                playlists = await fetchDailyMixesFromApi(userId);
+                const listeningStats = await listeningStatsPromise;
+                playlists = await fetchDailyMixesFromApi(userId, listeningStats);
 
                 if (!playlists || playlists.length === 0) {
                     const history = state.playHistory || [];
@@ -1089,28 +1161,20 @@ async function renderOfflineHome(container) {
                     const lib = state.libraryIds || [];
                     const disliked = state.dislikedSongs || [];
 
-                    const generated = await window.ai.generateCustomPlaylists(history, liked, lib, disliked, forceRefresh);
+                    const generated = await window.ai.generateCustomPlaylists(
+                        history,
+                        liked,
+                        lib,
+                        disliked,
+                        forceRefresh,
+                        { listeningStats }
+                    );
                     if (!generated || generated.length === 0) {
                         container.innerHTML = '';
                         return;
                     }
 
-                    const hydratedPlaylists = [];
-                    for (let i = 0; i < generated.length; i++) {
-                        const pl = generated[i];
-                        const songs = await hydrateApiSongs(pl.songs || []);
-                        if (songs.length < 2) continue;
-                        hydratedPlaylists.push({
-                            key: pl.key || pl.mixKey || `daily-mix-${i + 1}`,
-                            categoryTitle: pl.categoryTitle || pl.title || 'Mix',
-                            title: pl.title || pl.categoryTitle || 'Mix',
-                            description: pl.description || '',
-                            styleIndex: pl.styleIndex !== undefined ? pl.styleIndex : i,
-                            songs
-                        });
-                    }
-
-                    playlists = hydratedPlaylists;
+                    playlists = await hydrateMixes(generated);
                 }
 
                 if (!playlists || playlists.length === 0) {
@@ -1118,20 +1182,7 @@ async function renderOfflineHome(container) {
                     return;
                 }
 
-                // 5. Update user's single row in Supabase for today
-                if (supabase && playlists.length > 0) {
-                    try {
-                        await supabase.from('dtunes_daily_mixes').upsert({
-                            user_id: userId,
-                            date_key: todayKey,
-                            playlists: playlists.map(({ key, mixKey, ...rest }) => rest),
-                            updated_at: new Date().toISOString()
-                        }, { onConflict: 'user_id' });
-                        markLocalMixWrite();
-                    } catch (e) {
-                        console.warn('[Daily Mixes] Failed to store daily mixes in Supabase:', e);
-                    }
-                }
+                shouldPersistToCloud = true;
             }
 
             if (!playlists || playlists.length === 0) {
@@ -1139,7 +1190,7 @@ async function renderOfflineHome(container) {
                 return;
             }
 
-            // 6. Save today's mixes locally before painting so an offline reload can
+            // 5. Save today's mixes locally before painting so an offline reload can
             // show them without Supabase or the AI endpoint.
             const cachePayload = writeDailyMixCache(userId, playlists);
             await renderDailyPlaylists(container, playlists, {
@@ -1147,6 +1198,29 @@ async function renderOfflineHome(container) {
                 todayKey,
                 expiresAt: cachePayload?.expiresAt || null
             });
+
+            // 6. Sync user's single row in Supabase in the background without blocking paint
+            if (shouldPersistToCloud && supabase && playlists.length > 0) {
+                markLocalMixWrite();
+                const cloudPayload = {
+                    user_id: userId,
+                    date_key: todayKey,
+                    playlists: playlists.map(({ key, mixKey, ...rest }) => rest),
+                    updated_at: new Date().toISOString()
+                };
+                Promise.resolve()
+                    .then(() => supabase.from('dtunes_daily_mixes').upsert(cloudPayload, { onConflict: 'user_id' }))
+                    .then((res) => {
+                        if (res && res.error) {
+                            console.warn('[Daily Mixes] Failed to store daily mixes in Supabase:', res.error);
+                        } else {
+                            markLocalMixWrite();
+                        }
+                    })
+                    .catch((e) => {
+                        console.warn('[Daily Mixes] Failed to store daily mixes in Supabase:', e);
+                    });
+            }
 
             // Cache diagnostics are developer-only; regular listeners never see them.
             const isDev = typeof window.isAuthorizedDev === 'function' && window.isAuthorizedDev();
@@ -1296,6 +1370,7 @@ async function renderOfflineHome(container) {
         loadTrendingHits,
         loadRecentlyPlayed,
         searchTrackData,
+        hydrateMixes,
         rateMix,
         openMixFeedback,
         submitMixFeedback,
