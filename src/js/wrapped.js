@@ -24,6 +24,31 @@
     return document.getElementById(id);
   }
 
+  function isFromAndroidApp() {
+    if (typeof window === 'undefined') return false;
+    if (window.__DTUNES_FROM_ANDROID__) return true;
+    try {
+      if (sessionStorage.getItem('dtunes_src_android') === '1') return true;
+    } catch (_) {}
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    if (hash.includes('src=android') || search.includes('src=android')) {
+      window.__DTUNES_FROM_ANDROID__ = true;
+      try { sessionStorage.setItem('dtunes_src_android', '1'); } catch (_) {}
+      return true;
+    }
+    return false;
+  }
+
+  function returnToAndroidApp() {
+    try {
+      window.location.href = 'dtunes://track';
+    } catch (_) {}
+    setTimeout(() => {
+      try { window.close(); } catch (_) {}
+    }, 350);
+  }
+
   function escapeHtml(value) {
     return String(value ?? '')
       .replace(/&/g, '&amp;')
@@ -436,7 +461,9 @@
                   ${appState.savedPlaylist ? 'Saved "Your Top Songs 2026"' : 'Save "Your Top Songs 2026" Playlist'}
                 </button>
               ` : ''}
-              <a href="/" class="btn-secondary">Back to D'Tunes</a>
+              ${isFromAndroidApp()
+                ? `<button type="button" class="btn-secondary js-return-app">Return to App</button>`
+                : `<a href="/" class="btn-secondary">Back to D'Tunes</a>`}
             </div>
           </div>
         `;
@@ -901,7 +928,9 @@
             <button type="button" id="gate-signin" class="btn-primary">Sign in with Google</button>
             ${localCount > 0 ? `<button type="button" id="gate-local" class="btn-secondary">Use This Device (${localCount} plays)</button>` : ''}
             <button type="button" id="gate-demo" class="btn-secondary">Preview Demo Wrapped</button>
-            <a href="/" class="btn-secondary">Back to D'Tunes</a>
+            ${isFromAndroidApp()
+              ? `<button type="button" class="btn-secondary js-return-app">Return to App</button>`
+              : `<a href="/" class="btn-secondary">Back to D'Tunes</a>`}
           </div>
         </div>
       `;
@@ -912,7 +941,9 @@
           <h1 class="display-lg anim-up d2">Not enough <span class="serif-italic">plays yet.</span></h1>
           <p class="editorial-sub anim-up d3">Play a few songs on D'Tunes while signed in and your personalized ${WRAPPED_YEAR} Wrapped will unlock right here.</p>
           <div class="btn-stack anim-up d4 w-mt-10">
-            <a href="/" class="btn-primary">Start Listening</a>
+            ${isFromAndroidApp()
+              ? `<button type="button" class="btn-primary js-return-app">Return to App</button>`
+              : `<a href="/" class="btn-primary">Start Listening</a>`}
             <button type="button" id="gate-demo" class="btn-secondary">Preview Demo Wrapped</button>
           </div>
         </div>
@@ -989,6 +1020,35 @@
     shell.addEventListener('pointercancel', () => {
       clearTimeout(holdTimer);
       if (heldToPause) togglePause(false);
+    });
+
+    if (isFromAndroidApp()) {
+      const returnBtn = $('btn-return-app');
+      if (returnBtn) {
+        returnBtn.classList.remove('hidden');
+        returnBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          returnToAndroidApp();
+        });
+      }
+      $('btn-close-wrapped')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        returnToAndroidApp();
+      });
+      $('brand-home-link')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        returnToAndroidApp();
+      });
+    }
+
+    document.addEventListener('click', (e) => {
+      if (e.target && e.target.closest && e.target.closest('.js-return-app')) {
+        e.preventDefault();
+        e.stopPropagation();
+        returnToAndroidApp();
+      }
     });
 
     $('btn-pause')?.addEventListener('click', (e) => {
