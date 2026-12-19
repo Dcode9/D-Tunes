@@ -16,6 +16,7 @@ const {
 const {
   STREAM_HEALTH_TABLE,
   resolveSupabaseWriteConfig,
+  resolveSupabaseAuthConfig,
   resolveSessionType,
   persistStreamHealthEvents,
   ingestStreamHealthBatch,
@@ -28,11 +29,14 @@ const ROOT = path.join(__dirname, '..');
 const playerSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'player.js'), 'utf8');
 const migrationSource = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '010_stream_health_telemetry.sql'), 'utf8');
 
-function createMockReqRes({ method = 'POST', url = '/api/telemetry/stream-health', headers = {}, body = null } = {}) {
+function createMockReqRes({ method = 'POST', url = '/api/telemetry/stream-health', headers = {}, body = null, remoteAddress = null } = {}) {
   const req = new EventEmitter();
   req.method = method;
   req.url = url;
   req.headers = { host: 'localhost:3000', ...headers };
+  if (remoteAddress) {
+    req.socket = { remoteAddress };
+  }
   req.resume = () => {};
   if (body !== null && typeof body === 'object' && !Buffer.isBuffer(body)) {
     req.body = body;
@@ -66,8 +70,8 @@ function createMockReqRes({ method = 'POST', url = '/api/telemetry/stream-health
   return { req, res };
 }
 
-async function invokeHandler(handler, { method = 'POST', url = '/api/telemetry/stream-health', headers = {}, rawBody = null, body = null } = {}) {
-  const { req, res } = createMockReqRes({ method, url, headers, body });
+async function invokeHandler(handler, { method = 'POST', url = '/api/telemetry/stream-health', headers = {}, rawBody = null, body = null, remoteAddress = null } = {}) {
+  const { req, res } = createMockReqRes({ method, url, headers, body, remoteAddress });
   const promise = handler(req, res);
   if (rawBody !== null) {
     setImmediate(() => {
@@ -498,7 +502,7 @@ test('persistStreamHealthEvents logs PostgREST non-2xx and thrown errors via dep
   assert.equal(loggedThrow[0].includes(secretKey), false);
 });
 
-test('resolveSessionType forwards supabaseUrl and apikey from resolveSupabaseWriteConfig to verifySupabaseJwt', async () => {
+test('resolveSessionType forwards supabaseUrl and apikey from resolveSupabaseAuthConfig to verifySupabaseJwt while resolveSupabaseWriteConfig requires service role key', async () => {
   const previousUrl = process.env.SUPABASE_URL;
   const previousAnon = process.env.SUPABASE_ANON_KEY;
   const previousService = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -508,8 +512,13 @@ test('resolveSessionType forwards supabaseUrl and apikey from resolveSupabaseWri
     delete process.env.SUPABASE_ANON_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+    // Write config must NOT fall back to the anon key when service role key is absent
+    const writeConfigWithoutService = resolveSupabaseWriteConfig();
+    assert.equal(writeConfigWithoutService.apiKey, '');
+
     const capturedCalls = [];
-    const expectedConfig = resolveSupabaseWriteConfig();
+    const expectedConfig = resolveSupabaseAuthConfig();
+    assert.ok(expectedConfig.apiKey.length > 0, 'Expected auth config to retain anon key fallback for JWT verification');
 
     const sessionType = await resolveSessionType('Bearer valid.jwt.token.0123456789abcdef', {
       verifySupabaseJwt: async (authHeader, options) => {
@@ -550,4 +559,180 @@ test('resolveSessionType forwards supabaseUrl and apikey from resolveSupabaseWri
   }
 });
 
+test('persistStreamHealthEvents requires SUPABASE_SERVICE_ROLE_KEY and refuses anon-key fallback writes', async () => {
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevAnon = process.env.SUPABASE_ANON_KEY;
+  const prevService = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevPersist = process.env.DTUNES_STREAM_HEALTH_PERSIST;
 
+  try {
+    process.env.SUPABASE_URL = 'https://proj.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'anon-key-must-not-be-used-for-writes';
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    process.env.DTUNES_STREAM_HEALTH_PERSIST = '1';
+
+    assert.equal(resolveSupabaseWriteConfig().apiKey, '');
+
+    const validation = validateStreamHealthBatch({
+      events: [{ eventType: 'buffer_stall', trackId: 't-svc-1', stallDurationMs: 500 }],
+    });
+
+    let fetchCalled = 0;
+    const skipped = await persistStreamHealthEvents(
+      validation.events,
+      { sessionType: 'anonymous' },
+      {
+        fetch: async () => {
+          fetchCalled += 1;
+          return { ok: true, status: 201 };
+        },
+      }
+    );
+    assert.equal(skipped.persisted, false);
+    assert.equal(skipped.count, 0);
+    assert.equal(fetchCalled, 0, 'Must not call PostgREST when SUPABASE_SERVICE_ROLE_KEY is unset');
+
+    // Now set SUPABASE_SERVICE_ROLE_KEY and confirm writes use it
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-secret-key';
+    assert.equal(resolveSupabaseWriteConfig().apiKey, 'service-role-secret-key');
+
+    const capturedHeaders = [];
+    const written = await persistStreamHealthEvents(
+      validation.events,
+      { sessionType: 'anonymous' },
+      {
+        fetch: async (url, init) => {
+          capturedHeaders.push(init.headers);
+          return { ok: true, status: 201 };
+        },
+      }
+    );
+    assert.equal(written.persisted, true);
+    assert.equal(written.count, 1);
+    assert.equal(capturedHeaders.length, 1);
+    assert.equal(capturedHeaders[0].apikey, 'service-role-secret-key');
+    assert.equal(capturedHeaders[0].authorization, 'Bearer service-role-secret-key');
+  } finally {
+    if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevUrl;
+    if (prevAnon === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevAnon;
+    if (prevService === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevService;
+    if (prevPersist === undefined) delete process.env.DTUNES_STREAM_HEALTH_PERSIST;
+    else process.env.DTUNES_STREAM_HEALTH_PERSIST = prevPersist;
+  }
+});
+
+test('POST /api/telemetry/stream-health enforces configurable per-IP rate limit with HTTP 429 and Retry-After', async () => {
+  const prevMax = process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_MAX;
+  const prevWindow = process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS;
+  const prevTrustProxy = process.env.DTUNES_TRUST_PROXY;
+  const prevVercel = process.env.VERCEL;
+
+  serverHandler.resetStreamHealthRateLimit();
+
+  try {
+    process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_MAX = '3';
+    process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS = '60000';
+
+    const payload = JSON.stringify({
+      events: [{ eventType: 'buffer_stall', trackId: 'rl-track-1', stallDurationMs: 200 }],
+    });
+
+    // First 3 requests from IP A succeed with 202
+    for (let i = 0; i < 3; i++) {
+      const res = await invokeHandler(serverHandler, {
+        remoteAddress: '198.51.100.77',
+        rawBody: payload,
+      });
+      assert.equal(res.statusCode, 202, `Expected request ${i + 1} to return 202`);
+    }
+
+    // 4th request from IP A returns 429 with Retry-After header
+    const res429 = await invokeHandler(serverHandler, {
+      remoteAddress: '198.51.100.77',
+      rawBody: payload,
+    });
+    assert.equal(res429.statusCode, 429);
+    assert.equal(res429.headers['cache-control'], 'no-store, private');
+    const retryAfter = Number(res429.headers['retry-after']);
+    assert.ok(Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 60, `Expected Retry-After between 1 and 60, got ${res429.headers['retry-after']}`);
+    assert.match(res429.json().error, /too many/i);
+
+    // 429 also propagates Retry-After through Vercel wrapper
+    const resVercel429 = await invokeHandler(vercelHandler, {
+      remoteAddress: '198.51.100.77',
+      body: { events: [{ eventType: 'buffer_stall', trackId: 'rl-track-1', stallDurationMs: 200 }] },
+    });
+    assert.equal(resVercel429.statusCode, 429);
+    assert.ok(Number(resVercel429.headers['retry-after']) >= 1);
+
+    // Independent IP B is unaffected
+    const resOtherIp = await invokeHandler(serverHandler, {
+      remoteAddress: '203.0.113.88',
+      rawBody: payload,
+    });
+    assert.equal(resOtherIp.statusCode, 202);
+
+    // Direct TCP socket ignores spoofed X-Forwarded-For when DTUNES_TRUST_PROXY and VERCEL are unset
+    delete process.env.DTUNES_TRUST_PROXY;
+    delete process.env.VERCEL;
+    serverHandler.resetStreamHealthRateLimit();
+    for (let i = 0; i < 3; i++) {
+      const check = serverHandler.checkStreamHealthRateLimit({
+        socket: { remoteAddress: '127.0.0.1' },
+        headers: { 'x-forwarded-for': `198.51.100.${i + 1}` },
+      }, 10000);
+      assert.equal(check.allowed, true);
+    }
+    const spoofedBlocked = serverHandler.checkStreamHealthRateLimit({
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: { 'x-forwarded-for': '198.51.100.99' },
+    }, 10000);
+    assert.equal(spoofedBlocked.allowed, false, 'Spoofed X-Forwarded-For must not bypass rate limit on untrusted direct sockets');
+
+    // Window expiry resets counter cleanly
+    const afterWindow = serverHandler.checkStreamHealthRateLimit({
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: {},
+    }, 10000 + 60000);
+    assert.equal(afterWindow.allowed, true);
+  } finally {
+    serverHandler.resetStreamHealthRateLimit();
+    if (prevMax === undefined) delete process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_MAX;
+    else process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_MAX = prevMax;
+    if (prevWindow === undefined) delete process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS;
+    else process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS = prevWindow;
+    if (prevTrustProxy === undefined) delete process.env.DTUNES_TRUST_PROXY;
+    else process.env.DTUNES_TRUST_PROXY = prevTrustProxy;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+  }
+});
+
+test('Supabase forward migration 014_harden_stream_health_telemetry_rls.sql drops open policy, revokes client INSERT, and adds CHECK constraints', () => {
+  const hardenMigration014 = fs.readFileSync(
+    path.join(ROOT, 'db', 'migrations', '014_harden_stream_health_telemetry_rls.sql'),
+    'utf8',
+  );
+
+  assert.match(hardenMigration014, /alter table public\.dtunes_stream_health_events enable row level security;/i);
+  assert.match(
+    hardenMigration014,
+    /drop policy if exists "Allow stream health telemetry insert" on public\.dtunes_stream_health_events;/i,
+  );
+  assert.match(
+    hardenMigration014,
+    /revoke insert on table public\.dtunes_stream_health_events from anon,\s*authenticated;/i,
+  );
+  assert.match(hardenMigration014, /char_length\(track_id\)\s*<=\s*128/i);
+  assert.match(hardenMigration014, /char_length\(error_reason\)\s*<=\s*64/i);
+  assert.match(hardenMigration014, /char_length\(upstream_host\)\s*<=\s*128/i);
+  assert.match(hardenMigration014, /char_length\(client_version\)\s*<=\s*64/i);
+  assert.match(hardenMigration014, /error_code\s*>=\s*0\s+and\s+error_code\s*<=\s*99/i);
+  assert.match(hardenMigration014, /retry_count\s*>=\s*0\s+and\s+retry_count\s*<=\s*100/i);
+  assert.match(hardenMigration014, /stall_duration_ms\s*<=\s*3600000/i);
+  assert.match(hardenMigration014, /time_to_first_audio_ms\s*<=\s*3600000/i);
+  assert.match(hardenMigration014, /pg_constraint/i);
+});

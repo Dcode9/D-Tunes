@@ -4,7 +4,7 @@ const saavnClient = require('../lib/saavnClient');
 async function main() {
   const timeoutArg = Number(process.env.JIOSAAVN_PROBE_TIMEOUT_MS || 8000);
   const minHealthy = Number(process.env.JIOSAAVN_MIN_HEALTHY_MIRRORS || 2);
-  const report = await saavnClient.probeMirrors({ timeout: timeoutArg });
+  const report = await saavnClient.probeMirrors({ timeout: timeoutArg, bypassCache: true });
 
   console.log(`JioSaavn Mirror Verification (${report.checkedAt})`);
   console.log(`Status: ${report.status} (${report.healthyCount}/${report.totalMirrors} healthy)\n`);

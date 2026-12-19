@@ -154,27 +154,137 @@ test('buildRecommendations passes disliked mix hints to the engine and filters f
   assert.deepEqual(engineOptions.dislikedMixKeys, ['daily-mix-1']);
 });
 
-test('buildMixes includes disliked mix reasons in the AI prompt', async () => {
+test('buildMixes frames exclusions as Strict Exclusions, merges client and server taste, and omits positive Hints', async () => {
   let prompt = '';
+  let engineOptions = null;
   const rows = [{ mix_key: 'chill-vibes', is_liked: false, reason: 'too much rap' }];
+  const store = {
+    ...createFeedbackStore(rows),
+    getTasteProfile: async () => ({
+      artist_scores_json: { 'Arijit Singh': 40, 'Pritam': 25 },
+      language_scores_json: { Hindi: 50, Punjabi: 15 },
+    }),
+  };
 
   await buildMixes(
-    { userId: 'user-1', limit: 15, type: 'your-mix' },
+    {
+      userId: 'user-1',
+      limit: 15,
+      type: 'your-mix',
+      negativeTitles: ['Bad Track One'],
+      taste: {
+        artists: [{ name: 'The Weeknd', count: 12 }],
+        liked: [{ title: 'Blinding Lights', artist: 'The Weeknd' }],
+        history: [{ title: 'Kesariya', artist: 'Arijit Singh' }],
+        disliked: [{ title: 'Taste Disliked Song', artist: 'Skip Artist' }],
+      },
+    },
     {
       saavn: createFakeSaavn(),
-      store: createFeedbackStore(rows),
+      store,
       callAI: async (text) => {
         prompt = text;
+        return null;
+      },
+      getRecommendations: async (_userId, options) => {
+        engineOptions = options;
+        return LIBRARY.slice(0, options.limit);
+      },
+    }
+  );
+
+  assert.ok(prompt.includes('Strict Exclusions (NEVER recommend):'));
+  const exclusionLine = prompt.split('\n').find((line) => line.startsWith('Strict Exclusions (NEVER recommend):')) || '';
+  assert.ok(exclusionLine.includes('Bad Track One'));
+  assert.ok(exclusionLine.includes('Taste Disliked Song'));
+  assert.ok(exclusionLine.includes('rap'));
+  assert.equal(prompt.includes('Use the artist/title hints when provided.'), false);
+  assert.equal(/^Hints:/m.test(prompt), false);
+  assert.ok(prompt.includes('Disliked mixes to avoid'));
+  assert.ok(prompt.includes('too much rap'));
+  assert.ok(prompt.includes('Arijit Singh'));
+  assert.ok(prompt.includes('The Weeknd'));
+  assert.ok(prompt.includes('Hindi'));
+  assert.ok(prompt.includes('"Blinding Lights" by The Weeknd'));
+  assert.ok(prompt.includes('"Kesariya" by Arijit Singh'));
+  assert.ok(prompt.includes('Curate exactly 1'));
+  assert.ok(engineOptions.negativeTitles.includes('Bad Track One'));
+  assert.ok(engineOptions.negativeTitles.includes('Taste Disliked Song'));
+  assert.ok(engineOptions.negativeTitles.includes('rap'));
+});
+
+test('buildMixes Your Mix defaults empty exclusions/taste cleanly and filters negative variants with artist variety', async () => {
+  let emptyPrompt = '';
+  await buildMixes(
+    { userId: 'user-empty', limit: 15, type: 'your-mix' },
+    {
+      saavn: createFakeSaavn(),
+      store: createFeedbackStore([]),
+      callAI: async (text) => {
+        emptyPrompt = text;
         return null;
       },
       getRecommendations: async (_userId, options) => LIBRARY.slice(0, options.limit),
     }
   );
+  assert.ok(emptyPrompt.includes('Strict Exclusions (NEVER recommend): none'));
+  assert.ok(emptyPrompt.includes('Listener taste: unknown'));
 
-  assert.ok(prompt.includes('Disliked mixes to avoid'));
-  assert.ok(prompt.includes('too much rap'));
-  assert.ok(prompt.includes('rap'));
-  assert.ok(prompt.includes('Curate exactly 1'));
+  const aiSongs = [
+    { title: 'Blocked Song (Lofi Remix)', artist: 'Unique Artist 1' },
+    { title: 'Disliked From Taste (Slowed)', artist: 'Unique Artist 2' },
+    { title: 'Repeat Track 1', artist: 'Repeated Artist' },
+    { title: 'Repeat Track 2', artist: 'Repeated Artist' },
+    { title: 'Repeat Track 3', artist: 'Repeated Artist' },
+    { title: 'Repeat Track 4', artist: 'Repeated Artist' },
+    ...Array.from({ length: 14 }, (_, i) => ({
+      title: `Fresh Pick ${i + 1}`,
+      artist: `Distinct Artist ${i + 1}`,
+    })),
+  ];
+
+  const saavn = {
+    ...createFakeSaavn(),
+    searchSongs: async (query) => {
+      const idx = aiSongs.findIndex((s) => query.startsWith(`${s.title} `));
+      if (idx === -1) return [];
+      const item = aiSongs[idx];
+      return [makeSong(200 + idx, { title: item.title, artist: item.artist })];
+    },
+  };
+
+  const result = await buildMixes(
+    {
+      userId: 'user-variety',
+      limit: 15,
+      type: 'your-mix',
+      negativeTitles: ['Blocked Song'],
+      taste: {
+        disliked: [{ title: 'Disliked From Taste', artist: 'Unique Artist 2' }],
+      },
+    },
+    {
+      saavn,
+      store: createFeedbackStore([]),
+      callAI: async () => ({
+        playlists: [{
+          categoryTitle: 'Your Mix',
+          title: 'Your Mix',
+          description: 'Curated mix',
+          styleIndex: 5,
+          songs: aiSongs,
+        }],
+      }),
+      getRecommendations: async () => [],
+    }
+  );
+
+  const titles = result.mixes[0].songs.map((s) => s.title);
+  assert.equal(titles.some((t) => t.includes('Blocked Song')), false, 'Negative title variant must be filtered');
+  assert.equal(titles.some((t) => t.includes('Disliked From Taste')), false, 'Taste disliked variant must be filtered');
+  const repeatedCount = result.mixes[0].songs.filter((s) => s.artist === 'Repeated Artist').length;
+  assert.ok(repeatedCount <= 2, `Expected at most 2 tracks per artist, got ${repeatedCount}`);
+  assert.equal(result.mixes[0].songs.length, 15);
 });
 
 test('buildAutoplay includes taste, language, capped sessionHistory, and mixFeedback in the AI prompt and defaults to 8 songs', async () => {
