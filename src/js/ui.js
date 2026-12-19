@@ -1644,8 +1644,10 @@
                         });
                     updateMarquees();
                 };
-                const cached = offlineStore.getMeta && offlineStore.usage().count;
-                if (cached) paint([]);
+                if (typeof offlineStore.listSync === 'function') {
+                    const syncItems = offlineStore.listSync();
+                    if (syncItems.length) paint(syncItems);
+                }
                 offlineStore.list().then(paint).catch(() => paint([]));
             },
             updateDownloadContextLabel: (song) => {
@@ -3875,6 +3877,13 @@ const mPlayBtn = document.getElementById('m-icon-play');
             };
             window.addEventListener('online', refreshOfflineStates);
             window.addEventListener('offline', refreshOfflineStates);
+        }
+
+        if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.onChange === 'function') {
+            offlineStore.onChange(() => {
+                try { ui.updateLibraryStats(); } catch (_) {}
+                try { ui.renderDownloads(); } catch (_) {}
+            });
         }
 
         if (typeof module !== 'undefined' && module.exports) {
