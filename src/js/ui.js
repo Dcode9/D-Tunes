@@ -1388,9 +1388,9 @@
                         if (albumsGridEl) {
                             albumsGridEl.innerHTML = topAlbums.map(alb => {
                                 const albImg = alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART;
-                                const albId = utils.escapeJs(alb.id || alb.albumId || '');
+                                const albId = utils.escapeHtml(alb.id || alb.albumId || '');
                                 return `
-                                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
+                                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" data-action="open-album" data-album-id="${albId}">
                                     <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
                                         <img src="${albImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
                                         <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
@@ -1494,8 +1494,9 @@
                 Object.keys(state.playlists).forEach(name => {
                     const style = ui.getPlaylistStyle(name);
                     const count = state.playlists[name].length;
+                    const safeName = utils.escapeHtml(name);
                     html += `
-                    <div class="pl-card group" onclick="ui.openPlaylist('${utils.escapeJs(name)}')">
+                    <div class="pl-card group" data-action="open-playlist" data-playlist-name="${safeName}">
                         <div class="pl-user-art ${style.bg}">
                             ${style.customHtml || style.icon}
                             <span class="pl-user-play" aria-hidden="true">
@@ -1504,10 +1505,10 @@
                         </div>
                         <div class="pl-user-meta">
                             <div class="min-w-0 flex-1">
-                                <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(name)}</h3></div>
+                                <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${safeName}</h3></div>
                                 <p class="sc-artist mt-0.5">${count} ${count === 1 ? 'track' : 'tracks'}</p>
                             </div>
-                            <button type="button" class="pl-user-menu-btn" onclick="event.stopPropagation(); ctxMenu.showPlaylist(event, '${utils.escapeJs(name)}')" title="Playlist options" aria-label="Playlist options">
+                            <button type="button" class="pl-user-menu-btn" data-action="show-playlist-menu" data-playlist-name="${safeName}" title="Playlist options" aria-label="Playlist options">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
                             </button>
                         </div>
@@ -1764,12 +1765,20 @@
                 }
             },
             createArtistCard: (artist) => {
-                const id = utils.escapeJs(artist.id || artist.name);
+                const rawId = artist.id || artist.name;
+                const safeId = utils.escapeHtml(rawId);
+                const artistKey = artistStore.add({
+                    id: rawId,
+                    name: artist.name,
+                    artist: artist.artist || 'Artist',
+                    img: artist.img || FALLBACK_ART,
+                    type: 'artist'
+                });
                 return `
-                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
+                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" data-action="play-context" data-context-type="artist" data-context-id="${safeId}">
                     <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
                         <img src="${artist.img || FALLBACK_ART}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artist.img || FALLBACK_ART)}', type: 'artist' })" title="Unlike artist">
+                        <button type="button" class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" data-action="toggle-artist-like" data-artist-key="${artistKey}" title="Unlike artist">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                         </button>
                     </div>
@@ -1835,13 +1844,24 @@
                         </div>
                     </div>`;
                 }
-                const clickHandler = item.type === 'album' ? `ui.openAlbum('${utils.escapeJs(item.id)}')` : (isContext ? `playContext('${item.type}', '${utils.escapeJs(item.id)}')` : `playSongById('${storeId}')`);
-                const dblClickHandler = isContext ? "" : `ondblclick="player.likeSong('${utils.escapeJs(item.id)}')"`;
+                const clickAttr = item.type === 'album'
+                    ? `data-action="open-album" data-album-id="${utils.escapeHtml(item.id)}"`
+                    : (isContext
+                        ? `data-action="play-context" data-context-type="${utils.escapeHtml(item.type)}" data-context-id="${utils.escapeHtml(item.id)}"`
+                        : `onclick="playSongById('${storeId}')"`);
+                const dblClickAttr = isContext ? "" : `data-dblclick-action="like-song" data-song-id="${utils.escapeHtml(item.id)}"`;
                 const artistLiked = item.type === 'artist' && state.likedArtists.some(artist => (artist.id || artist.name) === item.id);
+                const artistKey = (isContext && item.type === 'artist') ? artistStore.add({
+                    id: item.id,
+                    name: item.name,
+                    artist: item.artist || 'Artist',
+                    img: safeImg,
+                    type: 'artist'
+                }) : '';
                 
                 // Three-dot menu button at bottom-right corner beside song name, ONLY appears on hover
                 const bottomMenuBtn = isContext && item.type === 'artist' ? `
-                    <button class="scroll-card-menu-btn sc-menu-btn" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${utils.escapeJs(item.id)}', name: '${utils.escapeJs(item.name)}', artist: '${utils.escapeJs(item.artist || 'Artist')}', img: '${utils.escapeJs(item.img || FALLBACK_ART)}', type: 'artist' })" title="${artistLiked ? 'Unlike artist' : 'Like artist'}" aria-label="Like artist">
+                    <button type="button" class="scroll-card-menu-btn sc-menu-btn" data-action="toggle-artist-like" data-artist-key="${artistKey}" title="${artistLiked ? 'Unlike artist' : 'Like artist'}" aria-label="Like artist">
                         <svg class="w-4 h-4 ${artistLiked ? 'text-red-500 fill-current' : ''}" viewBox="0 0 24 24" fill="${artistLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z"/></svg>
                     </button>` : `
                     <button type="button" class="scroll-card-menu-btn sc-menu-btn" onclick="event.stopPropagation(); ctxMenu.showSong(event, '${storeId}')" title="More Options" aria-label="More Options">
@@ -1853,9 +1873,9 @@
                 const scIdAttr = isContext ? '' : `data-sc-id="${utils.escapeHtml(String(item.id))}"`;
 
                 return `
-                <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (state.playing ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
+                <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (state.playing ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickAttr}>
                     <div class="sc-bg" aria-hidden="true">${bgLayers}</div>
-                    <div class="sc-art cursor-pointer" onclick="${clickHandler}">
+                    <div class="sc-art cursor-pointer" ${clickAttr}>
                         <img src="${safeImg}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
                         <span class="sc-play" aria-hidden="true"></span>
                     </div>
@@ -1874,11 +1894,11 @@
                 const artist = utils.escapeHtml(song.artist || 'Unknown');
                 const img = song.img || FALLBACK_ART;
                 const liked = typeof player !== 'undefined' && player.isLiked && player.isLiked(song.id);
-                const safeId = utils.escapeJs(song.id);
+                const safeId = utils.escapeHtml(song.id);
 
                 let rightControls = '';
                 if (context === 'island') {
-                    rightControls = `<button type="button" class="np-heart ${liked ? 'is-liked text-red-500' : ''}" aria-label="${liked ? 'Unlike' : 'Like'}" onclick="event.stopPropagation(); player.likeSong('${safeId}')">${ui.heartMarkup()}</button>`;
+                    rightControls = `<button type="button" class="np-heart ${liked ? 'is-liked text-red-500' : ''}" aria-label="${liked ? 'Unlike' : 'Like'}" data-action="like-song" data-song-id="${safeId}">${ui.heartMarkup()}</button>`;
                 } else {
                     const sid = storeId || songStore.add(song);
                     rightControls = `
@@ -1934,7 +1954,7 @@
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card np-pill cursor-pointer relative z-10" onclick="${click}" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                    <div class="swipe-song-card np-pill cursor-pointer relative z-10" onclick="${click}" data-dblclick-action="like-song" data-song-id="${utils.escapeHtml(song.id)}">
                         ${inner}
                         ${drag}
                     </div>
@@ -1975,12 +1995,12 @@
                 const title = utils.escapeHtml(song.name || song.title || 'Unknown');
                 const artist = utils.escapeHtml(song.artist || 'Unknown');
                 const img = song.img || FALLBACK_ART;
-                const safeSection = utils.escapeJs(section);
+                const safeSection = utils.escapeHtml(section);
                 const safeIndex = Number(index);
 
                 return `
                 <div class="queue-reorder-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full" draggable="true" data-queue-section="${safeSection}" data-queue-index="${safeIndex}" data-store-id="${storeId}">
-                    <div class="swipe-song-card np-pill cursor-pointer relative z-10 flex items-center w-full" onclick="playSongById('${storeId}')" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                    <div class="swipe-song-card np-pill cursor-pointer relative z-10 flex items-center w-full" onclick="playSongById('${storeId}')" data-dblclick-action="like-song" data-song-id="${utils.escapeHtml(song.id)}">
                         <!-- Drag Handle -->
                         <button class="queue-drag-handle np-drag text-zinc-500 hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing ml-0.5 mr-1" title="Drag to rearrange" aria-label="Rearrange track" onclick="event.stopPropagation()" type="button">
                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
@@ -2000,7 +2020,7 @@
                         </div>
 
                         <!-- Cross button to remove from queue -->
-                        <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0 ml-auto mr-1" title="Remove from queue" aria-label="Remove from queue" onclick="event.stopPropagation(); player.removeFromQueue('${safeSection}', ${safeIndex})">
+                        <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0 ml-auto mr-1" title="Remove from queue" aria-label="Remove from queue" data-action="remove-from-queue" data-queue-section="${safeSection}" data-queue-index="${safeIndex}">
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M18 6L6 18M6 6l12 12"/>
                             </svg>
@@ -2040,7 +2060,7 @@
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 transition-colors bg-[#121212]/95 cursor-pointer relative z-10" onclick="${clickHandlerStr}" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                    <div class="swipe-song-card glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 transition-colors bg-[#121212]/95 cursor-pointer relative z-10" onclick="${clickHandlerStr}" data-dblclick-action="like-song" data-song-id="${utils.escapeHtml(song.id)}">
                         ${ui.createSongPillInner(song)}
                         ${timeBadge}
                         <div class="flex items-center gap-0.5 ml-auto mr-1 flex-shrink-0" onclick="event.stopPropagation()">
@@ -2059,7 +2079,7 @@
             },
             createListRow: (song, contextPlaylistName = null) => {
                 const storeId = songStore.add(song);
-                const removeBtnHtml = contextPlaylistName ? `<button class="p-2 text-red-400 hover:text-red-500 rounded-full hover:bg-red-500/10 hidden md:block" title="Remove" onclick="event.stopPropagation(); ui.removeSongFromPlaylist('${utils.escapeJs(contextPlaylistName)}', '${utils.escapeJs(song.id)}')"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : '';
+                const removeBtnHtml = contextPlaylistName ? `<button type="button" class="p-2 text-red-400 hover:text-red-500 rounded-full hover:bg-red-500/10 hidden md:block" title="Remove" data-action="remove-song-from-playlist" data-playlist-name="${utils.escapeHtml(contextPlaylistName)}" data-song-id="${utils.escapeHtml(song.id)}"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : '';
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
@@ -2093,7 +2113,7 @@
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                    <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" data-dblclick-action="like-song" data-song-id="${utils.escapeHtml(song.id)}">
                         <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-md overflow-hidden" onclick="playSongById('${storeId}')">
                             <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
@@ -3860,12 +3880,191 @@ const mPlayBtn = document.getElementById('m-icon-play');
             }
         };
 
+        const ARTIST_STORE_MAX_ENTRIES = 500;
+        const artistStore = {
+            items: new Map(),
+            counter: 0,
+            add: (artist) => {
+                if (!artist || typeof artist !== 'object') return '';
+                const key = `artist_${++artistStore.counter}`;
+                artistStore.items.set(key, artist);
+                while (artistStore.items.size > ARTIST_STORE_MAX_ENTRIES) {
+                    const oldestKey = artistStore.items.keys().next().value;
+                    if (oldestKey === undefined) break;
+                    artistStore.items.delete(oldestKey);
+                }
+                return key;
+            },
+            get: (key) => {
+                if (key === undefined || key === null) return undefined;
+                return artistStore.items.get(String(key));
+            },
+            clear: () => {
+                artistStore.items.clear();
+                artistStore.counter = 0;
+            }
+        };
+
+        ui.artistStore = artistStore;
+
+        ui.initDelegatedEvents = () => {
+            if (ui._delegatedEventsBound) return;
+            if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+            ui._delegatedEventsBound = true;
+
+            const resolveTarget = (target) => {
+                if (!target) return null;
+                if (typeof target.closest === 'function') return target;
+                return target.parentElement && typeof target.parentElement.closest === 'function' ? target.parentElement : null;
+            };
+
+            document.addEventListener('click', (e) => {
+                const target = resolveTarget(e.target);
+                const actionEl = target ? target.closest('[data-action]') : null;
+                if (!actionEl) return;
+
+                const action = actionEl.dataset ? actionEl.dataset.action : actionEl.getAttribute('data-action');
+                switch (action) {
+                    case 'open-album': {
+                        const albumId = actionEl.dataset.albumId || '';
+                        const albumName = actionEl.dataset.albumName || '';
+                        if (albumName) ui.openAlbum(albumId, albumName);
+                        else ui.openAlbum(albumId);
+                        break;
+                    }
+                    case 'open-artist': {
+                        const artistId = actionEl.dataset.artistId || '';
+                        const artistName = actionEl.dataset.artistName || '';
+                        if (typeof ui.openArtist === 'function') {
+                            ui.openArtist(artistId, artistName);
+                        }
+                        break;
+                    }
+                    case 'open-playlist': {
+                        const playlistName = actionEl.dataset.playlistName || '';
+                        ui.openPlaylist(playlistName);
+                        break;
+                    }
+                    case 'show-playlist-menu': {
+                        e.stopPropagation();
+                        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+                        const playlistName = actionEl.dataset.playlistName || '';
+                        if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.showPlaylist === 'function') {
+                            ctxMenu.showPlaylist(e, playlistName);
+                        }
+                        break;
+                    }
+                    case 'show-song-menu': {
+                        e.stopPropagation();
+                        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+                        const storeId = actionEl.dataset.storeId || '';
+                        const playlistName = actionEl.dataset.playlistName;
+                        if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.showSong === 'function') {
+                            if (playlistName !== undefined) ctxMenu.showSong(e, storeId, playlistName);
+                            else ctxMenu.showSong(e, storeId);
+                        }
+                        break;
+                    }
+                    case 'play-from-collection': {
+                        const collectionKey = actionEl.dataset.collectionKey || '';
+                        const collectionIndex = Number(actionEl.dataset.collectionIndex);
+                        if (typeof ui.playFromCollection === 'function') {
+                            ui.playFromCollection(collectionKey, collectionIndex);
+                        }
+                        break;
+                    }
+                    case 'add-song-to-playlist': {
+                        const playlistName = actionEl.dataset.playlistName || '';
+                        ui.addSongToPlaylist(playlistName);
+                        break;
+                    }
+                    case 'play-context': {
+                        e.stopPropagation();
+                        const contextType = actionEl.dataset.contextType || '';
+                        const contextId = actionEl.dataset.contextId || '';
+                        if (typeof playContext === 'function') {
+                            playContext(contextType, contextId);
+                        } else if (typeof window !== 'undefined' && typeof window.playContext === 'function') {
+                            window.playContext(contextType, contextId);
+                        }
+                        break;
+                    }
+                    case 'toggle-artist-like': {
+                        e.stopPropagation();
+                        const artist = artistStore.get(actionEl.dataset.artistKey);
+                        if (artist) ui.toggleArtistLike(artist);
+                        break;
+                    }
+                    case 'like-song': {
+                        e.stopPropagation();
+                        const songId = actionEl.dataset.songId || actionEl.dataset.likeSongId || '';
+                        if (typeof player !== 'undefined' && typeof player.likeSong === 'function') {
+                            player.likeSong(songId);
+                        }
+                        break;
+                    }
+                    case 'remove-from-queue': {
+                        e.stopPropagation();
+                        const section = actionEl.dataset.removeQueueSection || actionEl.dataset.queueSection || '';
+                        const index = Number(actionEl.dataset.removeQueueIndex ?? actionEl.dataset.queueIndex);
+                        if (typeof player !== 'undefined' && typeof player.removeFromQueue === 'function') {
+                            player.removeFromQueue(section, index);
+                        }
+                        break;
+                    }
+                    case 'remove-song-from-playlist': {
+                        e.stopPropagation();
+                        const playlistName = actionEl.dataset.playlistName || '';
+                        const songId = actionEl.dataset.songId || '';
+                        ui.removeSongFromPlaylist(playlistName, songId);
+                        break;
+                    }
+                    case 'search-all-results': {
+                        const query = actionEl.dataset.searchQuery || '';
+                        document.getElementById('search-dropdown')?.classList.remove('active');
+                        document.getElementById('search-input')?.blur();
+                        if (typeof searchManager !== 'undefined' && typeof searchManager.performFullSearch === 'function') {
+                            searchManager.performFullSearch(query);
+                        }
+                        break;
+                    }
+                    case 'remove-search-history': {
+                        e.stopPropagation();
+                        const songId = actionEl.dataset.songId || '';
+                        if (typeof searchManager !== 'undefined' && typeof searchManager.removeFromSearchHistory === 'function') {
+                            searchManager.removeFromSearchHistory(songId);
+                        }
+                        break;
+                    }
+                    default:
+                        break;
+                }
+            }, true);
+
+            document.addEventListener('dblclick', (e) => {
+                const target = resolveTarget(e.target);
+                const dblEl = target ? target.closest('[data-dblclick-action]') : null;
+                if (!dblEl) return;
+
+                const action = dblEl.dataset ? dblEl.dataset.dblclickAction : dblEl.getAttribute('data-dblclick-action');
+                if (action === 'like-song') {
+                    const songId = dblEl.dataset.songId || '';
+                    if (typeof player !== 'undefined' && typeof player.likeSong === 'function') {
+                        player.likeSong(songId);
+                    }
+                }
+            });
+        };
+
         if (typeof window !== 'undefined') {
             window.aiReportManager = aiReportManager;
             window.reviewsManager = reviewsManager;
             window.mixFeedbackManager = mixFeedbackManager;
             window.ui = ui;
+            window.artistStore = artistStore;
         }
+
+        ui.initDelegatedEvents();
 
         // Re-evaluate offline gating for song lists when connectivity changes.
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

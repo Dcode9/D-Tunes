@@ -11,6 +11,9 @@
                 };
                 ctxMenu.close = closeMenu;
                 document.addEventListener('click', (e) => {
+                    if (e.target && typeof e.target.closest === 'function' && (e.target.closest('[data-action="show-playlist-menu"]') || e.target.closest('[data-action="show-song-menu"]'))) {
+                        return;
+                    }
                     closeMenu();
                     if (!e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[onclick*="toggleProfileDropdown"]')) {
                         document.getElementById('profile-dropdown')?.classList.add('hidden');
@@ -140,7 +143,7 @@
                 const modal = document.getElementById('playlist-selector-modal'); const list = document.getElementById('playlist-selector-list');
                 let html = '';
                 Object.keys(state.playlists).forEach(name => {
-                    html += `<button class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" onclick="ui.addSongToPlaylist('${utils.escapeJs(name)}')">${utils.escapeHtml(name)}</button>`;
+                    html += `<button type="button" class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" data-action="add-song-to-playlist" data-playlist-name="${utils.escapeHtml(name)}">${utils.escapeHtml(name)}</button>`;
                 });
                 if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet.</p>';
                 list.innerHTML = html; modal.classList.remove('hidden');
