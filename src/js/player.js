@@ -484,9 +484,14 @@
                     try {
                         await audio.play();
                     } catch (playErr) {
-                        if (audio.crossOrigin) {
+                        if (currentRequestId !== playRequestId) return false;
+                        const errName = playErr?.name || '';
+                        const isNonCorsPlayErr = errName === 'AbortError' || errName === 'NotAllowedError';
+                        const isWebAudioBound = typeof isAudioContextInitialized !== 'undefined' && Boolean(isAudioContextInitialized);
+                        if (audio.crossOrigin && !isNonCorsPlayErr && !isWebAudioBound) {
                             console.warn('[DTunes] Retrying audio play without crossOrigin:', playErr);
                             audio.removeAttribute('crossorigin');
+                            audio.crossOrigin = null;
                             audio.load();
                             await audio.play();
                         } else {
@@ -633,6 +638,7 @@
                     }
                 }
             },
+            pause: () => requestPause(),
             togglePlay: () => {
                 if(!state.loaded) return;
                 if (typeof viz !== 'undefined') viz.start();

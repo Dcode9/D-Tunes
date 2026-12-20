@@ -1222,15 +1222,25 @@
                 if (iosBadge) iosBadge.classList.remove('hidden');
             }
 
-            const unlockAudioContext = () => {
-                if (window.audioCtx && window.audioCtx.state === 'suspended') {
-                    window.audioCtx.resume().catch(() => {});
-                }
+            const detachAudioUnlockListeners = () => {
                 document.removeEventListener('touchstart', unlockAudioContext, { passive: true });
                 document.removeEventListener('pointerdown', unlockAudioContext, { passive: true });
             };
-            document.addEventListener('touchstart', unlockAudioContext, { passive: true });
-            document.addEventListener('pointerdown', unlockAudioContext, { passive: true });
+            const unlockAudioContext = () => {
+                const resumeFn = typeof resumeAudioContext === 'function'
+                    ? resumeAudioContext
+                    : (typeof window !== 'undefined' && typeof window.resumeAudioContext === 'function' ? window.resumeAudioContext : null);
+                if (!resumeFn) return;
+                Promise.resolve(resumeFn()).then((result) => {
+                    if (result && result.shouldDetach) {
+                        detachAudioUnlockListeners();
+                    }
+                }).catch(() => {});
+            };
+            if (typeof isMobileDevice === 'undefined' || !isMobileDevice) {
+                document.addEventListener('touchstart', unlockAudioContext, { passive: true });
+                document.addEventListener('pointerdown', unlockAudioContext, { passive: true });
+            }
 
             // Playlist Staging Search Logic
             let plSearchDebounce;

@@ -37,9 +37,10 @@
                 ui.toggleSleepTimerModal(false);
             },
 
-            cancel: () => {
+            cancel: (options = {}) => {
+                const restoreVolume = options?.restoreVolume !== false;
                 if (sleepTimer.intervalId) clearInterval(sleepTimer.intervalId);
-                if (sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
+                if (restoreVolume && sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
                     audio.volume = sleepTimer.originalVolume;
                 }
                 sleepTimer.intervalId = null;
@@ -87,16 +88,30 @@
             },
 
             finish: () => {
-                sleepTimer.cancel();
-                if (typeof player !== 'undefined' && player.pause) player.pause();
-                if (typeof audio !== 'undefined' && audio) audio.volume = sleepTimer.originalVolume;
+                const volumeToRestore = sleepTimer.originalVolume;
+                sleepTimer.cancel({ restoreVolume: false });
+                if (typeof player !== 'undefined' && typeof player.pause === 'function') {
+                    player.pause();
+                } else if (typeof audio !== 'undefined' && audio && typeof audio.pause === 'function') {
+                    audio.pause();
+                }
+                if (typeof audio !== 'undefined' && audio) audio.volume = volumeToRestore;
                 if (ui.showToast) ui.showToast('Sleep timer finished: Playback paused', 'info');
             },
 
             onTrackEnded: () => {
                 if (sleepTimer.mode === 'end-of-track') {
-                    sleepTimer.cancel();
-                    if (typeof player !== 'undefined' && player.pause) player.pause();
+                    const volumeToRestore = sleepTimer.originalVolume;
+                    const wasFading = sleepTimer.isFading;
+                    sleepTimer.cancel({ restoreVolume: false });
+                    if (typeof player !== 'undefined' && typeof player.pause === 'function') {
+                        player.pause();
+                    } else if (typeof audio !== 'undefined' && audio && typeof audio.pause === 'function') {
+                        audio.pause();
+                    }
+                    if (wasFading && typeof audio !== 'undefined' && audio) {
+                        audio.volume = volumeToRestore;
+                    }
                     if (ui.showToast) ui.showToast('Sleep timer finished: End of track reached', 'info');
                     return true;
                 }
