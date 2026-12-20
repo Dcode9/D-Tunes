@@ -1142,6 +1142,7 @@
   }
 
   async function signOut() {
+    registeredTrackIds.clear();
     disableGoogleAutoSelect();
     if (!client) return;
     isExplicitSignOut = true;
@@ -1189,10 +1190,169 @@
     return { iso: new Date(ms).toISOString(), ms };
   }
 
+  const CATALOG_TRACK_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+  const PLACEHOLDER_TRACK_VALUES = new Set([
+    'unknown',
+    'unknown track',
+    'unknown song',
+    'unknown artist',
+    'unknown album',
+    'untitled',
+    'n/a',
+    'null',
+    'undefined'
+  ]);
+  const registeredTrackIds = new Set();
+
+  function stripTrackPrefix(rawId) {
+    return String(rawId || '').trim().replace(/^jiosaavn:\/\//i, '');
+  }
+
+  function isValidCatalogTrackId(rawId) {
+    const id = stripTrackPrefix(rawId);
+    if (!id || !CATALOG_TRACK_ID_RE.test(id)) return false;
+    if (/^(local_|offline_|spotify:|file:|content:)/i.test(id)) return false;
+    return true;
+  }
+
+  function isPlaceholderTrackValue(value, trackId = '') {
+    if (value === null || value === undefined) return true;
+    const trimmed = String(value).trim();
+    if (!trimmed) return true;
+    const lower = trimmed.toLowerCase();
+    if (PLACEHOLDER_TRACK_VALUES.has(lower)) return true;
+    if (trackId && lower === ('track ' + String(trackId).trim().toLowerCase())) return true;
+    return false;
+  }
+
+  function isPlaceholderArtwork(url) {
+    if (typeof url !== 'string') return true;
+    const trimmed = url.trim();
+    if (!trimmed) return true;
+    if (/^(?:\.?\/)?dtunes\.svg(?:[?#].*)?$/i.test(trimmed)) return true;
+    if (trimmed.startsWith('data:image/svg+xml')) return true;
+    return false;
+  }
+
+  function pickBestTrackField(trackId, ...candidates) {
+    for (const candidate of candidates) {
+      if (!isPlaceholderTrackValue(candidate, trackId)) {
+        return String(candidate).trim();
+      }
+    }
+    return '';
+  }
+
+  function pickBestArtwork(...candidates) {
+    for (const candidate of candidates) {
+      if (typeof candidate === 'string' && !isPlaceholderArtwork(candidate)) {
+        return candidate.trim();
+      }
+    }
+    return '';
+  }
+
+  function isTrackIncomplete(song) {
+    if (!song) return true;
+    if (typeof song !== 'object') return true;
+    const id = stripTrackPrefix(song.id ?? song.track_id ?? song.trackId ?? '');
+    if (!id) return false;
+    const title = pickBestTrackField(id, song.title, song.name, song.track_name);
+    const artist = pickBestTrackField(id, song.artist, song.artists, song.artist_name);
+    const art = pickBestArtwork(song.artwork_url, song.artworkUrl, song.img, song.image, song.cover);
+    return !title || !artist || !art;
+  }
+
+  function getCatalogRegisterEndpoint() {
+    try {
+      if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+        return `${window.location.origin}/api/catalog/tracks/register`;
+      }
+    } catch (_) {}
+    return 'https://tunes.d-verse.in/api/catalog/tracks/register';
+  }
+
+  async function registerCatalogTracks(trackIds = [], options = {}) {
+    const force = Boolean(options && options.force);
+    const session = currentSession || await getSession();
+    const token = session?.access_token;
+    if (!token) {
+      return { ok: false, tracks: [], registeredIds: [], notFound: [] };
+    }
+
+    const uniqueIds = [];
+    const seen = new Set();
+    for (const raw of (Array.isArray(trackIds) ? trackIds : [trackIds])) {
+      const id = stripTrackPrefix(typeof raw === 'object' ? (raw?.id ?? raw?.track_id ?? raw?.trackId) : raw);
+      if (!isValidCatalogTrackId(id) || seen.has(id)) continue;
+      if (!force && registeredTrackIds.has(id)) continue;
+      seen.add(id);
+      uniqueIds.push(id);
+    }
+
+    if (uniqueIds.length === 0) {
+      return { ok: true, tracks: [], registeredIds: [], notFound: [] };
+    }
+
+    const endpoint = getCatalogRegisterEndpoint();
+    const hydratedTracks = [];
+    const allRegisteredIds = [];
+    const allNotFound = [];
+    let allOk = true;
+
+    for (let i = 0; i < uniqueIds.length; i += 100) {
+      const batch = uniqueIds.slice(i, i + 100);
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ trackIds: batch })
+        });
+        if (!res || !res.ok) {
+          allOk = false;
+          continue;
+        }
+        const payload = await res.json().catch(() => null);
+        const rows = Array.isArray(payload?.tracks) ? payload.tracks : [];
+        for (const row of rows) {
+          const song = songFromTrack(row, row?.id);
+          if (song && song.id) {
+            hydratedTracks.push(song);
+            registeredTrackIds.add(song.id);
+          }
+        }
+        const regIds = Array.isArray(payload?.registeredIds) ? payload.registeredIds : [];
+        for (const id of regIds) {
+          const clean = stripTrackPrefix(id);
+          if (clean) {
+            registeredTrackIds.add(clean);
+            allRegisteredIds.push(clean);
+          }
+        }
+        if (Array.isArray(payload?.notFound)) {
+          allNotFound.push(...payload.notFound);
+        }
+      } catch (err) {
+        allOk = false;
+        console.warn('[DVerse] Catalog track register warning:', err?.message || err);
+      }
+    }
+
+    return {
+      ok: allOk,
+      tracks: hydratedTracks,
+      registeredIds: allRegisteredIds,
+      notFound: allNotFound
+    };
+  }
+
   // Normalizes a song coming from either client (web player item or Android
   // `dtunes_tracks` row) before it is written to the shared D'Verse tables.
   function normalizeTrack(song) {
-    const id = String(typeof song === 'object' ? (song?.id ?? song?.track_id ?? song?.trackId ?? '') : (song || ''));
+    const id = stripTrackPrefix(typeof song === 'object' ? (song?.id ?? song?.track_id ?? song?.trackId ?? '') : (song || ''));
     const durationMsRaw = Number(song?.duration_ms ?? song?.durationMs);
     const durationRaw = Number(song?.duration ?? song?.durationSec);
     const durationMs = Number.isFinite(durationMsRaw) && durationMsRaw > 0
@@ -1200,13 +1360,17 @@
       : (Number.isFinite(durationRaw) && durationRaw > 0
         ? (durationRaw > 100000 ? durationRaw : durationRaw * 1000)
         : null);
+    const title = pickBestTrackField(id, song?.title, song?.name, song?.track_name) || 'Unknown Track';
+    const artist = pickBestTrackField(id, song?.artist, song?.artists, song?.artist_name) || null;
+    const album = pickBestTrackField(id, song?.album, song?.album_name, song?.albumTitle) || null;
+    const artwork = pickBestArtwork(song?.artwork_url, song?.artworkUrl, song?.img, song?.image, song?.cover) || null;
     return {
       id,
-      title: song?.title || song?.name || song?.track_name || 'Unknown Track',
-      artist: song?.artist || song?.artists || song?.artist_name || null,
-      album: song?.album || song?.album_name || null,
+      title,
+      artist,
+      album,
       duration_ms: durationMs,
-      artwork_url: song?.img || song?.artwork_url || song?.artworkUrl || song?.image || null,
+      artwork_url: artwork,
       source: song?.source || 'jiosaavn',
       metadata: typeof song === 'object' ? song : {}
     };
@@ -1214,7 +1378,7 @@
 
   function songFromTrack(track, fallbackId = null) {
     const t = Array.isArray(track) ? track[0] : track;
-    const effectiveId = String(t?.id || fallbackId || '');
+    const effectiveId = stripTrackPrefix(t?.id || fallbackId || '');
     if (!effectiveId) return null;
     if (!t) {
       return {
@@ -1224,19 +1388,64 @@
         artist: '',
         album: '',
         img: 'DTunes.svg',
+        artwork_url: 'DTunes.svg',
         source: 'jiosaavn'
       };
     }
+    const meta = (t.metadata && typeof t.metadata === 'object') ? t.metadata : {};
+    const title = pickBestTrackField(
+      effectiveId,
+      t.title,
+      t.name,
+      meta.title,
+      meta.name,
+      meta.track_name
+    ) || 'Unknown Track';
+    const artist = pickBestTrackField(
+      effectiveId,
+      t.artist,
+      t.artists,
+      meta.artist,
+      meta.artists,
+      meta.artist_name
+    );
+    const album = pickBestTrackField(
+      effectiveId,
+      t.album,
+      meta.album,
+      meta.album_name,
+      meta.albumTitle
+    );
+    const artwork = pickBestArtwork(
+      t.artwork_url,
+      t.artworkUrl,
+      t.img,
+      meta.artwork_url,
+      meta.artworkUrl,
+      meta.img,
+      meta.image,
+      meta.cover
+    ) || 'DTunes.svg';
+    const durationMsRaw = Number(t.duration_ms ?? t.durationMs ?? meta.duration_ms ?? meta.durationMs);
+    const durationSecRaw = Number(t.duration ?? meta.duration ?? meta.durationSec);
+    const duration = Number.isFinite(durationMsRaw) && durationMsRaw > 0
+      ? Math.round(durationMsRaw / 1000)
+      : (Number.isFinite(durationSecRaw) && durationSecRaw > 0
+        ? (durationSecRaw > 100000 ? Math.round(durationSecRaw / 1000) : Math.round(durationSecRaw))
+        : undefined);
+    const source = t.source || meta.source || 'jiosaavn';
+
     return {
+      ...meta,
       id: effectiveId,
-      name: t.metadata?.name || t.metadata?.title || t.title || t.name || 'Unknown Track',
-      title: t.metadata?.title || t.title || t.name || 'Unknown Track',
-      artist: t.metadata?.artist || t.artist || t.artists || '',
-      album: t.metadata?.album || t.album || '',
-      duration: t.metadata?.duration || (t.duration_ms ? Math.round(t.duration_ms / 1000) : (t.duration || undefined)),
-      img: t.metadata?.img || t.artwork_url || t.img || 'DTunes.svg',
-      source: t.source || t.metadata?.source || 'jiosaavn',
-      ...(t.metadata || {})
+      name: title,
+      title,
+      artist,
+      album,
+      ...(duration ? { duration, duration_ms: duration * 1000 } : {}),
+      img: artwork,
+      artwork_url: artwork,
+      source
     };
   }
 
@@ -1244,12 +1453,9 @@
     if (!client || !song) return null;
     const track = normalizeTrack(song);
     if (!track.id) return null;
-    try {
-      const { error } = await client
-        .from('dtunes_tracks')
-        .upsert(track, { onConflict: 'id', ignoreDuplicates: true });
-      if (error) console.warn('[DVerse] Track upsert warning:', error.message);
-    } catch (_) {}
+    if (isValidCatalogTrackId(track.id)) {
+      await registerCatalogTracks([track.id]);
+    }
     return track;
   }
 
@@ -1882,12 +2088,7 @@
     const normalizedSongs = (songs || []).filter((song) => song && song.id);
     const tracks = normalizedSongs.map(normalizeTrack).filter((t) => t && t.id);
     if (tracks.length) {
-      try {
-        const { error: trackUpsertError } = await client
-          .from('dtunes_tracks')
-          .upsert(tracks, { onConflict: 'id', ignoreDuplicates: true });
-        if (trackUpsertError) console.warn('[DVerse] Batch track upsert warning:', trackUpsertError.message);
-      } catch (_) {}
+      await registerCatalogTracks(tracks.map((t) => t.id));
     }
 
     const { error: deleteError } = await client
@@ -2069,9 +2270,56 @@
       fetchProfile(userId)
     ]);
 
+    const historyRows = historyRes.status === 'fulfilled' ? (historyRes.value || []) : [];
+    const statsRows = statsRes.status === 'fulfilled' ? (statsRes.value?.data || []) : [];
+
+    // Self-heal any missing or placeholder dtunes_tracks joins so Wrapped never shows Unknown Track.
+    const brokenWrappedIds = new Set();
+    const collectBrokenWrapped = (rows) => {
+      for (const row of rows) {
+        const tid = stripTrackPrefix(row?.track_id || row?.dtunes_tracks?.id || '');
+        if (!isValidCatalogTrackId(tid)) continue;
+        const song = songFromTrack(row?.dtunes_tracks, tid);
+        if (!row?.dtunes_tracks || isTrackIncomplete(song)) {
+          brokenWrappedIds.add(tid);
+        }
+      }
+    };
+    collectBrokenWrapped(historyRows);
+    collectBrokenWrapped(statsRows);
+
+    if (brokenWrappedIds.size > 0) {
+      const healed = await registerCatalogTracks(Array.from(brokenWrappedIds).slice(0, 200), { force: true });
+      if (healed.tracks && healed.tracks.length > 0) {
+        const byId = new Map(healed.tracks.map((s) => [s.id, s]));
+        const patchRows = (rows) => {
+          for (const row of rows) {
+            const tid = stripTrackPrefix(row?.track_id || row?.dtunes_tracks?.id || '');
+            const fixed = byId.get(tid);
+            if (!fixed) continue;
+            row.dtunes_tracks = {
+              id: fixed.id,
+              title: fixed.title,
+              artist: fixed.artist,
+              album: fixed.album,
+              duration_ms: fixed.duration_ms || (fixed.duration ? fixed.duration * 1000 : null),
+              artwork_url: fixed.artwork_url || fixed.img,
+              source: fixed.source || 'jiosaavn',
+              metadata: {
+                album: fixed.album || undefined,
+                duration: fixed.duration || undefined
+              }
+            };
+          }
+        };
+        patchRows(historyRows);
+        patchRows(statsRows);
+      }
+    }
+
     return {
-      history: historyRes.status === 'fulfilled' ? (historyRes.value || []) : [],
-      listeningStats: statsRes.status === 'fulfilled' ? (statsRes.value?.data || []) : [],
+      history: historyRows,
+      listeningStats: statsRows,
       listeningDaily: dailyRes.status === 'fulfilled' ? (dailyRes.value?.data || []) : [],
       likesCount: likesRes.status === 'fulfilled' ? (likesRes.value?.count || 0) : 0,
       playlistsCount: playlistsRes.status === 'fulfilled' ? (playlistsRes.value?.count || 0) : 0,
@@ -2226,6 +2474,9 @@
       savePlaylist,
       deletePlaylist,
       upsertTrack,
+      registerCatalogTracks,
+      songFromTrack,
+      isTrackIncomplete,
       getPlaybackState,
       savePlaybackState,
       savePlaybackStateFast,
