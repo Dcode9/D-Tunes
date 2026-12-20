@@ -1194,9 +1194,14 @@ async function handleApi(req, res, url) {
   return sendJson(res, 404, { error: 'Not found' });
 }
 
+const HASHED_DIST_ASSET_RE = /^\/dist\/[^/]+\.[a-f0-9]{8,}\.min\.(?:js|css)$/i;
+
 function staticCacheControl(pathname, ext) {
-  if (pathname.startsWith('/dist/')) {
+  if (HASHED_DIST_ASSET_RE.test(pathname)) {
     return 'public, max-age=31536000, immutable';
+  }
+  if (pathname.startsWith('/dist/')) {
+    return 'no-cache';
   }
   if (pathname.startsWith('/assets/')) {
     return 'public, max-age=86400, stale-while-revalidate=604800';
@@ -1204,7 +1209,7 @@ function staticCacheControl(pathname, ext) {
   if (pathname === '/sw.js') {
     return 'no-cache, no-store, must-revalidate';
   }
-  if (ext === '.html') {
+  if (ext === '.html' || pathname === '/manifest.json') {
     return 'no-cache';
   }
   return 'public, max-age=3600';
