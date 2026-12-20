@@ -51,8 +51,9 @@ function createFakeClock(startMs = 1700000000000) {
                 timers.delete(earliest.id);
                 now = earliest.runAt;
                 earliest.fn();
-                await Promise.resolve();
-                await Promise.resolve();
+                for (let i = 0; i < 8; i++) {
+                    await Promise.resolve();
+                }
             }
             now = target;
             await Promise.resolve();

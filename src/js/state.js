@@ -776,6 +776,7 @@
                 if (cloudLibrary.remoteRefreshTimer) clearTimeout(cloudLibrary.remoteRefreshTimer);
                 cloudLibrary.remoteRefreshTimer = null;
                 cloudLibrary.applyingRemote = false;
+                if (cloudLibrary._healedAttemptedIds) cloudLibrary._healedAttemptedIds.clear();
             },
             scheduleRemoteRefresh: (table, payload = null) => {
                 if (!table || cloudLibrary.applyingRemote || !cloudLibrary.session) return;
@@ -872,6 +873,7 @@
                         } catch (_) {}
                         window.ui?.renderPlaylists?.();
                     }
+                    cloudLibrary.healUnknownTracks().catch(() => {});
                 } finally {
                     cloudLibrary.applyingRemote = false;
                 }
@@ -908,14 +910,268 @@
                 combined.sort((a, b) => cloudLibrary.parseHistoryTimeMs(b) - cloudLibrary.parseHistoryTimeMs(a));
                 return cloudLibrary.compactSongs(combined);
             },
+            _healingInFlight: false,
+            _healedAttemptedIds: new Set(),
+            _isPlaceholderText: (val, id = '') => {
+                if (val === null || val === undefined) return true;
+                const s = String(val).trim();
+                if (!s) return true;
+                const lower = s.toLowerCase();
+                if (lower === 'unknown' || lower === 'unknown track' || lower === 'unknown song'
+                    || lower === 'unknown artist' || lower === 'unknown album' || lower === 'untitled'
+                    || lower === 'n/a' || lower === 'null' || lower === 'undefined') return true;
+                if (id && lower === ('track ' + String(id).trim().toLowerCase())) return true;
+                return false;
+            },
+            _isPlaceholderArt: (url) => {
+                if (typeof url !== 'string') return true;
+                const s = url.trim();
+                if (!s) return true;
+                if (/^(?:\.?\/)?dtunes\.svg(?:[?#].*)?$/i.test(s)) return true;
+                if (s.startsWith('data:image/svg+xml')) return true;
+                return false;
+            },
+            _isValidCatalogId: (rawId) => {
+                const id = String(rawId || '').trim().replace(/^jiosaavn:\/\//i, '');
+                if (!id || !/^[A-Za-z0-9._:-]{1,128}$/.test(id)) return false;
+                if (/^(local_|offline_|spotify:|file:|content:)/i.test(id)) return false;
+                return true;
+            },
+            isTrackIncomplete: (song) => {
+                if (!song) return true;
+                if (typeof song !== 'object') return true;
+                const id = cloudLibrary.songId(song);
+                if (!id) return false;
+                const hasTitle = !cloudLibrary._isPlaceholderText(song.title, id) || !cloudLibrary._isPlaceholderText(song.name, id);
+                const hasArtist = !cloudLibrary._isPlaceholderText(song.artist, id) || !cloudLibrary._isPlaceholderText(song.artists, id);
+                const hasArt = !cloudLibrary._isPlaceholderArt(song.img) || !cloudLibrary._isPlaceholderArt(song.artwork_url);
+                return !hasTitle || !hasArtist || !hasArt;
+            },
+            mergeTrackRecords: (primary, secondary) => {
+                if (!primary || typeof primary !== 'object') return secondary;
+                if (!secondary || typeof secondary !== 'object') return primary;
+                const id = cloudLibrary.songId(primary) || cloudLibrary.songId(secondary);
+                const pickText = (...vals) => {
+                    for (const v of vals) {
+                        if (!cloudLibrary._isPlaceholderText(v, id)) return String(v).trim();
+                    }
+                    return '';
+                };
+                const pickArt = (...vals) => {
+                    for (const v of vals) {
+                        if (typeof v === 'string' && !cloudLibrary._isPlaceholderArt(v)) return v.trim();
+                    }
+                    return '';
+                };
+                const title = pickText(primary.name, primary.title, secondary.name, secondary.title) || primary.name || primary.title || secondary.name || secondary.title || 'Unknown Track';
+                const artist = pickText(primary.artist, primary.artists, secondary.artist, secondary.artists);
+                const album = pickText(primary.album, secondary.album);
+                const art = pickArt(primary.img, primary.artwork_url, secondary.img, secondary.artwork_url) || 'DTunes.svg';
+                const duration = (Number(primary.duration) > 0 ? primary.duration : (Number(secondary.duration) > 0 ? secondary.duration : undefined));
+                const durationMs = (Number(primary.duration_ms) > 0 ? primary.duration_ms : (Number(secondary.duration_ms) > 0 ? secondary.duration_ms : (duration ? duration * 1000 : undefined)));
+                return {
+                    ...secondary,
+                    ...primary,
+                    id,
+                    name: title,
+                    title,
+                    artist,
+                    album,
+                    img: art,
+                    artwork_url: art,
+                    ...(duration ? { duration } : {}),
+                    ...(durationMs ? { duration_ms: durationMs } : {}),
+                    ...(primary.playedAt ? { playedAt: primary.playedAt } : (secondary.playedAt ? { playedAt: secondary.playedAt } : {})),
+                    ...(primary.played_at ? { played_at: primary.played_at } : (secondary.played_at ? { played_at: secondary.played_at } : {})),
+                    ...(primary.playedAtMs ? { playedAtMs: primary.playedAtMs } : (secondary.playedAtMs ? { playedAtMs: secondary.playedAtMs } : {})),
+                    ...(primary.listenedDurationMs !== undefined ? { listenedDurationMs: primary.listenedDurationMs } : {})
+                };
+            },
             compactSongs: (songs) => {
-                const seen = new Set();
-                return (songs || []).filter((song) => {
+                const indexById = new Map();
+                const out = [];
+                for (const song of (songs || [])) {
                     const id = cloudLibrary.songId(song);
-                    if (!id || seen.has(id)) return false;
-                    seen.add(id);
-                    return true;
-                });
+                    if (!id) continue;
+                    if (!indexById.has(id)) {
+                        indexById.set(id, out.length);
+                        out.push(song);
+                    } else {
+                        const idx = indexById.get(id);
+                        const existing = out[idx];
+                        if (typeof existing !== 'object' && song && typeof song === 'object') {
+                            out[idx] = song;
+                        } else if (existing && typeof existing === 'object' && song && typeof song === 'object') {
+                            out[idx] = cloudLibrary.mergeTrackRecords(existing, song);
+                        }
+                    }
+                }
+                return out;
+            },
+            healUnknownTracks: async (options = {}) => {
+                if (cloudLibrary._healingInFlight) return 0;
+                const force = Boolean(options && options.force);
+                const missingIds = new Set();
+
+                const collectFromList = (list) => {
+                    for (const item of (list || [])) {
+                        if (!item) continue;
+                        const id = cloudLibrary.songId(item).replace(/^jiosaavn:\/\//i, '');
+                        if (!cloudLibrary._isValidCatalogId(id)) continue;
+                        if (!force && cloudLibrary._healedAttemptedIds.has(id)) continue;
+                        if (typeof item === 'string' || cloudLibrary.isTrackIncomplete(item)) {
+                            missingIds.add(id);
+                        }
+                    }
+                };
+
+                collectFromList(state.playHistory);
+                collectFromList(state.likedIds);
+                collectFromList(state.libraryIds);
+                collectFromList(state.queue);
+                collectFromList(state.userQueue);
+                collectFromList(state.searchHistory);
+                if (state.currentTrack) collectFromList([state.currentTrack]);
+                Object.values(state.playlists || {}).forEach((songs) => collectFromList(songs));
+
+                if (missingIds.size === 0) return 0;
+
+                const idsToHeal = Array.from(missingIds);
+                idsToHeal.forEach((id) => cloudLibrary._healedAttemptedIds.add(id));
+
+                cloudLibrary._healingInFlight = true;
+                try {
+                    const resolvedById = new Map();
+
+                    // 1. Heal via server-verified /api/catalog/tracks/register (fixes Supabase dtunes_tracks for ALL clients!)
+                    if (typeof window.dverse?.dtunes?.registerCatalogTracks === 'function') {
+                        const res = await window.dverse.dtunes.registerCatalogTracks(idsToHeal, { force: true });
+                        for (const song of (res?.tracks || [])) {
+                            if (song && song.id && !cloudLibrary.isTrackIncomplete(song)) {
+                                resolvedById.set(String(song.id), song);
+                            }
+                        }
+                    }
+
+                    // 2. Fallback to direct catalog song lookup for any still-unresolved IDs (e.g. if register endpoint unavailable)
+                    const remaining = idsToHeal.filter((id) => !resolvedById.has(id)).slice(0, 25);
+                    if (remaining.length > 0 && typeof api !== 'undefined' && typeof api.getSongById === 'function') {
+                        let cursor = 0;
+                        const worker = async () => {
+                            while (cursor < remaining.length) {
+                                const id = remaining[cursor++];
+                                try {
+                                    const fetched = await api.getSongById(id);
+                                    if (fetched && fetched.id && !cloudLibrary.isTrackIncomplete(fetched)) {
+                                        resolvedById.set(String(fetched.id), fetched);
+                                    }
+                                } catch (_) {}
+                            }
+                        };
+                        await Promise.all(Array.from({ length: Math.min(4, remaining.length) }, () => worker()));
+                    }
+
+                    if (resolvedById.size === 0) return 0;
+
+                    let changedCount = 0;
+                    const patchItem = (item) => {
+                        if (!item) return item;
+                        const id = cloudLibrary.songId(item).replace(/^jiosaavn:\/\//i, '');
+                        const healed = resolvedById.get(id);
+                        if (!healed) return item;
+                        changedCount += 1;
+                        if (typeof item !== 'object') {
+                            return { ...healed };
+                        }
+                        return cloudLibrary.mergeTrackRecords(healed, item);
+                    };
+
+                    let historyChanged = false;
+                    let likesChanged = false;
+                    let libraryChanged = false;
+                    let playlistsChanged = false;
+                    let queueChanged = false;
+                    let currentChanged = false;
+                    let searchChanged = false;
+
+                    const patchList = (list) => {
+                        let mutated = false;
+                        const next = (list || []).map((item) => {
+                            const id = cloudLibrary.songId(item).replace(/^jiosaavn:\/\//i, '');
+                            if (!resolvedById.has(id)) return item;
+                            if (typeof item === 'string' || cloudLibrary.isTrackIncomplete(item)) {
+                                mutated = true;
+                                return patchItem(item);
+                            }
+                            return item;
+                        });
+                        return { next, mutated };
+                    };
+
+                    const hRes = patchList(state.playHistory);
+                    if (hRes.mutated) { state.playHistory = hRes.next; historyChanged = true; }
+
+                    const lRes = patchList(state.likedIds);
+                    if (lRes.mutated) { state.likedIds = lRes.next; likesChanged = true; }
+
+                    const libRes = patchList(state.libraryIds);
+                    if (libRes.mutated) { state.libraryIds = libRes.next; libraryChanged = true; }
+
+                    const qRes = patchList(state.queue);
+                    if (qRes.mutated) { state.queue = qRes.next; queueChanged = true; }
+
+                    const uqRes = patchList(state.userQueue);
+                    if (uqRes.mutated) { state.userQueue = uqRes.next; queueChanged = true; }
+
+                    const sRes = patchList(state.searchHistory);
+                    if (sRes.mutated) { state.searchHistory = sRes.next; searchChanged = true; }
+
+                    if (state.currentTrack && cloudLibrary.isTrackIncomplete(state.currentTrack)) {
+                        const cid = cloudLibrary.songId(state.currentTrack).replace(/^jiosaavn:\/\//i, '');
+                        if (resolvedById.has(cid)) {
+                            state.currentTrack = patchItem(state.currentTrack);
+                            currentChanged = true;
+                        }
+                    }
+
+                    for (const [plName, plSongs] of Object.entries(state.playlists || {})) {
+                        const plRes = patchList(plSongs);
+                        if (plRes.mutated) {
+                            state.playlists[plName] = plRes.next;
+                            playlistsChanged = true;
+                        }
+                    }
+
+                    try {
+                        if (historyChanged) localStorage.setItem('playHistory', JSON.stringify(state.playHistory));
+                        if (likesChanged) localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
+                        if (libraryChanged) localStorage.setItem('libraryIds', JSON.stringify(state.libraryIds));
+                        if (playlistsChanged) localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                        if (searchChanged) cloudLibrary.persistSearchHistory(state.searchHistory);
+                        if (currentChanged || queueChanged) {
+                            if (typeof persist !== 'undefined' && typeof persist.save === 'function') {
+                                persist.save();
+                            }
+                        }
+                    } catch (_) {}
+
+                    if (playlistsChanged) window.ui?.renderPlaylists?.();
+                    if (likesChanged || libraryChanged || historyChanged) window.ui?.renderLibraryLists?.();
+                    if (historyChanged) {
+                        window.ui?.renderHistory?.();
+                        window.homeView?.renderRecentlyPlayed?.();
+                    }
+                    if (queueChanged) window.ui?.renderQueue?.();
+                    if (currentChanged && state.currentTrack) {
+                        window.ui?.updatePlayerMeta?.(state.currentTrack);
+                    }
+                    if (searchChanged && window.ui?.getCurrentView?.() === 'search') {
+                        window.searchManager?.renderSearchHistory?.();
+                    }
+                    return changedCount;
+                } finally {
+                    cloudLibrary._healingInFlight = false;
+                }
             },
             resolveSong: (item) => {
                 if (!item) return null;
@@ -1545,6 +1801,7 @@
                     }
                     ui.updateProfileUI();
                     cloudLibrary.updateUI();
+                    cloudLibrary.healUnknownTracks().catch(() => {});
                 } catch (error) {
                     console.error('[DVerse] DTunes sync failed:', error);
                     cloudLibrary.setStatus(error?.message || 'Could not sync D\'Tunes library.');
