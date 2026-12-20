@@ -4,17 +4,31 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function loadServiceWorker({ cachedResponse = null, previousShells = [], clients = [] } = {}) {
+function loadServiceWorker({
+    cachedEntries = {},
+    previousShells = [],
+    clients = [],
+    origin = 'https://app.example.com',
+    fetchImpl = null,
+    online = true
+} = {}) {
     const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+    const store = new Map(Object.entries(cachedEntries));
     const puts = [];
+    const matchCalls = [];
     const deleted = [];
+    const fetchCalls = [];
     const cache = {
         match: async (request, options) => {
-            if (options && options.ignoreSearch) return cachedResponse;
+            const key = typeof request === 'string' ? request : request.url;
+            matchCalls.push({ key, options: options || null });
+            if (store.has(key)) return store.get(key).clone();
             return null;
         },
         put: async (key, response) => {
-            puts.push(typeof key === 'string' ? key : key.url);
+            const keyStr = typeof key === 'string' ? key : key.url;
+            puts.push(keyStr);
+            store.set(keyStr, response.clone());
             return response;
         }
     };
@@ -25,7 +39,7 @@ function loadServiceWorker({ cachedResponse = null, previousShells = [], clients
     let skipWaitingCalls = 0;
     let claimCalls = 0;
     const self = {
-        location: { origin: 'https://app.example.com' },
+        location: { origin },
         addEventListener: (type, handler) => {
             if (type === 'fetch') fetchHandler = handler;
             if (type === 'activate') activateHandler = handler;
@@ -40,13 +54,19 @@ function loadServiceWorker({ cachedResponse = null, previousShells = [], clients
     };
     const context = vm.createContext({
         self,
+        navigator: { onLine: online },
         caches: {
             open: async () => cache,
             keys: async () => ['dtunes-shell-v1.1.1', 'unrelated-cache'].filter(key =>
                 key !== 'dtunes-shell-v1.1.1' || previousShells.length > 0),
             delete: async (key) => { deleted.push(key); return true; }
         },
-        fetch: async () => new Response('fresh', { status: 200 }),
+        fetch: async (req) => {
+            const url = typeof req === 'string' ? req : req.url;
+            fetchCalls.push(url);
+            if (fetchImpl) return fetchImpl(req);
+            return new Response('fresh', { status: 200 });
+        },
         Response,
         Request,
         URL,
@@ -57,8 +77,17 @@ function loadServiceWorker({ cachedResponse = null, previousShells = [], clients
     });
     vm.runInContext(source, context, { filename: 'sw.js' });
 
-    const dispatch = async (url) => {
-        const request = new Request(url);
+    const dispatch = async (url, { mode = null, destination = null, headers = undefined } = {}) => {
+        const baseReq = new Request(url, headers ? { headers } : undefined);
+        const request = (mode || destination)
+            ? {
+                url: baseReq.url,
+                method: baseReq.method,
+                mode: mode || baseReq.mode,
+                destination: destination || baseReq.destination,
+                headers: baseReq.headers
+            }
+            : baseReq;
         let result = null;
         fetchHandler({ request, respondWith: (promise) => { result = promise; } });
         return result;
@@ -85,6 +114,9 @@ function loadServiceWorker({ cachedResponse = null, previousShells = [], clients
     return {
         dispatch,
         puts,
+        matchCalls,
+        fetchCalls,
+        store,
         deleted,
         install,
         postMessage,
@@ -94,23 +126,144 @@ function loadServiceWorker({ cachedResponse = null, previousShells = [], clients
     };
 }
 
-test('Service worker: cached shell still answers while a fresh version is written', async () => {
-    const stale = new Response('stale', { status: 200 });
-    const { dispatch } = loadServiceWorker({ cachedResponse: stale });
-    const response = await dispatch('https://app.example.com/src/js/ai-hub.js?v=1.3.7');
-    assert.equal(await response.text(), 'stale', 'Cached shell must render immediately');
-});
+test('Service worker: staleWhileRevalidate matches exact URL without ignoreSearch or unversionedUrl writes', async () => {
+    const exactUrl = 'https://app.example.com/src/js/boot.js?v=1.5.6';
+    const otherUrl = 'https://app.example.com/src/js/boot.js?v=1.5.7';
+    const { dispatch, puts, matchCalls } = loadServiceWorker({
+        cachedEntries: {
+            [exactUrl]: new Response('cached-156', { status: 200 })
+        },
+        fetchImpl: async (req) => new Response(`fresh:${req.url}`, { status: 200 })
+    });
 
-test('Service worker: versioned requests also refresh the unversioned shell key', async () => {
-    const stale = new Response('stale', { status: 200 });
-    const { dispatch, puts } = loadServiceWorker({ cachedResponse: stale });
-    const url = 'https://app.example.com/src/js/ai-hub.js?v=1.3.7';
-    await dispatch(url);
+    const cachedRes = await dispatch(exactUrl);
+    assert.equal(await cachedRes.text(), 'cached-156', 'Exact URL cache hit must answer immediately');
+
+    const missRes = await dispatch(otherUrl);
+    assert.equal(await missRes.text(), `fresh:${otherUrl}`, 'Different query string must not hit another query entry');
     await new Promise(resolve => setTimeout(resolve, 20));
 
-    assert.ok(puts.includes(url), 'Versioned request must be cached');
-    assert.ok(puts.includes('https://app.example.com/src/js/ai-hub.js'),
-        'The precached unversioned key must be refreshed so deploys are not shadowed');
+    assert.ok(matchCalls.every((call) => !call.options || !call.options.ignoreSearch),
+        'staleWhileRevalidate must never call cache.match with ignoreSearch: true');
+    assert.ok(!puts.includes('https://app.example.com/src/js/boot.js'),
+        'staleWhileRevalidate must never write unversioned URLs');
+    assert.ok(puts.includes(otherUrl), 'Exact request URL must be cached');
+});
+
+test('Service worker: navigation routes cache under canonical per-route keys without overwriting /index.html', async () => {
+    const { dispatch, puts, store } = loadServiceWorker({
+        cachedEntries: {
+            '/index.html': new Response('<html>HOME</html>', { status: 200, headers: { 'Content-Type': 'text/html' } })
+        },
+        fetchImpl: async (req) => {
+            const pathname = new URL(req.url).pathname;
+            return new Response(`<html>PAGE:${pathname}</html>`, {
+                status: 200,
+                headers: { 'Content-Type': 'text/html; charset=utf-8' }
+            });
+        }
+    });
+
+    const aboutRes = await dispatch('https://app.example.com/about', { mode: 'navigate' });
+    const downloadRes = await dispatch('https://app.example.com/download', { mode: 'navigate' });
+    const wrappedRes = await dispatch('https://app.example.com/wrapped', { mode: 'navigate' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    assert.equal(await aboutRes.text(), '<html>PAGE:/about</html>');
+    assert.equal(await downloadRes.text(), '<html>PAGE:/download</html>');
+    assert.equal(await wrappedRes.text(), '<html>PAGE:/wrapped</html>');
+
+    assert.ok(puts.includes('/about/index.html'), '/about must cache under /about/index.html');
+    assert.ok(puts.includes('/downloads/index.html'), '/download must cache under /downloads/index.html');
+    assert.ok(puts.includes('/wrapped/index.html'), '/wrapped must cache under /wrapped/index.html');
+    assert.ok(!puts.includes('/index.html'), 'Sub-route navigations must never overwrite /index.html');
+    assert.equal(await store.get('/index.html').text(), '<html>HOME</html>', '/index.html cache entry must remain intact');
+});
+
+test('Service worker: navigation skips /auth and /api/* and rejects non-HTML or no-store responses', async () => {
+    const { dispatch, puts } = loadServiceWorker({
+        fetchImpl: async (req) => {
+            const pathname = new URL(req.url).pathname;
+            if (pathname === '/about') {
+                return new Response('{"error":"not html"}', {
+                    status: 200,
+                    headers: { 'Content-Type': 'application/json' }
+                });
+            }
+            if (pathname === '/wrapped') {
+                return new Response('<html>private</html>', {
+                    status: 200,
+                    headers: { 'Content-Type': 'text/html', 'Cache-Control': 'private, no-store' }
+                });
+            }
+            return new Response('<html>ok</html>', {
+                status: 200,
+                headers: { 'Content-Type': 'text/html' }
+            });
+        }
+    });
+
+    assert.equal(await dispatch('https://app.example.com/auth', { mode: 'navigate' }), null,
+        '/auth navigation must bypass service worker');
+    assert.equal(await dispatch('https://app.example.com/api/health', { mode: 'navigate' }), null,
+        '/api/* navigation must bypass service worker');
+
+    await dispatch('https://app.example.com/about', { mode: 'navigate' });
+    await dispatch('https://app.example.com/wrapped', { mode: 'navigate' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    assert.deepEqual(puts, [], 'Non-HTML and private/no-store navigation responses must not be cached');
+});
+
+test('Service worker: same-origin /api/*, /auth, no-store/private responses, and audio streams bypass cache', async () => {
+    const { dispatch, puts } = loadServiceWorker({
+        fetchImpl: async (req) => {
+            if (req.url.includes('no-store')) {
+                return new Response('secret', { status: 200, headers: { 'Cache-Control': 'no-store' } });
+            }
+            if (req.url.includes('private-asset')) {
+                return new Response('user-only', { status: 200, headers: { 'Cache-Control': 'private, max-age=60' } });
+            }
+            return new Response('ok', { status: 200 });
+        }
+    });
+
+    assert.equal(await dispatch('https://app.example.com/api/catalog/search?q=arijit'), null,
+        'Same-origin /api/* query 1 must bypass SW');
+    assert.equal(await dispatch('https://app.example.com/api/catalog/search?q=rahman'), null,
+        'Same-origin /api/* query 2 must bypass SW');
+    assert.equal(await dispatch('https://app.example.com/auth?code=123'), null,
+        'Same-origin /auth must bypass SW');
+    assert.equal(await dispatch('https://app.example.com/stream/track.m4a'), null,
+        'Audio file extensions must bypass SW');
+    assert.equal(await dispatch('https://app.example.com/media/stream', { destination: 'audio' }), null,
+        'Audio destination requests must bypass SW');
+    assert.equal(await dispatch('https://app.example.com/media/chunk', { headers: { Range: 'bytes=0-1023' } }), null,
+        'Range requests must bypass SW');
+
+    await dispatch('https://app.example.com/assets/no-store.json');
+    await dispatch('https://app.example.com/assets/private-asset.json');
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    assert.deepEqual(puts, [], 'no-store and private responses must never be written to SW cache');
+});
+
+test('Service worker: same-origin vercel.app preview caches static assets while external API host is skipped', async () => {
+    const previewOrigin = 'https://d-tunes-git-preview.vercel.app';
+    const { dispatch, puts } = loadServiceWorker({
+        origin: previewOrigin,
+        fetchImpl: async () => new Response('bundle-code', { status: 200 })
+    });
+
+    const assetUrl = `${previewOrigin}/dist/app.1234abcd.min.js`;
+    const assetRes = await dispatch(assetUrl);
+    assert.ok(assetRes, 'Same-origin vercel.app preview static asset must be handled by SW');
+    assert.equal(await assetRes.text(), 'bundle-code');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(puts.includes(assetUrl), 'Same-origin vercel.app preview static asset must be cached');
+
+    const externalApiRes = await dispatch('https://jiosaavn-api-taupe-phi.vercel.app/api/search/songs?query=test');
+    assert.equal(externalApiRes, null, 'External jiosaavn-api-taupe-phi.vercel.app must be skipped by SW');
 });
 
 test('Service worker: install waits for explicit SKIP_WAITING message instead of forcing skipWaiting', async () => {

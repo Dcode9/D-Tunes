@@ -93,9 +93,11 @@ test('Offline downloads: module, encryption contract and app wiring exist', () =
 
     const index = read(indexPath);
     const buildScript = read(path.join(ROOT, 'scripts', 'build-web.mjs'));
+    const manifest = JSON.parse(read(path.join(ROOT, 'dist', 'asset-manifest.json')));
+    const bundledAppRel = manifest.assets['app.min.js'].replace(/^\/+/, '');
     const loadedDirectly = index.includes('src/js/offline.js') && index.indexOf('src/js/offline.js') < index.indexOf('src/js/player.js');
-    const loadedBundled = index.includes('dist/app.min.js') && buildScript.includes('src/js/offline.js') && buildScript.indexOf('src/js/offline.js') < buildScript.indexOf('src/js/player.js');
-    assert.ok(loadedDirectly || loadedBundled, 'index.html must load src/js/offline.js before src/js/player.js (directly or via dist/app.min.js)');
+    const loadedBundled = index.includes(bundledAppRel) && buildScript.includes('src/js/offline.js') && buildScript.indexOf('src/js/offline.js') < buildScript.indexOf('src/js/player.js');
+    assert.ok(loadedDirectly || loadedBundled, `index.html must load src/js/offline.js before src/js/player.js (directly or via ${bundledAppRel})`);
     assert.ok(index.includes('id="cm-download"'), 'context menu must expose the download action');
     assert.ok(index.includes('id="library-downloads"'), 'Library must expose the Offline Downloads list');
     assert.ok(index.includes('Offline Downloads'), 'Library must label the Offline Downloads section');
