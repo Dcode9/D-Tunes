@@ -933,3 +933,78 @@ begin;
       null;
   end $$;
 commit;
+
+-- Apply migration 017 (fix atomic sync RPCs under dtunes_tracks RLS) twice to verify idempotency.
+\i db/migrations/017_fix_atomic_sync_rpcs_rls.sql
+\i db/migrations/017_fix_atomic_sync_rpcs_rls.sql
+
+-- Verify save_playlist_atomic and upsert_playback_state_atomic remain SECURITY INVOKER and
+-- succeed for authenticated users with service_role-registered tracks after migration 013.
+do $$
+declare
+  save_definer boolean;
+  pb_definer boolean;
+begin
+  select p.prosecdef into save_definer
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'save_playlist_atomic';
+  if save_definer is distinct from false then
+    raise exception 'Expected save_playlist_atomic to remain SECURITY INVOKER';
+  end if;
+
+  select p.prosecdef into pb_definer
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'upsert_playback_state_atomic';
+  if pb_definer is distinct from false then
+    raise exception 'Expected upsert_playback_state_atomic to remain SECURITY INVOKER';
+  end if;
+end $$;
+
+begin;
+  set local role service_role;
+  insert into public.dtunes_tracks (id, title, artist, source)
+  values
+    ('rpc-post013-1', 'Registered Track 1', 'Artist 1', 'jiosaavn'),
+    ('rpc-post013-2', 'Registered Track 2', 'Artist 2', 'jiosaavn')
+  on conflict (id) do nothing;
+commit;
+
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  do $$
+  declare
+    saved_pl public.dtunes_playlists;
+    item_count integer;
+    saved_pb public.dtunes_playback_state;
+  begin
+    select * into saved_pl
+    from public.save_playlist_atomic(
+      'Post-013 Atomic Mix',
+      '[{"id":"rpc-post013-1"},{"id":"rpc-post013-2"},{"id":"jiosaavn://rpc-post013-1"}]'::jsonb,
+      '{"accent":"#00e5ff"}'::jsonb,
+      null
+    );
+
+    select count(*) into item_count
+    from public.dtunes_playlist_items
+    where playlist_id = saved_pl.id
+      and user_id = '11111111-2222-4333-8444-555555555555'::uuid;
+    if item_count <> 2 then
+      raise exception 'Expected 2 playlist items after post-013 save_playlist_atomic, got %', item_count;
+    end if;
+
+    select * into saved_pb
+    from public.upsert_playback_state_atomic(
+      '{"id":"jiosaavn://rpc-post013-1"}'::jsonb,
+      '{"positionMs":12345,"playing":true}'::jsonb,
+      '2026-12-20T00:00:00Z'::timestamptz
+    );
+    if saved_pb.track_id <> 'rpc-post013-1' then
+      raise exception 'Expected playback track_id rpc-post013-1, got %', saved_pb.track_id;
+    end if;
+  end $$;
+commit;

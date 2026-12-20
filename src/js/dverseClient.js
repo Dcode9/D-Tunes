@@ -1274,10 +1274,13 @@
 
   async function registerCatalogTracks(trackIds = [], options = {}) {
     const force = Boolean(options && options.force);
+    const throwOnError = Boolean(options && options.throwOnError);
     const session = currentSession || await getSession();
     const token = session?.access_token;
     if (!token) {
-      return { ok: false, tracks: [], registeredIds: [], notFound: [] };
+      const error = new Error('Authentication required to register catalog tracks');
+      if (throwOnError) throw error;
+      return { ok: false, tracks: [], registeredIds: [], notFound: [], error: error.message };
     }
 
     const uniqueIds = [];
@@ -1291,7 +1294,7 @@
     }
 
     if (uniqueIds.length === 0) {
-      return { ok: true, tracks: [], registeredIds: [], notFound: [] };
+      return { ok: true, tracks: [], registeredIds: [], notFound: [], error: null };
     }
 
     const endpoint = getCatalogRegisterEndpoint();
@@ -1299,6 +1302,7 @@
     const allRegisteredIds = [];
     const allNotFound = [];
     let allOk = true;
+    let lastError = null;
 
     for (let i = 0; i < uniqueIds.length; i += 100) {
       const batch = uniqueIds.slice(i, i + 100);
@@ -1313,6 +1317,8 @@
         });
         if (!res || !res.ok) {
           allOk = false;
+          const errPayload = res && typeof res.json === 'function' ? await res.json().catch(() => null) : null;
+          lastError = errPayload?.error || errPayload?.message || `Track registration failed (${res?.status || 'network'})`;
           continue;
         }
         const payload = await res.json().catch(() => null);
@@ -1337,15 +1343,21 @@
         }
       } catch (err) {
         allOk = false;
-        console.warn('[DVerse] Catalog track register warning:', err?.message || err);
+        lastError = err?.message || String(err);
+        console.warn('[DVerse] Catalog track register warning:', lastError);
       }
+    }
+
+    if (!allOk && throwOnError) {
+      throw new Error(lastError || 'Failed to register catalog tracks');
     }
 
     return {
       ok: allOk,
       tracks: hydratedTracks,
       registeredIds: allRegisteredIds,
-      notFound: allNotFound
+      notFound: allNotFound,
+      error: lastError
     };
   }
 
@@ -1454,7 +1466,7 @@
     const track = normalizeTrack(song);
     if (!track.id) return null;
     if (isValidCatalogTrackId(track.id)) {
-      await registerCatalogTracks([track.id]);
+      await registerCatalogTracks([track.id], { throwOnError: true });
     }
     return track;
   }
@@ -1538,7 +1550,7 @@
     if (!client || !song) return;
     const session = currentSession || await getSession();
     if (!session?.user?.id) return;
-    const track = await upsertTrack(song);
+    const track = liked ? await upsertTrack(song) : normalizeTrack(song);
     const trackId = track?.id || String(song.id || song);
     const query = client.from('dtunes_likes');
     const { error } = liked
@@ -1572,7 +1584,7 @@
     if (!client || !song) return;
     const session = currentSession || await getSession();
     if (!session?.user?.id) return;
-    const track = await upsertTrack(song);
+    const track = inLibrary ? await upsertTrack(song) : normalizeTrack(song);
     const trackId = track?.id || String(song.id || song);
     const query = client.from('dtunes_library');
     const { error } = inLibrary
@@ -2068,47 +2080,25 @@
     return data?.[0] || null;
   }
 
-  async function savePlaylist(name, songs = [], style = null) {
+  async function savePlaylist(name, songs = [], style = null, playlistId = null) {
     const session = currentSession || await getSession();
     if (!client || !session || !name) return null;
-    const existing = await findPlaylistByName(name);
-    const playlistPatch = {
-      user_id: session.user.id,
-      name,
-      updated_at: new Date().toISOString()
-    };
-    if (style && typeof style === 'object') {
-      playlistPatch.style = style;
-    }
-    const { data: playlist, error: playlistError } = existing
-      ? await client.from('dtunes_playlists').update(playlistPatch).eq('id', existing.id).select().single()
-      : await client.from('dtunes_playlists').insert(playlistPatch).select().single();
-    if (playlistError) throw playlistError;
 
-    const normalizedSongs = (songs || []).filter((song) => song && song.id);
+    const normalizedSongs = (songs || []).filter((song) => song && (typeof song === 'string' || song.id || song.track_id || song.trackId));
     const tracks = normalizedSongs.map(normalizeTrack).filter((t) => t && t.id);
+
     if (tracks.length) {
-      await registerCatalogTracks(tracks.map((t) => t.id));
+      await registerCatalogTracks(tracks.map((t) => t.id), { throwOnError: true });
     }
 
-    const { error: deleteError } = await client
-      .from('dtunes_playlist_items')
-      .delete()
-      .eq('playlist_id', playlist.id);
-    if (deleteError) throw deleteError;
-
-    if (normalizedSongs.length) {
-      const { error: itemError } = await client.from('dtunes_playlist_items').insert(
-        normalizedSongs.map((song, index) => ({
-          playlist_id: playlist.id,
-          track_id: String(song.id),
-          position: index
-        }))
-      );
-      if (itemError) throw itemError;
-    }
-
-    return playlist;
+    const { data, error } = await client.rpc('save_playlist_atomic', {
+      p_name: name,
+      p_tracks: tracks,
+      p_style: style && typeof style === 'object' ? style : null,
+      p_playlist_id: playlistId || null
+    });
+    if (error) throw error;
+    return data;
   }
 
   async function deletePlaylist(name) {
@@ -2143,16 +2133,11 @@
       ...playbackState,
       updated_at: playbackState.updated_at || new Date().toISOString()
     };
-    const { data, error } = await client
-      .from('dtunes_playback_state')
-      .upsert({
-        user_id: session.user.id,
-        track_id: track?.id || null,
-        playback_state: payload,
-        updated_at: payload.updated_at
-      }, { onConflict: 'user_id' })
-      .select()
-      .single();
+    const { data, error } = await client.rpc('upsert_playback_state_atomic', {
+      p_track: track || normalizeTrack(playbackState.track),
+      p_playback_state: payload,
+      p_updated_at: payload.updated_at
+    });
     if (error) throw error;
     return data;
   }
@@ -2164,21 +2149,20 @@
       updated_at: playbackState.updated_at || new Date().toISOString()
     };
     const track = normalizeTrack(payload.track);
-    fetch(`${SUPABASE_URL}/rest/v1/dtunes_playback_state?on_conflict=user_id`, {
+    if (!track?.id || !registeredTrackIds.has(track.id)) return false;
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/upsert_playback_state_atomic`, {
       method: 'POST',
       keepalive: true,
       headers: {
         apikey: SUPABASE_ANON_KEY,
         Authorization: `Bearer ${currentSession.access_token}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates'
+        'Content-Type': 'application/json'
       },
-      body: JSON.stringify([{
-        user_id: currentSession.user.id,
-        track_id: track?.id || null,
-        playback_state: payload,
-        updated_at: payload.updated_at
-      }])
+      body: JSON.stringify({
+        p_track: track,
+        p_playback_state: payload,
+        p_updated_at: payload.updated_at
+      })
     }).catch((error) => console.warn('[DVerse] Fast playback save failed:', error));
     return true;
   }
