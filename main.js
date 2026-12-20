@@ -743,8 +743,13 @@ function handleExternalGoogleAuth(customUrl) {
         u.searchParams.set('redirect_url', loopbackCallback);
         attached = true;
       }
-      if (!attached && !u.searchParams.has('state')) {
-        u.searchParams.set('state', authState);
+      if (!attached) {
+        if (!u.searchParams.has('state')) {
+          u.searchParams.set('state', authState);
+        }
+        if (!u.searchParams.has('nonce')) {
+          u.searchParams.set('nonce', nonce);
+        }
       }
       oauthUrl = u.toString();
     } catch (e) {
