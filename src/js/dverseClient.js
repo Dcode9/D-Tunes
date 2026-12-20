@@ -313,6 +313,66 @@
     }
   }
 
+  const DESKTOP_NONCE_KEY = 'dverse_desktop_nonce';
+  const DESKTOP_STATE_KEY = 'dverse_desktop_state';
+  let desktopHandoffCloseTimer = null;
+
+  function readDesktopAuthParams(searchParams, hashParams, isDesktopAuth) {
+    const urlNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
+    const urlState = searchParams.get('state') || hashParams.get('state') || '';
+    if (!isDesktopAuth) {
+      return { desktopNonce: '', desktopState: '' };
+    }
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        if (urlNonce) sessionStorage.setItem(DESKTOP_NONCE_KEY, urlNonce);
+        if (urlState) sessionStorage.setItem(DESKTOP_STATE_KEY, urlState);
+      }
+    } catch (_) {}
+    let storedNonce = '';
+    let storedState = '';
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        storedNonce = sessionStorage.getItem(DESKTOP_NONCE_KEY) || '';
+        storedState = sessionStorage.getItem(DESKTOP_STATE_KEY) || '';
+      }
+    } catch (_) {}
+    return {
+      desktopNonce: urlNonce || storedNonce,
+      desktopState: urlState || storedState
+    };
+  }
+
+  function clearStoredDesktopAuthParams() {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(DESKTOP_NONCE_KEY);
+        sessionStorage.removeItem(DESKTOP_STATE_KEY);
+      }
+    } catch (_) {}
+  }
+
+  function showDesktopHandoffRetryUI(message) {
+    clearStoredDesktopAuthParams();
+    if (desktopHandoffCloseTimer) {
+      clearTimeout(desktopHandoffCloseTimer);
+      desktopHandoffCloseTimer = null;
+    }
+    if (typeof document === 'undefined') return;
+    let overlay = document.getElementById('dtunes-desktop-handoff-overlay');
+    if (!overlay) {
+      renderDesktopHandoffUI('#');
+      overlay = document.getElementById('dtunes-desktop-handoff-overlay');
+    }
+    if (!overlay) return;
+    const icon = overlay.querySelector('.dtunes-handoff-icon');
+    const heading = overlay.querySelector('.dtunes-handoff-title');
+    const desc = overlay.querySelector('.dtunes-handoff-desc');
+    if (icon) icon.textContent = '!';
+    if (heading) heading.textContent = "Sign-in didn't finish";
+    if (desc) desc.textContent = message;
+  }
+
   // Immediate App / Desktop OAuth Return Handler:
   // When returning from Google OAuth in the external system browser with desktop_auth=1 or on Android,
   // do NOT attempt PKCE code exchange in this browser and do NOT log into the web music player.
@@ -326,6 +386,7 @@
 
     const isDesktopAuth = searchParams.get('desktop_auth') === '1' || hashParams.get('desktop_auth') === '1';
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
+    const { desktopNonce, desktopState } = readDesktopAuthParams(searchParams, hashParams, isDesktopAuth);
 
     const dverseSession = searchParams.get('dverse_session') || hashParams.get('dverse_session');
     let code = searchParams.get('code') || hashParams.get('code');
@@ -350,6 +411,7 @@
 
     window.__STOP_DVERSE_WEB_APP__ = true;
     try { sessionStorage.removeItem('dverse_desktop_auth'); } catch (_) {}
+    clearStoredDesktopAuthParams();
 
     const allParams = new URLSearchParams();
     if (code) allParams.set('code', code);
@@ -360,6 +422,7 @@
     if (expiresIn) allParams.set('expires_in', expiresIn);
     const tokenType = hashParams.get('token_type') || searchParams.get('token_type');
     if (tokenType) allParams.set('token_type', tokenType);
+    if (desktopState) allParams.set('state', desktopState);
 
     const qs = allParams.toString();
     const deepLinkUrl = 'dtunes://auth?' + qs;
@@ -373,21 +436,29 @@
       try { window.location.href = deepLinkUrl; } catch (__) {}
     }
 
-    // 2. Post to loopback server on port 49200 (for desktop Electron app)
-    if (code || (accessToken && refreshToken)) {
+    // 2. Post to loopback server on port 49200 (only when a desktop nonce is present)
+    if (!isAndroid && desktopNonce && (code || (accessToken && refreshToken))) {
       try {
         const payload = code
-          ? { code }
+          ? { code, nonce: desktopNonce }
           : {
               access_token: accessToken,
               refresh_token: refreshToken,
               expires_in: expiresIn,
-              token_type: tokenType
+              token_type: tokenType,
+              nonce: desktopNonce
             };
+        if (desktopState) {
+          payload.state = desktopState;
+        }
         fetch('http://127.0.0.1:49200/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
+        }).then((res) => {
+          if (res && res.status === 403) {
+            showDesktopHandoffRetryUI("Your desktop sign-in attempt expired or was rejected. Return to D'Tunes and try signing in again.");
+          }
         }).catch(() => {});
       } catch (_) {}
     }
@@ -793,19 +864,30 @@
   }
 
   
-  function notifyDesktopAppIfRunning(session) {
+  function notifyDesktopAppIfRunning(session, desktopNonce, desktopState) {
     if (!session || typeof window === 'undefined' || window.electronAPI) return;
+    if (!desktopNonce) return;
+    const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
+    if (isAndroid) return;
     try {
       const payload = {
         access_token: session.access_token,
         refresh_token: session.refresh_token,
         expires_in: session.expires_in,
-        token_type: session.token_type
+        token_type: session.token_type,
+        nonce: desktopNonce
       };
+      if (desktopState) {
+        payload.state = desktopState;
+      }
       fetch('http://127.0.0.1:49200/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
+      }).then((res) => {
+        if (res && res.status === 403) {
+          showDesktopHandoffRetryUI("Your desktop sign-in attempt expired or was rejected. Return to D'Tunes and try signing in again.");
+        }
       }).catch(() => {});
     } catch (_) {}
   }
@@ -820,21 +902,33 @@
     const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
     if (!isDesktopAuth) return;
 
+    const { desktopNonce, desktopState } = readDesktopAuthParams(searchParams, hashParams, isDesktopAuth);
+
     try { sessionStorage.removeItem('dverse_desktop_auth'); } catch (_) {}
+    clearStoredDesktopAuthParams();
 
     try {
       searchParams.delete('desktop_auth');
+      searchParams.delete('nonce');
+      searchParams.delete('state');
       const cleanSearch = searchParams.toString();
       const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
       window.history.replaceState({}, document.title, cleanUrl);
     } catch (_) {}
 
-    // 1. Notify desktop app via loopback server on port 49200
-    notifyDesktopAppIfRunning(session);
+    // 1. Notify desktop app via loopback server on port 49200 (only when nonce is present)
+    notifyDesktopAppIfRunning(session, desktopNonce, desktopState);
 
     // 2. Build deep link URLs
-    const deepLinkUrl = `dtunes://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}`;
-    const intentUrl = `intent://auth?access_token=${encodeURIComponent(session.access_token)}&refresh_token=${encodeURIComponent(session.refresh_token)}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+    const deepLinkParams = new URLSearchParams();
+    deepLinkParams.set('access_token', session.access_token);
+    deepLinkParams.set('refresh_token', session.refresh_token);
+    if (desktopState) {
+      deepLinkParams.set('state', desktopState);
+    }
+    const deepLinkQs = deepLinkParams.toString();
+    const deepLinkUrl = `dtunes://auth?${deepLinkQs}`;
+    const intentUrl = `intent://auth?${deepLinkQs}#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
     const primaryUrl = isAndroid ? intentUrl : deepLinkUrl;
 
     // 3. Render desktop handoff UI in browser
@@ -942,7 +1036,7 @@
       }
     });
 
-    setTimeout(() => {
+    desktopHandoffCloseTimer = setTimeout(() => {
       try { window.close(); } catch (_) {}
     }, 4000);
   }

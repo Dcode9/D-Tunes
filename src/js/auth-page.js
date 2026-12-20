@@ -12,9 +12,45 @@
       var switchAccount = searchParams.get('switch_account') === '1' || hashParams.get('switch_account') === '1';
       var isAndroid = /Android/i.test(navigator.userAgent || '');
 
+      var DESKTOP_NONCE_KEY = 'dverse_desktop_nonce';
+      var DESKTOP_STATE_KEY = 'dverse_desktop_state';
+
+      function readStoredDesktopParam(key) {
+        try {
+          return sessionStorage.getItem(key) || '';
+        } catch (_) {
+          return '';
+        }
+      }
+
+      function persistDesktopAuthParams(nonceVal, stateVal) {
+        try {
+          if (nonceVal) sessionStorage.setItem(DESKTOP_NONCE_KEY, nonceVal);
+          if (stateVal) sessionStorage.setItem(DESKTOP_STATE_KEY, stateVal);
+        } catch (_) {}
+      }
+
+      function clearStoredDesktopAuthParams() {
+        try {
+          sessionStorage.removeItem(DESKTOP_NONCE_KEY);
+          sessionStorage.removeItem(DESKTOP_STATE_KEY);
+        } catch (_) {}
+      }
+
+      var urlDesktopNonce = searchParams.get('nonce') || hashParams.get('nonce') || '';
+      var urlDesktopState = searchParams.get('state') || hashParams.get('state') || '';
+      var desktopNonce = desktopAuth ? (urlDesktopNonce || readStoredDesktopParam(DESKTOP_NONCE_KEY)) : '';
+      var desktopState = desktopAuth ? (urlDesktopState || readStoredDesktopParam(DESKTOP_STATE_KEY)) : '';
+
+      if (desktopAuth && (urlDesktopNonce || urlDesktopState)) {
+        persistDesktopAuthParams(urlDesktopNonce, urlDesktopState);
+      }
+
       var AUTH_START_URL = window.location.origin + '/auth.html?start=1'
         + (desktopAuth ? '&desktop_auth=1' : '')
-        + (switchAccount ? '&switch_account=1' : '');
+        + (switchAccount ? '&switch_account=1' : '')
+        + (desktopAuth && desktopNonce ? '&nonce=' + encodeURIComponent(desktopNonce) : '')
+        + (desktopAuth && desktopState ? '&state=' + encodeURIComponent(desktopState) : '');
 
       function base64UrlDecode(value) {
         try {
@@ -99,6 +135,7 @@
       }
 
       function showError(message) {
+        clearStoredDesktopAuthParams();
         card.classList.add('error');
         document.getElementById('icon').textContent = '!';
         document.getElementById('title').textContent = "Sign-in didn't finish";
@@ -148,6 +185,9 @@
         handoffParams.set('refresh_token', payload.refresh_token);
         handoffParams.set('expires_in', String(payload.expires_in));
         handoffParams.set('token_type', payload.token_type);
+        if (desktopAuth && desktopState) {
+          handoffParams.set('state', desktopState);
+        }
         var frag = handoffParams.toString();
         var dtunesUrl = 'dtunes://auth#' + frag;
         var intentUrl = 'intent://auth#' + frag +
@@ -236,18 +276,39 @@
           return;
         }
 
-        // Desktop (Electron) listener; harmless no-op elsewhere.
-        if (!isAndroid) {
+        // Clear persisted desktop handoff tokens once handoff is dispatched.
+        clearStoredDesktopAuthParams();
+
+        var launched = false;
+        var retryLaunchTimer = null;
+        function launchApp() {
+          if (launched) return;
+          try { window.location.href = links.primaryUrl; } catch (_) {}
+        }
+
+        // Desktop (Electron) listener; only post when a valid desktop nonce is present.
+        if (!isAndroid && desktopNonce) {
           try {
+            var tokenPayload = {
+              access_token: payload.access_token,
+              refresh_token: payload.refresh_token,
+              expires_in: payload.expires_in,
+              token_type: payload.token_type,
+              nonce: desktopNonce
+            };
+            if (desktopState) {
+              tokenPayload.state = desktopState;
+            }
             fetch('http://127.0.0.1:49200/token', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                access_token: payload.access_token,
-                refresh_token: payload.refresh_token,
-                expires_in: payload.expires_in,
-                token_type: payload.token_type
-              })
+              body: JSON.stringify(tokenPayload)
+            }).then(function (res) {
+              if (res && res.status === 403) {
+                launched = true;
+                if (retryLaunchTimer) clearTimeout(retryLaunchTimer);
+                showRetry("Your desktop sign-in attempt expired or was rejected. Return to D'Tunes and try signing in again.");
+              }
             }).catch(function () {});
           } catch (_) {}
         }
@@ -264,13 +325,8 @@
 
         cleanBrowserUrl();
 
-        var launched = false;
-        function launchApp() {
-          try { window.location.href = links.primaryUrl; } catch (_) {}
-        }
-
         launchApp();
-        setTimeout(function () { if (!launched) launchApp(); }, 550);
+        retryLaunchTimer = setTimeout(function () { if (!launched) launchApp(); }, 550);
 
         document.addEventListener('visibilitychange', function () {
           if (document.visibilityState === 'hidden') launched = true;
@@ -291,11 +347,22 @@
             document.getElementById('desc').textContent = 'Opening the Google account picker so you can choose which account to use.';
             hintEl.textContent = 'Use the account picker to choose or switch Google accounts.';
             try {
+              if (desktopAuth && (desktopNonce || desktopState)) {
+                persistDesktopAuthParams(desktopNonce, desktopState);
+              }
+              var redirectToUrl = window.location.origin + '/auth.html';
+              if (desktopAuth) {
+                var redirectParams = new URLSearchParams();
+                redirectParams.set('desktop_auth', '1');
+                if (desktopNonce) redirectParams.set('nonce', desktopNonce);
+                if (desktopState) redirectParams.set('state', desktopState);
+                redirectToUrl += '?' + redirectParams.toString();
+              }
               supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
                   queryParams: { prompt: 'select_account', access_type: 'online' },
-                  redirectTo: window.location.origin + '/auth.html' + (desktopAuth ? '?desktop_auth=1' : ''),
+                  redirectTo: redirectToUrl,
                   skipBrowserRedirect: false
                 }
               }).then(function (result) {
