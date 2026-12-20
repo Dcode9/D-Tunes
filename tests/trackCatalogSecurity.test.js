@@ -387,7 +387,7 @@ test('dverseClient: session registration set deduplicates hydrated/confirmed tra
   const registerBodies = [];
 
   sandbox.fetch = async (url, opts = {}) => {
-    if (url === '/api/catalog/tracks/register' && opts.method === 'POST') {
+    if (String(url).endsWith('/api/catalog/tracks/register') && opts.method === 'POST') {
       const parsed = JSON.parse(opts.body);
       registerBodies.push(parsed.trackIds);
       return {
