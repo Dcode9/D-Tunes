@@ -1,6 +1,8 @@
 {
   "version": 2,
+  "installCommand": "npm install --include=dev",
   "buildCommand": "npm run build:web",
+  "outputDirectory": ".",
   "functions": {
     "api/index.js": {
       "maxDuration": 30
@@ -96,7 +98,16 @@
       ]
     },
     {
-      "source": "/dist/(.*\\.[a-f0-9]{8,}\\.min\\.(?:js|css))",
+      "source": "/dist/(.*\\.[a-f0-9]{8,}\\.min\\.js)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/dist/(.*\\.[a-f0-9]{8,}\\.min\\.css)",
       "headers": [
         {
           "key": "Cache-Control",

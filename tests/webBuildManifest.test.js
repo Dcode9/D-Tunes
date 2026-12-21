@@ -103,11 +103,14 @@ test('Web build freshness: dist/ JS bundle matches src/ sources and includes dtu
 
 test('vercel.json configures buildCommand and scopes immutable caching strictly to hashed /dist/ bundles', () => {
   const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+  assert.equal(vercel.installCommand, 'npm install --include=dev', 'vercel.json must install devDependencies for esbuild/tailwindcss');
   assert.equal(vercel.buildCommand, 'npm run build:web', 'vercel.json must run npm run build:web during deploy');
+  assert.equal(vercel.outputDirectory, '.', 'vercel.json must serve the repo root as outputDirectory');
 
   const headers = vercel.headers || [];
   const distBaseRule = headers.find((r) => r.source === '/dist/(.*)');
-  const distHashedRule = headers.find((r) => /\\.\[a-f0-9\]\{8,\}\\.min/.test(r.source));
+  const distHashedJsRule = headers.find((r) => r.source === '/dist/(.*\\.[a-f0-9]{8,}\\.min\\.js)');
+  const distHashedCssRule = headers.find((r) => r.source === '/dist/(.*\\.[a-f0-9]{8,}\\.min\\.css)');
   const swRule = headers.find((r) => r.source === '/sw.js');
   const htmlRule = headers.find((r) => r.source === '/(.*\\.html)');
 
@@ -118,16 +121,25 @@ test('vercel.json configures buildCommand and scopes immutable caching strictly 
     'Unhashed /dist/(.*) files must default to no-cache'
   );
 
-  assert.ok(distHashedRule, 'vercel.json must define a hashed /dist/ bundle header rule');
-  assert.equal(
-    distHashedRule.headers.find((h) => h.key === 'Cache-Control')?.value,
-    'public, max-age=31536000, immutable',
-    'Hashed /dist/ bundles must be served with 1-year immutable Cache-Control'
-  );
-  assert.ok(
-    headers.indexOf(distHashedRule) > headers.indexOf(distBaseRule),
-    'Hashed /dist/ immutable rule must appear after /dist/(.*) no-cache rule'
-  );
+  for (const [label, rule] of [
+    ['hashed JS', distHashedJsRule],
+    ['hashed CSS', distHashedCssRule],
+  ]) {
+    assert.ok(rule, `vercel.json must define a flat ${label} /dist/ bundle header rule`);
+    assert.ok(
+      !/\([^)]*\(/.test(rule.source),
+      `vercel.json ${label} header source must not use nested capturing/non-capturing groups`
+    );
+    assert.equal(
+      rule.headers.find((h) => h.key === 'Cache-Control')?.value,
+      'public, max-age=31536000, immutable',
+      `Hashed /dist/ ${label} bundles must be served with 1-year immutable Cache-Control`
+    );
+    assert.ok(
+      headers.indexOf(rule) > headers.indexOf(distBaseRule),
+      `Hashed /dist/ ${label} immutable rule must appear after /dist/(.*) no-cache rule`
+    );
+  }
 
   assert.ok(htmlRule, 'vercel.json must define no-cache rule for HTML files');
   assert.equal(htmlRule.headers.find((h) => h.key === 'Cache-Control')?.value, 'no-cache');
