@@ -1017,6 +1017,9 @@
                             </h3>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
+                            <button type="button" data-action="aiHome.shareMix" data-arg="${playlistId}" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white" title="Share this mix" aria-label="Share this mix">
+                                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                            </button>
                             <button data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" data-action="aiHome.rateMix" data-arg="${playlistId}" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
                                 <svg width="14" height="14" fill="${mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
                             </button>
@@ -1510,6 +1513,18 @@ async function renderOfflineHome(container) {
         if (window.ui?.showToast) ui.showToast(`Saved "${name}" to your Library Playlists!`);
     }
 
+    function getMixById(playlistId) {
+        return aiPlaylistsStore.get(playlistId) || null;
+    }
+
+    function shareMix(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0) return;
+        if (window.shareManager && typeof window.shareManager.shareDailyMix === 'function') {
+            window.shareManager.shareDailyMix(item);
+        }
+    }
+
     // Load Trending Hits
     async function loadTrendingHits() {
         const grid = document.getElementById('trending-grid');
@@ -1613,6 +1628,8 @@ async function renderOfflineHome(container) {
         playEntirePlaylist,
         addPlaylistToQueue,
         savePlaylistToLibrary,
+        getMixById,
+        shareMix,
         loadTrendingHits,
         loadRecentlyPlayed,
         renderQuickAccessGrid,

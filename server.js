@@ -21,6 +21,7 @@ const lyricsService = require('./lib/lyricsService');
 const saavnClient = require('./lib/saavnClient');
 const { handleStreamProxy } = require('./lib/streamProxy');
 const trackCatalogService = require('./lib/trackCatalogService');
+const shareService = require('./lib/shareService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   recommendationDeps,
@@ -100,6 +101,29 @@ const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
 const refreshRateLimitByIp = new Map();
 const feedbackRateLimiter = feedbackService.createFeedbackRateLimiter();
+const shareResolveRateLimiter = shareService.createShareRateLimiter({
+  max: Number(process.env.SHARE_RESOLVE_RATE_LIMIT_MAX || 60),
+  windowMs: Number(process.env.SHARE_RESOLVE_RATE_LIMIT_WINDOW_MS || 60 * 1000),
+});
+const shareWriteRateLimiter = shareService.createShareRateLimiter({
+  max: Number(process.env.SHARE_WRITE_RATE_LIMIT_MAX || 30),
+  windowMs: Number(process.env.SHARE_WRITE_RATE_LIMIT_WINDOW_MS || 60 * 1000),
+});
+
+const SPA_ENTITY_ROUTE_PATTERNS = [
+  /^\/playlist\/[A-Za-z0-9_-]{4,64}\/?$/,
+  /^\/mix\/[A-Za-z0-9_-]{4,64}\/?$/,
+  /^\/song\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+  /^\/album\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+  /^\/artist\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+];
+
+function isAllowedSpaEntityPath(pathname) {
+  if (typeof pathname !== 'string' || !pathname || pathname.includes('\0') || pathname.includes('..') || pathname.includes('%')) {
+    return false;
+  }
+  return SPA_ENTITY_ROUTE_PATTERNS.some((re) => re.test(pathname));
+}
 
 const DEFAULT_SPOTIFY_RATE_LIMIT_MAX = 20;
 const DEFAULT_SPOTIFY_RATE_LIMIT_WINDOW_MS = 60 * 1000;
@@ -1183,6 +1207,118 @@ async function handleApi(req, res, url) {
     return await handleStreamProxy(req, res, url, { sendJson });
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/share/playlist') {
+    const rateLimit = shareWriteRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+    }
+    const userId = await shareService.authenticateOptionalUser(req);
+    const result = await shareService.createOrReusePlaylistShare(body, { userId });
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
+  if ((req.method === 'PATCH' && url.pathname === '/api/share/playlist') ||
+      (req.method === 'POST' && url.pathname === '/api/share/playlist/update')) {
+    const rateLimit = shareWriteRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+    }
+    const userId = await shareService.authenticateOptionalUser(req);
+    const result = await shareService.updatePlaylistShare(body, { userId });
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
+  const sharePlaylistMatch = req.method === 'GET' ? url.pathname.match(/^\/api\/share\/playlist\/([^/]+)$/) : null;
+  if (sharePlaylistMatch) {
+    const rateLimit = shareResolveRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let token;
+    try { token = decodeURIComponent(sharePlaylistMatch[1]); } catch { return sendJson(res, 400, { ok: false, error: 'Invalid share token' }); }
+    const result = await shareService.resolveSharedPlaylist(token);
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/share/mix') {
+    const rateLimit = shareWriteRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+    }
+    const userId = await shareService.authenticateOptionalUser(req);
+    const result = await shareService.createMixShare(body, { userId });
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
+  const shareMixMatch = req.method === 'GET' ? url.pathname.match(/^\/api\/share\/mix\/([^/]+)$/) : null;
+  if (shareMixMatch) {
+    const rateLimit = shareResolveRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let token;
+    try { token = decodeURIComponent(shareMixMatch[1]); } catch { return sendJson(res, 400, { ok: false, error: 'Invalid share token' }); }
+    const result = await shareService.resolveSharedMix(token);
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/catalog/tracks/register') {
     const verifiedUserId = await trackCatalogService.authenticateRequest(
       req.headers && req.headers.authorization
@@ -1405,9 +1541,15 @@ async function serveStatic(req, res, url) {
     return res.end('Bad Request');
   }
 
+  const rawPathname = typeof req.url === 'string' ? req.url.split('?')[0] : '';
+  if (/(?:^|\/)\.\.(?:\/|$)/.test(rawPathname)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+
   let requested;
   try {
-    requested = url.pathname === '/'
+    requested = (url.pathname === '/' || isAllowedSpaEntityPath(url.pathname))
       ? '/index.html'
       : (ALIASES[url.pathname] || decodeURIComponent(url.pathname));
   } catch {

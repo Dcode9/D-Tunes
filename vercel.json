@@ -28,6 +28,26 @@
       "destination": "/wrapped/index.html"
     },
     {
+      "source": "/playlist/:token",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/mix/:token",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/song/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/album/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/artist/:id",
+      "destination": "/index.html"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index.js"
     }
@@ -140,6 +160,51 @@
     },
     {
       "source": "/auth",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/playlist/:token",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/mix/:token",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/song/:id",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/album/:id",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/artist/:id",
       "headers": [
         {
           "key": "Cache-Control",

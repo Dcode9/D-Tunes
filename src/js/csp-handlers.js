@@ -199,6 +199,33 @@
       case 'ui.openPlaylist':
         ui.openPlaylist(arg);
         return;
+      case 'ui.saveSharedCollectionToLibrary':
+        if (typeof ui.saveSharedCollectionToLibrary === 'function') ui.saveSharedCollectionToLibrary();
+        return;
+      case 'shareManager.openPlaylistShareModal':
+        if (window.shareManager) window.shareManager.openPlaylistShareModal(arg || undefined);
+        return;
+      case 'shareManager.closeModal':
+        if (window.shareManager) window.shareManager.closeModal();
+        return;
+      case 'shareManager.copyModalLink':
+        if (window.shareManager) window.shareManager.copyModalLink();
+        return;
+      case 'shareManager.togglePublicLink':
+        if (window.shareManager) window.shareManager.togglePublicLink();
+        return;
+      case 'shareManager.revokePlaylistLink':
+        if (window.shareManager) window.shareManager.revokePlaylistLink();
+        return;
+      case 'shareManager.shareActiveAlbum':
+        if (window.shareManager) window.shareManager.shareActiveAlbum();
+        return;
+      case 'shareManager.shareActiveArtist':
+        if (window.shareManager) window.shareManager.shareActiveArtist();
+        return;
+      case 'shareManager.shareActiveSong':
+        if (window.shareManager) window.shareManager.shareActiveSong();
+        return;
       case 'ui.addSongToPlaylist':
         ui.addSongToPlaylist(arg);
         return;
@@ -369,6 +396,9 @@
         return;
       case 'aiHome.openMixFeedback':
         if (window.aiHome) window.aiHome.openMixFeedback(arg);
+        return;
+      case 'aiHome.shareMix':
+        if (window.aiHome && typeof window.aiHome.shareMix === 'function') window.aiHome.shareMix(arg);
         return;
       case 'aiHome.playEntirePlaylist':
         if (window.aiHome) window.aiHome.playEntirePlaylist(arg);

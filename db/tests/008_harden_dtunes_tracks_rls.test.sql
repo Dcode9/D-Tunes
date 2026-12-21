@@ -1008,3 +1008,8 @@ begin;
     end if;
   end $$;
 commit;
+
+-- Apply migration 018 (share tokens and frozen Daily Mix snapshots) twice for idempotency.
+\i db/migrations/018_share_tokens_and_mix_snapshots.sql
+\i db/migrations/018_share_tokens_and_mix_snapshots.sql
+\i db/tests/018_share_tokens_and_mix_snapshots.test.sql
