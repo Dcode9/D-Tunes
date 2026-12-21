@@ -1642,6 +1642,7 @@ async function renderOfflineHome(container) {
 
             const audioQualitySelect = document.getElementById('setting-audio-quality');
             if (audioQualitySelect) audioQualitySelect.value = state.quality || 'high';
+            if (ui.syncAutoplayToggles) ui.syncAutoplayToggles();
 
             if (ui.renderEqualizerSettings) ui.renderEqualizerSettings();
             if (ui.renderPlaylists) ui.renderPlaylists();
@@ -1664,53 +1665,208 @@ async function renderOfflineHome(container) {
             if (window.setupShelfNavButtons) setupShelfNavButtons();
         };
 
-        // Continuous Autoplay
-        homeView.autoplayNextIntelligentTracks = async () => {
-            const currentTrack = state.currentTrack || (state.playHistory && state.playHistory[0]);
-            if (!currentTrack) return false;
+        const toAutoplayAppTrack = (track) => {
+            if (!track || typeof track !== 'object') return null;
+            const converted = (window.recommendationClient && typeof window.recommendationClient.toAppSong === 'function')
+                ? window.recommendationClient.toAppSong(track)
+                : track;
+            if (!converted || !(converted.id || converted.saavn_id)) return null;
+            return {
+                ...converted,
+                id: String(converted.id || converted.saavn_id),
+                saavn_id: String(converted.saavn_id || converted.id),
+                name: converted.name || converted.title || track.name || track.title || 'Unknown',
+                title: converted.title || converted.name || track.title || track.name || 'Unknown',
+                artist: converted.artist || converted.primary_artists || track.artist || track.primary_artists || 'Unknown',
+                primary_artists: converted.primary_artists || converted.artist || track.primary_artists || track.artist || 'Unknown',
+                url: converted.url || track.url || '',
+                img: converted.img || converted.artwork_url || track.img || track.artwork_url || ''
+            };
+        };
 
-            const trackTitle = currentTrack.name || currentTrack.title || '';
-            const trackArtist = currentTrack.artist || currentTrack.primary_artists || '';
-            if (!trackTitle) return false;
+        const normalizeCandidateTitle = (val) => String(val || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-            if (window.ui?.showToast) ui.showToast("Autoplay: Queuing next tracks...");
-            
+        const getTrackId = (t) => {
+            if (!t) return '';
+            if (typeof t === 'string') return t;
+            return String(t.id || t.saavn_id || t.saavnId || '');
+        };
+
+        const tracksMatch = (a, b) => {
+            if (!a || !b) return false;
+            const idA = getTrackId(a);
+            const idB = getTrackId(b);
+            if (idA && idB && idA === idB) return true;
+            if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                return utils.areDuplicateTracks(a, b);
+            }
+            const titleA = normalizeCandidateTitle(a.name || a.title);
+            const titleB = normalizeCandidateTitle(b.name || b.title);
+            return Boolean(titleA && titleB && titleA === titleB);
+        };
+
+        const collectCachedDailyMixTracks = () => {
+            const cached = readDailyMixCache();
+            if (!cached || !Array.isArray(cached.playlists) || cached.playlists.length === 0) return [];
+            const buckets = cached.playlists
+                .map((pl) => (Array.isArray(pl?.songs) ? pl.songs : []))
+                .filter((songs) => songs.length > 0);
+            if (buckets.length === 0) return [];
+            const interleaved = [];
+            const maxLen = Math.max(...buckets.map((b) => b.length));
+            for (let i = 0; i < maxLen; i++) {
+                for (let b = 0; b < buckets.length; b++) {
+                    if (buckets[b][i]) interleaved.push(buckets[b][i]);
+                }
+            }
+            return interleaved;
+        };
+
+        const deduplicateCandidates = (list) => {
+            const cleaned = (Array.isArray(list) ? list : []).filter(Boolean);
+            if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                return utils.deduplicateSongs(cleaned);
+            }
+            const seenIds = new Set();
+            const out = [];
+            for (const item of cleaned) {
+                const id = getTrackId(item);
+                if (id && seenIds.has(id)) continue;
+                if (out.some((existing) => tracksMatch(existing, item))) continue;
+                if (id) seenIds.add(id);
+                out.push(item);
+            }
+            return out;
+        };
+
+        // Unified Autoplay candidate fetcher: blends cached Daily Mixes with /api/music/autoplay,
+        // without artist-hits fallback or Preferred Language filtering.
+        homeView.fetchAutoplayCandidates = async (options = {}) => {
+            const offline = isOfflineMode() || (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline());
+            if (offline) return [];
+
+            const seedTrack = options.seedTrack || state.currentTrack || (state.playHistory && state.playHistory[0]);
+            if (!seedTrack) return [];
+
+            const trackTitle = seedTrack.name || seedTrack.title || '';
+            const trackArtist = seedTrack.artist || seedTrack.primary_artists || '';
+            if (!trackTitle) return [];
+
+            const limit = Math.max(1, Math.min(20, Number(options.limit) || 8));
+            const disliked = Array.isArray(state.dislikedSongs) ? state.dislikedSongs : [];
+            const recentHistory = Array.isArray(state.playHistory) ? state.playHistory.slice(0, 50) : [];
+            const existingQueue = Array.isArray(state.queue) ? state.queue : [];
+            const existingUserQueue = Array.isArray(state.userQueue) ? state.userQueue : [];
+            const existingAutoplayQueue = Array.isArray(state.autoplayQueue) ? state.autoplayQueue : [];
+
+            const dislikedIds = new Set(disliked.map(getTrackId).filter(Boolean));
+            const dislikedTitles = new Set(
+                disliked
+                    .map((d) => normalizeCandidateTitle(typeof d === 'object' ? (d.name || d.title) : d))
+                    .filter(Boolean)
+            );
+            const exclusionPool = [
+                seedTrack,
+                ...existingQueue,
+                ...existingUserQueue,
+                ...existingAutoplayQueue,
+                ...recentHistory
+            ].filter(Boolean);
+
+            const isExcluded = (candidate) => {
+                if (!candidate) return true;
+                const cid = getTrackId(candidate);
+                if (!cid) return true;
+                if (dislikedIds.has(cid)) return true;
+                const cTitle = normalizeCandidateTitle(candidate.name || candidate.title);
+                if (cTitle && dislikedTitles.has(cTitle)) return true;
+                if (disliked.some((d) => typeof d === 'object' && tracksMatch(d, candidate))) return true;
+                if (exclusionPool.some((existing) => tracksMatch(existing, candidate))) return true;
+                return false;
+            };
+
+            const dailyMixRaw = collectCachedDailyMixTracks()
+                .map(toAutoplayAppTrack)
+                .filter((track) => track && !isExcluded(track));
+
+            let serverRaw = [];
             try {
-                const disliked = state.dislikedSongs || [];
-                let songList = [];
-                if (window.ai && window.ai.fetchServerAutoplay) {
-                    songList = await window.ai.fetchServerAutoplay({
-                        seedSongId: currentTrack.saavn_id || currentTrack.id,
+                if (window.ai && typeof window.ai.fetchServerAutoplay === 'function') {
+                    const serverFetched = await window.ai.fetchServerAutoplay({
+                        seedSongId: seedTrack.saavn_id || seedTrack.id,
                         seedTitle: trackTitle,
                         seedArtist: trackArtist,
-                        limit: 8,
-                        currentQueueIds: state.queue || [],
-                        excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
-                        negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean)
+                        limit,
+                        currentQueueIds: [...existingQueue, ...existingUserQueue, ...existingAutoplayQueue],
+                        excludedSongIds: [
+                            ...disliked.map(getTrackId),
+                            ...recentHistory.map(getTrackId)
+                        ].filter(Boolean),
+                        negativeTitles: disliked.map((d) => (typeof d === 'object' ? (d.name || d.title) : d)).filter(Boolean),
+                        sessionHistory: recentHistory.slice(0, 20)
                     }) || [];
-                }
-
-                if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
-                    songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
-                }
-
-                if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
-                    songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
-                }
-
-                const hydrated = [];
-                for (const track of await hydrateApiSongs(songList)) {
-                    const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
-                    if (!state.queue.some(q => q.id === appTrack.id)) {
-                        hydrated.push(appTrack);
+                    if (Array.isArray(serverFetched) && serverFetched.length > 0) {
+                        const hydratedServer = await hydrateApiSongs(serverFetched);
+                        serverRaw = hydratedServer
+                            .map(toAutoplayAppTrack)
+                            .filter((track) => track && !isExcluded(track));
                     }
                 }
+            } catch (e) {
+                console.warn("[Autoplay] Server fetch failed:", e);
+            }
 
-                if (hydrated.length > 0) {
-                    state.queue.push(...hydrated);
-                    if (window.ui && ui.renderQueue) ui.renderQueue();
-                    if (window.ui?.showToast) ui.showToast(`Autoplay: Added ${hydrated.length} tracks to queue`);
-                    return true;
+            // Blend cached Daily Mix tracks and server recommendations (interleaved for variety)
+            const blended = [];
+            const maxBlendLen = Math.max(serverRaw.length, dailyMixRaw.length);
+            for (let i = 0; i < maxBlendLen; i++) {
+                if (serverRaw[i]) blended.push(serverRaw[i]);
+                if (dailyMixRaw[i]) blended.push(dailyMixRaw[i]);
+            }
+
+            let candidates = deduplicateCandidates(blended).filter((track) => !isExcluded(track));
+
+            // Fallback to generateQueueAutoplay ONLY when both Daily Mixes and /api/music/autoplay return no candidates
+            if (candidates.length === 0 && window.ai && typeof window.ai.generateQueueAutoplay === 'function') {
+                try {
+                    const fallbackRaw = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, limit, disliked) || [];
+                    if (Array.isArray(fallbackRaw) && fallbackRaw.length > 0) {
+                        const hydratedFallback = await hydrateApiSongs(fallbackRaw);
+                        candidates = deduplicateCandidates(
+                            hydratedFallback.map(toAutoplayAppTrack).filter((track) => track && !isExcluded(track))
+                        );
+                    }
+                } catch (e) {
+                    console.warn("[Autoplay] Fallback generation failed:", e);
+                }
+            }
+
+            return candidates.slice(0, limit);
+        };
+
+        // Continuous Autoplay (populates isolated state.autoplayQueue buffer)
+        homeView.autoplayNextIntelligentTracks = async (options = {}) => {
+            if (state.autoplayEnabled === false) return false;
+            const offline = isOfflineMode() || (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline());
+            if (offline) return false;
+
+            const silent = Boolean(options.silent);
+            if (!silent && window.ui?.showToast) ui.showToast("Autoplay: Finding next tracks...");
+
+            try {
+                const candidates = await homeView.fetchAutoplayCandidates(options);
+                if (state.autoplayEnabled === false) return false;
+                if (candidates.length > 0) {
+                    if (!Array.isArray(state.autoplayQueue)) state.autoplayQueue = [];
+                    const fresh = candidates.filter((track) =>
+                        !state.autoplayQueue.some((existing) => tracksMatch(existing, track))
+                    );
+                    if (fresh.length > 0) {
+                        state.autoplayQueue.push(...fresh);
+                        if (window.ui && ui.renderQueue) ui.renderQueue();
+                        if (!silent && window.ui?.showToast) ui.showToast(`Autoplay: Queued ${fresh.length} upcoming tracks`);
+                        return true;
+                    }
                 }
             } catch (e) {
                 console.warn("[Autoplay] Error:", e);

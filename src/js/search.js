@@ -722,7 +722,9 @@
             init: async () => {
                 stripTouchHoverClasses();
                 ui.updateProfileUI();
-                document.getElementById('setting-audio-quality').value = state.quality;
+                const qualityEl = document.getElementById('setting-audio-quality');
+                if (qualityEl) qualityEl.value = state.quality;
+                if (ui.syncAutoplayToggles) ui.syncAutoplayToggles();
                 ui.renderEqualizerSettings();
                 
                 ui.renderPlaylists(); ui.renderLibraryLists();
@@ -915,31 +917,6 @@
                 player.playDirect(songs[0]);
                 if (deviceMode.isMobileUI()) ui.toggleMobilePlayer(true);
                 else if (!state.queueExpanded) ui.toggleQueue();
-            },
-            autoplayNextIntelligentTracks: async () => {
-                try {
-                    const currentSong = state.currentTrack;
-                    const seedId = currentSong?.id;
-                    const newSongs = window.recommendationClient 
-                        ? await window.recommendationClient.fetchPlaylist('similar', { seedSongId: seedId, limit: 10 })
-                        : [];
-                    if (newSongs && newSongs.length > 0) {
-                        const filtered = newSongs.filter(s => {
-                            if (!s || !s.id) return false;
-                            if (currentSong && utils.areDuplicateTracks(s, currentSong)) return false;
-                            return !state.queue.some(existing => utils.areDuplicateTracks(existing, s));
-                        });
-                        if (filtered.length > 0) {
-                            state.queue.push(...utils.deduplicateSongs(filtered));
-                            ui.renderQueue();
-                            primeNextTrack();
-                            return true;
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[Autoplay] Could not fetch intelligent continuation tracks:', e);
-                }
-                return false;
             },
             renderRecentlyPlayed: () => {
                 const section = document.getElementById('section-recent');
