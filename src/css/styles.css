@@ -5912,16 +5912,6 @@ html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
 .dtunes-switch--compact[aria-checked="true"] .dtunes-switch-thumb {
     transform: translateX(14px);
 }
-.queue-section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.35rem 0.55rem 0.3rem;
-}
-.queue-section-header .queue-section-label {
-    padding: 0;
-}
 .queue-autoplay-note {
     margin: 0.15rem 0.35rem 0.25rem;
     padding: 0.65rem 0.75rem;
