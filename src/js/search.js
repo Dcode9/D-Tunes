@@ -906,13 +906,24 @@
                 ui.openGeneratedPlaylist(meta.title, songs, coverMarkup);
             },
             playDiscoverMix: async (key) => {
+                const DISCOVER_MIX_TITLES = {
+                    'discover-weekly': 'Discover Weekly',
+                    'for-you': 'For You',
+                    'chill-vibes': 'Chill Vibes',
+                    'recently-obsessed': 'Recently Obsessed'
+                };
                 let songs = state.discoverMixes?.[key];
                 if (!songs || songs.length === 0) {
                     songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(key, { limit: 25 }) : [];
                 }
                 if (!songs || songs.length === 0) return;
-                state.queue = [...songs]; state.userQueue = []; state.idx = 0; ui.renderQueue();
-                player.playDirect(songs[0]);
+                const title = DISCOVER_MIX_TITLES[key] || 'Discover Mix';
+                if (player.playCollection) {
+                    player.playCollection(songs, 0, title, { clearUserQueue: true });
+                } else {
+                    state.queue = [...songs]; state.userQueue = []; state.idx = 0; ui.renderQueue();
+                    player.playDirect(songs[0]);
+                }
                 if (deviceMode.isMobileUI()) ui.toggleMobilePlayer(true);
                 else if (!state.queueExpanded) ui.toggleQueue();
             },
