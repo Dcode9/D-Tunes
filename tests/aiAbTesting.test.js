@@ -12,7 +12,7 @@ const {
   hashUserKey,
   isAbTestEnabled,
 } = require('../lib/aiAbTesting');
-const { callAIWithMeta } = require('../lib/aiClient');
+const { callAIWithMeta, DIRECT_GROQ_ENDPOINT, DIRECT_INCEPTION_ENDPOINT } = require('../lib/aiClient');
 
 test('isAbTestEnabled defaults to false and accepts truthy flags', () => {
   assert.equal(isAbTestEnabled({}), false);
@@ -143,5 +143,64 @@ test('callAIWithMeta falls back from Groq to Mercury on failure and logs A/B tel
     if (prevPct === undefined) delete process.env.AI_AB_GROQ_PERCENT; else process.env.AI_AB_GROQ_PERCENT = prevPct;
     if (prevPersist === undefined) delete process.env.AI_AB_PERSIST; else process.env.AI_AB_PERSIST = prevPersist;
     if (prevUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = prevUrl;
+  }
+});
+
+test('callAIWithMeta calls Groq and Inception directly when API keys are set (bypassing D-Ai proxy)', async () => {
+  const prevEnabled = process.env.AI_AB_ENABLED;
+  const prevPct = process.env.AI_AB_GROQ_PERCENT;
+  const prevPersist = process.env.AI_AB_PERSIST;
+  const prevGroq = process.env.GROQ_API_KEY;
+  const prevInception = process.env.INCEPTION_API_KEY;
+  const requests = [];
+
+  try {
+    process.env.AI_AB_ENABLED = '1';
+    process.env.AI_AB_GROQ_PERCENT = '100';
+    process.env.AI_AB_PERSIST = '0';
+    process.env.GROQ_API_KEY = 'gsk_test_direct';
+    process.env.INCEPTION_API_KEY = 'inc_test_direct';
+
+    const res = await callAIWithMeta('Recommend songs', 'Raw JSON', {
+      caller: 'autoplay',
+      abUserKey: 'direct-listener',
+      retries: 0,
+      fetchImpl: async (url, init) => {
+        requests.push({
+          url: String(url),
+          headers: init.headers,
+          body: JSON.parse(init.body),
+        });
+        if (String(url) === DIRECT_GROQ_ENDPOINT) {
+          return { ok: false, status: 503, json: async () => ({}) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ choices: [{ message: { content: '{"songs":[]}' } }] }),
+        };
+      },
+    });
+
+    assert.equal(res.ok, true);
+    assert.equal(res.abVariant, 'groq');
+    assert.equal(res.fallbackUsed, true);
+    assert.equal(requests.length, 2);
+
+    assert.equal(requests[0].url, DIRECT_GROQ_ENDPOINT);
+    assert.equal(requests[0].headers.authorization, 'Bearer gsk_test_direct');
+    assert.equal('provider' in requests[0].body, false);
+    assert.equal(requests[0].body.model, DEFAULT_GROQ_MODEL);
+
+    assert.equal(requests[1].url, DIRECT_INCEPTION_ENDPOINT);
+    assert.equal(requests[1].headers.authorization, 'Bearer inc_test_direct');
+    assert.equal('provider' in requests[1].body, false);
+    assert.equal(requests[1].body.model, DEFAULT_MERCURY_MODEL);
+  } finally {
+    if (prevEnabled === undefined) delete process.env.AI_AB_ENABLED; else process.env.AI_AB_ENABLED = prevEnabled;
+    if (prevPct === undefined) delete process.env.AI_AB_GROQ_PERCENT; else process.env.AI_AB_GROQ_PERCENT = prevPct;
+    if (prevPersist === undefined) delete process.env.AI_AB_PERSIST; else process.env.AI_AB_PERSIST = prevPersist;
+    if (prevGroq === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = prevGroq;
+    if (prevInception === undefined) delete process.env.INCEPTION_API_KEY; else process.env.INCEPTION_API_KEY = prevInception;
   }
 });
