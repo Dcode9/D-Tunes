@@ -138,9 +138,11 @@
         const state = { 
             queue: safeStorage.getJSON('savedQueue', safeStorage.getJSON('playbackState', {}).q || []),
             userQueue: safeStorage.getJSON('savedUserQueue', safeStorage.getJSON('playbackState', {}).uq || []),
+            autoplayQueue: [],
             idx: -1, playing: false, loading: false, loaded: false,
             shuffle: safeStorage.get('playShuffle') === 'true',
             repeat: parseInt(safeStorage.get('playRepeat', '0'), 10) || 0,
+            autoplayEnabled: safeStorage.get('autoplayEnabled', 'true') !== 'false',
             shuffledOrder: [], shufflePointer: 0, _audioRetryCount: 0,
             currentTrack: null,
             likedIds: safeStorage.getJSON('likedIds', []),

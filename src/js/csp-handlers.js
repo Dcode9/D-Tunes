@@ -182,6 +182,12 @@
       case 'ui.toggleSongDetails':
         ui.toggleSongDetails(event);
         return;
+      case 'ui.toggleAutoplay':
+        if (typeof ui !== 'undefined' && ui.toggleAutoplay) ui.toggleAutoplay();
+        else if (typeof ui !== 'undefined' && ui.updateSettings && typeof state !== 'undefined') {
+          ui.updateSettings('autoplay', !state.autoplayEnabled);
+        }
+        return;
       case 'ui.clearAllData':
         ui.clearAllData();
         return;
@@ -301,6 +307,12 @@
         return;
       case 'player.removeFromQueue':
         player.removeFromQueue(arg, parseInt(arg2, 10));
+        return;
+      case 'player.promoteAutoplayToQueue':
+        if (player.promoteAutoplayToQueue) player.promoteAutoplayToQueue(parseInt(arg, 10));
+        return;
+      case 'player.playAutoplayTrack':
+        if (player.playAutoplayTrack) player.playAutoplayTrack(parseInt(arg, 10));
         return;
       case 'player.seek':
         player.seek(parseFloat(arg));

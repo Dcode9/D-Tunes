@@ -731,10 +731,41 @@
                 }
             },
             updateSettings: (key, val) => {
-                if(key === 'quality') {
+                if (key === 'quality') {
                     state.quality = val;
-                    localStorage.setItem('audioQuality', val);
+                    if (typeof safeStorage !== 'undefined' && safeStorage.set) safeStorage.set('audioQuality', val);
+                    else localStorage.setItem('audioQuality', val);
+                } else if (key === 'autoplay' || key === 'autoplayEnabled') {
+                    const enabled = val === true || val === 'true' || val === '1' || val === 1;
+                    state.autoplayEnabled = enabled;
+                    if (typeof safeStorage !== 'undefined' && safeStorage.set) safeStorage.set('autoplayEnabled', String(enabled));
+                    else localStorage.setItem('autoplayEnabled', String(enabled));
+                    if (!enabled) {
+                        const clearedIds = new Set((state.autoplayQueue || []).map((t) => t && (t.id || t.saavn_id)).filter(Boolean));
+                        state.autoplayQueue = [];
+                        if (state.nextTrackPreloadId && clearedIds.has(state.nextTrackPreloadId)) {
+                            state.nextTrackPreloadId = null;
+                        }
+                    }
+                    if (ui.syncAutoplayToggles) ui.syncAutoplayToggles();
+                    if (ui.renderQueue) ui.renderQueue();
+                    if (enabled && typeof primeNextTrack === 'function') {
+                        primeNextTrack();
+                    }
                 }
+            },
+            toggleAutoplay: () => {
+                ui.updateSettings('autoplay', !state.autoplayEnabled);
+            },
+            syncAutoplayToggles: () => {
+                const enabled = state.autoplayEnabled !== false;
+                const switches = typeof document !== 'undefined' && document.querySelectorAll
+                    ? document.querySelectorAll('[data-autoplay-switch="1"], #setting-autoplay-toggle, #queue-autoplay-toggle')
+                    : [];
+                switches.forEach((el) => {
+                    el.setAttribute('aria-checked', String(enabled));
+                    if (el.classList) el.classList.toggle('is-on', enabled);
+                });
             },
             renderEqualizerSettings: () => {
                 const containers = [
@@ -2682,6 +2713,43 @@
                     </div>
                 </div>`;
             },
+            createAutoplayQueuePill: (song, index) => {
+                const storeId = songStore.add(song);
+                const title = utils.escapeHtml(song.name || song.title || 'Unknown');
+                const artist = utils.escapeHtml(song.artist || song.primary_artists || 'Unknown');
+                const img = song.img || FALLBACK_ART;
+                const safeIndex = Number(index);
+
+                return `
+                <div class="queue-autoplay-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full" data-queue-section="autoplay" data-queue-index="${safeIndex}" data-store-id="${storeId}">
+                    <div class="swipe-song-card np-pill cursor-pointer relative z-10 flex items-center w-full" data-action="player.playAutoplayTrack" data-arg="${safeIndex}" data-dblclick-action="player.likeSong" data-dblclick-arg="${utils.escapeHtml(song.id || '')}">
+                        <!-- Album Art -->
+                        <div class="np-art flex-shrink-0 ml-1">
+                            <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="np-art-img" decoding="async" loading="lazy">
+                        </div>
+
+                        <!-- Track Info -->
+                        <div class="np-copy flex-1 min-w-0 ml-2.5">
+                            <div class="marquee-container w-full"><div class="np-title marquee-text">${title}</div></div>
+                            <div class="marquee-container w-full"><div class="np-artist marquee-text">${artist}</div></div>
+                        </div>
+
+                        <!-- Add to explicit queue button -->
+                        <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0 ml-auto" title="Add to queue" aria-label="Add to queue" data-action="player.promoteAutoplayToQueue" data-arg="${safeIndex}" data-stop="1">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 5v14M5 12h14"/>
+                            </svg>
+                        </button>
+
+                        <!-- Cross button to remove from Autoplay -->
+                        <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0 mr-1" title="Remove from Autoplay" aria-label="Remove from Autoplay" data-action="player.removeFromQueue" data-arg="autoplay" data-arg2="${safeIndex}" data-stop="1">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M18 6L6 18M6 6l12 12"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>`;
+            },
             createSongPill: (song, clickHandlerStr, context = 'queue') => {
                 if (context === 'queue' || context === 'history') {
                     return ui.createPlayerListPill(song, clickHandlerStr, context);
@@ -3586,6 +3654,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
             },
             renderQueue: () => {
                 const listEl = document.getElementById('queue-list');
+                if (!listEl) return;
                 const clearBtn = document.getElementById('btn-clear-queue');
                 const manualCount = state.userQueue.length;
                 if (state.shuffle && (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length)) {
@@ -3599,10 +3668,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     const clearLabel = document.getElementById('btn-clear-queue-label');
                     if (clearLabel) clearLabel.textContent = 'Clear';
                 }
-                const totalQueueCount = manualCount + autoCount;
                 const badge = document.getElementById('queue-badge-count');
                 if (badge) badge.remove();
-                ui.adjustQueueMaxHeight();
+                if (ui.adjustQueueMaxHeight) ui.adjustQueueMaxHeight();
                 let html = '';
                 if (state.userQueue.length > 0) {
                     html += `<div class="queue-section-label">Queued by you</div>`;
@@ -3615,8 +3683,30 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     html += `<div class="queue-section-label queue-section-label--spaced">Next in line</div>`;
                     html += upcoming.map((song, index) => ui.createQueuePill(song, 'auto', index)).join('');
                 }
-                listEl.innerHTML = html === '' ? '<div class="queue-empty-state">Queue is empty. Add songs and they will appear here instantly.</div>' : html;
-                updateMarquees();
+                const autoplayEnabled = state.autoplayEnabled !== false;
+                const autoplayBuffer = Array.isArray(state.autoplayQueue) ? state.autoplayQueue : [];
+                if (html === '' && autoplayBuffer.length === 0) {
+                    html += '<div class="queue-empty-state">Queue is empty. Add songs and they will appear here instantly.</div>';
+                }
+                html += `
+                    <div class="queue-section-header queue-section-label--spaced" id="queue-autoplay-section">
+                        <div class="queue-section-label">Next from Autoplay</div>
+                        <button id="queue-autoplay-toggle" type="button" role="switch" aria-checked="${String(autoplayEnabled)}" aria-label="Toggle Autoplay" data-autoplay-switch="1" data-action="ui.toggleAutoplay" class="dtunes-switch dtunes-switch--compact${autoplayEnabled ? ' is-on' : ''}">
+                            <span class="dtunes-switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>`;
+                if (autoplayEnabled) {
+                    if (autoplayBuffer.length > 0) {
+                        html += autoplayBuffer.slice(0, 10).map((song, index) => ui.createAutoplayQueuePill(song, index)).join('');
+                    } else {
+                        html += '<div class="queue-autoplay-note">Similar tracks will pre-buffer automatically when your queue nears the end.</div>';
+                    }
+                } else {
+                    html += '<div class="queue-autoplay-note">Autoplay is off. Playback will pause when your queue ends.</div>';
+                }
+                listEl.innerHTML = html;
+                if (ui.syncAutoplayToggles) ui.syncAutoplayToggles();
+                if (typeof updateMarquees === 'function') updateMarquees();
                 if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
                 if (ui.initQueuePointerReorder) ui.initQueuePointerReorder();
                 if (state.fullscreenMode && ui.updateFullscreenQueue) ui.updateFullscreenQueue();

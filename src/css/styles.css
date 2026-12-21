@@ -5799,3 +5799,77 @@ html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
     display: none;
 }
 
+/* Accessible Autoplay toggle switches (Settings & Queue drawer) */
+.dtunes-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 44px;
+    height: 24px;
+    padding: 2px;
+    border-radius: 9999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.12);
+    cursor: pointer;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+    flex-shrink: 0;
+}
+.dtunes-switch:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+.dtunes-switch:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.7);
+    outline-offset: 2px;
+}
+.dtunes-switch[aria-checked="true"] {
+    background: #ffffff;
+    border-color: rgba(255, 255, 255, 0.9);
+}
+.dtunes-switch-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    background: #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    transform: translateX(0);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+    pointer-events: none;
+}
+.dtunes-switch[aria-checked="true"] .dtunes-switch-thumb {
+    background: #0a0a0c;
+    transform: translateX(20px);
+}
+.dtunes-switch--compact {
+    width: 34px;
+    height: 20px;
+    padding: 2px;
+}
+.dtunes-switch--compact .dtunes-switch-thumb {
+    width: 14px;
+    height: 14px;
+}
+.dtunes-switch--compact[aria-checked="true"] .dtunes-switch-thumb {
+    transform: translateX(14px);
+}
+.queue-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.35rem 0.55rem 0.3rem;
+}
+.queue-section-header .queue-section-label {
+    padding: 0;
+}
+.queue-autoplay-note {
+    margin: 0.15rem 0.35rem 0.25rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: 0.85rem;
+    border: 1px dashed rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.02);
+    color: rgba(255, 255, 255, 0.42);
+    font-size: 0.68rem;
+    line-height: 1.45;
+}
+
+
