@@ -101,19 +101,34 @@
                 }
             },
 
-            goHome: () => {
+            syncRoutePath: (pathname, options = {}) => {
+                if (options && options.skipHistory) return;
+                try {
+                    if (typeof window === 'undefined' || !window.history || typeof window.history.pushState !== 'function') return;
+                    if (!window.location || !/^https?:$/i.test(window.location.protocol)) return;
+                    const target = String(pathname || '/');
+                    if (window.location.pathname === target && !window.location.search) return;
+                    if (options && options.replace && typeof window.history.replaceState === 'function') {
+                        window.history.replaceState({ path: target }, '', target);
+                    } else {
+                        window.history.pushState({ path: target }, '', target);
+                    }
+                } catch (_) {}
+            },
+
+            goHome: (options = {}) => {
                 const searchInput = document.getElementById('search-input');
                 if (searchInput) searchInput.value = '';
                 ui.closeMobileSearch({ clearQuickState: true, restoreOrigin: true });
                 document.getElementById('search-dropdown')?.classList.remove('active');
-                ui.switchView('home');
+                ui.switchView('home', options);
                 if (typeof homeView !== 'undefined' && homeView.init) {
                     homeView.init();
                 }
                 document.getElementById('main-container')?.scrollTo({ top: 0, behavior: 'smooth' });
             },
 
-            switchView: (view) => {
+            switchView: (view, options = {}) => {
                 if (view === 'reviews') {
                     const isDev = typeof window.isAuthorizedDev === 'function' ? window.isAuthorizedDev() : false;
                     const isTestEnv = typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'test';
@@ -123,11 +138,22 @@
                     }
                 }
                 document.getElementById('view-home').classList.add('hidden'); document.getElementById('view-search').classList.add('hidden'); document.getElementById('view-playlist').classList.add('hidden'); document.getElementById('view-library').classList.add('hidden'); document.getElementById('view-settings').classList.add('hidden'); document.getElementById('view-stats').classList.add('hidden'); document.getElementById('view-album').classList.add('hidden'); document.getElementById('view-artist').classList.add('hidden');
+                const viewSong = document.getElementById('view-song');
+                if (viewSong) viewSong.classList.add('hidden');
                 const viewReviews = document.getElementById('view-reviews');
                 if (viewReviews) viewReviews.classList.add('hidden');
                 const targetView = document.getElementById(`view-${view}`);
                 if (targetView) targetView.classList.remove('hidden');
                 document.getElementById('main-container')?.scrollTo({ top: 0, behavior: 'smooth' });
+
+                if (!options.skipHistory && ['home', 'library', 'settings', 'stats', 'search'].includes(view)) {
+                    try {
+                        const curPath = window.location && window.location.pathname;
+                        if (curPath && /^\/(?:playlist|mix|song|album|artist)\//i.test(curPath)) {
+                            ui.syncRoutePath('/', options);
+                        }
+                    } catch (_) {}
+                }
 
                 if (view === 'stats') statsView.render();
                 if (view === 'library') ui.renderLibrary();
@@ -1209,8 +1235,17 @@
                 ui.openPlaylist(newName);
                 ui.showToast(`Saved changes to "${newName}"`, 'success');
             },
+            _activePlaylistName: null,
+            _activeSharedCollection: null,
+            _activeSong: null,
             openPlaylist: async (name) => {
                 ui.switchView('playlist');
+                ui._activePlaylistName = name;
+                ui._activeSharedCollection = null;
+                document.getElementById('playlist-unavailable-state')?.classList.add('hidden');
+                document.getElementById('playlist-view-content')?.classList.remove('hidden');
+                const saveSharedBtn = document.getElementById('playlist-btn-save-shared');
+                if (saveSharedBtn) saveSharedBtn.classList.add('hidden');
                 document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
                 let songs = [];
                 if (name === 'Liked Songs') { 
@@ -1235,9 +1270,15 @@
                 document.getElementById('pl-view-art').innerHTML = style.customHtml || style.icon;
 
                 const customActions = document.getElementById('playlist-custom-actions');
+                const plBtnEditEl = document.getElementById('playlist-btn-edit');
+                const plBtnDeleteEl = document.getElementById('playlist-btn-delete');
                 if (customActions) {
                     if (name === 'Liked Songs') customActions.classList.add('hidden');
-                    else customActions.classList.remove('hidden');
+                    else {
+                        customActions.classList.remove('hidden');
+                        if (plBtnEditEl) plBtnEditEl.classList.remove('hidden');
+                        if (plBtnDeleteEl) plBtnDeleteEl.classList.remove('hidden');
+                    }
                 }
 
                 const listEl = document.getElementById('playlist-songs-list');
@@ -1280,6 +1321,286 @@
                 }
 
                 updateMarquees();
+            },
+            renderPlaylistUnavailable: (title = 'Link Unavailable', message = 'This shared link is unavailable or has been revoked.') => {
+                ui.switchView('playlist', { skipHistory: true });
+                ui._activePlaylistName = null;
+                ui._activeSharedCollection = null;
+                const unavail = document.getElementById('playlist-unavailable-state');
+                const content = document.getElementById('playlist-view-content');
+                const titleEl = document.getElementById('playlist-unavailable-title');
+                const msgEl = document.getElementById('playlist-unavailable-message');
+                if (titleEl) titleEl.textContent = title;
+                if (msgEl) msgEl.textContent = message;
+                if (content) content.classList.add('hidden');
+                if (unavail) unavail.classList.remove('hidden');
+            },
+            _renderSharedCollectionView: (collection) => {
+                const name = collection.name || collection.title || 'Shared Playlist';
+                const songs = Array.isArray(collection.tracks) ? collection.tracks : [];
+                ui._activePlaylistName = null;
+                ui._activeSharedCollection = { ...collection, name, tracks: songs };
+
+                document.getElementById('playlist-unavailable-state')?.classList.add('hidden');
+                document.getElementById('playlist-view-content')?.classList.remove('hidden');
+
+                const titleEl = document.getElementById('playlist-view-title');
+                if (titleEl) titleEl.textContent = name;
+
+                let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration, 10) || 0), 0);
+                let durationStr = totalSec > 3600
+                    ? `${Math.floor(totalSec / 3600)} hr ${Math.floor((totalSec % 3600) / 60)} min`
+                    : `${Math.floor(totalSec / 60)} min`;
+                const countEl = document.getElementById('playlist-view-count');
+                if (countEl) {
+                    const badge = collection.type === 'mix' ? 'Shared Daily Mix • ' : 'Shared Playlist • ';
+                    countEl.textContent = `${badge}${songs.length} tracks • ${durationStr}`;
+                }
+
+                const artEl = document.getElementById('pl-view-art');
+                if (artEl) {
+                    const firstArt = songs.find((s) => s && s.img)?.img;
+                    if (firstArt) {
+                        artEl.className = 'w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center overflow-hidden bg-zinc-900 shadow-black/50';
+                        artEl.innerHTML = `<img src="${ui.safeArtAttr(firstArt)}" alt="${utils.escapeHtml(name)}" class="w-full h-full object-cover" />`;
+                    } else {
+                        const style = ui.getPlaylistStyle(name);
+                        artEl.className = `w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden ${style.bg}`;
+                        artEl.innerHTML = style.customHtml || style.icon;
+                    }
+                }
+
+                const saveSharedBtn = document.getElementById('playlist-btn-save-shared');
+                const saveSharedText = document.getElementById('playlist-btn-save-shared-text');
+                if (saveSharedBtn) {
+                    saveSharedBtn.classList.remove('hidden');
+                    saveSharedBtn.disabled = false;
+                }
+                if (saveSharedText) saveSharedText.textContent = 'Save to Library';
+
+                const customActions = document.getElementById('playlist-custom-actions');
+                if (customActions) customActions.classList.remove('hidden');
+                document.getElementById('playlist-btn-edit')?.classList.add('hidden');
+                document.getElementById('playlist-btn-delete')?.classList.add('hidden');
+                document.getElementById('playlist-ai-report-btn')?.classList.add('hidden');
+
+                songs.forEach((s) => {
+                    if (s && typeof songStore !== 'undefined' && songStore.add) songStore.add(s);
+                });
+
+                const listEl = document.getElementById('playlist-songs-list');
+                if (listEl) {
+                    listEl.setAttribute('data-ai-mix', collection.type === 'mix' ? 'true' : 'false');
+                    if (songs.length === 0) {
+                        listEl.innerHTML = '<p class="text-gray-400 py-4">No tracks in this shared collection.</p>';
+                    } else {
+                        listEl.innerHTML = songs.map((song) => ui.createListRow(song)).join('');
+                    }
+                }
+
+                const playAllBtn = document.getElementById('playlist-play-all');
+                if (playAllBtn) {
+                    playAllBtn.onclick = async () => {
+                        if (songs.length === 0) return;
+                        state.queue = [...songs];
+                        state.userQueue = [];
+                        state.idx = 0;
+                        let first = songs[0];
+                        if ((!first.url || !first.url.startsWith('http')) && typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI.getSong) {
+                            const fetched = await jiosaavnAPI.getSong(first.id).catch(() => null);
+                            if (fetched) {
+                                first = fetched;
+                                state.queue[0] = fetched;
+                            }
+                        }
+                        player.playDirect(first);
+                    };
+                }
+                const plPlayNext = document.getElementById('playlist-play-next');
+                if (plPlayNext) {
+                    plPlayNext.onclick = () => {
+                        if (songs.length === 0) return;
+                        state.userQueue.unshift(...songs);
+                        ui.renderQueue();
+                        if (typeof persist !== 'undefined' && persist.save) persist.save();
+                        ui.showToast(`Added ${songs.length} tracks to Play Next`, 'success');
+                    };
+                }
+                const plAddQueue = document.getElementById('playlist-add-queue');
+                if (plAddQueue) {
+                    plAddQueue.onclick = () => {
+                        if (songs.length === 0) return;
+                        state.userQueue.push(...songs);
+                        ui.renderQueue();
+                        if (typeof persist !== 'undefined' && persist.save) persist.save();
+                        ui.showToast(`Added ${songs.length} tracks to queue`, 'success');
+                    };
+                }
+
+                updateMarquees();
+            },
+            openSharedPlaylist: async (token, options = {}) => {
+                const cleanToken = String(token || '').trim();
+                if (!cleanToken) {
+                    ui.renderPlaylistUnavailable('Playlist Unavailable', 'Invalid share link.');
+                    return;
+                }
+                ui.switchView('playlist', { skipHistory: true });
+                ui.syncRoutePath(`/playlist/${encodeURIComponent(cleanToken)}`, options);
+                document.getElementById('playlist-unavailable-state')?.classList.add('hidden');
+                document.getElementById('playlist-view-content')?.classList.remove('hidden');
+                const titleEl = document.getElementById('playlist-view-title');
+                const listEl = document.getElementById('playlist-songs-list');
+                if (titleEl) titleEl.textContent = 'Loading shared playlist...';
+                if (listEl) listEl.innerHTML = '<div class="text-gray-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading tracks...</div>';
+
+                try {
+                    const resp = await fetch(`/api/share/playlist/${encodeURIComponent(cleanToken)}`);
+                    const data = await resp.json().catch(() => ({}));
+                    if (!resp.ok || !data.ok || data.unavailable) {
+                        ui.renderPlaylistUnavailable(
+                            'Playlist Unavailable',
+                            data.error || 'This shared playlist is unavailable or has been revoked.'
+                        );
+                        return;
+                    }
+                    ui._renderSharedCollectionView({
+                        type: 'playlist',
+                        token: data.token || cleanToken,
+                        name: data.name || 'Shared Playlist',
+                        style: data.style || {},
+                        tracks: data.tracks || [],
+                    });
+                } catch (_) {
+                    ui.renderPlaylistUnavailable('Playlist Unavailable', 'Could not load this shared playlist right now.');
+                }
+            },
+            openSharedMix: async (token, options = {}) => {
+                const cleanToken = String(token || '').trim();
+                if (!cleanToken) {
+                    ui.renderPlaylistUnavailable('Daily Mix Unavailable', 'Invalid share link.');
+                    return;
+                }
+                ui.switchView('playlist', { skipHistory: true });
+                ui.syncRoutePath(`/mix/${encodeURIComponent(cleanToken)}`, options);
+                document.getElementById('playlist-unavailable-state')?.classList.add('hidden');
+                document.getElementById('playlist-view-content')?.classList.remove('hidden');
+                const titleEl = document.getElementById('playlist-view-title');
+                const listEl = document.getElementById('playlist-songs-list');
+                if (titleEl) titleEl.textContent = 'Loading Daily Mix...';
+                if (listEl) listEl.innerHTML = '<div class="text-gray-400 py-8 text-center"><div class="w-6 h-6 border-2 border-[var(--accent-color)] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>Loading tracks...</div>';
+
+                try {
+                    const resp = await fetch(`/api/share/mix/${encodeURIComponent(cleanToken)}`);
+                    const data = await resp.json().catch(() => ({}));
+                    if (!resp.ok || !data.ok || data.unavailable) {
+                        ui.renderPlaylistUnavailable(
+                            'Daily Mix Unavailable',
+                            data.error || 'This shared Daily Mix is unavailable.'
+                        );
+                        return;
+                    }
+                    ui._renderSharedCollectionView({
+                        type: 'mix',
+                        token: data.token || cleanToken,
+                        name: data.title || 'Shared Daily Mix',
+                        style: data.style || {},
+                        tracks: data.tracks || [],
+                    });
+                } catch (_) {
+                    ui.renderPlaylistUnavailable('Daily Mix Unavailable', 'Could not load this shared Daily Mix right now.');
+                }
+            },
+            saveSharedCollectionToLibrary: async () => {
+                const shared = ui._activeSharedCollection;
+                if (!shared || !Array.isArray(shared.tracks) || shared.tracks.length === 0) return;
+                if (!state.playlists) state.playlists = {};
+                if (!state.playlistStyles) state.playlistStyles = {};
+
+                const baseName = String(shared.name || shared.title || 'Shared Playlist').trim() || 'Shared Playlist';
+                let targetName = baseName;
+                let suffix = 2;
+                while (Object.prototype.hasOwnProperty.call(state.playlists, targetName)) {
+                    targetName = `${baseName} (${suffix})`;
+                    suffix += 1;
+                }
+
+                state.playlists[targetName] = [...shared.tracks];
+                if (shared.style && typeof shared.style === 'object') {
+                    state.playlistStyles[targetName] = { ...shared.style };
+                }
+                try {
+                    localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                    localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
+                } catch (_) {}
+
+                if (typeof cloudLibrary !== 'undefined' && cloudLibrary.session && typeof cloudLibrary.savePlaylist === 'function') {
+                    try { await cloudLibrary.savePlaylist(targetName); } catch (_) {}
+                }
+                if (typeof ui.renderPlaylists === 'function') ui.renderPlaylists();
+                const saveSharedBtn = document.getElementById('playlist-btn-save-shared');
+                const saveSharedText = document.getElementById('playlist-btn-save-shared-text');
+                if (saveSharedText) saveSharedText.textContent = 'Saved to Library';
+                if (saveSharedBtn) saveSharedBtn.disabled = true;
+                ui.showToast(`Saved "${targetName}" to your Library`, 'success');
+            },
+            openSharedSong: async (songId, options = {}) => {
+                const cleanId = String(songId || '').trim();
+                ui.switchView('song', { skipHistory: true });
+                if (cleanId) ui.syncRoutePath(`/song/${encodeURIComponent(cleanId)}`, options);
+
+                const unavail = document.getElementById('song-unavailable-state');
+                const content = document.getElementById('song-view-content');
+                const titleEl = document.getElementById('song-view-title');
+                const artistEl = document.getElementById('song-view-artist');
+                const metaEl = document.getElementById('song-view-meta');
+                const artEl = document.getElementById('song-view-art');
+
+                if (unavail) unavail.classList.add('hidden');
+                if (content) content.classList.remove('hidden');
+                if (titleEl) titleEl.textContent = 'Loading song...';
+                if (artistEl) artistEl.textContent = '';
+                if (metaEl) metaEl.textContent = '';
+                if (artEl) artEl.src = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+
+                try {
+                    const song = (typeof jiosaavnAPI !== 'undefined' && typeof jiosaavnAPI.getSong === 'function')
+                        ? await jiosaavnAPI.getSong(cleanId)
+                        : null;
+                    if (!song) {
+                        if (content) content.classList.add('hidden');
+                        if (unavail) unavail.classList.remove('hidden');
+                        return;
+                    }
+                    ui._activeSong = song;
+                    if (typeof songStore !== 'undefined' && songStore.add) songStore.add(song);
+
+                    const songName = song.name || song.title || 'Unknown Track';
+                    const songArtist = song.artist || 'Unknown Artist';
+                    const durationSec = parseInt(song.duration, 10) || 0;
+                    const durText = durationSec > 0 ? `${Math.floor(durationSec / 60)}:${String(durationSec % 60).padStart(2, '0')}` : '';
+
+                    if (titleEl) titleEl.textContent = songName;
+                    if (artistEl) {
+                        artistEl.textContent = songArtist;
+                        artistEl.onclick = () => {
+                            const firstArtist = String(songArtist).split(',')[0].trim();
+                            if (firstArtist) ui.openArtist('', firstArtist);
+                        };
+                    }
+                    if (metaEl) {
+                        metaEl.textContent = [song.album, song.year, durText].filter(Boolean).join(' • ');
+                    }
+                    if (artEl) artEl.src = ui.safeArtUrl(song.img || '');
+
+                    const playBtn = document.getElementById('song-view-play');
+                    if (playBtn) playBtn.onclick = () => player.playDirect(song);
+                    const queueBtn = document.getElementById('song-view-queue');
+                    if (queueBtn) queueBtn.onclick = () => player.addToQueue(song);
+                } catch (_) {
+                    if (content) content.classList.add('hidden');
+                    if (unavail) unavail.classList.remove('hidden');
+                }
             },
             _activeAlbumId: null,
             _activeArtistId: null,
@@ -1344,9 +1665,12 @@
                     ? 'px-5 py-2.5 rounded-full bg-white text-black font-bold text-xs transition flex items-center gap-1.5 cursor-pointer'
                     : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5 cursor-pointer';
             },
-            openAlbum: async (albumId) => {
-                ui.switchView('album');
+            openAlbum: async (albumId, options = {}) => {
+                ui.switchView('album', { skipHistory: true });
                 ui._activeAlbumId = String(albumId || '').trim();
+                if (ui._activeAlbumId) {
+                    ui.syncRoutePath(`/album/${encodeURIComponent(ui._activeAlbumId)}`, options);
+                }
                 const titleEl = document.getElementById('album-view-title');
                 const artistEl = document.getElementById('album-view-artist');
                 const metaEl = document.getElementById('album-view-meta');
@@ -1439,8 +1763,12 @@
                     if (listEl) listEl.innerHTML = '<p class="text-red-400 py-4">Error loading album details. Please try again.</p>';
                 }
             },
-            openArtist: async (artistId, fallbackName = 'Artist') => {
-                ui.switchView('artist');
+            openArtist: async (artistId, fallbackName = 'Artist', options = {}) => {
+                ui.switchView('artist', { skipHistory: true });
+                const initialArtistId = String(artistId || '').trim();
+                if (initialArtistId) {
+                    ui.syncRoutePath(`/artist/${encodeURIComponent(initialArtistId)}`, options);
+                }
                 const nameEl = document.getElementById('artist-view-name');
                 const subtitleEl = document.getElementById('artist-view-subtitle');
                 const avatarEl = document.getElementById('artist-view-avatar');
@@ -1486,6 +1814,9 @@
 
                     ui._activeArtistId = canonicalArtistId;
                     ui._activeArtistName = name;
+                    if (canonicalArtistId && canonicalArtistId !== initialArtistId) {
+                        ui.syncRoutePath(`/artist/${encodeURIComponent(canonicalArtistId)}`, { ...options, replace: Boolean(initialArtistId) });
+                    }
                     ui.syncActiveArtistFollowButton();
 
                     if (nameEl) nameEl.textContent = name;

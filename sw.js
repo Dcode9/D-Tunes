@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.2-beta7-2582fb81';
+const VERSION = 'dtunes-shell-v1.5.2-beta7-4562b76a';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -21,9 +21,9 @@ const SHELL = [
   '/assets/favicon.png',
   '/assets/apple-touch-icon.png',
   '/assets/mezzotint-grain.png',
-  '/dist/app.afffcb56.min.css',
+  '/dist/app.98677d07.min.css',
   '/dist/glass-ios.7a1ce7bf.min.css',
-  '/dist/app.fff7d49d.min.js',
+  '/dist/app.bfdfd80c.min.js',
   '/src/js/boot.js',
   '/wrapped/index.html',
   '/dist/wrapped.31c4b9f8.min.css',
@@ -72,10 +72,23 @@ function isBypassPath(pathname) {
   );
 }
 
+const SPA_ENTITY_NAV_PATTERNS = [
+  /^\/playlist\/[A-Za-z0-9_-]{4,64}\/?$/,
+  /^\/mix\/[A-Za-z0-9_-]{4,64}\/?$/,
+  /^\/song\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+  /^\/album\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+  /^\/artist\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+];
+
 function resolveNavigationCacheKey(url) {
   if (!url || url.origin !== self.location.origin) return null;
   if (isBypassPath(url.pathname)) return null;
-  return NAVIGATION_ROUTE_KEYS.get(url.pathname) || null;
+  const exact = NAVIGATION_ROUTE_KEYS.get(url.pathname);
+  if (exact) return exact;
+  if (!url.pathname.includes('..') && SPA_ENTITY_NAV_PATTERNS.some((re) => re.test(url.pathname))) {
+    return '/index.html';
+  }
+  return null;
 }
 
 function isHtmlResponse(response) {

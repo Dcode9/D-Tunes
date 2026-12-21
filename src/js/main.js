@@ -1439,19 +1439,69 @@
                 document.getElementById('profile-dropdown-reviews')?.classList.remove('hidden');
             }
 
-            // Direct deep-link support (?view=reviews or #reviews)
-            try {
-                const urlParams = new URLSearchParams(window.location.search);
-                const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-                const requestedView = (urlParams.get('view') || (rawHash && !rawHash.includes('=') ? rawHash : '')).toLowerCase();
-                if (requestedView === 'reviews') {
-                    if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews');
+            // Deep-link path & hash routing (/playlist/:token, /mix/:token, /song/:id, /album/:id, /artist/:id)
+            const parseEntityRoute = (rawPathname) => {
+                const pathname = String(rawPathname || '/').replace(/\/+$/, '') || '/';
+                const match = pathname.match(/^\/(playlist|mix|song|album|artist)\/([^/]+)$/);
+                if (!match) return null;
+                let id;
+                try { id = decodeURIComponent(match[2]); } catch (_) { return null; }
+                if (!id) return null;
+                return { type: match[1].toLowerCase(), id };
+            };
+
+            const navigateByPathname = async (rawPathname, options = {}) => {
+                const route = parseEntityRoute(rawPathname);
+                if (!route) {
+                    if (options.fromPopstate) {
+                        ui.switchView('home', { skipHistory: true });
                     }
-                } else if (['settings', 'library', 'stats'].includes(requestedView)) {
-                    ui.switchView(requestedView);
+                    return false;
+                }
+                if (route.type === 'playlist' && typeof ui.openSharedPlaylist === 'function') {
+                    await ui.openSharedPlaylist(route.id, { skipHistory: true });
+                    return true;
+                }
+                if (route.type === 'mix' && typeof ui.openSharedMix === 'function') {
+                    await ui.openSharedMix(route.id, { skipHistory: true });
+                    return true;
+                }
+                if (route.type === 'song' && typeof ui.openSharedSong === 'function') {
+                    await ui.openSharedSong(route.id, { skipHistory: true });
+                    return true;
+                }
+                if (route.type === 'album' && typeof ui.openAlbum === 'function') {
+                    await ui.openAlbum(route.id, { skipHistory: true });
+                    return true;
+                }
+                if (route.type === 'artist' && typeof ui.openArtist === 'function') {
+                    await ui.openArtist(route.id, '', { skipHistory: true });
+                    return true;
+                }
+                return false;
+            };
+            window.dtunesRouter = { parseEntityRoute, navigateByPathname };
+
+            // Direct deep-link support (clean entity URLs, ?view=reviews, or #reviews)
+            try {
+                const handledEntity = await navigateByPathname(window.location.pathname, { fromPopstate: false });
+                if (!handledEntity) {
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
+                    const requestedView = (urlParams.get('view') || (rawHash && !rawHash.includes('=') ? rawHash : '')).toLowerCase();
+                    if (requestedView === 'reviews') {
+                        if (window.isAuthorizedDev && window.isAuthorizedDev()) {
+                            ui.switchView('reviews');
+                        }
+                    } else if (['settings', 'library', 'stats'].includes(requestedView)) {
+                        ui.switchView(requestedView);
+                    }
                 }
             } catch (e) {}
+
+            window.addEventListener('popstate', () => {
+                navigateByPathname(window.location.pathname, { fromPopstate: true }).catch(() => {});
+            });
 
             window.addEventListener('hashchange', () => {
                 const h = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();

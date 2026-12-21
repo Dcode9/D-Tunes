@@ -40,6 +40,16 @@
                         });
                     };
                 }
+                const cmCopyLink = document.getElementById('cm-copy-link');
+                if (cmCopyLink) {
+                    cmCopyLink.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        closeMenu();
+                        if (s && typeof shareManager !== 'undefined' && typeof shareManager.shareSong === 'function') {
+                            shareManager.shareSong(s);
+                        }
+                    };
+                }
                 const cmDownload = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (cmDownload) {
                     cmDownload.onclick = () => {
@@ -80,6 +90,16 @@
                 if (cmPlNext) cmPlNext.onclick = () => { player.addPlaylistNext(ctxMenu.activePlaylistName); };
                 const cmPlQueue = document.getElementById('cm-pl-add-queue');
                 if (cmPlQueue) cmPlQueue.onclick = () => { player.addPlaylistToQueue(ctxMenu.activePlaylistName); };
+                const cmPlCopyLink = document.getElementById('cm-pl-copy-link');
+                if (cmPlCopyLink) {
+                    cmPlCopyLink.onclick = () => {
+                        const plName = ctxMenu.activePlaylistName;
+                        closeMenu();
+                        if (plName && typeof shareManager !== 'undefined' && typeof shareManager.copyPlaylistLink === 'function') {
+                            shareManager.copyPlaylistLink(plName);
+                        }
+                    };
+                }
                 const cmPlEdit = document.getElementById('cm-pl-edit');
                 if (cmPlEdit) cmPlEdit.onclick = () => { ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
                 document.getElementById('cm-pl-delete').onclick = () => { ui.deletePlaylist(ctxMenu.activePlaylistName); };

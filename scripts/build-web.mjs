@@ -102,6 +102,7 @@ const jsOrder = [
   'src/js/theme.js',
   'src/js/lyrics.js',
   'src/js/ui.js',
+  'src/js/share.js',
   'src/js/search.js',
   'src/js/ai-hub.js',
   'src/js/main.js',
