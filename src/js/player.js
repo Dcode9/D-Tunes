@@ -434,12 +434,20 @@
 
         window.playContext = async (type, id) => {
             try {
+                if (type === 'liked' && typeof ui !== 'undefined' && ui.playPlaylist) {
+                    await ui.playPlaylist('Liked Songs');
+                    return;
+                }
                 const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/${type}s?id=${id}`);
                 let songs = [];
                 if(type === 'album') songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                 else if (type === 'artist') songs = (data.data?.topSongs || data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                const rawContextName = data.data?.name || data.data?.title || '';
+                const contextName = typeof utils !== 'undefined' && utils.decodeHtml ? utils.decodeHtml(rawContextName) : rawContextName;
                 
-                if (songs.length > 0) { state.queue = songs; state.userQueue = []; state.idx = 0; player.playDirect(songs[0]); }
+                if (songs.length > 0) {
+                    player.playCollection(songs, 0, contextName, { clearUserQueue: true });
+                }
             } catch(e) {}
         };
 
@@ -473,6 +481,101 @@
         };
 
         const player = {
+            playCollection: (songs, startIndex = 0, contextName = '', options = {}) => {
+                if (!Array.isArray(songs) || songs.length === 0) return false;
+                const parsedIndex = Number(startIndex);
+                const index = Number.isInteger(parsedIndex)
+                    ? Math.max(0, Math.min(parsedIndex, songs.length - 1))
+                    : 0;
+                const target = songs[index];
+                if (!target) return false;
+                if (isOfflineBlockedTrack(target)) {
+                    notifyOfflineBlockedTrack(target);
+                    return false;
+                }
+                state.queue = [...songs];
+                if (options && options.clearUserQueue) {
+                    state.userQueue = [];
+                }
+                state.idx = index;
+                state.queueContextName = String(contextName || '').trim();
+                state.queueVisibleLimit = 50;
+                state.upNextTriggered = false;
+                if (state.shuffle) {
+                    generateShuffledQueue();
+                } else {
+                    state.shuffledOrder = [];
+                    state.shufflePointer = 0;
+                }
+                player.playDirect(target);
+                primeNextTrack();
+                if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
+                return true;
+            },
+            playFromCollection: (contextKey, index) => {
+                const ctx = (typeof ui !== 'undefined' && ui.getCollectionContext)
+                    ? ui.getCollectionContext(contextKey)
+                    : null;
+                if (!ctx || !Array.isArray(ctx.songs) || ctx.songs.length === 0) return false;
+                return player.playCollection(ctx.songs, index, ctx.name || '');
+            },
+            playFromQueue: (section, index) => {
+                index = Number(index);
+                if (!Number.isInteger(index) || index < 0) return false;
+                if (section === 'manual') {
+                    const target = Array.isArray(state.userQueue) ? state.userQueue[index] : null;
+                    if (!target) return false;
+                    if (isOfflineBlockedTrack(target)) {
+                        notifyOfflineBlockedTrack(target);
+                        return false;
+                    }
+                    state.userQueue.splice(0, index + 1);
+                    state.upNextTriggered = false;
+                    player.playDirect(target);
+                    primeNextTrack();
+                    persist.save();
+                    if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
+                    return true;
+                }
+                if (section === 'auto') {
+                    if (!Array.isArray(state.queue) || state.queue.length === 0) return false;
+                    let target = null;
+                    if (state.shuffle) {
+                        if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
+                            generateShuffledQueue();
+                        }
+                        const targetPointer = state.shufflePointer + 1 + index;
+                        if (targetPointer < 0 || targetPointer >= state.shuffledOrder.length) return false;
+                        const targetQueueIdx = state.shuffledOrder[targetPointer];
+                        target = state.queue[targetQueueIdx];
+                        if (!target) return false;
+                        if (isOfflineBlockedTrack(target)) {
+                            notifyOfflineBlockedTrack(target);
+                            return false;
+                        }
+                        state.userQueue = [];
+                        state.shufflePointer = targetPointer;
+                        state.idx = targetQueueIdx;
+                    } else {
+                        const targetQueueIdx = state.idx + 1 + index;
+                        target = state.queue[targetQueueIdx];
+                        if (!target) return false;
+                        if (isOfflineBlockedTrack(target)) {
+                            notifyOfflineBlockedTrack(target);
+                            return false;
+                        }
+                        state.userQueue = [];
+                        state.idx = targetQueueIdx;
+                    }
+                    state.upNextTriggered = false;
+                    player.playDirect(target);
+                    primeNextTrack();
+                    persist.save();
+                    if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
+                    return true;
+                }
+                return false;
+            },
             removeFromQueue: (section, index) => {
                 index = Number(index);
                 if (section === 'manual') {
@@ -487,6 +590,9 @@
                             state.shuffledOrder.splice(targetPointer, 1);
                             if (origIdx >= 0 && origIdx < state.queue.length) {
                                 state.queue.splice(origIdx, 1);
+                                if (state.idx > origIdx) {
+                                    state.idx--;
+                                }
                                 for (let i = 0; i < state.shuffledOrder.length; i++) {
                                     if (state.shuffledOrder[i] > origIdx) {
                                         state.shuffledOrder[i]--;
@@ -511,6 +617,7 @@
                     }
                 }
                 ui.renderQueue();
+                primeNextTrack();
                 persist.save();
                 if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
             },
@@ -1230,14 +1337,15 @@
                 return false;
             },
             clearQueue: () => {
+                if (!state.userQueue || state.userQueue.length === 0) return;
                 state.userQueue = [];
-                state.queue = state.currentTrack ? [state.currentTrack] : [];
-                state.idx = state.currentTrack ? 0 : -1;
                 state.upNextTriggered = false;
-                document.getElementById('queue-wrapper').classList.remove('preview-expanded', 'track-swap-out');
+                document.getElementById('queue-wrapper')?.classList.remove('preview-expanded', 'track-swap-out');
                 ui.renderQueue();
                 primeNextTrack();
                 persist.save();
+                if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
+                if (typeof ui !== 'undefined' && ui.showToast) ui.showToast('Cleared queued tracks');
             },
             clearHistory: () => {
                 state.playHistory = [];
@@ -1252,16 +1360,20 @@
                 if (!state.currentTrack || !window.recommendationClient) return;
                 const songs = await window.recommendationClient.fetchPlaylist('similar', { songId: state.currentTrack.id, limit: 25 });
                 if (songs.length === 0) return alert('No similar songs found yet. Try again after the API warms up.');
-                state.queue = songs.map(song => ({ ...song, source: 'recommendation', playlistType: 'similar' })); state.userQueue = []; state.idx = 0;
-                ui.openGeneratedPlaylist('Similar Songs', state.queue);
+                const tagged = songs.map(song => ({ ...song, source: 'recommendation', playlistType: 'similar' }));
+                state.queue = tagged; state.userQueue = []; state.idx = 0; state.queueContextName = 'Similar Songs';
+                if (state.shuffle) generateShuffledQueue();
+                ui.openGeneratedPlaylist('Similar Songs', tagged);
             },
             startRadioFromCurrent: async () => {
                 if (!state.currentTrack || !window.recommendationClient) return;
                 const artist = (state.currentTrack.artist || '').split(',')[0].trim();
                 const songs = await window.recommendationClient.fetchPlaylist('artist-radio', { artist, limit: 25 });
                 if (songs.length === 0) return alert('No radio songs found yet.');
-                state.queue = songs.map(song => ({ ...song, source: 'recommendation', playlistType: 'artist-radio' })); state.userQueue = []; state.idx = 0;
-                ui.openGeneratedPlaylist(`${artist} Radio`, state.queue);
+                const tagged = songs.map(song => ({ ...song, source: 'recommendation', playlistType: 'artist-radio' }));
+                state.queue = tagged; state.userQueue = []; state.idx = 0; state.queueContextName = `${artist} Radio`;
+                if (state.shuffle) generateShuffledQueue();
+                ui.openGeneratedPlaylist(`${artist} Radio`, tagged);
             }
         };
 

@@ -1477,17 +1477,18 @@ async function renderOfflineHome(container) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item || !item.songs || item.songs.length === 0) return;
 
-        const firstSong = item.songs[0];
-        const remaining = item.songs.slice(1);
-
-        player.playDirect(firstSong);
-
-        state.queue = [...remaining];
-        state.idx = 0;
-        state.shuffledOrder = [];
-        state.shufflePointer = 0;
-
-        if (window.ui && ui.renderQueue) ui.renderQueue();
+        if (player.playCollection) {
+            player.playCollection(item.songs, 0, item.title || 'AI Mix', { clearUserQueue: true });
+        } else {
+            const firstSong = item.songs[0];
+            const remaining = item.songs.slice(1);
+            player.playDirect(firstSong);
+            state.queue = [...remaining];
+            state.idx = 0;
+            state.shuffledOrder = [];
+            state.shufflePointer = 0;
+            if (window.ui && ui.renderQueue) ui.renderQueue();
+        }
         if (window.ui?.showToast) ui.showToast(`Playing ${item.title}`);
     }
 

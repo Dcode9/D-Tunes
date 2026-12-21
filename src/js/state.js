@@ -139,6 +139,8 @@
             queue: safeStorage.getJSON('savedQueue', safeStorage.getJSON('playbackState', {}).q || []),
             userQueue: safeStorage.getJSON('savedUserQueue', safeStorage.getJSON('playbackState', {}).uq || []),
             autoplayQueue: [],
+            queueContextName: safeStorage.get('queueContextName', safeStorage.getJSON('playbackState', {}).queueContextName || '') || '',
+            queueVisibleLimit: 50,
             idx: -1, playing: false, loading: false, loaded: false,
             shuffle: safeStorage.get('playShuffle') === 'true',
             repeat: parseInt(safeStorage.get('playRepeat', '0'), 10) || 0,
@@ -422,6 +424,7 @@
                     repeat_mode: Number.isFinite(state.repeat) ? state.repeat : 0,
                     shuffle: Boolean(state.shuffle),
                     shuffleEnabled: Boolean(state.shuffle),
+                    queueContextName: typeof state.queueContextName === 'string' ? state.queueContextName : '',
                     updated_at: updatedAt,
                     updatedAt,
                     savedAt: updatedAt,
@@ -452,6 +455,10 @@
                 if (typeof shuffleRaw === 'boolean') {
                     state.shuffle = shuffleRaw;
                     try { localStorage.setItem('playShuffle', String(state.shuffle)); } catch (_) {}
+                }
+                if (typeof data.queueContextName === 'string') {
+                    state.queueContextName = data.queueContextName;
+                    try { localStorage.setItem('queueContextName', state.queueContextName); } catch (_) {}
                 }
 
                 if (rawTrack && (rawTrack.id || rawTrack.track_id)) {
@@ -563,7 +570,7 @@
                 const queueSig = persist._queueSignature(state.queue);
                 const userQueueSig = persist._queueSignature(state.userQueue);
                 const timeSec = Number.isFinite(audio?.currentTime) ? Math.floor(audio.currentTime) : 0;
-                const playbackSig = `${state.currentTrack?.id || ''}|${state.idx}|${state.playing ? 1 : 0}|${state.repeat}|${state.shuffle ? 1 : 0}|${timeSec}|${queueSig}|${userQueueSig}`;
+                const playbackSig = `${state.currentTrack?.id || ''}|${state.idx}|${state.playing ? 1 : 0}|${state.repeat}|${state.shuffle ? 1 : 0}|${state.queueContextName || ''}|${timeSec}|${queueSig}|${userQueueSig}`;
 
                 if (playbackSig === persist._lastPlaybackSig && persist._lastSavedData) {
                     return persist._lastSavedData;
@@ -574,6 +581,7 @@
                 persist._lastSavedData = data;
                 try {
                     localStorage.setItem('playbackState', JSON.stringify(data));
+                    localStorage.setItem('queueContextName', state.queueContextName || '');
                     if (queueSig !== persist._lastQueueSig) {
                         localStorage.setItem('savedQueue', JSON.stringify(state.queue || []));
                         persist._lastQueueSig = queueSig;

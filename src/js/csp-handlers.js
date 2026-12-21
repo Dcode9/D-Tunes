@@ -314,6 +314,15 @@
       case 'player.playAutoplayTrack':
         if (player.playAutoplayTrack) player.playAutoplayTrack(parseInt(arg, 10));
         return;
+      case 'player.playFromQueue':
+        if (player.playFromQueue) player.playFromQueue(arg, parseInt(arg2, 10));
+        return;
+      case 'player.playFromCollection':
+        if (player.playFromCollection) player.playFromCollection(arg, parseInt(arg2, 10));
+        return;
+      case 'ui.showMoreQueue':
+        if (ui.showMoreQueue) ui.showMoreQueue();
+        return;
       case 'player.seek':
         player.seek(parseFloat(arg));
         return;

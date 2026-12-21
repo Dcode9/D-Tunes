@@ -1386,6 +1386,67 @@
             min-height: 0;
             scrollbar-gutter: stable;
         }
+        .queue-section-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            padding: 0.35rem 0.55rem 0.3rem;
+        }
+        .queue-section-header .queue-section-label {
+            padding: 0;
+            min-width: 0;
+        }
+        .queue-inline-clear-btn {
+            font-family: var(--font-sans);
+            font-size: 11px;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.55);
+            background: transparent;
+            border: none;
+            padding: 0.1rem 0.35rem;
+            border-radius: 9999px;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: color 0.15s ease, background 0.15s ease;
+        }
+        .queue-inline-clear-btn:hover {
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.08);
+        }
+        .queue-shuffle-indicator {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(255, 255, 255, 0.85);
+            flex-shrink: 0;
+        }
+        .queue-show-more-btn {
+            margin-top: 0.35rem;
+            width: 100%;
+            padding: 0.5rem 0.75rem;
+            border-radius: 0.75rem;
+            background: rgba(255, 255, 255, 0.04);
+            color: rgba(255, 255, 255, 0.68);
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 500;
+            text-align: center;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+        .queue-show-more-btn:hover {
+            background: rgba(255, 255, 255, 0.09);
+            color: #ffffff;
+        }
+        .queue-drop-indicator {
+            height: 2px;
+            border-radius: 9999px;
+            background: #ffffff;
+            margin: 2px 0.5rem;
+            pointer-events: none;
+            box-shadow: 0 0 8px rgba(255, 255, 255, 0.45);
+        }
         .queue-section-label {
             font-family: var(--font-sans);
             font-size: 10px;
