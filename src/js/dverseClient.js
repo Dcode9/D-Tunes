@@ -1438,6 +1438,7 @@
     const endedAt = parsedEnd.iso;
     const rawDur = context.duration_ms ?? context.durationMs ?? null;
     const durationMs = Number.isFinite(Number(rawDur)) && Number(rawDur) >= 0 ? Math.round(Number(rawDur)) : null;
+    if (durationMs !== null && durationMs < 7000) return; // Never record <7s plays in history
     const parsedStart = normalizeTimestamp(context.started_at);
     const startedAt = parsedStart
       ? parsedStart.iso
@@ -2207,6 +2208,65 @@
     return channel;
   }
 
+
+  async function upsertSongStat(stat) {
+    if (!client || !stat) return false;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return false;
+    const songId = String(stat.id || stat.song_id || '').trim();
+    if (!songId) return false;
+    try {
+      const payload = {
+        user_id: session.user.id,
+        song_id: songId,
+        title: stat.title || null,
+        artist: stat.artist || null,
+        album: stat.album || null,
+        in_library: Boolean(stat.inLibrary ?? stat.in_library),
+        is_liked: Boolean(stat.isLiked ?? stat.is_liked),
+        play_count: Math.max(0, Math.round(Number(stat.playCount ?? stat.play_count) || 0)),
+        total_play_seconds: Math.max(0, Math.round(Number(stat.totalPlaySeconds ?? stat.total_play_seconds) || 0)),
+        avg_completion_pct: Math.max(0, Math.min(100, Number(stat.avgCompletionPct ?? stat.avg_completion_pct) || 0)),
+        last_played_at: stat.lastPlayedAt || stat.last_played_at || null,
+        times_recommended_new: Math.max(0, Math.round(Number(stat.timesRecommendedNew ?? stat.times_recommended_new) || 0)),
+        times_played_from_rec: Math.max(0, Math.round(Number(stat.timesPlayedFromRec ?? stat.times_played_from_rec) || 0)),
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await client.from('dtunes_song_stats').upsert(payload, { onConflict: 'user_id,song_id' });
+      if (error) {
+        console.warn('[DVerse] upsertSongStat error:', error.message);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('[DVerse] upsertSongStat failed:', err);
+      return false;
+    }
+  }
+
+  async function listSongStats(limit = 300) {
+    if (!client) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    try {
+      const safeLimit = Math.max(1, Math.min(1000, Number(limit) || 300));
+      const { data, error } = await client
+        .from('dtunes_song_stats')
+        .select('*')
+        .eq('user_id', session.user.id)
+        .order('updated_at', { ascending: false })
+        .limit(safeLimit);
+      if (error) {
+        console.warn('[DVerse] listSongStats error:', error.message);
+        return [];
+      }
+      return Array.isArray(data) ? data : [];
+    } catch (err) {
+      console.warn('[DVerse] listSongStats failed:', err);
+      return [];
+    }
+  }
+
   window.dverse = {
     supabase: client,
     isConfigured: ready,
@@ -2251,7 +2311,9 @@
       fetchListeningDaily,
       fetchWrappedData,
       fetchProfile,
-      updateProfile
+      updateProfile,
+      upsertSongStat,
+      listSongStats
     }
   };
   window.dispatchEvent(new CustomEvent('dverse:ready', { detail: { configured: ready } }));

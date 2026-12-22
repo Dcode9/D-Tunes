@@ -65,6 +65,7 @@
     updater(next);
     map[id] = next;
     writeStatsMap(map);
+    try { window.dverse?.dtunes?.upsertSongStat?.(next); } catch (_) {}
     return next;
   }
 
@@ -542,6 +543,36 @@
       renderCueUI();
     }
   }
+
+  async function hydrateCloudSongStats() {
+    try {
+      const rows = await window.dverse?.dtunes?.listSongStats?.(300);
+      if (!Array.isArray(rows) || rows.length === 0) return;
+      const map = readStatsMap();
+      for (const r of rows) {
+        const id = String(r.song_id || '').trim();
+        if (!id) continue;
+        const local = map[id] || {};
+        map[id] = {
+          id,
+          title: r.title || local.title || '',
+          artist: r.artist || local.artist || '',
+          album: r.album || local.album || '',
+          inLibrary: Boolean(r.in_library || local.inLibrary),
+          isLiked: Boolean(r.is_liked || local.isLiked),
+          playCount: Math.max(Number(r.play_count) || 0, Number(local.playCount) || 0),
+          totalPlaySeconds: Math.max(Number(r.total_play_seconds) || 0, Number(local.totalPlaySeconds) || 0),
+          avgCompletionPct: Number(r.avg_completion_pct) || Number(local.avgCompletionPct) || 0,
+          lastPlayedAt: r.last_played_at || local.lastPlayedAt || null,
+          timesRecommendedNew: Math.max(Number(r.times_recommended_new) || 0, Number(local.timesRecommendedNew) || 0),
+          timesPlayedFromRec: Math.max(Number(r.times_played_from_rec) || 0, Number(local.timesPlayedFromRec) || 0),
+        };
+      }
+      writeStatsMap(map);
+    } catch (_) {}
+  }
+  window.addEventListener('dverse:ready', () => { hydrateCloudSongStats(); });
+  setTimeout(() => { hydrateCloudSongStats(); }, 2500);
 
   function mountCueUI() {
     if (document.getElementById('cue-pill')) return;

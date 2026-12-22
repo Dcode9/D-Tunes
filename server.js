@@ -484,13 +484,13 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'POST' && url.pathname === '/api/cue/session') {
     const body = await parseBodyAllowInvalid(req);
-    const result = await startCueSession(body);
+    const result = await startCueSession(body, { accessToken: bearerToken(req) });
     return sendJson(res, result.ok ? 200 : 502, result);
   }
 
   if (req.method === 'POST' && url.pathname === '/api/cue/wake') {
     const body = await parseBodyAllowInvalid(req);
-    const result = await wakeCueSession(body);
+    const result = await wakeCueSession(body, { accessToken: bearerToken(req) });
     return sendJson(res, result.ok ? 200 : 502, result);
   }
 
