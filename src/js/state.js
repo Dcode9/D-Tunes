@@ -1244,6 +1244,46 @@
                     || null;
             },
             importKey: () => cloudLibrary.session?.user?.id ? `dtunesCloudImport:${cloudLibrary.session.user.id}` : null,
+            localOwnerKey: 'dtunes_local_library_owner',
+            getLocalLibraryOwner: () => {
+                try {
+                    return String(localStorage.getItem(cloudLibrary.localOwnerKey) || '').trim();
+                } catch (_) {
+                    return '';
+                }
+            },
+            setLocalLibraryOwner: (ownerId) => {
+                try {
+                    const normalized = ownerId ? String(ownerId).trim() : 'guest';
+                    localStorage.setItem(cloudLibrary.localOwnerKey, normalized || 'guest');
+                } catch (_) {}
+            },
+            isLocalSnapshotOwnedByCurrentUser: () => {
+                const currentUserId = cloudLibrary.session?.user?.id;
+                if (!currentUserId) return false;
+                const owner = cloudLibrary.getLocalLibraryOwner();
+                if (owner) {
+                    return owner === 'guest' || owner === currentUserId;
+                }
+                // Fallback for pre-tag storage: if another user's import marker exists, do not claim ownership.
+                try {
+                    if (typeof localStorage.key === 'function' && typeof localStorage.length === 'number') {
+                        for (let i = 0; i < localStorage.length; i++) {
+                            const k = localStorage.key(i);
+                            if (k && k.startsWith('dtunesCloudImport:') && k !== `dtunesCloudImport:${currentUserId}`) {
+                                return false;
+                            }
+                        }
+                    } else {
+                        for (const k of Object.keys(localStorage)) {
+                            if (k && k.startsWith('dtunesCloudImport:') && k !== `dtunesCloudImport:${currentUserId}`) {
+                                return false;
+                            }
+                        }
+                    }
+                } catch (_) {}
+                return true;
+            },
             captureLocalSnapshot: () => ({
                 playHistory: [...(state.playHistory || [])],
                 likedIds: [...(state.likedIds || [])],
@@ -1289,12 +1329,16 @@
             shouldPushLocalSnapshot: (snapshot) => {
                 const key = cloudLibrary.importKey();
                 if (!key || !cloudLibrary.snapshotHasContent(snapshot)) return false;
+                if (!cloudLibrary.isLocalSnapshotOwnedByCurrentUser()) return false;
                 return localStorage.getItem(key) !== cloudLibrary.snapshotFingerprint(snapshot);
             },
             markLocalSnapshotSynced: (snapshot) => {
                 const key = cloudLibrary.importKey();
                 if (!key) return;
                 localStorage.setItem(key, cloudLibrary.snapshotFingerprint(snapshot));
+                if (cloudLibrary.session?.user?.id) {
+                    cloudLibrary.setLocalLibraryOwner(cloudLibrary.session.user.id);
+                }
             },
             resolveSnapshotSong: (item, snapshot) => {
                 if (!item) return null;
@@ -1555,6 +1599,7 @@
                     'dverse_supabase_auth_token', 'sb-supabase-auth-token', 'dislikedSongs',
                     'dtunes_ai_playlists_cache_v2', 'dverse_auth_return_to', 'dverse.auth.returnTo',
                     'sb-qvvnhvowffvbbhfgwypw-auth-token', 'dverse_desktop_auth',
+                    'dtunes_local_library_owner',
                     'dtunesHistoryCursor:' + (cloudLibrary.session?.user?.id || '')
                 ];
                 targetKeys.forEach(k => {
@@ -1688,7 +1733,8 @@
                 cloudLibrary.setStatus('Syncing your D\'Tunes library...');
                 try {
                     const localSnapshot = cloudLibrary.captureLocalSnapshot();
-                    const shouldImportLocal = cloudLibrary.shouldPushLocalSnapshot(localSnapshot);
+                    const localOwnedByCurrentUser = cloudLibrary.isLocalSnapshotOwnedByCurrentUser();
+                    const shouldImportLocal = localOwnedByCurrentUser && cloudLibrary.shouldPushLocalSnapshot(localSnapshot);
                     const historySince = cloudLibrary.getHistoryCursor();
                     const [historyRes, likesRes, libraryRes, playlistsRes, playbackRes, profileRes, searchesRes, savedAlbumsRes, followedArtistsRes] = await Promise.allSettled([
                         window.dverse.dtunes.listHistory(100, historySince),
@@ -1765,11 +1811,21 @@
                         }).catch(e => console.warn('[DVerse] Auto-upsert profile warning:', e));
                     }
 
+                    const basePlayHistory = localOwnedByCurrentUser ? state.playHistory : [];
+                    const baseLikedIds = localOwnedByCurrentUser ? state.likedIds : [];
+                    const baseLibraryIds = localOwnedByCurrentUser ? state.libraryIds : [];
+                    const baseSavedAlbums = localOwnedByCurrentUser ? state.savedAlbums : [];
+                    const baseLikedArtists = localOwnedByCurrentUser ? state.likedArtists : [];
+                    const basePlaylists = localOwnedByCurrentUser ? state.playlists : {};
+                    const basePlaylistStyles = localOwnedByCurrentUser ? state.playlistStyles : {};
+
                     if (history && history.length > 0) {
-                        state.playHistory = cloudLibrary.mergeHistorySongs(history, state.playHistory).slice(0, 100);
+                        state.playHistory = cloudLibrary.mergeHistorySongs(history, basePlayHistory).slice(0, 100);
                         document.getElementById('section-recent')?.classList.remove('hidden');
-                    } else if (state.playHistory.length > 0) {
-                        state.playHistory = state.playHistory.map((s) => cloudLibrary.normalizeHistorySong(s));
+                    } else if (basePlayHistory.length > 0) {
+                        state.playHistory = basePlayHistory.map((s) => cloudLibrary.normalizeHistorySong(s));
+                    } else {
+                        state.playHistory = [];
                     }
                     const latestPlayedAt = (history || []).reduce((max, song) => {
                         const ts = song?.played_at || song?.playedAt || '';
@@ -1787,20 +1843,28 @@
                         }
                     }
                     if (likes && likes.length > 0) {
-                        state.likedIds = cloudLibrary.compactSongs([...(likes || []), ...state.likedIds]);
+                        state.likedIds = cloudLibrary.compactSongs([...(likes || []), ...baseLikedIds]);
+                    } else if (!localOwnedByCurrentUser) {
+                        state.likedIds = [];
                     }
                     if (library && library.length > 0) {
-                        state.libraryIds = cloudLibrary.compactSongs([...(library || []), ...state.libraryIds]);
+                        state.libraryIds = cloudLibrary.compactSongs([...(library || []), ...baseLibraryIds]);
+                    } else if (!localOwnedByCurrentUser) {
+                        state.libraryIds = [];
                     }
-                    if (savedAlbums.length > 0 || (state.savedAlbums && state.savedAlbums.length > 0)) {
-                        state.savedAlbums = cloudLibrary.mergeSavedAlbums(savedAlbums, state.savedAlbums);
+                    if (savedAlbums.length > 0 || (baseSavedAlbums && baseSavedAlbums.length > 0)) {
+                        state.savedAlbums = cloudLibrary.mergeSavedAlbums(savedAlbums, baseSavedAlbums);
+                    } else if (!localOwnedByCurrentUser) {
+                        state.savedAlbums = [];
                     }
-                    if (followedArtists.length > 0 || (state.likedArtists && state.likedArtists.length > 0)) {
-                        state.likedArtists = cloudLibrary.mergeFollowedArtists(followedArtists, state.likedArtists);
+                    if (followedArtists.length > 0 || (baseLikedArtists && baseLikedArtists.length > 0)) {
+                        state.likedArtists = cloudLibrary.mergeFollowedArtists(followedArtists, baseLikedArtists);
+                    } else if (!localOwnedByCurrentUser) {
+                        state.likedArtists = [];
                     }
 
-                    const mergedPlaylists = { ...state.playlists };
-                    const mergedStyles = { ...state.playlistStyles };
+                    const mergedPlaylists = { ...basePlaylists };
+                    const mergedStyles = { ...basePlaylistStyles };
                     (playlists || []).forEach((playlist) => {
                         const localSongs = mergedPlaylists[playlist.name] || [];
                         mergedPlaylists[playlist.name] = cloudLibrary.compactSongs([...(playlist.songs || []), ...localSongs]);
@@ -1821,8 +1885,14 @@
                     localStorage.setItem('likedArtists', JSON.stringify(state.likedArtists));
                     localStorage.setItem('playlists', JSON.stringify(state.playlists));
                     localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
+                    if (user?.id) {
+                        cloudLibrary.setLocalLibraryOwner(user.id);
+                    }
 
-                    const preferredPlayback = cloudLibrary.choosePlaybackState(localSnapshot.playbackState, playbackState);
+                    const preferredPlayback = cloudLibrary.choosePlaybackState(
+                        localOwnedByCurrentUser ? localSnapshot.playbackState : null,
+                        playbackState
+                    );
                     if (preferredPlayback?.track?.id) {
                         persist.apply(preferredPlayback);
                         localStorage.setItem('playbackState', JSON.stringify(preferredPlayback));

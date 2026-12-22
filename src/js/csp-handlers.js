@@ -569,7 +569,12 @@
   function applyDataStylesToElement(el) {
     if (!el || el.nodeType !== 1 || !el.getAttribute) return;
     var bg = el.getAttribute('data-bg');
-    if (bg) el.style.background = bg;
+    if (typeof bg === 'string') {
+      var trimmedBg = bg.trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(trimmedBg)) {
+        el.style.backgroundColor = trimmedBg.toLowerCase();
+      }
+    }
     var width = el.getAttribute('data-width');
     if (width) el.style.width = width;
     var shape = el.getAttribute('data-pl-shape');

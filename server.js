@@ -12,8 +12,11 @@ const {
   normalizeUserId,
   buildCorsHeaders,
   buildSecurityHeaders,
+  getClientIp,
+  validateMusicEventBody,
   STREAM_HEALTH_MAX_BODY_BYTES,
   FEEDBACK_MAX_BODY_BYTES,
+  MUSIC_EVENT_MAX_BODY_BYTES,
 } = require('./lib/apiSecurity');
 const { ingestStreamHealthBatch } = require('./lib/streamHealthTelemetry');
 const feedbackService = require('./lib/feedbackService');
@@ -100,6 +103,10 @@ const DEFAULT_REFRESH_RATE_LIMIT_MAX = 30;
 const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
 const refreshRateLimitByIp = new Map();
+const DEFAULT_MUSIC_EVENT_RATE_LIMIT_MAX = 120;
+const DEFAULT_MUSIC_EVENT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_MUSIC_EVENT_RATE_LIMIT_IPS = 1000;
+const musicEventRateLimitByIp = new Map();
 const feedbackRateLimiter = feedbackService.createFeedbackRateLimiter();
 const shareResolveRateLimiter = shareService.createShareRateLimiter({
   max: Number(process.env.SHARE_RESOLVE_RATE_LIMIT_MAX || 60),
@@ -149,16 +156,42 @@ function isRefreshRequested(searchParams) {
   return val === '1' || val === 'true';
 }
 
-function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
+function getMusicEventRateLimitConfig() {
+  const rawMax = process.env.DTUNES_MUSIC_EVENT_RATE_LIMIT_MAX;
+  const rawWindow = process.env.DTUNES_MUSIC_EVENT_RATE_LIMIT_WINDOW_MS;
+  let max = DEFAULT_MUSIC_EVENT_RATE_LIMIT_MAX;
+  if (rawMax !== undefined && String(rawMax).trim() !== '') {
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) max = Math.trunc(parsedMax);
   }
-  const realIp = req && req.headers && req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
+  let windowMs = DEFAULT_MUSIC_EVENT_RATE_LIMIT_WINDOW_MS;
+  if (rawWindow !== undefined && String(rawWindow).trim() !== '') {
+    const parsedWindow = Number(rawWindow);
+    if (Number.isFinite(parsedWindow) && parsedWindow > 0) windowMs = Math.trunc(parsedWindow);
   }
-  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
+  return { max, windowMs };
+}
+
+function checkMusicEventRateLimit(req, nowMs = Date.now()) {
+  const { max, windowMs } = getMusicEventRateLimitConfig();
+  if (max === 0) return { allowed: true, retryAfterSeconds: 0 };
+  const ip = getClientIp(req);
+  const existing = musicEventRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (musicEventRateLimitByIp.has(ip)) {
+    musicEventRateLimitByIp.delete(ip);
+  } else if (musicEventRateLimitByIp.size >= MAX_MUSIC_EVENT_RATE_LIMIT_IPS) {
+    const oldestIp = musicEventRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) musicEventRateLimitByIp.delete(oldestIp);
+  }
+  musicEventRateLimitByIp.set(ip, entry);
+  const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+  return { allowed: entry.count <= max, retryAfterSeconds };
 }
 
 function getRefreshRateLimitConfig() {
@@ -718,18 +751,6 @@ async function sendJson(res, status, body, req = res._dtunesReq, pathname = res.
   }
 }
 
-function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim().slice(0, 64);
-  }
-  const remote = req && req.socket && req.socket.remoteAddress;
-  if (typeof remote === 'string' && remote.trim()) {
-    return remote.trim().slice(0, 64);
-  }
-  return 'unknown';
-}
-
 function sendCurationJson(res, status, body) {
   return sendJson(res, status, body, res._dtunesReq, res._dtunesPathname, res._dtunesSearchParams, aiResponseHeaders(body));
 }
@@ -905,20 +926,41 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/event') {
-    const body = await parseBody(req);
-    const songId = body.songSaavnId !== undefined
-      ? body.songSaavnId
-      : (body.song && (body.song.saavn_id !== undefined ? body.song.saavn_id : body.song.id));
-    const validUserId = typeof body.userId === 'string' && body.userId.trim().length > 0;
-    const validEventType = typeof body.eventType === 'string' && ALLOWED_EVENT_TYPES.has(body.eventType);
-    const validSongId = typeof songId === 'string' && songId.trim().length > 0;
-    if (!validUserId || !validEventType || !validSongId) {
-      return sendJson(res, 400, { error: 'userId, eventType, and songSaavnId/song are required' });
+    const declaredLength = Number(req.headers && req.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > MUSIC_EVENT_MAX_BODY_BYTES) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(res, 413, { error: 'Request body too large' });
     }
-    const resolvedUserId = await resolveUserId(req, body.userId);
+    const rateLimit = checkMusicEventRateLimit(req);
+    if (!rateLimit.allowed) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many music events. Please try again later.' },
+        undefined,
+        undefined,
+        undefined,
+        { 'retry-after': String(rateLimit.retryAfterSeconds) }
+      );
+    }
+    let body;
+    try {
+      body = await parseBody(req, MUSIC_EVENT_MAX_BODY_BYTES);
+    } catch (error) {
+      if (error && error.status === 413) {
+        return sendJson(res, 413, { error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { error: 'Invalid JSON payload' });
+    }
+    const validated = validateMusicEventBody(body);
+    if (!validated.ok) {
+      return sendJson(res, 400, { error: validated.error });
+    }
+    const resolvedUserId = await resolveUserId(req, validated.value.userId);
     if (!resolvedUserId) return sendJson(res, 401, { error: 'Unauthorized' });
-    body.userId = resolvedUserId;
-    const event = store.recordEvent(body);
+    const sanitizedEvent = { ...validated.value, userId: resolvedUserId };
+    const event = store.recordEvent(sanitizedEvent);
     return sendJson(res, 201, { event });
   }
 

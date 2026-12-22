@@ -48,10 +48,13 @@
         }
 
         function renderPlaylistCoverMarkup(style = {}, sizeClass = 'w-12 h-12') {
-            const color = style.color || '#0ea5e9';
-            const icon = PLAYLIST_COVER_ICONS[style.icon] || PLAYLIST_COVER_ICONS.MusicNote;
-            const shape = style.shape || 'Circle';
-            const corner = Math.max(0, Math.min(24, Number(style.cornerRadius ?? 10)));
+            const rawColor = style && typeof style.color === 'string' ? style.color.trim() : '';
+            const color = (typeof utils !== 'undefined' && typeof utils.sanitizeHexColor === 'function')
+                ? utils.sanitizeHexColor(rawColor, '#0ea5e9')
+                : (/^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : '#0ea5e9');
+            const icon = PLAYLIST_COVER_ICONS[style && style.icon] || PLAYLIST_COVER_ICONS.MusicNote;
+            const shape = (style && PLAYLIST_COVER_SHAPES.includes(style.shape)) ? style.shape : 'Circle';
+            const corner = Math.max(0, Math.min(24, Number((style && style.cornerRadius) ?? 10)));
             const iconWrap = shape === 'RotatedPill'
                 ? `<span class="pl-icon-unrotate">${icon}</span>`
                 : icon;

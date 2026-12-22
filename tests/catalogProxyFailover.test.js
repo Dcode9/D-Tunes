@@ -1302,7 +1302,8 @@ test('Server /api/catalog/*: scopes ?refresh=1 cache bypass to /api/catalog/song
         await serverHandler({
           method: 'GET',
           url: '/api/catalog/songs/burst-song?refresh=1',
-          headers: { host: 'localhost:3000', 'x-forwarded-for': '198.51.100.10' },
+          headers: { host: 'localhost:3000' },
+          socket: { remoteAddress: '198.51.100.10' },
         }, res);
         return res;
       })
@@ -1332,20 +1333,21 @@ test('Server /api/catalog/*: scopes ?refresh=1 cache bypass to /api/catalog/song
       assert.match(vercelRes.headers['cache-control'], /s-maxage=86400/, `Expected public edge cache header for ${p} on api/index.js`);
     }
 
-    // 3. Per-IP refresh rate limit returns 429 when exceeded
+    // 3. Per-IP refresh rate limit returns 429 when exceeded (ignoring spoofed X-Forwarded-For)
     process.env.JIOSAAVN_REFRESH_RATE_LIMIT_MAX = '2';
-    const ipHeaders = { host: 'localhost:3000', 'x-forwarded-for': '203.0.113.42' };
+    const ipHeaders = { host: 'localhost:3000' };
+    const clientSocket = { remoteAddress: '203.0.113.42' };
 
     const rl1 = createMockRes();
-    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl1);
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: { ...ipHeaders, 'x-forwarded-for': '203.0.113.101' }, socket: clientSocket }, rl1);
     assert.equal(rl1.status, 200);
 
     const rl2 = createMockRes();
-    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl2);
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: { ...ipHeaders, 'x-forwarded-for': '203.0.113.102' }, socket: clientSocket }, rl2);
     assert.equal(rl2.status, 200);
 
     const rl3 = createMockRes();
-    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl3);
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: { ...ipHeaders, 'x-forwarded-for': '203.0.113.103' }, socket: clientSocket }, rl3);
     assert.equal(rl3.status, 429, 'Exceeding per-IP refresh rate limit must return 429');
     assert.equal(rl3.headers['cache-control'], 'no-store, private');
   } finally {

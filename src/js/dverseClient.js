@@ -472,6 +472,12 @@
   }
   checkImmediateDesktopAuthHandoff();
 
+  function isWrappedRoute() {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const pathname = String(window.location.pathname || '');
+    return /^\/wrapped(?:\/|$)/i.test(pathname);
+  }
+
   function takeSessionHandoffFromUrl() {
     if (checkedUrlHandoff || typeof window === 'undefined') return null;
     checkedUrlHandoff = true;
@@ -480,75 +486,59 @@
       return null;
     }
 
-    // 1. Check for ?dverse_session=... in search query
     const searchParams = new URLSearchParams(window.location.search);
-    let encodedSession = searchParams.get('dverse_session');
-    if (encodedSession) {
-      searchParams.delete('dverse_session');
-      const cleanSearch = searchParams.toString();
-      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
-      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
-      try {
-        return base64UrlDecode(encodedSession);
-      } catch (err) {
-        console.warn('[DVerse] Invalid dverse_session in search params:', err);
-      }
-    }
-
-    // 2. Check for #dverse_session=... in hash
     const hashText = window.location.hash ? window.location.hash.slice(1) : '';
-    if (hashText && hashText.includes('dverse_session=')) {
-      const params = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-      encodedSession = params.get('dverse_session');
-      params.delete('dverse_session');
+    const hashParams = hashText ? new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText) : null;
 
-      const cleanHash = params.toString();
-      const cleanUrl = `${window.location.pathname}${window.location.search}${cleanHash ? `#${cleanHash}` : ''}`;
-      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
+    let searchDirty = false;
+    let hashDirty = false;
 
-      if (encodedSession) {
-        try {
-          return base64UrlDecode(encodedSession);
-        } catch (error) {
-          console.warn('[DVerse] Ignored invalid session handoff:', error);
-        }
+    // 1. Always strip untrusted raw session / token params from query and hash without ingesting them.
+    const untrustedTokenKeys = ['dverse_session', 'access_token', 'refresh_token', 'expires_in', 'token_type'];
+    untrustedTokenKeys.forEach((key) => {
+      if (searchParams.has(key)) {
+        searchParams.delete(key);
+        searchDirty = true;
       }
-    }
+      if (hashParams && hashParams.has(key)) {
+        hashParams.delete(key);
+        hashDirty = true;
+      }
+    });
 
-    // 2b. Check for short-lived access-token-only handoff from Android (e.g. D'Tunes Wrapped)
-    if (hashText && (hashText.includes('dtunes_handoff_token=') || hashText.includes('src=android'))) {
-      const params = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-      if (params.get('src') === 'android') {
+    // 2. Check for short-lived access-token-only handoff from Android, strictly restricted to read-only /wrapped routes.
+    let wrappedHandoffToken = null;
+    if (hashParams && (hashParams.has('dtunes_handoff_token') || hashParams.has('src'))) {
+      if (hashParams.get('src') === 'android') {
         window.__DTUNES_FROM_ANDROID__ = true;
         try { sessionStorage.setItem('dtunes_src_android', '1'); } catch (_) {}
       }
-      const handoffToken = params.get('dtunes_handoff_token');
-      params.delete('dtunes_handoff_token');
-      params.delete('src');
-
-      const cleanHash = params.toString();
-      const cleanUrl = `${window.location.pathname}${window.location.search}${cleanHash ? `#${cleanHash}` : ''}`;
-      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
-
-      if (handoffToken) {
-        return {
-          access_token: handoffToken,
-          handoff_only: true
-        };
+      const rawToken = hashParams.get('dtunes_handoff_token');
+      if (rawToken && isWrappedRoute()) {
+        wrappedHandoffToken = rawToken;
+      }
+      if (hashParams.has('dtunes_handoff_token')) {
+        hashParams.delete('dtunes_handoff_token');
+        hashDirty = true;
+      }
+      if (hashParams.has('src')) {
+        hashParams.delete('src');
+        hashDirty = true;
       }
     }
 
-    // 3. Check for standard Supabase OAuth hash: #access_token=...&refresh_token=...
-    if (hashText && (hashText.includes('access_token=') || hashText.includes('refresh_token='))) {
-      const hashParams = new URLSearchParams(hashText.startsWith('?') ? hashText.slice(1) : hashText);
-      const accessToken = hashParams.get('access_token');
-      const refreshToken = hashParams.get('refresh_token');
-      if (accessToken && refreshToken) {
-        return {
-          access_token: accessToken,
-          refresh_token: refreshToken
-        };
-      }
+    if (searchDirty || hashDirty) {
+      const cleanSearch = searchParams.toString();
+      const cleanHash = hashParams ? hashParams.toString() : '';
+      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${cleanHash ? `#${cleanHash}` : ''}`;
+      try { window.history.replaceState({}, document.title, cleanUrl); } catch (_) {}
+    }
+
+    if (wrappedHandoffToken) {
+      return {
+        access_token: wrappedHandoffToken,
+        handoff_only: true
+      };
     }
 
     return null;
@@ -557,74 +547,10 @@
   async function restoreSessionFromHandoff(sessionProbeCache = null) {
     if (!client) return null;
 
-    // 1. Check URL query / hash handoffs
-    const session = takeSessionHandoffFromUrl();
-    if (session?.access_token && session?.handoff_only) {
-      try {
-        const { data, error } = await client.auth.getUser(session.access_token);
-        if (!error && data?.user) {
-          let decodedExp = null;
-          try {
-            const parts = session.access_token.split('.');
-            if (parts.length >= 2) {
-              const payload = base64UrlDecode(parts[1]);
-              if (payload && typeof payload.exp === 'number') {
-                decodedExp = payload.exp;
-              }
-            }
-          } catch (_) {}
-          handoffAccessToken = session.access_token;
-          currentSession = {
-            access_token: session.access_token,
-            refresh_token: '',
-            token_type: 'bearer',
-            expires_at: decodedExp,
-            user: data.user,
-            is_handoff: true
-          };
-          if (client?.rest?.headers) {
-            client.rest.headers['Authorization'] = `Bearer ${session.access_token}`;
-          }
-          return currentSession;
-        }
-      } catch (err) {
-        console.warn('[DVerse] Failed to verify Android handoff token:', err);
-      }
-    }
-    if (session?.access_token && session?.refresh_token) {
-      try {
-        const { data, error } = await client.auth.setSession({
-          access_token: session.access_token,
-          refresh_token: session.refresh_token
-        });
-        if (!error && data?.session) {
-          currentSession = data.session;
-          if (client?.rest?.headers && currentSession?.access_token) {
-            client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
-          }
-          persistTokens(currentSession);
-          try {
-            if (window.location.hash && (window.location.hash.includes('access_token=') || window.location.hash.includes('dverse_session='))) {
-              window.history.replaceState({}, document.title, `${window.location.pathname}${window.location.search}`);
-            }
-          } catch (_) {}
-          syncSessionToPortal(currentSession);
-          handleDesktopHandoffIfRequested(currentSession);
-          if (typeof window !== 'undefined' && window.cloudLibrary) {
-            window.cloudLibrary.session = currentSession;
-            window.cloudLibrary.updateUI();
-            if (typeof window.cloudLibrary.load === 'function') {
-              window.cloudLibrary.load().catch(() => {});
-            }
-          }
-          return currentSession;
-        }
-      } catch (err) {
-        console.warn('[DVerse] Failed to set session from handoff:', err);
-      }
-    }
+    // 1. Strip any untrusted raw URL tokens immediately (and capture read-only Wrapped handoff token if on /wrapped).
+    const wrappedHandoff = takeSessionHandoffFromUrl();
 
-    // 2. Check if client already has an active valid session before doing any code exchange
+    // 2. Always check if client already has an active valid session first so URL parameters never overwrite it.
     try {
       const sessionRes = await client.auth.getSession();
       if (sessionProbeCache) {
@@ -671,7 +597,41 @@
       }
     } catch (_) {}
 
-    // 3. Check for PKCE authorization code exchange (?code=...)
+    // 3. Read-only Android Wrapped handoff token (only on /wrapped routes and only when no active valid session exists).
+    if (wrappedHandoff?.access_token && wrappedHandoff?.handoff_only && isWrappedRoute()) {
+      try {
+        const { data, error } = await client.auth.getUser(wrappedHandoff.access_token);
+        if (!error && data?.user) {
+          let decodedExp = null;
+          try {
+            const parts = wrappedHandoff.access_token.split('.');
+            if (parts.length >= 2) {
+              const payload = base64UrlDecode(parts[1]);
+              if (payload && typeof payload.exp === 'number') {
+                decodedExp = payload.exp;
+              }
+            }
+          } catch (_) {}
+          handoffAccessToken = wrappedHandoff.access_token;
+          currentSession = {
+            access_token: wrappedHandoff.access_token,
+            refresh_token: '',
+            token_type: 'bearer',
+            expires_at: decodedExp,
+            user: data.user,
+            is_handoff: true
+          };
+          if (client?.rest?.headers) {
+            client.rest.headers['Authorization'] = `Bearer ${wrappedHandoff.access_token}`;
+          }
+          return currentSession;
+        }
+      } catch (err) {
+        console.warn('[DVerse] Failed to verify Android handoff token:', err);
+      }
+    }
+
+    // 4. Check for PKCE authorization code exchange (?code=...)
     const searchParams = new URLSearchParams(window.location.search);
     const code = searchParams.get('code');
     if (code && typeof client.auth.exchangeCodeForSession === 'function') {
@@ -789,7 +749,9 @@
       if (client?.rest?.headers && handedOffSession.access_token) {
         client.rest.headers['Authorization'] = `Bearer ${handedOffSession.access_token}`;
       }
-      persistTokens(handedOffSession);
+      if (!handedOffSession.is_handoff) {
+        persistTokens(handedOffSession);
+      }
       return handedOffSession;
     }
 
