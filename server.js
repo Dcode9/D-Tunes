@@ -29,6 +29,13 @@ const {
   recordFeedback,
 } = require('./lib/recommendationRoutes');
 const {
+  MIN_HISTORY_SECONDS,
+  buildDailyMixSnapshot,
+  buildAutoplaySnapshot,
+  startCueSession,
+  wakeCueSession,
+} = require('./lib/cueService');
+const {
   DEFAULT_CURATION_BUDGET_MS,
   DEFAULT_MIXES_BUDGET_MS,
   attachHttpRequestDeadline,
@@ -473,6 +480,27 @@ async function handleApi(req, res, url) {
       return sendJson(res, result.status || 400, { error: result.error });
     }
     return sendJson(res, 202, { accepted: result.accepted, persisted: result.persisted });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/cue/session') {
+    const body = await parseBodyAllowInvalid(req);
+    const result = await startCueSession(body);
+    return sendJson(res, result.ok ? 200 : 502, result);
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/cue/wake') {
+    const body = await parseBodyAllowInvalid(req);
+    const result = await wakeCueSession(body);
+    return sendJson(res, result.ok ? 200 : 502, result);
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/music/recommendation-snapshot') {
+    const body = await parseBodyAllowInvalid(req);
+    return sendJson(res, 200, {
+      minHistorySeconds: MIN_HISTORY_SECONDS,
+      dailyMix: buildDailyMixSnapshot(body),
+      autoplay: buildAutoplaySnapshot(body),
+    });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/event') {

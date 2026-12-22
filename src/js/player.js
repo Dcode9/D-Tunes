@@ -479,12 +479,32 @@
                     if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
                     if (typeof viz !== 'undefined') viz.start();
                     
-                    const nowPlayedIso = new Date().toISOString();
-                    const trackWithTime = { ...state.currentTrack, playedAt: nowPlayedIso, played_at: nowPlayedIso };
-                    state.playHistory = state.playHistory.filter(t => t.id !== track.id);
-                    state.playHistory.unshift(trackWithTime);
-                    if(state.playHistory.length > 100) state.playHistory.pop();
-                    localStorage.setItem('playHistory', JSON.stringify(state.playHistory));
+                    // Enforce >= 7s playback threshold before committing a track to playHistory
+                    if (window.__dtunesPendingHistoryTimer) {
+                        clearTimeout(window.__dtunesPendingHistoryTimer);
+                        window.__dtunesPendingHistoryTimer = null;
+                    }
+                    const pendingTrackSnapshot = { ...state.currentTrack };
+                    window.__dtunesPendingHistoryTimer = setTimeout(() => {
+                        window.__dtunesPendingHistoryTimer = null;
+                        if (!state.currentTrack || state.currentTrack.id !== pendingTrackSnapshot.id) return;
+                        if (audio && audio.paused && (audio.currentTime || 0) < 7) return;
+                        const nowPlayedIso = new Date().toISOString();
+                        const trackWithTime = { ...pendingTrackSnapshot, playedAt: nowPlayedIso, played_at: nowPlayedIso, minPlayedSeconds: 7 };
+                        state.playHistory = (state.playHistory || []).filter(t => t.id !== pendingTrackSnapshot.id);
+                        state.playHistory.unshift(trackWithTime);
+                        if (state.playHistory.length > 100) state.playHistory.pop();
+                        try { localStorage.setItem('playHistory', JSON.stringify(state.playHistory)); } catch (_) {}
+                        if (typeof window.__dtunesRecordUnifiedPlay === 'function') {
+                            window.__dtunesRecordUnifiedPlay(pendingTrackSnapshot, Math.max(7, Math.floor(audio?.currentTime || 7)), Math.floor(audio?.duration || pendingTrackSnapshot.duration || 0));
+                        }
+                        if (typeof ui !== 'undefined' && ui.renderHistory) ui.renderHistory();
+                    }, 7000);
+
+                    // Proactive Autoplay when <= 3 songs remain in the upcoming queue (with skeletal animation)
+                    if (typeof window.__dtunesCheckAutoplayPrefetch === 'function') {
+                        window.__dtunesCheckAutoplayPrefetch();
+                    }
 
                     if (typeof searchManager !== 'undefined' && searchManager.addToRecentSearches) {
                         const isSearchView = (typeof ui !== 'undefined' && ui.getCurrentView && ui.getCurrentView() === 'search') || document.body.classList.contains('mobile-search-open');
