@@ -227,5 +227,84 @@ test('Backend saavnClient.searchSongs(query, 1) widens fetch window and returns 
   }
 });
 
+test('Backend deduplicateSongs preserves reference identity when existing wins unchanged and avoids mutating inputs on backfill', () => {
+  const original = Object.freeze({
+    id: 'orig-ref-1',
+    title: 'Starboy',
+    artist: 'The Weeknd',
+    album: 'Starboy',
+    year: '2016',
+    duration: 230,
+    img: 'https://cdn.example.com/starboy-500x500.jpg',
+    url: 'https://cdn.example.com/starboy.mp4',
+  });
+  const compilation = Object.freeze({
+    id: 'comp-ref-1',
+    title: 'Starboy',
+    artist: 'The Weeknd',
+    album: '2026 Hits',
+    year: '2026',
+    duration: 230,
+    img: 'https://cdn.example.com/hits-500x500.jpg',
+    url: 'https://cdn.example.com/hits.mp4',
+  });
+
+  const unchanged = dedup.deduplicateSongs([original, compilation]);
+  assert.equal(unchanged.length, 1);
+  assert.equal(unchanged[0], original, 'existing winner with no missing fields should be returned by reference');
+
+  // Backfill missing field from loser without mutating frozen winner or loser
+  const missingUrl = Object.freeze({
+    id: 'orig-ref-2',
+    title: 'After Hours',
+    artist: 'The Weeknd',
+    album: 'After Hours',
+    year: '2020',
+    duration: 361,
+    img: 'https://cdn.example.com/ah-500x500.jpg',
+    url: '',
+  });
+  const withUrl = Object.freeze({
+    id: 'orig-ref-2-dup',
+    title: 'After Hours',
+    artist: 'The Weeknd',
+    album: '2026 Hits',
+    year: '2026',
+    duration: 361,
+    img: 'https://cdn.example.com/hits-500x500.jpg',
+    url: 'https://cdn.example.com/ah.mp4',
+  });
+
+  const backfilled = dedup.deduplicateSongs([missingUrl, withUrl]);
+  assert.equal(backfilled.length, 1);
+  assert.notEqual(backfilled[0], missingUrl, 'backfill must clone instead of mutating winner');
+  assert.equal(backfilled[0].url, 'https://cdn.example.com/ah.mp4');
+  assert.equal(backfilled[0].album, 'After Hours');
+  assert.equal(missingUrl.url, '', 'original caller object must remain untouched');
+});
+
+test('Backend combined compilation regex matches all compilation categories and spares studio albums', () => {
+  const mustMatch = [
+    '2025 Anthems',
+    'Romantic Hits of 2024',
+    "Now That's What I Call Pop",
+    'Evergreen Melodies',
+    'Non-Stop Hits',
+    '90s Vibes',
+    'New Music Friday',
+    "Collector's Edition",
+    'Jukebox Vol. 2',
+    'Bollywood Hits',
+  ];
+  for (const name of mustMatch) {
+    assert.equal(dedup.isCompilationAlbum(name), true, `Expected "${name}" to match`);
+  }
+  const mustNotMatch = ['25', '1989', 'Midnights', 'Random Access Memories', 'Thriller', 'Future Nostalgia'];
+  for (const name of mustNotMatch) {
+    assert.equal(dedup.isCompilationAlbum(name), false, `Expected "${name}" NOT to match`);
+  }
+});
+
+
 
 

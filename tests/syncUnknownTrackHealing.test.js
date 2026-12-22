@@ -254,7 +254,7 @@ test('dverseClient fetchWrappedData self-heals rows with null or placeholder dtu
 
   const wrapped = await dverse.dtunes.fetchWrappedData(2026);
   assert.equal(registerCalls.length, 1);
-  assert.deepEqual(registerCalls[0].body, { trackIds: ['broken_1'] });
+  assert.deepEqual(registerCalls[0].body, { trackIds: ['broken_1'], force: true });
   assert.equal(wrapped.history[0].dtunes_tracks.title, 'Raataan Lambiyan');
   assert.equal(wrapped.listeningStats[0].dtunes_tracks.title, 'Raataan Lambiyan');
   assert.equal(wrapped.listeningStats[0].dtunes_tracks.artist, 'Jubin Nautiyal');

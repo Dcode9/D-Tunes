@@ -240,6 +240,133 @@
                     }
                 }
                 return result;
+            },
+            createTrackMatchIndex: (tracks = []) => {
+                const ids = new Set();
+                const rootBuckets = new Map();
+                const cleanBuckets = new Map();
+                const prefixBuckets = new Map();
+                const entries = [];
+
+                const addToBucket = (map, key, entry) => {
+                    if (!key) return;
+                    let bucket = map.get(key);
+                    if (!bucket) {
+                        bucket = [entry];
+                        map.set(key, bucket);
+                    } else {
+                        bucket.push(entry);
+                    }
+                };
+
+                const matchesPrecomputed = (entryA, entryB) => {
+                    if (entryA.isAlt !== entryB.isAlt) return false;
+                    const durationMatches = entryA.dur === 0 || entryB.dur === 0 || Math.abs(entryA.dur - entryB.dur) <= 8;
+                    const isExactTitle = Boolean(entryA.clean && entryB.clean && entryA.clean === entryB.clean);
+                    const isRootMatch = durationMatches && Boolean(
+                        entryA.root && entryB.root && entryA.root.length >= 3 && entryB.root.length >= 3 &&
+                        (entryA.root === entryB.root || entryA.clean.startsWith(entryB.root) || entryB.clean.startsWith(entryA.root))
+                    );
+                    if (!isExactTitle && !isRootMatch) return false;
+                    if (!entryA.artists.length || !entryB.artists.length) return durationMatches;
+                    const sharedArtist = entryA.artists.some((a) => entryB.artists.some((b) => a === b || a.includes(b) || b.includes(a)));
+                    return sharedArtist && durationMatches;
+                };
+
+                const list = Array.isArray(tracks) ? tracks : [];
+                for (let i = 0; i < list.length; i++) {
+                    const track = list[i];
+                    if (!track) continue;
+                    if (typeof track === 'string') {
+                        const trimmed = track.trim();
+                        if (trimmed) ids.add(trimmed);
+                        continue;
+                    }
+                    const id = String(track.id || track.saavn_id || track.saavnId || '');
+                    if (id) ids.add(id);
+                    if (track.saavn_id && String(track.saavn_id) !== id) ids.add(String(track.saavn_id));
+                    if (track.saavnId && String(track.saavnId) !== id) ids.add(String(track.saavnId));
+
+                    const rawTitle = track.name || track.title || '';
+                    if (!rawTitle) continue;
+                    const clean = utils.cleanTitle(rawTitle, track.album);
+                    const root = utils.getTitleRoot(rawTitle);
+                    const entry = {
+                        id,
+                        isAlt: _ALT_TRACK_REGEX.test(rawTitle),
+                        dur: Number(track.duration || track.duration_seconds || 0),
+                        clean,
+                        root,
+                        artists: utils.getArtistTokens(track.artist || track.primary_artists || track.primaryArtists || ''),
+                        _visitId: 0
+                    };
+                    entries.push(entry);
+                    if (root) {
+                        addToBucket(rootBuckets, root, entry);
+                        if (root.length >= 3) addToBucket(prefixBuckets, root.slice(0, 3), entry);
+                    }
+                    if (clean) {
+                        addToBucket(cleanBuckets, clean, entry);
+                        if (clean.length >= 3 && (!root || root.length < 3 || clean.slice(0, 3) !== root.slice(0, 3))) {
+                            addToBucket(prefixBuckets, clean.slice(0, 3), entry);
+                        }
+                    }
+                }
+
+                let visitSeq = 0;
+
+                const checkBucket = (bucket, candMeta, currentVisit) => {
+                    if (!bucket) return false;
+                    for (let i = 0; i < bucket.length; i++) {
+                        const entry = bucket[i];
+                        if (entry._visitId === currentVisit) continue;
+                        entry._visitId = currentVisit;
+                        if (matchesPrecomputed(entry, candMeta)) return true;
+                    }
+                    return false;
+                };
+
+                return {
+                    hasMatch: (candidate) => {
+                        if (!candidate) return false;
+                        if (typeof candidate === 'string') {
+                            return ids.has(candidate.trim());
+                        }
+                        const cid = String(candidate.id || candidate.saavn_id || candidate.saavnId || '');
+                        if (cid && ids.has(cid)) return true;
+                        if (candidate.saavn_id && ids.has(String(candidate.saavn_id))) return true;
+                        if (candidate.saavnId && ids.has(String(candidate.saavnId))) return true;
+
+                        if (entries.length === 0) return false;
+                        const rawTitle = candidate.name || candidate.title || '';
+                        if (!rawTitle) return false;
+
+                        const clean = utils.cleanTitle(rawTitle, candidate.album);
+                        const root = utils.getTitleRoot(rawTitle);
+                        const candMeta = {
+                            id: cid,
+                            isAlt: _ALT_TRACK_REGEX.test(rawTitle),
+                            dur: Number(candidate.duration || candidate.duration_seconds || 0),
+                            clean,
+                            root,
+                            artists: utils.getArtistTokens(candidate.artist || candidate.primary_artists || candidate.primaryArtists || '')
+                        };
+
+                        visitSeq += 1;
+                        const currentVisit = visitSeq;
+
+                        if (root && checkBucket(rootBuckets.get(root), candMeta, currentVisit)) return true;
+                        if (clean && checkBucket(cleanBuckets.get(clean), candMeta, currentVisit)) return true;
+                        if (root && root.length >= 3 && checkBucket(prefixBuckets.get(root.slice(0, 3)), candMeta, currentVisit)) return true;
+                        if (clean && clean.length >= 3) {
+                            const cleanPrefix = clean.slice(0, 3);
+                            if ((!root || root.length < 3 || cleanPrefix !== root.slice(0, 3)) && checkBucket(prefixBuckets.get(cleanPrefix), candMeta, currentVisit)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                };
             }
         };
 

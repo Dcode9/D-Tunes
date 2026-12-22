@@ -705,3 +705,101 @@ test('player.js: per-track Autoplay actions remove and promote to userQueue clea
   h.player.removeFromQueue('autoplay', 0);
   assert.deepEqual(h.state.autoplayQueue.map((t) => t.id), ['ap3']);
 });
+
+test('utils.createTrackMatchIndex: matches utils.areDuplicateTracks across ID, cleanTitle, rootTitle, prefix, duration, alt-version, HTML entity, and artist cases', () => {
+  const harness = createAiHubHarness();
+  harness.ctx.document.createElement = () => ({
+    set innerHTML(val) {
+      this.value = String(val)
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'");
+    },
+    value: '',
+  });
+  const utils = vm.runInContext('utils', harness.ctx);
+
+  const pool = [
+    makeTrack('p1', { name: 'Kesariya (From "Brahmastra")', artist: 'Arijit Singh &amp; Pritam', album: 'Brahmastra', duration: 268 }),
+    makeTrack('p2', { saavnId: 'camel-2', name: 'Blinding Lights', artist: 'The Weeknd', album: 'After Hours', duration: 200 }),
+    makeTrack('p3', { name: 'Midnight Rain (Acoustic)', artist: 'Nova', album: 'Acoustic', duration: 195 }),
+    makeTrack('p4', { name: 'Tum Hi Ho', artist: 'Arijit Singh', album: 'Aashiqui 2', duration: 262 }),
+    makeTrack('p5', { name: 'Mystery Track', artist: '', album: '', duration: 0 }),
+    'string-disliked-id',
+  ];
+
+  const index = utils.createTrackMatchIndex(pool);
+
+  const testCandidates = [
+    // Exact ID & saavnId match
+    makeTrack('p1', { name: 'Different Name', artist: 'Other' }),
+    { id: 'other-id', saavnId: 'camel-2', name: 'Other', artist: 'Other' },
+    // Clean title + HTML entity match
+    makeTrack('c1', { name: 'Kesariya', artist: 'Arijit Singh', album: '2026 Hits', duration: 265 }),
+    // Prefix startsWith match where rootA !== rootB
+    makeTrack('c2', { name: 'Tum Hi Ho Unofficial Extended', artist: 'Arijit Singh', duration: 260 }),
+    // Alternate version mismatch (acoustic vs original)
+    makeTrack('c3', { name: 'Midnight Rain', artist: 'Nova', duration: 195 }),
+    // Alternate version match (both acoustic)
+    makeTrack('c4', { name: 'Midnight Rain - Acoustic', artist: 'Nova', duration: 198 }),
+    // Duration outside +/- 8s tolerance
+    makeTrack('c5', { name: 'Blinding Lights', artist: 'The Weeknd', duration: 240 }),
+    // Empty artist + zero duration match
+    makeTrack('c6', { name: 'Mystery Track', artist: '', duration: 180 }),
+    // Non-matching completely distinct song
+    makeTrack('c7', { name: 'Starboy', artist: 'The Weeknd', duration: 230 }),
+  ];
+
+  const objectPool = pool.filter((x) => typeof x === 'object');
+  for (const cand of testCandidates) {
+    const expected = objectPool.some((ex) => {
+      if (cand.saavnId && ex.saavnId && cand.saavnId === ex.saavnId) return true;
+      return utils.areDuplicateTracks(ex, cand);
+    });
+    assert.equal(index.hasMatch(cand), expected, `Mismatch for candidate ${cand.id} (${cand.name})`);
+  }
+  assert.equal(index.hasMatch('string-disliked-id'), true);
+});
+
+test('ai-hub.js: fetchAutoplayCandidates scales linearly with exclusion pool size (100x300) and avoids duplicate filter pass', async () => {
+  const queue = Array.from({ length: 100 }, (_, i) =>
+    makeTrack(`q-${i}`, { name: `Queued Song ${i}`, artist: `Artist ${i % 20}`, album: `Album ${i % 15}`, duration: 200 + (i % 10) })
+  );
+  const dailySongs = Array.from({ length: 150 }, (_, i) =>
+    makeTrack(`dm-${i}`, { name: `Daily Candidate ${i}`, artist: `DM Artist ${i % 25}`, album: `DM Album ${i % 10}`, duration: 210 })
+  );
+  const serverSongs = Array.from({ length: 150 }, (_, i) =>
+    makeTrack(`srv-${i}`, { name: `Server Candidate ${i}`, artist: `SRV Artist ${i % 25}`, album: `SRV Album ${i % 10}`, duration: 215 })
+  );
+  const validCache = {
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    playlists: [{ title: 'Daily Mix 1', songs: dailySongs }],
+  };
+
+  const harness = createAiHubHarness({
+    storage: { dtunes_daily_mixes_cache_v1: JSON.stringify(validCache) },
+    queue,
+    serverSongs: () => serverSongs,
+  });
+
+  const utils = vm.runInContext('utils', harness.ctx);
+  let cleanTitleCalls = 0;
+  let areDupCalls = 0;
+  const origCleanTitle = utils.cleanTitle;
+  const origAreDup = utils.areDuplicateTracks;
+  utils.cleanTitle = (...args) => {
+    cleanTitleCalls += 1;
+    return origCleanTitle(...args);
+  };
+  utils.areDuplicateTracks = (...args) => {
+    areDupCalls += 1;
+    return origAreDup(...args);
+  };
+
+  const candidates = await harness.homeView.fetchAutoplayCandidates({ limit: 8 });
+  assert.equal(candidates.length, 8);
+  assert.equal(areDupCalls, 0, 'Indexed exclusion check must not fall back to quadratic utils.areDuplicateTracks');
+  // 101 exclusion pool tracks + 300 candidates + 300 in deduplicateSongs = ~701 linear calls (vs >60,000 quadratic)
+  assert.ok(cleanTitleCalls < 1200, `Expected linear cleanTitle calls (<1200), got ${cleanTitleCalls}`);
+});
+

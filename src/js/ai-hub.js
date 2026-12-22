@@ -1783,6 +1783,7 @@ async function renderOfflineHome(container) {
                     .map((d) => normalizeCandidateTitle(typeof d === 'object' ? (d.name || d.title) : d))
                     .filter(Boolean)
             );
+            const dislikedObjects = disliked.filter((d) => d && typeof d === 'object');
             const exclusionPool = [
                 seedTrack,
                 ...existingQueue,
@@ -1791,6 +1792,21 @@ async function renderOfflineHome(container) {
                 ...recentHistory
             ].filter(Boolean);
 
+            const hasTrackMatchIndex = typeof utils !== 'undefined' && typeof utils.createTrackMatchIndex === 'function';
+            const exclusionIndex = hasTrackMatchIndex
+                ? utils.createTrackMatchIndex([...dislikedObjects, ...exclusionPool])
+                : null;
+            const fallbackExclusionIds = hasTrackMatchIndex
+                ? null
+                : new Set(exclusionPool.map(getTrackId).filter(Boolean));
+            const fallbackExclusionTitles = hasTrackMatchIndex
+                ? null
+                : new Set(
+                    [...dislikedObjects, ...exclusionPool]
+                        .map((t) => normalizeCandidateTitle(t.name || t.title))
+                        .filter(Boolean)
+                );
+
             const isExcluded = (candidate) => {
                 if (!candidate) return true;
                 const cid = getTrackId(candidate);
@@ -1798,8 +1814,11 @@ async function renderOfflineHome(container) {
                 if (dislikedIds.has(cid)) return true;
                 const cTitle = normalizeCandidateTitle(candidate.name || candidate.title);
                 if (cTitle && dislikedTitles.has(cTitle)) return true;
-                if (disliked.some((d) => typeof d === 'object' && tracksMatch(d, candidate))) return true;
-                if (exclusionPool.some((existing) => tracksMatch(existing, candidate))) return true;
+                if (exclusionIndex) {
+                    return exclusionIndex.hasMatch(candidate);
+                }
+                if (fallbackExclusionIds.has(cid)) return true;
+                if (cTitle && fallbackExclusionTitles.has(cTitle)) return true;
                 return false;
             };
 
@@ -1842,7 +1861,7 @@ async function renderOfflineHome(container) {
                 if (dailyMixRaw[i]) blended.push(dailyMixRaw[i]);
             }
 
-            let candidates = deduplicateCandidates(blended).filter((track) => !isExcluded(track));
+            let candidates = deduplicateCandidates(blended);
 
             // Fallback to generateQueueAutoplay ONLY when both Daily Mixes and /api/music/autoplay return no candidates
             if (candidates.length === 0 && window.ai && typeof window.ai.generateQueueAutoplay === 'function') {

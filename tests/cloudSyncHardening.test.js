@@ -331,4 +331,236 @@ test('Cloud Sync Hardening Suite', async (t) => {
         assert.equal(fastBody.p_track.id, 'fast_track_1');
         assert.equal(fastBody.p_updated_at, '2026-12-20T01:00:00.000Z');
     });
+
+    await t.test('hydration seeds registeredTrackIds for complete rows only and registerCatalogTracks forwards force:true', async () => {
+        const registerBodies = [];
+        const tableRows = {
+            dtunes_likes: [
+                {
+                    track_id: 'complete_like_1',
+                    created_at: '2026-12-20T00:00:00.000Z',
+                    dtunes_tracks: {
+                        id: 'complete_like_1',
+                        title: 'Complete Song',
+                        artist: 'Real Artist',
+                        artwork_url: 'https://c.saavncdn.com/1/art-500x500.jpg'
+                    }
+                },
+                {
+                    track_id: 'placeholder_like_1',
+                    created_at: '2026-12-20T00:00:00.000Z',
+                    dtunes_tracks: {
+                        id: 'placeholder_like_1',
+                        title: 'Unknown Track',
+                        artist: null,
+                        artwork_url: null
+                    }
+                }
+            ]
+        };
+
+        const { dverse } = loadDverseClientWithMock({
+            fetchHandler: async (url, init) => {
+                const body = JSON.parse(init.body);
+                registerBodies.push(body);
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        ok: true,
+                        registeredIds: body.trackIds,
+                        tracks: body.trackIds.map((id) => ({
+                            id,
+                            title: `Healed ${id}`,
+                            artist: 'Healed Artist',
+                            artwork_url: `https://c.saavncdn.com/${id}/art.jpg`
+                        })),
+                        notFound: []
+                    })
+                };
+            },
+            fromHandler: (table) => ({
+                select() { return this; },
+                eq() { return this; },
+                order() { return this; },
+                limit() { return this; },
+                async then(resolve) {
+                    resolve({ data: tableRows[table] || [], error: null });
+                },
+                async upsert() { return { error: null }; }
+            })
+        });
+
+        await dverse.dtunes.listLikes();
+        // Complete hydrated track should skip registration POST
+        await dverse.dtunes.setLiked({ id: 'complete_like_1', name: 'Complete Song' }, true);
+        assert.equal(registerBodies.length, 0, 'complete hydrated track must not trigger register POST');
+
+        // Placeholder hydrated track must NOT be seeded and should trigger register POST
+        await dverse.dtunes.setLiked({ id: 'placeholder_like_1', name: 'Unknown Track' }, true);
+        assert.equal(registerBodies.length, 1);
+        assert.deepEqual(registerBodies[0].trackIds, ['placeholder_like_1']);
+        assert.equal(registerBodies[0].force, undefined);
+
+        // force: true must bypass session cache and include force: true in POST body
+        await dverse.dtunes.registerCatalogTracks(['complete_like_1'], { force: true });
+        assert.equal(registerBodies.length, 2);
+        assert.deepEqual(registerBodies[1].trackIds, ['complete_like_1']);
+        assert.equal(registerBodies[1].force, true);
+    });
+
+    await t.test('state.js: snapshotFingerprint ignores volatile playback.time, incremental writes advance fingerprint only on success, and pushLocalSnapshot diffs & batches within <= 15 requests', async () => {
+        const env = createTestEnvironment();
+        const sandbox = env.window;
+        sandbox.window = sandbox;
+        sandbox.globalThis = sandbox;
+        sandbox.document = env.document;
+        sandbox.localStorage = env.localStorage;
+        sandbox.sessionStorage = env.sessionStorage;
+        sandbox.navigator = env.navigator;
+        sandbox.console = console;
+        sandbox.setTimeout = (fn) => {
+            const t = setTimeout(fn, 0);
+            if (t.unref) t.unref();
+            return t;
+        };
+        sandbox.clearTimeout = clearTimeout;
+        sandbox.setInterval = () => 0;
+        sandbox.clearInterval = () => {};
+        sandbox.audio = { paused: true, currentTime: 0, duration: 0 };
+        sandbox.ui = {
+            renderPlaylists: () => {},
+            renderLibraryLists: () => {},
+            renderHistory: () => {},
+            updateProfileUI: () => {},
+            getCurrentView: () => 'home'
+        };
+        sandbox.homeView = {
+            renderRecentlyPlayed: () => {},
+            renderDiscoverSection: () => {}
+        };
+        sandbox.persist = {
+            apply: () => {},
+            snapshot: () => null
+        };
+
+        const stateCode = fs.readFileSync(path.join(ROOT, 'src/js/state.js'), 'utf8');
+        vm.runInNewContext(stateCode, sandbox, { filename: 'src/js/state.js' });
+
+        const { cloudLibrary, state } = sandbox;
+        cloudLibrary.session = { user: { id: 'user-sync-1', email: 'sync@example.com' } };
+
+        // 1. Volatile playback.time must NOT change snapshotFingerprint or flip shouldPushLocalSnapshot
+        state.likedIds = [{ id: 'song_1', name: 'Song 1', artist: 'Artist 1' }];
+        env.localStorage.setItem('playbackState', JSON.stringify({ track: { id: 'song_1' }, time: 10 }));
+        const snap1 = cloudLibrary.captureLocalSnapshot();
+        cloudLibrary.markLocalSnapshotSynced(snap1);
+        assert.equal(cloudLibrary.shouldPushLocalSnapshot(snap1), false);
+
+        env.localStorage.setItem('playbackState', JSON.stringify({ track: { id: 'song_1' }, time: 15 }));
+        const snap2 = cloudLibrary.captureLocalSnapshot();
+        assert.equal(cloudLibrary.snapshotFingerprint(snap2), cloudLibrary.snapshotFingerprint(snap1), 'playback.time must not enter snapshotFingerprint');
+        assert.equal(cloudLibrary.shouldPushLocalSnapshot(snap2), false, 'playing audio 5 seconds must not flip shouldPushLocalSnapshot');
+
+        // 2. Incremental cloud write updates fingerprint on success, but NOT on failure
+        let failNextLike = true;
+        sandbox.dverse = {
+            dtunes: {
+                setLiked: async () => (failNextLike ? false : true),
+                setLibrary: async () => true,
+                recordPlay: async () => true,
+                savePlaylist: async () => ({ id: 'pl-1' }),
+                deletePlaylist: async () => {}
+            }
+        };
+        state.likedIds.push({ id: 'song_2', name: 'Song 2', artist: 'Artist 2' });
+        assert.equal(cloudLibrary.shouldPushLocalSnapshot(cloudLibrary.captureLocalSnapshot()), true);
+        cloudLibrary.setLiked({ id: 'song_2' }, true);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.equal(cloudLibrary.shouldPushLocalSnapshot(cloudLibrary.captureLocalSnapshot()), true, 'failed cloud write must not advance fingerprint');
+
+        failNextLike = false;
+        cloudLibrary.setLiked({ id: 'song_2' }, true);
+        await new Promise((r) => setTimeout(r, 10));
+        assert.equal(cloudLibrary.shouldPushLocalSnapshot(cloudLibrary.captureLocalSnapshot()), false, 'successful cloud write must advance fingerprint');
+
+        // 3. Returning reload with already-synced remote state issues 0 push requests & 0 duplicate history rows
+        let httpRequests = 0;
+        let historyInserts = 0;
+        sandbox.dverse = {
+            dtunes: {
+                registerCatalogTracks: async (ids) => {
+                    httpRequests += Math.ceil(ids.length / 100);
+                    return { ok: true, registeredIds: ids, tracks: [], notFound: [] };
+                },
+                setLikedBatch: async () => { httpRequests += 1; return true; },
+                setLibraryBatch: async () => { httpRequests += 1; return true; },
+                recordPlaysBatch: async (entries) => { httpRequests += 1; historyInserts += entries.length; return true; },
+                savePlaylist: async () => { httpRequests += 1; return { id: 'pl' }; },
+                savePlaybackState: async () => { httpRequests += 1; return {}; }
+            }
+        };
+
+        const returningSnapshot = {
+            likedIds: [{ id: 's1' }, { id: 's2' }],
+            libraryIds: [{ id: 's1' }],
+            savedAlbums: [],
+            likedArtists: [],
+            playHistory: [
+                { id: 'h1', played_at: '2026-12-19T10:00:00.000Z' },
+                { id: 'h2', played_at: '2026-12-20T09:00:00.000Z' }
+            ],
+            playlists: { Chill: [{ id: 's1' }, { id: 's2' }] },
+            playlistStyles: { Chill: { color: '#111' } },
+            playbackState: { track: { id: 's1' }, updated_at: '2026-12-20T09:00:00.000Z' }
+        };
+        await cloudLibrary.pushLocalSnapshot(returningSnapshot, {
+            likes: [{ id: 's1' }, { id: 's2' }],
+            library: [{ id: 's1' }],
+            history: [{ id: 'h2', played_at: '2026-12-20T09:00:00.000Z' }],
+            historySince: '2026-12-20T08:00:00.000Z',
+            playlists: [{ name: 'Chill', songs: [{ id: 's1' }, { id: 's2' }], style: { color: '#111' } }],
+            playbackState: { track: { id: 's1' }, updated_at: '2026-12-20T09:00:00.000Z' },
+            savedAlbums: [],
+            followedArtists: [],
+            recentSearches: []
+        });
+        assert.equal(httpRequests, 0, 'returning reload with synced remote state must issue 0 push requests');
+        assert.equal(historyInserts, 0, 'returning reload must insert 0 duplicate history rows');
+
+        // 4. First-time import of 100 likes, 50 library songs, 50 history tracks, and 5 playlists <= 15 requests
+        const firstTimeSnapshot = {
+            likedIds: Array.from({ length: 100 }, (_, i) => ({ id: `t_${i + 1}`, name: `Track ${i + 1}` })),
+            libraryIds: Array.from({ length: 50 }, (_, i) => ({ id: `t_${i + 1}`, name: `Track ${i + 1}` })),
+            savedAlbums: [],
+            likedArtists: [],
+            playHistory: Array.from({ length: 50 }, (_, i) => ({
+                id: `t_${i + 51}`,
+                name: `Track ${i + 51}`,
+                played_at: new Date(Date.UTC(2026, 11, 20, 10, i)).toISOString()
+            })),
+            playlists: Object.fromEntries(
+                Array.from({ length: 5 }, (_, p) => [
+                    `Playlist ${p + 1}`,
+                    Array.from({ length: 10 }, (_, j) => ({ id: `t_${p * 10 + j + 1}` }))
+                ])
+            ),
+            playlistStyles: {},
+            playbackState: { track: { id: 't_1' }, updated_at: '2026-12-20T12:00:00.000Z' }
+        };
+        await cloudLibrary.pushLocalSnapshot(firstTimeSnapshot, {
+            likes: [],
+            library: [],
+            history: [],
+            historySince: null,
+            playlists: [],
+            playbackState: null,
+            savedAlbums: [],
+            followedArtists: [],
+            recentSearches: []
+        });
+        assert.ok(httpRequests <= 15, `First-time import must take <= 15 requests, took ${httpRequests}`);
+        assert.equal(historyInserts, 50, 'First-time import should upload all 50 history items in 1 batch');
+    });
 });
+
