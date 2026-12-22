@@ -206,38 +206,42 @@ test('POST /api/feedback: enforces body size limit (413), validation (400), and 
 
   // 1. Declared oversized Content-Length -> 413
   const oversizedReq = createMockReq({
-    headers: { 'content-length': String(FEEDBACK_MAX_BODY_BYTES + 1), 'x-forwarded-for': '203.0.113.10' },
+    headers: { 'content-length': String(FEEDBACK_MAX_BODY_BYTES + 1) },
     body: '{}',
   });
+  oversizedReq.socket = { remoteAddress: '203.0.113.10' };
   const oversizedRes = createMockRes();
   await serverHandler(oversizedReq, oversizedRes);
   assert.equal(oversizedRes.statusCode, 413);
 
   // 2. Invalid JSON -> 400
   const invalidJsonReq = createMockReq({
-    headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.11' },
+    headers: { 'content-type': 'application/json' },
     body: '{bad-json',
   });
+  invalidJsonReq.socket = { remoteAddress: '203.0.113.11' };
   const invalidJsonRes = createMockRes();
   await serverHandler(invalidJsonReq, invalidJsonRes);
   assert.equal(invalidJsonRes.statusCode, 400);
 
-  // 3. Per-IP rate limit -> 429 with Retry-After after 5 requests
+  // 3. Per-IP rate limit -> 429 with Retry-After after 5 requests (even with rotating X-Forwarded-For)
   const ip = '203.0.113.99';
   for (let i = 0; i < 5; i += 1) {
     const req = createMockReq({
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': `198.51.100.${i + 1}` },
       body: { message: '' }, // invalid message -> 400, still consumes rate-limit budget
     });
+    req.socket = { remoteAddress: ip };
     const res = createMockRes();
     await serverHandler(req, res);
     assert.equal(res.statusCode, 400);
   }
 
   const rateLimitedReq = createMockReq({
-    headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.99' },
     body: { message: 'Sixth request should be rate-limited' },
   });
+  rateLimitedReq.socket = { remoteAddress: ip };
   const rateLimitedRes = createMockRes();
   await serverHandler(rateLimitedReq, rateLimitedRes);
   assert.equal(rateLimitedRes.statusCode, 429);

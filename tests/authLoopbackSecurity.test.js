@@ -711,17 +711,37 @@ test('Cross-boundary contract: auth.html (/src/js/auth-page.js) preserves nonce/
     const { authServer, activeAuthNonce } = mainExports._getAuthServerState();
     await waitForListening(authServer);
 
+    const makePkceSupabase = (at, rt) => ({
+      createClient: () => ({
+        auth: {
+          exchangeCodeForSession: async () => ({
+            data: {
+              session: {
+                access_token: at,
+                refresh_token: rt,
+                expires_in: 3600,
+                token_type: 'bearer',
+                user: { id: 'u-pkce', email: 'pkce@d-verse.in' }
+              }
+            },
+            error: null
+          })
+        }
+      })
+    });
+
     const callbackSandbox = createWebHandoffSandbox({
       pathname: '/auth.html',
-      search: '?desktop_auth=1',
-      hash: '#access_token=auth_page_at&refresh_token=auth_page_rt&expires_in=3600&token_type=bearer',
+      search: '?desktop_auth=1&code=pkce_code_valid',
       initialSessionStorage: {
         dverse_desktop_nonce: activeAuthNonce,
         dverse_desktop_state: authState
       },
+      supabase: makePkceSupabase('auth_page_at', 'auth_page_rt'),
       port: mainExports.AUTH_PORT
     });
     vm.runInNewContext(authPageJs, callbackSandbox.windowObj);
+    await new Promise((r) => setTimeout(r, 10));
     await callbackSandbox.flushFetches();
 
     assert.equal(callbackSandbox.fetchCalls.length, 1, 'auth-page.js must POST /token when desktop nonce is present');
@@ -734,11 +754,12 @@ test('Cross-boundary contract: auth.html (/src/js/auth-page.js) preserves nonce/
     // 3. Without desktop nonce, auth-page.js must skip POST /token completely
     const noNonceSandbox = createWebHandoffSandbox({
       pathname: '/auth.html',
-      search: '?desktop_auth=1',
-      hash: '#access_token=no_nonce_at&refresh_token=no_nonce_rt',
+      search: '?desktop_auth=1&code=pkce_code_no_nonce',
+      supabase: makePkceSupabase('no_nonce_at', 'no_nonce_rt'),
       port: mainExports.AUTH_PORT
     });
     vm.runInNewContext(authPageJs, noNonceSandbox.windowObj);
+    await new Promise((r) => setTimeout(r, 10));
     await noNonceSandbox.flushFetches();
     assert.equal(noNonceSandbox.fetchCalls.length, 0, 'auth-page.js must NOT POST /token when no desktop nonce is present');
 
@@ -747,11 +768,12 @@ test('Cross-boundary contract: auth.html (/src/js/auth-page.js) preserves nonce/
     await waitForListening(mainExports._getAuthServerState().authServer);
     const rejectedSandbox = createWebHandoffSandbox({
       pathname: '/auth.html',
-      search: `?desktop_auth=1&nonce=${'f'.repeat(64)}`,
-      hash: '#access_token=stale_at&refresh_token=stale_rt',
+      search: `?desktop_auth=1&code=pkce_code_stale&nonce=${'f'.repeat(64)}`,
+      supabase: makePkceSupabase('stale_at', 'stale_rt'),
       port: mainExports.AUTH_PORT
     });
     vm.runInNewContext(authPageJs, rejectedSandbox.windowObj);
+    await new Promise((r) => setTimeout(r, 10));
     await rejectedSandbox.flushFetches();
 
     assert.equal(rejectedSandbox.fetchCalls.length, 1);

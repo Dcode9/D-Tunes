@@ -13,6 +13,43 @@
             },
             escapeHtml: (text) => text ? text.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : '',
             escapeJs: (text) => text ? text.toString().replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "\\n").replace(/\r/g, "\\r") : '',
+            sanitizeHexColor: (color, fallback = '#0ea5e9') => {
+                if (typeof color === 'string') {
+                    const trimmed = color.trim();
+                    if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) {
+                        return trimmed.toLowerCase();
+                    }
+                }
+                return fallback;
+            },
+            sanitizePlaylistStyle: (rawStyle) => {
+                if (!rawStyle || typeof rawStyle !== 'object' || Array.isArray(rawStyle)) {
+                    return { color: '#0ea5e9' };
+                }
+                const allowedShapes = ['Circle', 'SmoothRect', 'RotatedPill', 'Star'];
+                const allowedIcons = ['MusicNote', 'Headphones', 'Album', 'Mic', 'Speaker', 'Favorite', 'Piano', 'Queue'];
+                const clean = {};
+                clean.color = utils.sanitizeHexColor(rawStyle.color, '#0ea5e9');
+                if (typeof rawStyle.bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawStyle.bg.trim())) {
+                    clean.bg = rawStyle.bg.trim().toLowerCase();
+                }
+                if (typeof rawStyle.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(rawStyle.accent.trim())) {
+                    clean.accent = rawStyle.accent.trim().toLowerCase();
+                }
+                if (typeof rawStyle.shape === 'string' && allowedShapes.includes(rawStyle.shape.trim())) {
+                    clean.shape = rawStyle.shape.trim();
+                }
+                if (typeof rawStyle.icon === 'string' && allowedIcons.includes(rawStyle.icon.trim())) {
+                    clean.icon = rawStyle.icon.trim();
+                }
+                if (typeof rawStyle.cornerRadius === 'number' && Number.isFinite(rawStyle.cornerRadius)) {
+                    clean.cornerRadius = Math.max(0, Math.min(50, rawStyle.cornerRadius));
+                }
+                if (typeof rawStyle.styleIndex === 'number' && Number.isFinite(rawStyle.styleIndex)) {
+                    clean.styleIndex = rawStyle.styleIndex;
+                }
+                return clean;
+            },
             getSizedArtUrl: (url, size = 150) => {
                 if (!url || typeof url !== 'string') return url || '';
                 if ((url.includes('saavncdn.com') || url.includes('jiosaavn')) && url.includes('500x500')) {

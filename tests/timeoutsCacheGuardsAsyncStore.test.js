@@ -443,3 +443,49 @@ test('lib/jsonStore enforces caps, omits embedded song blobs in user_events, and
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('jsonStore: evicts least-recently-updated user_taste_profiles and strips untrusted raw_metadata_json blobs', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dtunes-taste-cap-'));
+  const origCwd = process.cwd();
+  const prevMaxProfiles = process.env.DTUNES_STORE_MAX_USER_TASTE_PROFILES;
+  const prevDebounce = process.env.DTUNES_STORE_SAVE_DEBOUNCE_MS;
+
+  try {
+    process.chdir(tmpDir);
+    process.env.DTUNES_STORE_MAX_USER_TASTE_PROFILES = '3';
+    process.env.DTUNES_STORE_SAVE_DEBOUNCE_MS = '10';
+    store.clearStoreCache();
+
+    for (let i = 1; i <= 6; i += 1) {
+      store.recordEvent({
+        userId: `taste-user-${i}`,
+        song: {
+          saavn_id: `song-${i}`,
+          title: `Song ${i}`,
+          primary_artists: `Artist ${i}`,
+          language: 'hindi',
+          raw: { hugeBlob: 'X'.repeat(50000) },
+          raw_metadata_json: { hugeBlob: 'Y'.repeat(50000) },
+        },
+        eventType: 'play_start',
+      });
+    }
+
+    await store.flushStore();
+    const persisted = JSON.parse(fs.readFileSync(path.join(tmpDir, 'data', 'recommendations.json'), 'utf8'));
+    assert.equal(persisted.user_taste_profiles.length, 3, 'user_taste_profiles must be capped at 3');
+    const survivingUsers = persisted.user_taste_profiles.map((p) => p.user_id);
+    assert.deepEqual(survivingUsers, ['taste-user-4', 'taste-user-5', 'taste-user-6']);
+    assert.ok(persisted.user_taste_profiles.every((p) => typeof p.updated_at === 'string' && p.updated_at.length > 0));
+    assert.equal(JSON.stringify(persisted.songs).includes('hugeBlob'), false, 'raw song blobs must not be persisted in raw_metadata_json');
+  } finally {
+    store.clearStoreCache();
+    process.chdir(origCwd);
+    if (prevMaxProfiles === undefined) delete process.env.DTUNES_STORE_MAX_USER_TASTE_PROFILES;
+    else process.env.DTUNES_STORE_MAX_USER_TASTE_PROFILES = prevMaxProfiles;
+    if (prevDebounce === undefined) delete process.env.DTUNES_STORE_SAVE_DEBOUNCE_MS;
+    else process.env.DTUNES_STORE_SAVE_DEBOUNCE_MS = prevDebounce;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

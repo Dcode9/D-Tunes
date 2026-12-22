@@ -405,35 +405,26 @@
         return;
       }
 
-      var dverseSession = allParams.get('dverse_session');
-      var decoded = dverseSession ? base64UrlDecode(dverseSession) : null;
       var code = allParams.get('code');
-      var accessToken = allParams.get('access_token') || (decoded && decoded.access_token) || null;
-      var refreshToken = allParams.get('refresh_token') || (decoded && decoded.refresh_token) || null;
-      var expiresIn = allParams.get('expires_in') || (decoded && decoded.expires_in) || null;
-      var tokenType = allParams.get('token_type') || (decoded && decoded.token_type) || 'bearer';
-      var returnedUserId = (decoded && decoded.user_id) || null;
-      var returnedEmail = (decoded && decoded.email) || null;
-      var hasReturnedAuth = Boolean(code || accessToken || decoded);
+      var hasUntrustedUrlTokens = Boolean(
+        allParams.get('dverse_session') ||
+        allParams.get('access_token') ||
+        allParams.get('refresh_token')
+      );
+      var returnedUserId = null;
+      var returnedEmail = null;
 
-      if (searchParams.get('start') === '1' && !hasReturnedAuth) {
+      if (hasUntrustedUrlTokens && !code) {
+        cleanBrowserUrl();
+      }
+
+      if (searchParams.get('start') === '1' && !code) {
         startGoogleSignIn();
         return;
       }
 
-      if (!hasReturnedAuth) {
+      if (!code) {
         showRetry('No session was returned from Google. Please sign in again.');
-        return;
-      }
-
-      if (accessToken && refreshToken) {
-        completeHandoff({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-          expires_in: Number(expiresIn) || null,
-          token_type: tokenType,
-          user: returnedUserId ? { id: returnedUserId, email: returnedEmail } : null
-        }, false);
         return;
       }
 

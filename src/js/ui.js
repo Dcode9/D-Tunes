@@ -1568,7 +1568,10 @@
 
                 state.playlists[targetName] = [...shared.tracks];
                 if (shared.style && typeof shared.style === 'object') {
-                    state.playlistStyles[targetName] = { ...shared.style };
+                    const sanitizedStyle = (typeof utils !== 'undefined' && typeof utils.sanitizePlaylistStyle === 'function')
+                        ? utils.sanitizePlaylistStyle(shared.style)
+                        : { color: (typeof shared.style.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(shared.style.color.trim())) ? shared.style.color.trim().toLowerCase() : '#0ea5e9' };
+                    state.playlistStyles[targetName] = sanitizedStyle;
                 }
                 try {
                     localStorage.setItem('playlists', JSON.stringify(state.playlists));

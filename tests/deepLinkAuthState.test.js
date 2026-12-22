@@ -426,19 +426,37 @@ describe('Electron Deep-Link Active Login State Enforcement', () => {
     return { windowObj, document, sessionStorage, navigatedUrls };
   }
 
-  test('Cross-boundary contract: auth.html (/src/js/auth-page.js) builds dtunes://auth with state accepted once by handleDeepLinkAuth and rejected on replay', () => {
+  test('Cross-boundary contract: auth.html (/src/js/auth-page.js) builds dtunes://auth with state accepted once by handleDeepLinkAuth and rejected on replay', async () => {
     const ctx = loadMainWithWindow();
     const authPageJs = fs.readFileSync(path.resolve(__dirname, '..', 'src/js/auth-page.js'), 'utf8');
     try {
       const state = ctx.handleExternalGoogleAuth('https://tunes.d-verse.in/auth.html?start=1&desktop_auth=1');
       const sandbox = createDeepLinkWebSandbox({
         pathname: '/auth.html',
-        search: '?desktop_auth=1',
-        hash: '#access_token=dl_authpage_at&refresh_token=dl_authpage_rt&expires_in=3600',
+        search: '?desktop_auth=1&code=dl_authpage_pkce_code',
         initialSessionStorage: { dverse_desktop_state: state }
       });
+      sandbox.windowObj.supabase = {
+        createClient: () => ({
+          auth: {
+            exchangeCodeForSession: async () => ({
+              data: {
+                session: {
+                  access_token: 'dl_authpage_at',
+                  refresh_token: 'dl_authpage_rt',
+                  expires_in: 3600,
+                  token_type: 'bearer',
+                  user: { id: 'u-dl', email: 'dl@d-verse.in' }
+                }
+              },
+              error: null
+            })
+          }
+        })
+      };
 
       vm.runInNewContext(authPageJs, sandbox.windowObj);
+      await new Promise((r) => setTimeout(r, 10));
 
       const deepLinkUrl = sandbox.navigatedUrls.find((u) => u.startsWith('dtunes://auth')) ||
         sandbox.document.getElementById('open-app-btn').href;

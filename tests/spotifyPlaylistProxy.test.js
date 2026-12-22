@@ -199,13 +199,28 @@ test('GET /api/music/spotify-playlist enforces per-IP rate limit with HTTP 429 a
     assert.ok(statuses.includes(429), '40-request burst from one IP must trigger HTTP 429');
     assert.equal(sawRetryAfter, true);
 
-    // Another IP should still be allowed
-    const otherIpRes = await httpGet(
+    // Untrusted rotating X-Forwarded-For from the same loopback client must STILL be rate-limited (429)
+    const spoofedIpRes = await httpGet(
       srv.baseUrl,
       `/api/music/spotify-playlist?url=${encodeURIComponent('https://open.spotify.com/playlist/otherIpPlaylist')}`,
       { 'x-forwarded-for': '198.51.100.11' }
     );
-    assert.equal(otherIpRes.status, 200);
+    assert.equal(spoofedIpRes.status, 429, 'Spoofed X-Forwarded-For from untrusted peer must not bypass rate limit');
+
+    // Behind an explicitly trusted proxy, another client IP in X-Forwarded-For should be allowed
+    const prevTrusted = process.env.DTUNES_TRUSTED_PROXIES;
+    process.env.DTUNES_TRUSTED_PROXIES = '127.0.0.1,::1';
+    try {
+      const otherIpRes = await httpGet(
+        srv.baseUrl,
+        `/api/music/spotify-playlist?url=${encodeURIComponent('https://open.spotify.com/playlist/otherIpPlaylist')}`,
+        { 'x-forwarded-for': '198.51.100.11' }
+      );
+      assert.equal(otherIpRes.status, 200);
+    } finally {
+      if (prevTrusted === undefined) delete process.env.DTUNES_TRUSTED_PROXIES;
+      else process.env.DTUNES_TRUSTED_PROXIES = prevTrusted;
+    }
 
     // Verify rate-limit map eviction prevents unbounded memory growth across spoofed IPs
     const maxIps = serverHandler._spotifyProxy.MAX_SPOTIFY_RATE_LIMIT_IPS;
