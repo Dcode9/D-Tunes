@@ -362,45 +362,251 @@
   }
 
 
-  // --- Intermix (Apple Music AutoMix-style 3-Stem Queue Transitions) ---
+  // --- Intermix v1 (Finalized Parallel Harmonic Wash + Active-Body a/b Cutter + Liquid Player Bar Animation) ---
   const INTERMIX_STORAGE_KEY = 'dtunes_intermix_enabled_v1';
   const intermixState = {
     enabled: (() => {
       try { return localStorage.getItem(INTERMIX_STORAGE_KEY) === '1'; } catch (_) { return false; }
     })(),
-    style: 'beat_first',
     stagingPairKey: null,
     stagedBridge: null,
     activeLabel: '',
+    animRafId: null,
   };
 
-  function findActiveAudioEdge(audioBuf, fromEnd) {
+  // Abbey-Road Damped Stereo Shimmer Reverb Impulse (from finalized v1 Parallel Harmonic Wash)
+  function buildShimmerImpulseV1(ctx, seconds = 2.8) {
+    const sr = ctx.sampleRate;
+    const len = Math.floor(seconds * sr);
+    const buf = ctx.createBuffer(2, len, sr);
+    const tapsL = [0.037, 0.067, 0.109, 0.163, 0.229, 0.311, 0.409, 0.523, 0.677, 0.853];
+    const tapsR = [0.043, 0.073, 0.127, 0.179, 0.251, 0.337, 0.439, 0.557, 0.709, 0.887];
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buf.getChannelData(ch);
+      const taps = ch === 0 ? tapsL : tapsR;
+      taps.forEach((sec, idx) => {
+        const pos = Math.floor(sec * sr);
+        if (pos < len) data[pos] += 0.55 * Math.pow(0.84, idx);
+      });
+      let seed = ch === 0 ? 1337 : 7331;
+      let lp = 0;
+      const alpha = 0.24;
+      for (let i = 0; i < len; i++) {
+        seed = (seed * 16807) % 2147483647;
+        const white = (seed / 1073741823.5) - 1.0;
+        lp += alpha * (white - lp);
+        data[i] += lp * Math.pow(1 - i / len, 2.3) * 0.26;
+      }
+    }
+    return buf;
+  }
+
+  function makeLimiterCurveV1() {
+    const n = 2048;
+    const curve = new Float32Array(n);
+    const ceiling = Math.pow(10, -1.0 / 20);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      curve[i] = ceiling * Math.tanh(x / ceiling);
+    }
+    return curve;
+  }
+
+  /**
+   * Separates active musical body ('a') from mild/empty fade-out or intro tail ('b').
+   * Returns { startOfA, endOfA, bodyRms } in seconds so 'b' never plays during Intermix.
+   */
+  function detectActiveMusicalBounds(audioBuf) {
     const sr = audioBuf.sampleRate;
     const ch0 = audioBuf.getChannelData(0);
-    const frameSize = Math.max(512, Math.floor(sr * 0.1));
-    const threshold = 0.018;
-    if (!fromEnd) {
-      const maxScan = Math.min(ch0.length, Math.floor(sr * 18));
-      for (let pos = 0; pos < maxScan; pos += frameSize) {
-        let sum = 0;
-        const end = Math.min(ch0.length, pos + frameSize);
-        for (let i = pos; i < end; i++) sum += ch0[i] * ch0[i];
-        if (Math.sqrt(sum / Math.max(1, end - pos)) >= threshold) {
-          return pos / sr;
-        }
-      }
-      return 0;
+    const ch1 = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : ch0;
+    const winSamples = Math.max(512, Math.floor(sr * 0.1)); // 100ms RMS frames
+    const totalFrames = Math.floor(ch0.length / winSamples);
+    if (totalFrames < 10) {
+      return { startOfA: 0, endOfA: audioBuf.duration, bodyRms: 0.1 };
     }
-    const minScan = Math.max(0, ch0.length - Math.floor(sr * 28));
-    for (let pos = ch0.length - frameSize; pos >= minScan; pos -= frameSize) {
+
+    const rms = new Float32Array(totalFrames);
+    for (let f = 0; f < totalFrames; f++) {
+      const start = f * winSamples;
+      const end = Math.min(ch0.length, start + winSamples);
       let sum = 0;
-      const end = Math.min(ch0.length, pos + frameSize);
-      for (let i = pos; i < end; i++) sum += ch0[i] * ch0[i];
-      if (Math.sqrt(sum / Math.max(1, end - pos)) >= threshold) {
-        return end / sr;
+      for (let i = start; i < end; i++) {
+        const s = 0.5 * (ch0[i] + ch1[i]);
+        sum += s * s;
+      }
+      rms[f] = Math.sqrt(sum / Math.max(1, end - start));
+    }
+
+    // Measure core body loudness across 20%..75% of the track (60th percentile)
+    const bodyStart = Math.floor(totalFrames * 0.2);
+    const bodyEnd = Math.max(bodyStart + 1, Math.floor(totalFrames * 0.75));
+    const bodySlice = Array.from(rms.subarray(bodyStart, bodyEnd)).sort((a, b) => a - b);
+    const bodyRms = Math.max(0.02, bodySlice[Math.floor(bodySlice.length * 0.6)] || 0.08);
+
+    const endThresh = Math.max(0.018, bodyRms * 0.26);   // Mild fade-out / empty tail ('b') cutoff
+    const startThresh = Math.max(0.015, bodyRms * 0.20); // Mild intro cutoff
+    const sustainFrames = 6; // 0.6s sustained active music
+
+    // Find endOfA scanning backwards (skipping mild outro 'b' completely)
+    let endFrame = totalFrames - 1;
+    let streak = 0;
+    for (let f = totalFrames - 1; f >= Math.floor(totalFrames * 0.55); f--) {
+      if (rms[f] >= endThresh) {
+        streak++;
+        if (streak >= sustainFrames) {
+          endFrame = Math.min(totalFrames - 1, f + sustainFrames);
+          break;
+        }
+      } else {
+        streak = 0;
       }
     }
-    return audioBuf.duration;
+
+    // Find startOfA scanning forwards (skipping empty/mild intro)
+    let startFrame = 0;
+    streak = 0;
+    const maxIntroFrame = Math.min(totalFrames - 1, Math.floor(22 / 0.1));
+    for (let f = 0; f <= maxIntroFrame; f++) {
+      if (rms[f] >= startThresh) {
+        streak++;
+        if (streak >= 4) {
+          startFrame = Math.max(0, f - 3);
+          break;
+        }
+      } else {
+        streak = 0;
+      }
+    }
+
+    return {
+      startOfA: (startFrame * winSamples) / sr,
+      endOfA: Math.min(audioBuf.duration, (endFrame * winSamples) / sr),
+      bodyRms,
+    };
+  }
+
+  /**
+   * Renders the finalized v1 Parallel Harmonic Wash dual-lane bridge using OfflineAudioContext.
+   * Ends Track A cleanly at endOfA (dropping mild fade-out 'b') and enters Track B at startOfB.
+   */
+  async function renderIntermixV1Bridge(bufA, bufB, nextTrack, opts = {}) {
+    const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OfflineCtx || !bufA || !bufB) return null;
+
+    const boundsA = detectActiveMusicalBounds(bufA);
+    const boundsB = detectActiveMusicalBounds(bufB);
+
+    const overlapDur = Math.max(6.5, Math.min(11.5, Number(opts.overlapSec) || 8.5));
+    const exitSec = Math.max(6, boundsA.endOfA - overlapDur);
+    const entrySec = Math.max(0, Math.min(Math.max(0, bufB.duration - overlapDur - 3), boundsB.startOfA));
+
+    const sr = bufA.sampleRate || 44100;
+    const offCtx = new OfflineCtx(2, Math.ceil(overlapDur * sr), sr);
+    const shimmerIR = buildShimmerImpulseV1(offCtx, 2.8);
+
+    const masterGain = offCtx.createGain();
+    masterGain.gain.value = 0.94;
+    const shaper = offCtx.createWaveShaper();
+    shaper.curve = makeLimiterCurveV1();
+    masterGain.connect(shaper);
+    shaper.connect(offCtx.destination);
+
+    const tSwap = overlapDur * 0.50;
+    const tEnd = overlapDur;
+    const shimmerWet = 0.58;
+
+    // --- Track A: Beat/Sub Lane (LPF 210 Hz) ---
+    const srcABeat = offCtx.createBufferSource();
+    srcABeat.buffer = bufA;
+    const filtASub = offCtx.createBiquadFilter();
+    filtASub.type = 'lowpass';
+    filtASub.frequency.value = 210;
+    const gainABeat = offCtx.createGain();
+    gainABeat.gain.setValueAtTime(1.0, 0);
+    gainABeat.gain.linearRampToValueAtTime(0.82, tSwap - 0.14);
+    gainABeat.gain.linearRampToValueAtTime(0.0, tSwap + 0.12);
+    srcABeat.connect(filtASub);
+    filtASub.connect(gainABeat);
+    gainABeat.connect(masterGain);
+    srcABeat.start(0, exitSec, overlapDur + 0.15);
+
+    // --- Track A: Harmonic Lead Lane (HPF 210 Hz -> Vocal Pocket -> Shimmer Wash) ---
+    const srcALead = offCtx.createBufferSource();
+    srcALead.buffer = bufA;
+    const filtALead = offCtx.createBiquadFilter();
+    filtALead.type = 'highpass';
+    filtALead.frequency.value = 210;
+
+    const filtAPocket = offCtx.createBiquadFilter();
+    filtAPocket.type = 'lowpass';
+    filtAPocket.frequency.setValueAtTime(18000, 0);
+    filtAPocket.frequency.exponentialRampToValueAtTime(3800, tSwap);
+    filtAPocket.frequency.exponentialRampToValueAtTime(1400, tEnd);
+
+    const gainADry = offCtx.createGain();
+    gainADry.gain.setValueAtTime(1.0, 0);
+    gainADry.gain.linearRampToValueAtTime(0.62, tSwap);
+    gainADry.gain.linearRampToValueAtTime(0.0, tEnd);
+
+    const convA = offCtx.createConvolver();
+    convA.buffer = shimmerIR;
+    const gainAWet = offCtx.createGain();
+    gainAWet.gain.setValueAtTime(0.0, 0);
+    gainAWet.gain.linearRampToValueAtTime(shimmerWet * 0.85, tSwap);
+    gainAWet.gain.linearRampToValueAtTime(shimmerWet * 0.25, tEnd);
+
+    srcALead.connect(filtALead);
+    filtALead.connect(filtAPocket);
+    filtAPocket.connect(gainADry);
+    gainADry.connect(masterGain);
+    filtAPocket.connect(convA);
+    convA.connect(gainAWet);
+    gainAWet.connect(masterGain);
+    srcALead.start(0, exitSec, overlapDur + 0.2);
+
+    // --- Track B: Beat/Sub Lane (LPF 210 Hz, crisp bass swap at midpoint) ---
+    const srcBBeat = offCtx.createBufferSource();
+    srcBBeat.buffer = bufB;
+    const filtBSub = offCtx.createBiquadFilter();
+    filtBSub.type = 'lowpass';
+    filtBSub.frequency.value = 210;
+    const gainBBeat = offCtx.createGain();
+    gainBBeat.gain.setValueAtTime(0.0, 0);
+    gainBBeat.gain.linearRampToValueAtTime(0.22, tSwap - 0.12);
+    gainBBeat.gain.linearRampToValueAtTime(1.0, tSwap + 0.10);
+    srcBBeat.connect(filtBSub);
+    filtBSub.connect(gainBBeat);
+    gainBBeat.connect(masterGain);
+    srcBBeat.start(0, entrySec, overlapDur + 0.2);
+
+    // --- Track B: Harmonic Lead Lane (HPF 210 Hz, blooms out of A's shimmer halo) ---
+    const srcBLead = offCtx.createBufferSource();
+    srcBLead.buffer = bufB;
+    const filtBLead = offCtx.createBiquadFilter();
+    filtBLead.type = 'highpass';
+    filtBLead.frequency.value = 210;
+    const gainBLead = offCtx.createGain();
+    gainBLead.gain.setValueAtTime(0.0, 0);
+    gainBLead.gain.linearRampToValueAtTime(0.45, tSwap);
+    gainBLead.gain.linearRampToValueAtTime(1.0, tEnd);
+    srcBLead.connect(filtBLead);
+    filtBLead.connect(gainBLead);
+    gainBLead.connect(masterGain);
+    srcBLead.start(0, entrySec, overlapDur + 0.2);
+
+    const rendered = await offCtx.startRendering();
+    return {
+      buffer: rendered,
+      exitSec,
+      entrySec,
+      overlapSec: rendered.duration,
+      trimmedTailSec: Math.max(0, bufA.duration - boundsA.endOfA),
+      trimmedIntroSec: boundsB.startOfA,
+      nextTrack,
+      mixStyle: 'v1_harmonic_wash',
+      handoffDone: false,
+    };
   }
 
   function updateIntermixButtons() {
@@ -424,6 +630,7 @@
       intermixState.stagedBridge = null;
       intermixState.stagingPairKey = null;
       intermixState.activeLabel = '';
+      stopIntermixPlayerAnimation();
     } else if (window.state?.currentTrack && typeof window.player !== 'undefined') {
       const s = window.state;
       const nextTrack = (s.userQueue && s.userQueue[0]) || (s.queue && s.queue[(s.idx || 0) + 1]) || null;
@@ -431,7 +638,7 @@
     }
     updateIntermixButtons();
     if (window.ui?.showToast) {
-      window.ui.showToast(intermixState.enabled ? 'Intermix AutoMix enabled' : 'Intermix turned off');
+      window.ui.showToast(intermixState.enabled ? 'Intermix v1 AutoMix enabled' : 'Intermix turned off');
     }
   }
 
@@ -445,7 +652,7 @@
     if (intermixState.stagingPairKey === pairKey) return intermixState.stagedBridge;
     intermixState.stagingPairKey = pairKey;
     intermixState.stagedBridge = null;
-    intermixState.activeLabel = 'Staging...';
+    intermixState.activeLabel = 'Analyzing...';
     updateIntermixButtons();
 
     try {
@@ -455,18 +662,7 @@
         updateIntermixButtons();
         return null;
       }
-      const activeEndA = findActiveAudioEdge(bufA, true);
-      const activeStartB = findActiveAudioEdge(bufB, false);
-      const overlapSec = Math.max(8, Math.min(14, Math.floor(Math.min(bufA.duration, bufB.duration) * 0.08)));
-      const exitSec = Math.max(8, activeEndA - overlapSec);
-      const entrySec = Math.max(0, Math.min(Math.max(0, bufB.duration - overlapSec - 4), activeStartB));
-
-      const bridge = await stageStemBridge(trackA, trackB, {
-        exit_sec: exitSec,
-        entry_sec: entrySec,
-        overlap_bars: Math.round(overlapSec / 1.8),
-        mix_style: intermixState.style,
-      });
+      const bridge = await renderIntermixV1Bridge(bufA, bufB, trackB);
       if (bridge && intermixState.stagingPairKey === pairKey) {
         intermixState.stagedBridge = bridge;
         intermixState.activeLabel = 'Ready';
@@ -477,6 +673,73 @@
     intermixState.activeLabel = '';
     updateIntermixButtons();
     return null;
+  }
+
+  // --- Liquid Prism Mezzotint Player Bar Animation ---
+  function startIntermixPlayerAnimation(bridge, ctx, startedAtCtxTime) {
+    stopIntermixPlayerAnimation();
+    const island = document.getElementById('info-island');
+    if (!island) return;
+    island.classList.add('intermix-live');
+
+    let overlay = document.getElementById('intermix-stage-overlay');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'intermix-stage-overlay';
+      overlay.innerHTML = `
+        <div class="intermix-prism-sweep"></div>
+        <div class="intermix-ribbon-pill">
+          <div class="intermix-eq-bars">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <span class="intermix-ribbon-text"></span>
+        </div>
+      `;
+      island.appendChild(overlay);
+    }
+
+    const nextTitle = bridge.nextTrack?.title || bridge.nextTrack?.name || 'Next Track';
+    const textEl = overlay.querySelector('.intermix-ribbon-text');
+    if (textEl) textEl.textContent = `Intermix → ${nextTitle}`;
+
+    // Dual-artwork cross-morph halo inside #album-art-wrapper
+    const artWrap = document.getElementById('album-art-wrapper');
+    let nextArtImg = document.getElementById('intermix-next-art');
+    const nextArtUrl = bridge.nextTrack?.img || bridge.nextTrack?.image_url || '';
+    if (artWrap && nextArtUrl) {
+      if (!nextArtImg) {
+        nextArtImg = document.createElement('img');
+        nextArtImg.id = 'intermix-next-art';
+        nextArtImg.alt = '';
+        artWrap.appendChild(nextArtImg);
+      }
+      nextArtImg.src = nextArtUrl;
+    }
+
+    const dur = Math.max(0.5, bridge.overlapSec || 8.5);
+    const tick = () => {
+      const elapsed = Math.max(0, ctx.currentTime - startedAtCtxTime);
+      const p = Math.max(0, Math.min(1, elapsed / dur));
+      island.style.setProperty('--intermix-p', p.toFixed(4));
+      if (p < 1 && island.classList.contains('intermix-live')) {
+        intermixState.animRafId = requestAnimationFrame(tick);
+      }
+    };
+    intermixState.animRafId = requestAnimationFrame(tick);
+  }
+
+  function stopIntermixPlayerAnimation() {
+    if (intermixState.animRafId) {
+      cancelAnimationFrame(intermixState.animRafId);
+      intermixState.animRafId = null;
+    }
+    const island = document.getElementById('info-island');
+    if (island) {
+      island.classList.remove('intermix-live');
+      island.style.removeProperty('--intermix-p');
+    }
+    const nextArtImg = document.getElementById('intermix-next-art');
+    if (nextArtImg) nextArtImg.remove();
   }
 
   function advanceQueueToIntermixTrack(nextTrack, resumeAtSec, audioEl) {
@@ -494,7 +757,7 @@
       if (audioEl && resumeAtSec > 0.25) {
         const seekOnce = () => { try { audioEl.currentTime = resumeAtSec; } catch (_) {} };
         audioEl.addEventListener('loadedmetadata', seekOnce, { once: true });
-        setTimeout(seekOnce, 250);
+        setTimeout(seekOnce, 220);
       }
     }
   }
@@ -511,11 +774,15 @@
       audioEl.volume = 0;
       audioEl.pause();
     }
+
     const src = ctx.createBufferSource();
     src.buffer = bridge.buffer;
     src.connect(ctx.destination);
     intermixState.activeLabel = 'Mixing...';
     updateIntermixButtons();
+
+    const startCtxTime = ctx.currentTime;
+    startIntermixPlayerAnimation(bridge, ctx, startCtxTime);
 
     src.onended = () => {
       if (audioEl) audioEl.volume = prevVol;
@@ -524,6 +791,7 @@
       intermixState.stagingPairKey = null;
       intermixState.activeLabel = '';
       updateIntermixButtons();
+      stopIntermixPlayerAnimation();
       advanceQueueToIntermixTrack(bridge.nextTrack, resumeAt, audioEl);
     };
     src.start(0);
@@ -603,20 +871,79 @@
         border: 1px solid rgba(255,255,255,0.08); font-size: 11.5px; color: #cbd5e1; line-height: 1.4;
       }
 
-      #intermix-pill {
-        position: fixed; right: 98px; bottom: 96px; z-index: 9000;
+      .dtunes-intermix-toggle.is-active {
+        background: #ffffff !important; color: #09090b !important; border-color: #ffffff !important;
+        box-shadow: 0 6px 20px rgba(255,255,255,0.22);
+      }
+      #info-island {
+        position: relative; overflow: hidden;
+      }
+      #info-island.intermix-live {
+        border-color: rgba(255, 255, 255, 0.34) !important;
+        box-shadow:
+          0 0 0 1px rgba(255, 255, 255, 0.18),
+          0 16px 46px rgba(0, 0, 0, 0.65),
+          0 0 36px -6px rgba(167, 139, 250, 0.45),
+          0 0 28px -8px rgba(34, 211, 238, 0.42) !important;
+        transform: scale(1.012);
+      }
+      #intermix-stage-overlay {
+        position: absolute; inset: 0; pointer-events: none; z-index: 30;
+        opacity: 0; transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+        border-radius: inherit; overflow: hidden;
+      }
+      #info-island.intermix-live #intermix-stage-overlay {
+        opacity: 1;
+      }
+      .intermix-prism-sweep {
+        position: absolute; inset: -40%;
+        background: linear-gradient(
+          112deg,
+          transparent 24%,
+          rgba(34, 211, 238, 0.22) 42%,
+          rgba(255, 255, 255, 0.30) 50%,
+          rgba(167, 139, 250, 0.24) 58%,
+          transparent 76%
+        );
+        mix-blend-mode: screen;
+        transform: translateX(calc((var(--intermix-p, 0) * 140%) - 70%));
+        filter: blur(10px);
+        will-change: transform;
+      }
+      .intermix-ribbon-pill {
+        position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
         display: inline-flex; align-items: center; gap: 7px;
-        padding: 9px 13px; border-radius: 999px; cursor: pointer;
-        color: #cbd5e1; font-size: 12px; font-weight: 600; letter-spacing: 0.01em;
-        background: rgba(14, 14, 16, 0.72); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-        border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 10px 28px rgba(0,0,0,0.4);
-        transition: all 0.16s ease;
+        padding: 4px 10px; border-radius: 999px;
+        background: rgba(10, 10, 14, 0.78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        color: #f8fafc; font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        max-width: 55%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
-      #intermix-pill.is-active, .dtunes-intermix-toggle.is-active {
-        background: #ffffff; color: #09090b; border-color: #ffffff;
-        box-shadow: 0 8px 24px rgba(255,255,255,0.22);
+      .intermix-eq-bars {
+        display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; flex-shrink: 0;
       }
-      .queue-intermix-btn {
+      .intermix-eq-bars span {
+        width: 2px; border-radius: 999px; background: #ffffff;
+        animation: intermixWave 0.72s ease-in-out infinite alternate;
+      }
+      .intermix-eq-bars span:nth-child(2) { animation-delay: 0.14s; }
+      .intermix-eq-bars span:nth-child(3) { animation-delay: 0.28s; }
+      .intermix-eq-bars span:nth-child(4) { animation-delay: 0.42s; }
+      .intermix-eq-bars span:nth-child(5) { animation-delay: 0.56s; }
+      @keyframes intermixWave {
+        0% { height: 3px; opacity: 0.55; }
+        100% { height: 11px; opacity: 1; }
+      }
+      #intermix-next-art {
+        position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+        border-radius: inherit; pointer-events: none; z-index: 12;
+        opacity: var(--intermix-p, 0);
+        transform: scale(calc(1.22 - (var(--intermix-p, 0) * 0.22))) rotate(calc((1 - var(--intermix-p, 0)) * -10deg));
+        filter: blur(calc((1 - var(--intermix-p, 0)) * 8px));
+        will-change: transform, opacity, filter;
+      }
+            .queue-intermix-btn {
         display: inline-flex; align-items: center; gap: 6px;
         padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 600;
         color: #cbd5e1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
@@ -797,6 +1124,7 @@
       </div>
       <div style="display:flex;gap:8px;">
         <button id="cue-go-btn" class="cue-primary-btn" type="button" style="flex:1;">Start / Steer Cue</button>
+        <button id="cue-intermix-btn" class="cue-secondary-btn dtunes-intermix-toggle" type="button"><span class="intermix-label">Intermix</span></button>
         <button id="cue-stop-btn" class="cue-secondary-btn" type="button">Stop</button>
       </div>
     `;
@@ -820,6 +1148,7 @@
       }
     });
 
+    sheet.querySelector('#cue-intermix-btn').addEventListener('click', () => setIntermixEnabled(!intermixState.enabled));
     sheet.querySelector('#cue-stop-btn').addEventListener('click', () => {
       cueState.active = false;
       cueState.wakeUpAtSec = null;
@@ -829,15 +1158,6 @@
       renderCueUI();
     });
 
-    const intermixPill = document.createElement('button');
-    intermixPill.id = 'intermix-pill';
-    intermixPill.type = 'button';
-    intermixPill.className = 'dtunes-intermix-toggle';
-    intermixPill.title = 'Intermix (Apple Music AutoMix-style 3-stem transitions)';
-    intermixPill.innerHTML = '<span class="intermix-label">Intermix</span>';
-    intermixPill.addEventListener('click', () => setIntermixEnabled(!intermixState.enabled));
-
-    document.body.appendChild(intermixPill);
     document.body.appendChild(pill);
     document.body.appendChild(sheet);
 
