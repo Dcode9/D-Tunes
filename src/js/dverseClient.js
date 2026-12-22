@@ -1357,6 +1357,36 @@
     return !title || !artist || !art;
   }
 
+  function seedRegisteredTrackFromHydratedRow(trackRow, song) {
+    if (!trackRow || !song || !song.id) return;
+    const cleanId = stripTrackPrefix(song.id);
+    if (!isValidCatalogTrackId(cleanId)) return;
+    if (isTrackIncomplete(song)) return;
+    registeredTrackIds.add(cleanId);
+  }
+
+  function deterministicEventUuid(seed) {
+    const str = String(seed || '');
+    const fnv = (input, init) => {
+      let h = init >>> 0;
+      for (let i = 0; i < input.length; i++) {
+        h ^= input.charCodeAt(i);
+        h = Math.imul(h, 0x01000193) >>> 0;
+      }
+      return h >>> 0;
+    };
+    const h1 = fnv(`a:${str}`, 0x811c9dc5);
+    const h2 = fnv(`b:${str}`, 0x9e3779b9);
+    const h3 = fnv(`c:${str}`, 0x85ebca6b);
+    const h4 = fnv(`d:${str}`, 0xc2b2ae35);
+    const p1 = h1.toString(16).padStart(8, '0');
+    const p2 = ((h2 >>> 16) & 0xffff).toString(16).padStart(4, '0');
+    const p3 = (0x4000 | (h2 & 0x0fff)).toString(16).padStart(4, '0');
+    const p4 = (0x8000 | ((h3 >>> 16) & 0x3fff)).toString(16).padStart(4, '0');
+    const p5 = ((h3 & 0xffff).toString(16).padStart(4, '0') + h4.toString(16).padStart(8, '0'));
+    return `${p1}-${p2}-${p3}-${p4}-${p5}`;
+  }
+
   function getCatalogRegisterEndpoint() {
     try {
       if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
@@ -1407,7 +1437,7 @@
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`
           },
-          body: JSON.stringify({ trackIds: batch })
+          body: JSON.stringify(force ? { trackIds: batch, force: true } : { trackIds: batch })
         });
         if (!res || !res.ok) {
           allOk = false;
@@ -1566,10 +1596,11 @@
   }
 
   async function recordPlay(song, context = {}) {
-    if (!client || !song) return;
+    if (!client || !song) return false;
     const session = currentSession || await getSession();
-    if (!session?.user?.id) return;
+    if (!session?.user?.id) return false;
     const track = await upsertTrack(song);
+    const trackId = track?.id || stripTrackPrefix(song.id || song);
     const parsedEnd = normalizeTimestamp(context.ended_at || context.played_at || song?.played_at || song?.playedAt)
       || { iso: new Date().toISOString(), ms: Date.now() };
     const endedAt = parsedEnd.iso;
@@ -1579,21 +1610,98 @@
     const startedAt = parsedStart
       ? parsedStart.iso
       : (durationMs ? new Date(Math.max(0, parsedEnd.ms - durationMs)).toISOString() : null);
+    const explicitEventId = context.client_event_id || song?.client_event_id || null;
+    const clientEventId = explicitEventId
+      || (context.source === 'local-import'
+        ? deterministicEventUuid(`${session.user.id}|${trackId}|${endedAt}`)
+        : newUuid());
     try {
       const { error } = await client.from('dtunes_history').upsert({
         user_id: session.user.id,
-        track_id: track?.id || String(song.id || song),
+        track_id: trackId,
         played_at: endedAt,
         duration_ms: durationMs,
         started_at: startedAt,
         ended_at: endedAt,
         client: 'dtunes-web',
         context: { source: 'dtunes-web', ...context },
-        client_event_id: context.client_event_id || newUuid()
+        client_event_id: clientEventId
       }, { onConflict: 'client_event_id', ignoreDuplicates: true });
-      if (error) console.warn('[DVerse] recordPlay error:', error.message);
+      if (error) {
+        console.warn('[DVerse] recordPlay error:', error.message);
+        return false;
+      }
+      return true;
     } catch (err) {
       console.warn('[DVerse] recordPlay failed:', err);
+      return false;
+    }
+  }
+
+  async function recordPlaysBatch(entries = [], defaultContext = {}) {
+    if (!client || !Array.isArray(entries) || entries.length === 0) return true;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return false;
+
+    const normalizedItems = [];
+    const trackIds = [];
+    for (const entry of entries) {
+      if (!entry) continue;
+      const isWrapped = typeof entry === 'object' && entry.song;
+      const song = isWrapped ? entry.song : entry;
+      const ctx = isWrapped ? { ...defaultContext, ...(entry.context || {}) } : { ...defaultContext };
+      const track = normalizeTrack(song);
+      const trackId = track?.id || stripTrackPrefix(typeof song === 'object' ? (song?.id || song?.track_id || '') : song);
+      if (!trackId) continue;
+      if (isValidCatalogTrackId(trackId)) trackIds.push(trackId);
+      normalizedItems.push({ song, trackId, ctx });
+    }
+    if (!normalizedItems.length) return true;
+
+    if (trackIds.length) {
+      await registerCatalogTracks(trackIds, { throwOnError: true });
+    }
+
+    const rows = normalizedItems.map(({ song, trackId, ctx }) => {
+      const parsedEnd = normalizeTimestamp(ctx.ended_at || ctx.played_at || song?.played_at || song?.playedAt)
+        || { iso: new Date().toISOString(), ms: Date.now() };
+      const endedAt = parsedEnd.iso;
+      const rawDur = ctx.duration_ms ?? ctx.durationMs ?? song?.listenedDurationMs ?? null;
+      const durationMs = Number.isFinite(Number(rawDur)) && Number(rawDur) >= 0 ? Math.round(Number(rawDur)) : null;
+      const parsedStart = normalizeTimestamp(ctx.started_at);
+      const startedAt = parsedStart
+        ? parsedStart.iso
+        : (durationMs ? new Date(Math.max(0, parsedEnd.ms - durationMs)).toISOString() : null);
+      const explicitEventId = ctx.client_event_id || song?.client_event_id || null;
+      const clientEventId = explicitEventId
+        || (ctx.source === 'local-import'
+          ? deterministicEventUuid(`${session.user.id}|${trackId}|${endedAt}`)
+          : newUuid());
+      return {
+        user_id: session.user.id,
+        track_id: trackId,
+        played_at: endedAt,
+        duration_ms: durationMs,
+        started_at: startedAt,
+        ended_at: endedAt,
+        client: 'dtunes-web',
+        context: { source: 'dtunes-web', ...ctx },
+        client_event_id: clientEventId
+      };
+    });
+
+    try {
+      const { error } = await client
+        .from('dtunes_history')
+        .upsert(rows, { onConflict: 'client_event_id', ignoreDuplicates: true });
+      if (error) {
+        console.warn('[DVerse] recordPlaysBatch error:', error.message);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('[DVerse] recordPlaysBatch failed:', err);
+      return false;
     }
   }
 
@@ -1623,6 +1731,7 @@
       return (data || []).map((row) => {
         const song = songFromTrack(row.dtunes_tracks, row.track_id);
         if (!song) return null;
+        seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
         const ts = normalizeTimestamp(row.played_at || row.ended_at || row.started_at);
         if (ts) {
           song.playedAt = ts.iso;
@@ -1641,16 +1750,53 @@
   }
 
   async function setLiked(song, liked) {
-    if (!client || !song) return;
+    if (!client || !song) return false;
     const session = currentSession || await getSession();
-    if (!session?.user?.id) return;
+    if (!session?.user?.id) return false;
     const track = liked ? await upsertTrack(song) : normalizeTrack(song);
     const trackId = track?.id || String(song.id || song);
     const query = client.from('dtunes_likes');
     const { error } = liked
       ? await query.upsert({ user_id: session.user.id, track_id: trackId })
       : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
-    if (error) console.warn('[DVerse] setLiked error:', error.message);
+    if (error) {
+      console.warn('[DVerse] setLiked error:', error.message);
+      return false;
+    }
+    return true;
+  }
+
+  async function setLikedBatch(songs = []) {
+    if (!client || !Array.isArray(songs) || songs.length === 0) return true;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return false;
+    const dedupedIds = [];
+    const seen = new Set();
+    for (const song of songs) {
+      if (!song) continue;
+      const track = normalizeTrack(song);
+      const trackId = track?.id || stripTrackPrefix(typeof song === 'object' ? (song?.id || song?.track_id || '') : song);
+      if (!trackId || seen.has(trackId)) continue;
+      seen.add(trackId);
+      dedupedIds.push(trackId);
+    }
+    if (!dedupedIds.length) return true;
+    const validCatalogIds = dedupedIds.filter(isValidCatalogTrackId);
+    if (validCatalogIds.length) {
+      await registerCatalogTracks(validCatalogIds, { throwOnError: true });
+    }
+    const rows = dedupedIds.map((trackId) => ({
+      user_id: session.user.id,
+      track_id: trackId
+    }));
+    const { error } = await client
+      .from('dtunes_likes')
+      .upsert(rows, { onConflict: 'user_id,track_id' });
+    if (error) {
+      console.warn('[DVerse] setLikedBatch error:', error.message);
+      return false;
+    }
+    return true;
   }
 
   async function listLikes() {
@@ -1667,7 +1813,11 @@
         console.warn('[DVerse] listLikes select error:', error.message);
         return [];
       }
-      return (data || []).map((row) => songFromTrack(row.dtunes_tracks, row.track_id)).filter(Boolean);
+      return (data || []).map((row) => {
+        const song = songFromTrack(row.dtunes_tracks, row.track_id);
+        if (song) seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
+        return song;
+      }).filter(Boolean);
     } catch (err) {
       console.warn('[DVerse] listLikes exception:', err);
       return [];
@@ -1675,16 +1825,53 @@
   }
 
   async function setLibrary(song, inLibrary) {
-    if (!client || !song) return;
+    if (!client || !song) return false;
     const session = currentSession || await getSession();
-    if (!session?.user?.id) return;
+    if (!session?.user?.id) return false;
     const track = inLibrary ? await upsertTrack(song) : normalizeTrack(song);
     const trackId = track?.id || String(song.id || song);
     const query = client.from('dtunes_library');
     const { error } = inLibrary
       ? await query.upsert({ user_id: session.user.id, track_id: trackId })
       : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
-    if (error) console.warn('[DVerse] setLibrary error:', error.message);
+    if (error) {
+      console.warn('[DVerse] setLibrary error:', error.message);
+      return false;
+    }
+    return true;
+  }
+
+  async function setLibraryBatch(songs = []) {
+    if (!client || !Array.isArray(songs) || songs.length === 0) return true;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return false;
+    const dedupedIds = [];
+    const seen = new Set();
+    for (const song of songs) {
+      if (!song) continue;
+      const track = normalizeTrack(song);
+      const trackId = track?.id || stripTrackPrefix(typeof song === 'object' ? (song?.id || song?.track_id || '') : song);
+      if (!trackId || seen.has(trackId)) continue;
+      seen.add(trackId);
+      dedupedIds.push(trackId);
+    }
+    if (!dedupedIds.length) return true;
+    const validCatalogIds = dedupedIds.filter(isValidCatalogTrackId);
+    if (validCatalogIds.length) {
+      await registerCatalogTracks(validCatalogIds, { throwOnError: true });
+    }
+    const rows = dedupedIds.map((trackId) => ({
+      user_id: session.user.id,
+      track_id: trackId
+    }));
+    const { error } = await client
+      .from('dtunes_library')
+      .upsert(rows, { onConflict: 'user_id,track_id' });
+    if (error) {
+      console.warn('[DVerse] setLibraryBatch error:', error.message);
+      return false;
+    }
+    return true;
   }
 
   async function listLibrary() {
@@ -1701,7 +1888,11 @@
         console.warn('[DVerse] listLibrary select error:', error.message);
         return [];
       }
-      return (data || []).map((row) => songFromTrack(row.dtunes_tracks, row.track_id)).filter(Boolean);
+      return (data || []).map((row) => {
+        const song = songFromTrack(row.dtunes_tracks, row.track_id);
+        if (song) seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
+        return song;
+      }).filter(Boolean);
     } catch (err) {
       console.warn('[DVerse] listLibrary exception:', err);
       return [];
@@ -1791,7 +1982,11 @@
     } else {
       res = await query.delete().eq('user_id', session.user.id).eq('album_id', albumId);
     }
-    if (res?.error) console.warn('[DVerse] setSavedAlbum error:', res.error.message);
+    if (res?.error) {
+      console.warn('[DVerse] setSavedAlbum error:', res.error.message);
+      return false;
+    }
+    return true;
   }
 
   async function setSavedAlbumsBatch(albums = []) {
@@ -1882,7 +2077,11 @@
     } else {
       res = await query.delete().eq('user_id', session.user.id).eq('artist_id', artistId);
     }
-    if (res?.error) console.warn('[DVerse] setFollowedArtist error:', res.error.message);
+    if (res?.error) {
+      console.warn('[DVerse] setFollowedArtist error:', res.error.message);
+      return false;
+    }
+    return true;
   }
 
   async function setFollowedArtistsBatch(artists = []) {
@@ -1975,6 +2174,7 @@
       for (const row of (data || [])) {
         const song = songFromTrack(row.dtunes_tracks, row.track_id);
         if (!song) continue;
+        seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
         if (row.query) song.searchQuery = row.query;
         const idKey = String(row.track_id || song.id || '').trim().toLowerCase();
         const metaKey = normalizeSearchMetaKey(song.title || song.name || '', song.artist || '');
@@ -2067,6 +2267,7 @@
       const deduped = [];
       for (const row of (data || [])) {
         const song = songFromTrack(row.dtunes_tracks, row.track_id);
+        if (song) seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
         const idKey = String(row.track_id || song?.id || '').trim().toLowerCase();
         const metaKey = song
           ? normalizeSearchMetaKey(song.title || song.name || '', song.artist || '')
@@ -2152,7 +2353,11 @@
         ...playlist,
         songs: (playlist.dtunes_playlist_items || [])
           .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-          .map((item) => songFromTrack(item.dtunes_tracks, item.track_id))
+          .map((item) => {
+            const song = songFromTrack(item.dtunes_tracks, item.track_id);
+            if (song) seedRegisteredTrackFromHydratedRow(item.dtunes_tracks, song);
+            return song;
+          })
           .filter(Boolean)
       }));
     } catch (err) {
@@ -2534,13 +2739,16 @@
       clearRecentSearches,
       subscribeToCloud,
       recordPlay,
+      recordPlaysBatch,
       listHistory,
       recordSearchHistory,
       listSearchHistory,
       clearSearchHistoryRemote,
       setLiked,
+      setLikedBatch,
       listLikes,
       setLibrary,
+      setLibraryBatch,
       listLibrary,
       listSavedAlbums,
       setSavedAlbum,
