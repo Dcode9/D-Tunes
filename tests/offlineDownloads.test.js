@@ -42,7 +42,9 @@ function loadOfflineStore(options = {}) {
         RegExp,
         Boolean,
         isNaN,
-        parseInt
+        parseInt,
+        encodeURIComponent,
+        ...(options.globals || {})
     };
     sandbox.window = sandbox;
     const context = vm.createContext(sandbox);
@@ -218,4 +220,169 @@ test('Offline downloads: cancellation aborts cleanly and stores nothing', async 
     assert.equal(store.isDownloaded('cancel-me'), false);
     assert.equal(await store._internals.readTrack('cancel-me'), null);
     assert.equal(store.getProgress('cancel-me').status, 'cancelled');
+});
+
+test('Offline downloads: falls back to /api/catalog/stream-proxy on direct CORS/network failure', async () => {
+    const plain = new Uint8Array(2048).map((_, i) => (i * 13) % 251);
+    const seenUrls = [];
+    const store = loadOfflineStore({
+        fetch: async (url) => {
+            seenUrls.push(String(url));
+            if (String(url).startsWith('https://')) {
+                throw new TypeError('Failed to fetch (CORS)');
+            }
+            return bufferResponse(plain);
+        }
+    });
+    await store.init();
+
+    await store.download({ id: 'proxy-1', name: 'Proxy Track', url: 'https://aac.saavncdn.com/871/proxy_320.mp4' });
+    assert.equal(seenUrls.length, 2, 'must attempt direct fetch first then proxy fallback');
+    assert.equal(seenUrls[0], 'https://aac.saavncdn.com/871/proxy_320.mp4');
+    assert.equal(
+        seenUrls[1],
+        '/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/871/proxy_320.mp4')
+    );
+
+    const record = await store._internals.readTrack('proxy-1');
+    const decrypted = new Uint8Array(await store._internals.decryptBytes(record.iv, record.bytes));
+    assert.deepEqual(Array.from(decrypted), Array.from(plain));
+});
+
+test('Offline downloads: reassembles multi-chunk HTTP 206 responses (>2 MiB) with Range and If-Range headers and unified progress', async () => {
+    const CHUNK_SIZE = 2 * 1024 * 1024;
+    const TOTAL = 3 * 1024 * 1024; // 3 MiB -> 2 chunks
+    const fullAudio = new Uint8Array(TOTAL);
+    for (let i = 0; i < TOTAL; i++) fullAudio[i] = (i * 31 + 7) & 0xff;
+
+    const requests = [];
+    const store = loadOfflineStore({
+        fetch: async (url, init = {}) => {
+            requests.push({ url: String(url), headers: init.headers || {} });
+            // Simulate direct CDN CORS failure -> proxy returns 206 chunks
+            if (String(url).startsWith('https://')) {
+                throw new TypeError('CORS blocked');
+            }
+            const rangeHeader = (init.headers && init.headers.Range) || '';
+            const match = /^bytes=(\d+)-/.exec(rangeHeader);
+            const start = match ? Number(match[1]) : 0;
+            const end = Math.min(start + CHUNK_SIZE - 1, TOTAL - 1);
+            const slice = fullAudio.slice(start, end + 1);
+            return {
+                ok: true,
+                status: 206,
+                headers: {
+                    get: (name) => {
+                        const k = String(name).toLowerCase();
+                        if (k === 'content-range') return `bytes ${start}-${end}/${TOTAL}`;
+                        if (k === 'content-length') return String(slice.byteLength);
+                        if (k === 'etag') return '"v1-etag"';
+                        return null;
+                    }
+                },
+                arrayBuffer: async () => slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength)
+            };
+        }
+    });
+    await store.init();
+
+    const statuses = [];
+    store.onChange(() => {
+        const job = store.getProgress('chunked-3mb');
+        if (job) statuses.push(`${job.status}:${job.received}/${job.total}`);
+    });
+
+    await store.download({ id: 'chunked-3mb', name: 'Big Track', url: 'https://aac.saavncdn.com/big_320.mp4' });
+
+    // First direct attempt + 2 proxy chunk requests (second chunk goes directly to proxy without re-probing CDN)
+    const proxyReqs = requests.filter((r) => r.url.startsWith('/api/catalog/stream-proxy?url='));
+    assert.equal(proxyReqs.length, 2, 'must issue 2 sequential proxy chunk requests for 3 MiB');
+    assert.equal(proxyReqs[1].headers.Range, `bytes=${CHUNK_SIZE}-`);
+    assert.equal(proxyReqs[1].headers['If-Range'], '"v1-etag"');
+
+    // Progress stays in 'downloading' across chunks and only hits 'encrypting' after merge
+    const firstEncryptIdx = statuses.findIndex((s) => s.startsWith('encrypting:'));
+    const lastDownloadIdx = statuses.reduce((acc, s, i) => (s.startsWith('downloading:') ? i : acc), -1);
+    assert.ok(firstEncryptIdx > lastDownloadIdx && lastDownloadIdx >= 0, 'encrypting must occur only after all chunks finish downloading');
+
+    const record = await store._internals.readTrack('chunked-3mb');
+    const decrypted = new Uint8Array(await store._internals.decryptBytes(record.iv, record.bytes));
+    assert.equal(decrypted.byteLength, TOTAL);
+    assert.deepEqual(Array.from(decrypted.slice(0, 64)), Array.from(fullAudio.slice(0, 64)));
+    assert.deepEqual(Array.from(decrypted.slice(CHUNK_SIZE - 32, CHUNK_SIZE + 32)), Array.from(fullAudio.slice(CHUNK_SIZE - 32, CHUNK_SIZE + 32)));
+    assert.deepEqual(Array.from(decrypted.slice(TOTAL - 64)), Array.from(fullAudio.slice(TOTAL - 64)));
+});
+
+test('Offline downloads: HTTP 206 reassembly rejects missing/malformed/wildcard Content-Range, unexpected 200 follow-up, and zero-byte chunks', async () => {
+    const make206 = (contentRange, bytes = new Uint8Array(16).fill(1)) => ({
+        ok: true,
+        status: 206,
+        headers: { get: (k) => (String(k).toLowerCase() === 'content-range' ? contentRange : null) },
+        arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    });
+
+    // Missing Content-Range
+    let store = loadOfflineStore({ fetch: async () => make206(null) });
+    await store.init();
+    await assert.rejects(() => store.download({ id: 'bad-1', url: 'https://aac.saavncdn.com/a.mp4' }), /Content-Range/);
+
+    // Wildcard total (*)
+    store = loadOfflineStore({ fetch: async () => make206('bytes 0-15/*') });
+    await store.init();
+    await assert.rejects(() => store.download({ id: 'bad-2', url: 'https://aac.saavncdn.com/a.mp4' }), /unknown total|Content-Range/i);
+
+    // Unexpected 200 on follow-up chunk
+    let calls = 0;
+    store = loadOfflineStore({
+        fetch: async () => {
+            calls += 1;
+            if (calls === 1) return make206('bytes 0-15/32', new Uint8Array(16).fill(5));
+            return bufferResponse(new Uint8Array(32).fill(5));
+        }
+    });
+    await store.init();
+    await assert.rejects(() => store.download({ id: 'bad-3', url: 'https://aac.saavncdn.com/a.mp4' }), /HTTP 206|200/);
+
+    // Zero-byte chunk
+    store = loadOfflineStore({ fetch: async () => make206('bytes 0-15/32', new Uint8Array(0)) });
+    await store.init();
+    await assert.rejects(() => store.download({ id: 'bad-4', url: 'https://aac.saavncdn.com/a.mp4' }), /empty chunk/i);
+});
+
+test('Offline downloads: offlineStore unifies Windows native desktop downloads across isDownloaded, getPlayUrl, list, usage, and remove', async () => {
+    let nativePresent = true;
+    const removedNative = [];
+    const store = loadOfflineStore({
+        globals: {
+            dtunesIsOfflineTrack: (id) => nativePresent && String(id) === 'nat-1',
+            dtunesOfflineUrl: (id) => (nativePresent && String(id) === 'nat-1' ? 'dtunes-media://offline/nat-1' : null),
+            dtunesOfflineList: () => (nativePresent ? [{ id: 'nat-1', title: 'Native Track', artist: 'Native Artist', size: 4096, downloadedAt: 500 }] : []),
+            electronAPI: {
+                isDesktopApp: true,
+                deleteOfflineTrack: async (id) => {
+                    removedNative.push(String(id));
+                    if (String(id) === 'nat-1') nativePresent = false;
+                }
+            }
+        }
+    });
+    await store.init();
+
+    assert.equal(store.isDownloaded('nat-1'), true);
+    assert.equal(store.isDownloaded({ saavn_id: 'nat-1' }), true);
+    assert.equal(store.getPlayUrlSync('nat-1'), 'dtunes-media://offline/nat-1');
+    assert.equal(await store.getPlayUrl('nat-1'), 'dtunes-media://offline/nat-1');
+    assert.equal(await store.resolvePlayUrl({ id: 'nat-1', url: 'https://cdn/nat-1.mp4' }), 'dtunes-media://offline/nat-1');
+
+    const listed = await store.list();
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].id, 'nat-1');
+    assert.equal(listed[0].name, 'Native Track');
+    assert.equal(store.usage().count, 1);
+    assert.equal(store.usage().bytes, 4096);
+
+    await store.remove('nat-1');
+    assert.deepEqual(removedNative, ['nat-1']);
+    assert.equal(store.isDownloaded('nat-1'), false);
+    assert.equal(store.usage().count, 0);
 });

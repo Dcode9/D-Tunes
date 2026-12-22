@@ -98,6 +98,7 @@ const jsOrder = [
   'src/js/state.js',
   'src/js/context-menu.js',
   'src/js/offline.js',
+  'src/js/offline-media.js',
   'src/js/player.js',
   'src/js/visualizer.js',
   'src/js/theme.js',

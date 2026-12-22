@@ -56,10 +56,35 @@
                         const s = songStore.get(ctxMenu.activeStoreId);
                         menu.classList.add('hidden');
                         if (!s) return;
-                        if (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.id)) {
-                            if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(s.id);
+                        const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
+                        const isSaved = facade && typeof facade.isAvailable === 'function'
+                            ? facade.isAvailable(s)
+                            : Boolean((window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.saavn_id || s.id))
+                                || (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(s.saavn_id || s.id)));
+                        if (isSaved) {
+                            if (facade && typeof facade.remove === 'function') {
+                                facade.remove(s).then((removed) => {
+                                    if (removed && typeof ui !== 'undefined' && ui.showToast) ui.showToast('Removed offline download');
+                                }).catch(() => {
+                                    if (typeof ui !== 'undefined' && ui.showToast) ui.showToast('Could not remove offline download', 'error');
+                                });
+                            } else if (window.dtunesDeleteOffline) {
+                                window.dtunesDeleteOffline(s.saavn_id || s.id);
+                            } else if (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.remove) {
+                                offlineStore.remove(s.saavn_id || s.id);
+                            }
+                        } else if (facade && typeof facade.download === 'function') {
+                            if (typeof ui !== 'undefined' && ui.showToast) ui.showToast(`Downloading "${s.name || s.title || 'track'}"...`);
+                            facade.download(s).then(() => {
+                                if (typeof ui !== 'undefined' && ui.showToast) ui.showToast(`Saved "${s.name || s.title || 'track'}" for offline`, 'success');
+                            }).catch((err) => {
+                                const msg = err && err.message ? err.message : 'Download failed';
+                                if (!/cancel|abort/i.test(msg) && typeof ui !== 'undefined' && ui.showToast) ui.showToast(msg, 'error');
+                            });
                         } else if (window.dtunesDownloadTrack) {
                             window.dtunesDownloadTrack(s);
+                        } else if (typeof ui !== 'undefined' && typeof ui.toggleOfflineDownload === 'function') {
+                            ui.toggleOfflineDownload(s);
                         }
                     };
                 }
@@ -126,11 +151,17 @@
                 const downloadBtn = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (downloadBtn) {
                     const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                    downloadBtn.classList.toggle('hidden', !isDesktop);
-                    downloadBtn.style.display = isDesktop ? '' : 'none';
+                    const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
+                    const canOfflineDownload = isDesktop || Boolean(facade && typeof facade.isPlatformSupported === 'function' && facade.isPlatformSupported());
+                    downloadBtn.classList.toggle('hidden', !canOfflineDownload);
+                    downloadBtn.style.display = canOfflineDownload ? '' : 'none';
                     const label = document.getElementById('cm-download-label') || document.getElementById('cm-download-song-label');
                     if (label && song) {
-                        label.textContent = (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.id))
+                        const isSaved = facade && typeof facade.isAvailable === 'function'
+                            ? facade.isAvailable(song)
+                            : Boolean((window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.saavn_id || song.id))
+                                || (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(song.saavn_id || song.id)));
+                        label.textContent = isSaved
                             ? 'Remove offline download'
                             : 'Download for offline';
                     }

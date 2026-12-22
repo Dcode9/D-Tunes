@@ -42,9 +42,60 @@
                 : Object.assign(new Error('Download cancelled'), { name: 'AbortError' }));
 
             const songId = (song) => {
-                if (!song) return null;
+                if (song === null || song === undefined || song === '') return null;
+                if (typeof song === 'string' || typeof song === 'number') {
+                    const str = String(song).trim();
+                    return str ? str : null;
+                }
                 const raw = song.saavn_id || song.id || song.songid || null;
                 return raw === null || raw === undefined || raw === '' ? null : String(raw);
+            };
+
+            const isNativeDownloaded = (key) => Boolean(
+                key
+                && typeof window !== 'undefined'
+                && typeof window.dtunesIsOfflineTrack === 'function'
+                && window.dtunesIsOfflineTrack(key)
+            );
+
+            const getNativePlayUrl = (key) => {
+                if (!isNativeDownloaded(key)) return null;
+                if (typeof window !== 'undefined' && typeof window.dtunesOfflineUrl === 'function') {
+                    return window.dtunesOfflineUrl(key);
+                }
+                return `dtunes-media://track/${encodeURIComponent(String(key))}`;
+            };
+
+            const listNativeMeta = () => {
+                if (typeof window === 'undefined' || typeof window.dtunesOfflineList !== 'function') return [];
+                try {
+                    const rawList = window.dtunesOfflineList() || [];
+                    if (!Array.isArray(rawList)) return [];
+                    return rawList
+                        .map((item) => {
+                            const id = songId(item);
+                            if (!id) return null;
+                            return {
+                                ...item,
+                                id,
+                                name: item.name || item.title || 'Unknown',
+                                title: item.title || item.name || 'Unknown',
+                                artist: item.artist || 'Unknown Artist',
+                                img: item.img || item.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
+                                duration: Number(item.duration) || 0,
+                                size: Number(item.size || item.bytes) || 0,
+                                savedAt: item.savedAt || item.saved_at || '',
+                                url: (typeof window.dtunesOfflineUrl === 'function')
+                                    ? window.dtunesOfflineUrl(id)
+                                    : `dtunes-media://track/${encodeURIComponent(id)}`,
+                                isOffline: true,
+                                source: item.source || 'desktop-offline'
+                            };
+                        })
+                        .filter(Boolean);
+                } catch (_) {
+                    return [];
+                }
             };
 
             const metaKey = (id) => `${META_PREFIX}${id}`;
@@ -249,17 +300,109 @@
                 blobUrls.delete(id);
             };
 
-            const readBody = async (response, id, controller) => {
+            const STREAM_PROXY_PREFIX = '/api/catalog/stream-proxy';
+
+            const isProxyUrl = (candidate) => {
+                const str = String(candidate || '').trim();
+                return str.startsWith(`${STREAM_PROXY_PREFIX}?`) || str === STREAM_PROXY_PREFIX || str.startsWith(`${STREAM_PROXY_PREFIX}/`);
+            };
+
+            const isValidDownloadUrl = (candidate) => {
+                const str = String(candidate || '').trim();
+                if (!str) return false;
+                return /^https?:/i.test(str) || isProxyUrl(str);
+            };
+
+            const buildProxyUrl = (url) => `${STREAM_PROXY_PREFIX}?url=${encodeURIComponent(String(url))}`;
+
+            const parseContentRange = (headerValue) => {
+                if (typeof headerValue !== 'string' || !headerValue.trim()) {
+                    throw new Error('Partial response is missing Content-Range header.');
+                }
+                const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(headerValue.trim());
+                if (!match) {
+                    throw new Error('Partial response returned a malformed Content-Range header.');
+                }
+                if (match[3] === '*') {
+                    throw new Error('Partial response has an unknown total track size.');
+                }
+                const start = Number.parseInt(match[1], 10);
+                const end = Number.parseInt(match[2], 10);
+                const total = Number.parseInt(match[3], 10);
+                if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(total) || start < 0 || end < start || total <= 0 || end >= total) {
+                    throw new Error('Partial response returned an invalid Content-Range bounds.');
+                }
+                if (total > MAX_TRACK_BYTES) {
+                    throw new Error('This track is too large to store offline.');
+                }
+                return { start, end, total };
+            };
+
+            const fetchWithProxyFallback = async (sourceUrl, controller) => {
+                if (isProxyUrl(sourceUrl)) {
+                    const res = await fetch(sourceUrl, { credentials: 'same-origin', signal: controller.signal });
+                    if (!res || !res.ok) {
+                        throw new Error(`Download failed (HTTP ${res && res.status ? res.status : 'network error'}).`);
+                    }
+                    return { response: res, activeUrl: sourceUrl, usingProxy: true };
+                }
+
+                let directErr = null;
+                let directStatus = null;
+                try {
+                    const directRes = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
+                    if (directRes && directRes.ok) {
+                        return { response: directRes, activeUrl: sourceUrl, usingProxy: false };
+                    }
+                    directStatus = directRes && directRes.status ? directRes.status : null;
+                } catch (err) {
+                    if (controller.signal.aborted || (err && err.name === 'AbortError')) throw abortError();
+                    directErr = err;
+                }
+
+                if (controller.signal.aborted) throw abortError();
+
+                const proxyUrl = buildProxyUrl(sourceUrl);
+                let proxyRes = null;
+                try {
+                    proxyRes = await fetch(proxyUrl, { credentials: 'same-origin', signal: controller.signal });
+                } catch (proxyErr) {
+                    if (controller.signal.aborted || (proxyErr && proxyErr.name === 'AbortError')) throw abortError();
+                    if (directStatus) {
+                        throw new Error(`Download failed (HTTP ${directStatus}).`);
+                    }
+                    throw proxyErr || directErr || new Error('Download failed (network error).');
+                }
+
+                if (!proxyRes || !proxyRes.ok) {
+                    const status = (proxyRes && proxyRes.status) || directStatus || 'network error';
+                    throw new Error(`Download failed (HTTP ${status}).`);
+                }
+                return { response: proxyRes, activeUrl: proxyUrl, usingProxy: true };
+            };
+
+            const readBody = async (response, id, controller, options = {}) => {
+                const baseOffset = Number(options.baseOffset) || 0;
+                const totalBytes = Number(options.totalBytes) || 0;
+                const finalizeStatus = options.finalizeStatus !== false;
                 const declared = Number(response && response.headers && typeof response.headers.get === 'function'
                     ? response.headers.get('content-length')
                     : 0) || 0;
+                const progressTotal = totalBytes || (baseOffset + declared);
                 const stream = response && response.body && typeof response.body.getReader === 'function' ? response.body : null;
                 if (!stream) {
+                    if (controller.signal.aborted) throw abortError();
                     const buffer = await response.arrayBuffer();
-                    if (Number(buffer.byteLength) > MAX_TRACK_BYTES) throw new Error('This track is too large to store offline.');
-                    setProgress(id, { received: buffer.byteLength, total: buffer.byteLength || declared, status: 'encrypting' });
+                    if (controller.signal.aborted) throw abortError();
+                    const totalReceived = baseOffset + Number(buffer.byteLength);
+                    if (totalReceived > MAX_TRACK_BYTES) throw new Error('This track is too large to store offline.');
+                    setProgress(id, {
+                        received: totalReceived,
+                        total: progressTotal || totalReceived,
+                        status: finalizeStatus ? 'encrypting' : 'downloading'
+                    });
                     notify();
-                    return buffer;
+                    return new Uint8Array(buffer);
                 }
                 const reader = stream.getReader();
                 const chunks = [];
@@ -277,15 +420,19 @@
                     const { done, value } = await reader.read();
                     if (done) break;
                     if (!value) continue;
-                    chunks.push(value);
-                    received += value.byteLength;
-                    if (received > MAX_TRACK_BYTES) {
+                    const view = value instanceof Uint8Array
+                        ? value
+                        : new Uint8Array(value.buffer, value.byteOffset || 0, value.byteLength);
+                    chunks.push(view);
+                    received += view.byteLength;
+                    const totalReceived = baseOffset + received;
+                    if (totalReceived > MAX_TRACK_BYTES) {
                         try { await reader.cancel(); } catch (_) {}
                         throw new Error('This track is too large to store offline.');
                     }
-                    setProgress(id, { received, total: declared, status: 'downloading' });
+                    setProgress(id, { received: totalReceived, total: progressTotal, status: 'downloading' });
                     const now = Date.now();
-                    if (now - lastNotifyAt >= NOTIFY_THROTTLE_MS || (declared > 0 && received >= declared)) {
+                    if (now - lastNotifyAt >= NOTIFY_THROTTLE_MS || (progressTotal > 0 && totalReceived >= progressTotal)) {
                         lastNotifyAt = now;
                         notify();
                     }
@@ -297,7 +444,103 @@
                     merged.set(chunk, offset);
                     offset += chunk.byteLength;
                 }
-                setProgress(id, { received, total: declared || received, status: 'encrypting' });
+                const totalReceived = baseOffset + received;
+                setProgress(id, {
+                    received: totalReceived,
+                    total: progressTotal || totalReceived,
+                    status: finalizeStatus ? 'encrypting' : 'downloading'
+                });
+                notify();
+                return merged;
+            };
+
+            const downloadFullAudio = async (sourceUrl, id, controller) => {
+                const { response, activeUrl, usingProxy } = await fetchWithProxyFallback(sourceUrl, controller);
+
+                if (response.status !== 206) {
+                    const bytes = await readBody(response, id, controller, {
+                        baseOffset: 0,
+                        totalBytes: 0,
+                        finalizeStatus: true
+                    });
+                    return bytes.buffer;
+                }
+
+                const contentRangeHeader = response.headers && typeof response.headers.get === 'function'
+                    ? response.headers.get('content-range')
+                    : null;
+                const firstRange = parseContentRange(contentRangeHeader);
+                if (firstRange.start !== 0) {
+                    throw new Error('Initial partial response did not start at byte 0.');
+                }
+                const total = firstRange.total;
+                const etag = response.headers && typeof response.headers.get === 'function'
+                    ? response.headers.get('etag')
+                    : null;
+
+                const segments = [];
+                const firstChunk = await readBody(response, id, controller, {
+                    baseOffset: 0,
+                    totalBytes: total,
+                    finalizeStatus: false
+                });
+                if (firstChunk.byteLength <= 0) {
+                    throw new Error('Partial response returned an empty chunk.');
+                }
+                segments.push(firstChunk);
+                let nextOffset = firstChunk.byteLength;
+
+                while (nextOffset < total) {
+                    if (controller.signal.aborted) throw abortError();
+                    const headers = { Range: `bytes=${nextOffset}-` };
+                    if (etag) headers['If-Range'] = etag;
+                    const fetchOpts = usingProxy
+                        ? { credentials: 'same-origin', headers, signal: controller.signal }
+                        : { mode: 'cors', credentials: 'omit', headers, signal: controller.signal };
+
+                    let chunkRes;
+                    try {
+                        chunkRes = await fetch(activeUrl, fetchOpts);
+                    } catch (err) {
+                        if (controller.signal.aborted || (err && err.name === 'AbortError')) throw abortError();
+                        throw err;
+                    }
+
+                    if (!chunkRes || chunkRes.status !== 206) {
+                        throw new Error(`Chunked download failed (HTTP ${chunkRes && chunkRes.status ? chunkRes.status : 'network error'}).`);
+                    }
+
+                    const chunkRangeHeader = chunkRes.headers && typeof chunkRes.headers.get === 'function'
+                        ? chunkRes.headers.get('content-range')
+                        : null;
+                    const chunkRange = parseContentRange(chunkRangeHeader);
+                    if (chunkRange.start !== nextOffset || chunkRange.total !== total) {
+                        throw new Error('Partial response returned mismatched byte range.');
+                    }
+
+                    const chunkBytes = await readBody(chunkRes, id, controller, {
+                        baseOffset: nextOffset,
+                        totalBytes: total,
+                        finalizeStatus: false
+                    });
+                    if (chunkBytes.byteLength <= 0) {
+                        throw new Error('Partial response returned zero new bytes.');
+                    }
+                    if (nextOffset + chunkBytes.byteLength > total || nextOffset + chunkBytes.byteLength > MAX_TRACK_BYTES) {
+                        throw new Error('Partial response exceeded declared track size.');
+                    }
+                    segments.push(chunkBytes);
+                    nextOffset += chunkBytes.byteLength;
+                }
+
+                if (controller.signal.aborted) throw abortError();
+                const merged = new Uint8Array(nextOffset);
+                let offset = 0;
+                for (const segment of segments) {
+                    merged.set(segment, offset);
+                    offset += segment.byteLength;
+                }
+                setProgress(id, { received: nextOffset, total, status: 'encrypting' });
                 notify();
                 return merged.buffer;
             };
@@ -311,7 +554,7 @@
                 if (inFlight.has(id)) return inFlight.get(id).promise;
 
                 const sourceUrl = song.url || song.streamUrl || (Array.isArray(song.downloadUrl) ? song.downloadUrl[song.downloadUrl.length - 1]?.url : null);
-                if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
+                if (!sourceUrl || !isValidDownloadUrl(sourceUrl)) {
                     return Promise.reject(new Error('This track has no downloadable audio source.'));
                 }
                 if (!offlineStore.supported()) {
@@ -330,11 +573,7 @@
 
                 const promise = (async () => {
                     try {
-                        const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
-                        if (!response || !response.ok) {
-                            throw new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
-                        }
-                        const plain = await readBody(response, id, controller);
+                        const plain = await downloadFullAudio(sourceUrl, id, controller);
                         if (controller.signal.aborted) throw abortError();
                         const sealed = await encryptBytes(plain);
                         const savedAt = new Date().toISOString();
@@ -371,8 +610,8 @@
                 return promise;
             };
 
-            const remove = async (id) => {
-                const key = songId({ id });
+            const remove = async (id, options = {}) => {
+                const key = songId(id);
                 if (!key) return;
                 if (inFlight.has(key)) {
                     try { inFlight.get(key).controller.abort(); } catch (_) {}
@@ -383,12 +622,24 @@
                 downloadedSizes.delete(key);
                 progress.delete(key);
                 releaseUrl(key);
-                notify();
+                if (!options.skipNative && isNativeDownloaded(key)) {
+                    try {
+                        if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.deleteOfflineTrack === 'function') {
+                            await window.electronAPI.deleteOfflineTrack(key);
+                            if (typeof window.dtunesRefreshOfflineList === 'function') {
+                                await window.dtunesRefreshOfflineList();
+                            }
+                        }
+                    } catch (_) {}
+                }
+                if (!options.silent) notify();
             };
 
             const getPlayUrl = async (id) => {
-                const key = songId({ id });
+                const key = songId(id);
                 if (!key) return null;
+                const nativeUrl = getNativePlayUrl(key);
+                if (nativeUrl) return nativeUrl;
                 if (blobUrls.has(key)) return blobUrls.get(key);
                 const record = await readTrack(key);
                 if (!record || !record.bytes || !record.iv) return null;
@@ -418,39 +669,93 @@
                 download,
                 remove,
                 cancel: (id) => {
-                    const key = songId({ id });
+                    const key = songId(id);
                     if (!key || !inFlight.has(key)) return false;
                     try { inFlight.get(key).controller.abort(); } catch (_) {}
                     return true;
                 },
                 getPlayUrl,
                 getPlayUrlSync: (id) => {
-                    const key = songId({ id });
-                    return key && blobUrls.has(key) ? blobUrls.get(key) : null;
+                    const key = songId(id);
+                    if (!key) return null;
+                    const nativeUrl = getNativePlayUrl(key);
+                    if (nativeUrl) return nativeUrl;
+                    return blobUrls.has(key) ? blobUrls.get(key) : null;
                 },
                 resolvePlayUrl: async (track, fallbackUrl = null) => {
                     const key = songId(track);
-                    if (key && downloadedIds.has(key)) {
-                        const url = await getPlayUrl(key).catch(() => null);
-                        if (url) return url;
+                    if (key) {
+                        const nativeUrl = getNativePlayUrl(key);
+                        if (nativeUrl) return nativeUrl;
+                        if (downloadedIds.has(key)) {
+                            const url = await getPlayUrl(key).catch(() => null);
+                            if (url) return url;
+                        }
                     }
-                    return fallbackUrl || (track && track.url) || null;
+                    return fallbackUrl || (track && typeof track === 'object' ? track.url : null) || null;
                 },
                 isDownloaded: (id) => {
-                    const key = songId({ id });
+                    const key = songId(id);
+                    return Boolean(key) && (downloadedIds.has(key) || isNativeDownloaded(key));
+                },
+                isIndexedDbDownloaded: (id) => {
+                    const key = songId(id);
                     return Boolean(key) && downloadedIds.has(key);
                 },
                 getMeta,
-                list: async () => (await readAllMeta().catch(() => []))
+                list: async () => {
+                    const byId = new Map();
+                    const idbItems = (await readAllMeta().catch(() => [])).filter(Boolean);
+                    idbItems.forEach((item) => {
+                        const key = songId(item);
+                        if (key) byId.set(key, item);
+                    });
+                    // Prefer native metadata and dtunes-media:// URLs when present in both stores
+                    listNativeMeta().forEach((nativeItem) => {
+                        const key = songId(nativeItem);
+                        if (!key) return;
+                        const existing = byId.get(key);
+                        byId.set(key, existing
+                            ? {
+                                ...existing,
+                                ...nativeItem,
+                                size: nativeItem.size || existing.size || 0,
+                                savedAt: nativeItem.savedAt || existing.savedAt || ''
+                            }
+                            : nativeItem);
+                    });
+                    return Array.from(byId.values())
+                        .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
+                },
+                listIndexedDb: async () => (await readAllMeta().catch(() => []))
                     .filter(Boolean)
                     .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || ''))),
-                usage: () => ({
+                usage: () => {
+                    const sizeById = new Map();
+                    downloadedIds.forEach((id) => {
+                        sizeById.set(String(id), Number(downloadedSizes.get(id)) || 0);
+                    });
+                    listNativeMeta().forEach((item) => {
+                        const key = songId(item);
+                        if (!key) return;
+                        const nativeSize = Number(item.size) || 0;
+                        const prevSize = sizeById.get(key) || 0;
+                        sizeById.set(key, nativeSize > 0 ? nativeSize : prevSize);
+                    });
+                    let bytes = 0;
+                    sizeById.forEach((size) => { bytes += Number(size) || 0; });
+                    return { count: sizeById.size, bytes };
+                },
+                usageIndexedDb: () => ({
                     count: downloadedIds.size,
                     bytes: Array.from(downloadedSizes.values()).reduce((total, size) => total + (Number(size) || 0), 0)
                 }),
                 getProgress: (id) => {
-                    const key = songId({ id });
+                    const key = songId(id);
                     return key ? progress.get(key) || null : null;
+                },
+                notifyExternalChange: () => {
+                    notify();
                 },
                 formatProgress: (state) => {
                     if (!state) return '';
