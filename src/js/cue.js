@@ -361,6 +361,174 @@
     src.start(0);
   }
 
+
+  // --- Intermix (Apple Music AutoMix-style 3-Stem Queue Transitions) ---
+  const INTERMIX_STORAGE_KEY = 'dtunes_intermix_enabled_v1';
+  const intermixState = {
+    enabled: (() => {
+      try { return localStorage.getItem(INTERMIX_STORAGE_KEY) === '1'; } catch (_) { return false; }
+    })(),
+    style: 'beat_first',
+    stagingPairKey: null,
+    stagedBridge: null,
+    activeLabel: '',
+  };
+
+  function findActiveAudioEdge(audioBuf, fromEnd) {
+    const sr = audioBuf.sampleRate;
+    const ch0 = audioBuf.getChannelData(0);
+    const frameSize = Math.max(512, Math.floor(sr * 0.1));
+    const threshold = 0.018;
+    if (!fromEnd) {
+      const maxScan = Math.min(ch0.length, Math.floor(sr * 18));
+      for (let pos = 0; pos < maxScan; pos += frameSize) {
+        let sum = 0;
+        const end = Math.min(ch0.length, pos + frameSize);
+        for (let i = pos; i < end; i++) sum += ch0[i] * ch0[i];
+        if (Math.sqrt(sum / Math.max(1, end - pos)) >= threshold) {
+          return pos / sr;
+        }
+      }
+      return 0;
+    }
+    const minScan = Math.max(0, ch0.length - Math.floor(sr * 28));
+    for (let pos = ch0.length - frameSize; pos >= minScan; pos -= frameSize) {
+      let sum = 0;
+      const end = Math.min(ch0.length, pos + frameSize);
+      for (let i = pos; i < end; i++) sum += ch0[i] * ch0[i];
+      if (Math.sqrt(sum / Math.max(1, end - pos)) >= threshold) {
+        return end / sr;
+      }
+    }
+    return audioBuf.duration;
+  }
+
+  function updateIntermixButtons() {
+    const btns = document.querySelectorAll('.dtunes-intermix-toggle');
+    btns.forEach((btn) => {
+      btn.classList.toggle('is-active', intermixState.enabled);
+      btn.setAttribute('aria-pressed', intermixState.enabled ? 'true' : 'false');
+      const label = btn.querySelector('.intermix-label');
+      if (label) {
+        label.textContent = intermixState.activeLabel
+          ? `Intermix • ${intermixState.activeLabel}`
+          : (intermixState.enabled ? 'Intermix On' : 'Intermix');
+      }
+    });
+  }
+
+  function setIntermixEnabled(nextVal) {
+    intermixState.enabled = Boolean(nextVal);
+    try { localStorage.setItem(INTERMIX_STORAGE_KEY, intermixState.enabled ? '1' : '0'); } catch (_) {}
+    if (!intermixState.enabled) {
+      intermixState.stagedBridge = null;
+      intermixState.stagingPairKey = null;
+      intermixState.activeLabel = '';
+    } else if (window.state?.currentTrack && typeof window.player !== 'undefined') {
+      const s = window.state;
+      const nextTrack = (s.userQueue && s.userQueue[0]) || (s.queue && s.queue[(s.idx || 0) + 1]) || null;
+      if (nextTrack) prepareIntermixNextTrack(s.currentTrack, nextTrack);
+    }
+    updateIntermixButtons();
+    if (window.ui?.showToast) {
+      window.ui.showToast(intermixState.enabled ? 'Intermix AutoMix enabled' : 'Intermix turned off');
+    }
+  }
+
+  async function prepareIntermixNextTrack(trackA, trackB) {
+    if (!intermixState.enabled || cueState.active) return null;
+    if (!trackA || !trackB) return null;
+    const idA = getTrackId(trackA);
+    const idB = getTrackId(trackB);
+    if (!idA || !idB || idA === idB) return null;
+    const pairKey = `${idA}::${idB}`;
+    if (intermixState.stagingPairKey === pairKey) return intermixState.stagedBridge;
+    intermixState.stagingPairKey = pairKey;
+    intermixState.stagedBridge = null;
+    intermixState.activeLabel = 'Staging...';
+    updateIntermixButtons();
+
+    try {
+      const [bufA, bufB] = await Promise.all([fetchAndDecode(trackA), fetchAndDecode(trackB)]);
+      if (!bufA || !bufB || intermixState.stagingPairKey !== pairKey) {
+        intermixState.activeLabel = '';
+        updateIntermixButtons();
+        return null;
+      }
+      const activeEndA = findActiveAudioEdge(bufA, true);
+      const activeStartB = findActiveAudioEdge(bufB, false);
+      const overlapSec = Math.max(8, Math.min(14, Math.floor(Math.min(bufA.duration, bufB.duration) * 0.08)));
+      const exitSec = Math.max(8, activeEndA - overlapSec);
+      const entrySec = Math.max(0, Math.min(Math.max(0, bufB.duration - overlapSec - 4), activeStartB));
+
+      const bridge = await stageStemBridge(trackA, trackB, {
+        exit_sec: exitSec,
+        entry_sec: entrySec,
+        overlap_bars: Math.round(overlapSec / 1.8),
+        mix_style: intermixState.style,
+      });
+      if (bridge && intermixState.stagingPairKey === pairKey) {
+        intermixState.stagedBridge = bridge;
+        intermixState.activeLabel = 'Ready';
+        updateIntermixButtons();
+        return bridge;
+      }
+    } catch (_) {}
+    intermixState.activeLabel = '';
+    updateIntermixButtons();
+    return null;
+  }
+
+  function advanceQueueToIntermixTrack(nextTrack, resumeAtSec, audioEl) {
+    const s = window.state;
+    if (s) {
+      if (Array.isArray(s.userQueue) && s.userQueue.length > 0 && getTrackId(s.userQueue[0]) === getTrackId(nextTrack)) {
+        s.userQueue.shift();
+      } else if (Array.isArray(s.queue)) {
+        const nextIdx = s.queue.findIndex((t, idx) => idx > (s.idx || 0) && getTrackId(t) === getTrackId(nextTrack));
+        if (nextIdx >= 0) s.idx = nextIdx;
+      }
+    }
+    if (window.player && typeof window.player.playDirect === 'function') {
+      window.player.playDirect({ ...nextTrack, name: nextTrack.title || nextTrack.name, artist: nextTrack.artist || nextTrack.primary_artists });
+      if (audioEl && resumeAtSec > 0.25) {
+        const seekOnce = () => { try { audioEl.currentTime = resumeAtSec; } catch (_) {} };
+        audioEl.addEventListener('loadedmetadata', seekOnce, { once: true });
+        setTimeout(seekOnce, 250);
+      }
+    }
+  }
+
+  function executeIntermixHandoff(bridge, audioEl) {
+    if (!bridge || bridge.handoffDone) return;
+    bridge.handoffDone = true;
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+    const prevVol = audioEl ? audioEl.volume : 1;
+    if (audioEl) {
+      audioEl.volume = 0;
+      audioEl.pause();
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = bridge.buffer;
+    src.connect(ctx.destination);
+    intermixState.activeLabel = 'Mixing...';
+    updateIntermixButtons();
+
+    src.onended = () => {
+      if (audioEl) audioEl.volume = prevVol;
+      const resumeAt = Math.max(0, bridge.entrySec + bridge.overlapSec);
+      intermixState.stagedBridge = null;
+      intermixState.stagingPairKey = null;
+      intermixState.activeLabel = '';
+      updateIntermixButtons();
+      advanceQueueToIntermixTrack(bridge.nextTrack, resumeAt, audioEl);
+    };
+    src.start(0);
+  }
+
   function injectCueStyles() {
     if (document.getElementById('dtunes-cue-styles')) return;
     const style = document.createElement('style');
@@ -433,6 +601,26 @@
       .cue-meta-strip {
         padding: 9px 11px; border-radius: 12px; background: rgba(255,255,255,0.05);
         border: 1px solid rgba(255,255,255,0.08); font-size: 11.5px; color: #cbd5e1; line-height: 1.4;
+      }
+
+      #intermix-pill {
+        position: fixed; right: 98px; bottom: 96px; z-index: 9000;
+        display: inline-flex; align-items: center; gap: 7px;
+        padding: 9px 13px; border-radius: 999px; cursor: pointer;
+        color: #cbd5e1; font-size: 12px; font-weight: 600; letter-spacing: 0.01em;
+        background: rgba(14, 14, 16, 0.72); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+        border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 10px 28px rgba(0,0,0,0.4);
+        transition: all 0.16s ease;
+      }
+      #intermix-pill.is-active, .dtunes-intermix-toggle.is-active {
+        background: #ffffff; color: #09090b; border-color: #ffffff;
+        box-shadow: 0 8px 24px rgba(255,255,255,0.22);
+      }
+      .queue-intermix-btn {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 600;
+        color: #cbd5e1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+        cursor: pointer; transition: all 0.16s ease;
       }
     `;
     document.head.appendChild(style);
@@ -641,13 +829,39 @@
       renderCueUI();
     });
 
+    const intermixPill = document.createElement('button');
+    intermixPill.id = 'intermix-pill';
+    intermixPill.type = 'button';
+    intermixPill.className = 'dtunes-intermix-toggle';
+    intermixPill.title = 'Intermix (Apple Music AutoMix-style 3-stem transitions)';
+    intermixPill.innerHTML = '<span class="intermix-label">Intermix</span>';
+    intermixPill.addEventListener('click', () => setIntermixEnabled(!intermixState.enabled));
+
+    document.body.appendChild(intermixPill);
     document.body.appendChild(pill);
     document.body.appendChild(sheet);
+
+    const queueTabs = document.getElementById('queue-tabs');
+    if (queueTabs && !queueTabs.querySelector('.queue-intermix-btn')) {
+      const qBtn = document.createElement('button');
+      qBtn.type = 'button';
+      qBtn.className = 'queue-intermix-btn dtunes-intermix-toggle';
+      qBtn.title = 'Toggle Intermix 3-stem AutoMix transitions';
+      qBtn.innerHTML = '<span class="intermix-label">Intermix</span>';
+      qBtn.addEventListener('click', () => setIntermixEnabled(!intermixState.enabled));
+      queueTabs.appendChild(qBtn);
+    }
+    updateIntermixButtons();
 
     const audioEl = document.getElementById('audio-el');
     if (audioEl) {
       audioEl.addEventListener('timeupdate', () => {
-        if (!cueState.active) return;
+        if (!cueState.active) {
+          if (intermixState.enabled && intermixState.stagedBridge && !intermixState.stagedBridge.handoffDone && audioEl.currentTime >= intermixState.stagedBridge.exitSec) {
+            executeIntermixHandoff(intermixState.stagedBridge, audioEl);
+          }
+          return;
+        }
         if (cueState.stagedBridge && !cueState.stagedBridge.handoffDone && audioEl.currentTime >= cueState.stagedBridge.exitSec) {
           executeBridgeHandoff(cueState.stagedBridge, audioEl);
           return;
@@ -667,6 +881,12 @@
   window.__dtunesGetUnifiedSongDatapoints = getUnifiedSongDatapoints;
   window.__dtunesGetRecentAutoplayContext = getRecentAutoplayContext;
   window.__dtunesCheckAutoplayPrefetch = checkAutoplayPrefetch;
+  window.intermixEngine = {
+    state: intermixState,
+    setEnabled: setIntermixEnabled,
+    toggle: () => setIntermixEnabled(!intermixState.enabled),
+    prepareNextTrack: prepareIntermixNextTrack,
+  };
   window.cueDJ = {
     state: cueState,
     startSession,

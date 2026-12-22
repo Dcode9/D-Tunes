@@ -95,6 +95,9 @@
                     preloadAudio.src = playUrl;
                     preloadAudio.load();
                 }
+                if (window.intermixEngine && typeof window.intermixEngine.prepareNextTrack === 'function') {
+                    window.intermixEngine.prepareNextTrack(state.currentTrack, nextTrack);
+                }
             } catch (e) {}
         };
 
