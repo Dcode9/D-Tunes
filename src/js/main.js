@@ -35,7 +35,7 @@
             if (pill.dataset.trackId !== String(nextTrack.id)) {
                 pill.dataset.trackId = String(nextTrack.id);
                 pill.className = 'np-pill';
-                pill.innerHTML = ui.createNowPlayingInner(nextTrack);
+                pill.innerHTML = ui.createNowPlayingInner(nextTrack, '', null, 'island', 'data-action="player.triggerUpNextHandoff"');
                 if (typeof updateMarquees === 'function') updateMarquees();
             }
             wrap.classList.add('preview-expanded');
@@ -88,7 +88,7 @@
 
             // Keep haptics user-driven by triggering only on direct pointer interactions.
             document.addEventListener('pointerdown', (e) => {
-                const control = e.target.closest('button, [onclick], #mobile-nav [data-nav], #app-logo');
+                const control = e.target.closest('button, [onclick], #mobile-nav [data-nav]');
                 if (!control) return;
                 if (control.tagName === 'BUTTON' && (control.disabled || control.classList.contains('disabled'))) return;
 
@@ -300,14 +300,48 @@
             const durTimeEl = document.getElementById('seek-duration-time');
             const fsCurrEl = document.getElementById('fs-curr-time');
             const fsDurEl = document.getElementById('fs-dur-time');
+            const fsSeekBar = document.getElementById('fs-seek-bar');
             const fsSeekEdgeEl = document.getElementById('fs-seek-edge-marker');
             const fsVisualizerEl = document.getElementById('fs-visualizer-canvas');
             const fsSeekOldEl = document.getElementById('fs-seek-progress');
             const queueWrapEl = document.getElementById('queue-wrapper');
 
+            if (fsSeekBar) {
+                const applyFsSeek = (commit) => {
+                    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                    const nextTime = parseFloat(fsSeekBar.value);
+                    if (!Number.isFinite(nextTime)) return;
+                    audio.currentTime = nextTime;
+                    const pct = (nextTime / audio.duration) * 100;
+                    if (fsSeekEdgeEl) fsSeekEdgeEl.style.left = `${pct}%`;
+                    if (fsVisualizerEl) fsVisualizerEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+                    if (fsSeekOldEl) fsSeekOldEl.style.width = `${pct}%`;
+                    if (fsCurrEl) fsCurrEl.textContent = utils.formatTime(Math.floor(nextTime));
+                    paintPlayhead(nextTime / audio.duration);
+                    if (seekBar && document.activeElement !== seekBar) seekBar.value = nextTime;
+                    updateMediaPosition();
+                    if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
+                        lyricsManager.syncTime(nextTime, true);
+                    }
+                    if (typeof viz !== 'undefined') viz.start();
+                    if (commit) setDragging(false);
+                };
+                fsSeekBar.addEventListener('mousedown', () => setDragging(true));
+                fsSeekBar.addEventListener('pointerdown', () => setDragging(true));
+                fsSeekBar.addEventListener('touchstart', () => setDragging(true), { passive: true });
+                fsSeekBar.addEventListener('mouseup', () => setDragging(false));
+                fsSeekBar.addEventListener('pointerup', () => setDragging(false));
+                fsSeekBar.addEventListener('pointercancel', () => setDragging(false));
+                fsSeekBar.addEventListener('touchend', () => setDragging(false), { passive: true });
+                fsSeekBar.addEventListener('touchcancel', () => setDragging(false), { passive: true });
+                fsSeekBar.addEventListener('input', () => applyFsSeek(false));
+                fsSeekBar.addEventListener('change', () => applyFsSeek(true));
+            }
+
             const syncDurationDisplay = () => {
                 if (Number.isFinite(audio.duration) && audio.duration > 0) {
                     seekBar.max = audio.duration;
+                    if (fsSeekBar) fsSeekBar.max = audio.duration;
                     const formattedDur = utils.formatTime(audio.duration);
                     if (durTimeEl) durTimeEl.textContent = formattedDur;
                     if (fsDurEl) fsDurEl.textContent = formattedDur;
@@ -828,6 +862,7 @@
                     }
                     if (state.fullscreenMode) {
                         const pct = (audio.currentTime / audio.duration) * 100;
+                        if (fsSeekBar && document.activeElement !== fsSeekBar) fsSeekBar.value = audio.currentTime;
                         if (fsSeekEdgeEl) fsSeekEdgeEl.style.left = `${pct}%`;
                         if (fsVisualizerEl) fsVisualizerEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
                         if (fsSeekOldEl) fsSeekOldEl.style.width = `${pct}%`;
@@ -987,31 +1022,28 @@
             });
 
             // Android Hardware Back Button / Swipe-Back Navigation (popstate)
-            window.addEventListener('popstate', () => {
+            // Coordinated below with deep-link router so modals dismiss before route navigation.
+            const dismissOpenOverlayOnPopstate = () => {
                 const lyricsModal = document.getElementById('lyrics-modal');
                 if (lyricsModal && !lyricsModal.classList.contains('hidden')) {
                     ui.toggleLyricsModal(false);
-                    return;
+                    return true;
                 }
                 const eqModal = document.getElementById('equalizer-modal');
                 if (eqModal && !eqModal.classList.contains('hidden')) {
                     ui.toggleEqualizerModal(false);
-                    return;
+                    return true;
                 }
                 if (document.body.classList.contains('mobile-player-open')) {
                     ui.toggleMobilePlayer(false);
-                    return;
+                    return true;
                 }
                 if (state.queueExpanded && !deviceMode.isMobileUI()) {
                     ui.toggleQueue(false, true);
-                    return;
+                    return true;
                 }
-                const currentView = ui.getCurrentView();
-                if (currentView && currentView !== 'home') {
-                    ui.switchView('home');
-                    return;
-                }
-            });
+                return false;
+            };
 
             // Strict Scrolling Isolation: Bind wheel listener only on .horizontal-scroll elements
             // so vertical page scrolling on document remains 100% compositor-threaded.
@@ -1254,11 +1286,11 @@
                     if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
                     resultsBox.innerHTML = songs.map(song => {
                         const id = songStore.add(song);
-                        return `<div class="flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" data-action="stageSongForPlaylist" data-arg="${id}">
-                            <img src="${song.img}" class="w-8 h-8 rounded object-cover">
+                        return `<button type="button" class="w-full text-left flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" data-action="stageSongForPlaylist" data-arg="${id}">
+                            <img src="${song.img}" class="w-8 h-8 rounded object-cover" alt="">
                             <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p><p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p></div>
                             <svg class="w-4 h-4 text-[var(--accent-color)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                        </div>`;
+                        </button>`;
                     }).join('');
                 }, 400);
             });
@@ -1500,6 +1532,7 @@
             } catch (e) {}
 
             window.addEventListener('popstate', () => {
+                if (dismissOpenOverlayOnPopstate()) return;
                 navigateByPathname(window.location.pathname, { fromPopstate: true }).catch(() => {});
             });
 

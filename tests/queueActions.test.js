@@ -858,5 +858,46 @@ test('Context-aware playback and Spotify-parity queue management', async (t) => 
         assert.equal(rt.state.queueContextName, 'Road Trip');
         assert.equal(rt.state.queue.length, 2);
     });
+
+    await t.test('WCAG 2.5.7: ui.moveQueueItem reorders within and across manual/auto sections, respects boundaries, and announces changes', () => {
+        const rt = loadRealQueueRuntime();
+        rt.state.queue = [makeSong('cur', 'Current'), makeSong('a0', 'Auto Zero'), makeSong('a1', 'Auto One')];
+        rt.state.idx = 0;
+        rt.state.userQueue = [makeSong('m0', 'Manual Zero'), makeSong('m1', 'Manual One')];
+        rt.ui.renderQueue();
+
+        // First manual row has Move Up disabled; last auto row has Move Down disabled
+        const initialHtml = rt.document.getElementById('queue-list').innerHTML;
+        assert.ok(initialHtml.includes('data-queue-move="up" data-action="ui.moveQueueItem" data-arg="manual" data-arg2="0" data-arg3="-1" data-stop="1" title="Move up" aria-label="Move Manual Zero up in queue" disabled'));
+        assert.ok(initialHtml.includes('data-queue-move="down" data-action="ui.moveQueueItem" data-arg="auto" data-arg2="1" data-arg3="1" data-stop="1" title="Move down" aria-label="Move Auto One down in queue" disabled'));
+
+        // Boundary no-ops return false
+        assert.equal(rt.ui.moveQueueItem('manual', 0, -1), false);
+        assert.equal(rt.ui.moveQueueItem('auto', 1, 1), false);
+
+        // Move manual[1] up -> manual[0]
+        assert.equal(rt.ui.moveQueueItem('manual', 1, -1), true);
+        assert.deepEqual(rt.state.userQueue.map(s => s.id), ['m1', 'm0']);
+
+        // Cross-section: Move manual[1] ('m0') down -> promotes/demotes to auto[0]
+        assert.equal(rt.ui.moveQueueItem('manual', 1, 1), true);
+        assert.deepEqual(rt.state.userQueue.map(s => s.id), ['m1']);
+        assert.deepEqual(rt.state.queue.slice(1).map(s => s.id), ['m0', 'a0', 'a1']);
+
+        // Cross-section: Move auto[0] ('m0') up -> promotes back to end of manual
+        assert.equal(rt.ui.moveQueueItem('auto', 0, -1), true);
+        assert.deepEqual(rt.state.userQueue.map(s => s.id), ['m1', 'm0']);
+        assert.deepEqual(rt.state.queue.slice(1).map(s => s.id), ['a0', 'a1']);
+
+        // Move auto[0] ('a0') down -> auto[1]
+        assert.equal(rt.ui.moveQueueItem('auto', 0, 1), true);
+        assert.deepEqual(rt.state.queue.slice(1).map(s => s.id), ['a1', 'a0']);
+
+        // Live-region status element updates when present
+        const statusEl = rt.document.getElementById('queue-reorder-status');
+        if (statusEl) {
+            assert.ok(statusEl.textContent.includes('Auto Zero'));
+        }
+    });
 });
 

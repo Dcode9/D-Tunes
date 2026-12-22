@@ -235,6 +235,11 @@
                 seekBarEl.value = 0;
                 seekBarEl.max = track?.duration ? track.duration : 100;
             }
+            const fsSeekBarEl = document.getElementById('fs-seek-bar');
+            if (fsSeekBarEl) {
+                fsSeekBarEl.value = 0;
+                fsSeekBarEl.max = track?.duration ? track.duration : 100;
+            }
             const currTimeEl = document.getElementById('seek-current-time');
             const durTimeEl = document.getElementById('seek-duration-time');
             if (currTimeEl) currTimeEl.textContent = '0:00';
