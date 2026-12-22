@@ -5,6 +5,63 @@
         let currentApiIndex = 0; let JIOSAAVN_API = JIOSAAVN_API_ENDPOINTS[currentApiIndex];
         function switchToNextApi() { currentApiIndex = (currentApiIndex + 1) % JIOSAAVN_API_ENDPOINTS.length; JIOSAAVN_API = JIOSAAVN_API_ENDPOINTS[currentApiIndex]; return currentApiIndex !== 0; }
 
+        const DEFAULT_CATALOG_PROXY_ORIGIN = 'https://tunes.d-verse.in';
+        const ALLOWED_STREAM_PROXY_CDN_SUFFIXES = ['saavncdn.com', 'cdnsrv.jio.com', 'jiocdn.com'];
+
+        const getCatalogOrigin = () => {
+            try {
+                if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
+                    return window.location.origin;
+                }
+            } catch (_) {}
+            return DEFAULT_CATALOG_PROXY_ORIGIN;
+        };
+
+        const getCatalogProxyBase = () => `${getCatalogOrigin()}/api/catalog`;
+
+        const isAllowedStreamProxyHost = (hostname) => {
+            const host = String(hostname || '').toLowerCase();
+            if (!host) return false;
+            return ALLOWED_STREAM_PROXY_CDN_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+        };
+
+        const isProxyEligibleStreamUrl = (rawUrl) => {
+            if (typeof rawUrl !== 'string') return false;
+            const trimmed = rawUrl.trim();
+            if (!trimmed) return false;
+            if (/^(?:blob:|data:|dtunes-media:)/i.test(trimmed)) return false;
+            if (trimmed.includes('/api/catalog/stream-proxy')) return false;
+            try {
+                const parsed = new URL(trimmed);
+                if (parsed.protocol !== 'https:') return false;
+                return isAllowedStreamProxyHost(parsed.hostname);
+            } catch (_) {
+                return false;
+            }
+        };
+
+        const extractCatalogSubpath = (url) => {
+            if (typeof url !== 'string' || !url) return null;
+            const proxyMatch = url.match(/^(?:https?:\/\/[^/]+)?\/api\/catalog(\/.*)$/);
+            if (proxyMatch) return proxyMatch[1];
+            const directMatch = url.match(/^https?:\/\/[^/]+\/api(\/.*)$/);
+            if (directMatch) return directMatch[1];
+            if (url.startsWith('/')) return url;
+            return null;
+        };
+
+        const stripRefreshParam = (subpath) => {
+            if (typeof subpath !== 'string' || !subpath.includes('refresh=')) return subpath;
+            try {
+                const parsed = new URL(subpath, 'https://placeholder.local');
+                parsed.searchParams.delete('refresh');
+                const qs = parsed.searchParams.toString();
+                return `${parsed.pathname}${qs ? `?${qs}` : ''}`;
+            } catch (_) {
+                return subpath.replace(/([?&])refresh=[^&]*&?/g, '$1').replace(/[?&]$/, '');
+            }
+        };
+
         const API_CACHE_MAX_ENTRIES = 250;
         const API_TTL_DEFAULT_MS = 10 * 60 * 1000;
         const API_TTL_LONG_MS = 15 * 60 * 1000;
@@ -67,7 +124,46 @@
 
         const getQualityKey = () => (typeof state !== 'undefined' && state && state.quality) ? state.quality : 'high';
 
+        const fetchJsonWithTimeout = async (targetUrl, timeoutMs = 4500) => {
+            let timeoutId = null;
+            try {
+                let fetchSignal;
+                if (typeof AbortController !== 'undefined') {
+                    const controller = new AbortController();
+                    timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+                    fetchSignal = controller.signal;
+                }
+                const response = await fetch(targetUrl, fetchSignal ? { signal: fetchSignal } : undefined);
+                if (timeoutId) clearTimeout(timeoutId);
+                if (!response.ok) {
+                    const err = new Error(`HTTP ${response.status}`);
+                    err.status = response.status;
+                    throw err;
+                }
+                const data = await response.json();
+                if (data && data.success === false) {
+                    const err = new Error(data.message || data.error || 'Catalog request failed');
+                    err.status = response.status;
+                    throw err;
+                }
+                return data;
+            } catch (error) {
+                if (timeoutId) clearTimeout(timeoutId);
+                throw error;
+            }
+        };
+
         const jiosaavnAPI = {
+            getCatalogProxyBase,
+            isProxyEligibleStreamUrl,
+            getStreamProxyUrl: (url) => {
+                if (!isProxyEligibleStreamUrl(url)) return null;
+                return `${getCatalogProxyBase()}/stream-proxy?url=${encodeURIComponent(url.trim())}`;
+            },
+            fetchCatalog: async (subpath, retries = 2) => {
+                const cleanPath = String(subpath || '').startsWith('/') ? subpath : `/${subpath}`;
+                return jiosaavnAPI.fetchWithRetry(`${getCatalogProxyBase()}${cleanPath}`, retries);
+            },
             fetchWithRetry: async (url, retries = 3) => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) {
                     throw new Error('Offline');
@@ -75,38 +171,49 @@
                 if (isNetworkOffline()) {
                     throw new Error('Offline');
                 }
-                let apiSwitchAttempts = JIOSAAVN_API_ENDPOINTS.length;
-                while (apiSwitchAttempts > 0) {
-                    for (let i = 0; i < retries; i++) {
+
+                const subpath = extractCatalogSubpath(url);
+                const candidates = [];
+                if (subpath) {
+                    const proxyBase = getCatalogProxyBase();
+                    candidates.push({ url: `${proxyBase}${subpath}`, isProxy: true, timeoutMs: 4500 });
+                    const isProxyOnlyPath = /^\/(?:trending|health|stream-proxy)(?:[/?]|$)/.test(subpath);
+                    if (!isProxyOnlyPath) {
+                        const directSubpath = stripRefreshParam(subpath);
+                        for (const endpoint of JIOSAAVN_API_ENDPOINTS) {
+                            candidates.push({ url: `${endpoint}${directSubpath}`, isProxy: false, timeoutMs: 4000 });
+                        }
+                    }
+                } else {
+                    candidates.push({ url, isProxy: false, timeoutMs: 4000 });
+                }
+
+                let lastError = null;
+                for (let c = 0; c < candidates.length; c++) {
+                    const candidate = candidates[c];
+                    const attempts = candidate.isProxy ? 1 : Math.max(1, Math.min(retries, 2));
+                    for (let i = 0; i < attempts; i++) {
                         if (isNetworkOffline()) {
                             throw new Error('Offline');
                         }
-                        let timeoutId = null;
                         try {
-                            const currentUrl = url.replace(/https:\/\/[^\/]+\/api/, JIOSAAVN_API);
-                            let fetchSignal;
-                            if (typeof AbortController !== 'undefined') {
-                                const controller = new AbortController();
-                                timeoutId = setTimeout(() => controller.abort(), 4000);
-                                fetchSignal = controller.signal;
-                            }
-                            const response = await fetch(currentUrl, fetchSignal ? { signal: fetchSignal } : undefined);
-                            if (timeoutId) clearTimeout(timeoutId);
-                            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                            const data = await response.json();
-                            if (data.success === false) throw new Error(data.message);
-                            return data;
+                            return await fetchJsonWithTimeout(candidate.url, candidate.timeoutMs);
                         } catch (error) {
-                            if (timeoutId) clearTimeout(timeoutId);
+                            lastError = error;
                             if (isNetworkOffline()) {
                                 throw error;
                             }
-                            if (i === retries - 1) { if (switchToNextApi()) { apiSwitchAttempts--; break; } }
-                            if (i === retries - 1) throw error; await new Promise(r => setTimeout(r, 600));
+                            if (candidate.isProxy) {
+                                // On proxy failure (network error, timeout, 5xx, or 429), fall back to direct mirror
+                                break;
+                            }
+                            if (i < attempts - 1) {
+                                await new Promise((r) => setTimeout(r, 400));
+                            }
                         }
                     }
-                    if (apiSwitchAttempts > 0 && apiSwitchAttempts < JIOSAAVN_API_ENDPOINTS.length) continue; break;
                 }
+                throw lastError || new Error('Catalog request failed');
             },
             searchSongs: async (query, limit = 20) => {
                 if (isNetworkOffline()) return [];
@@ -117,7 +224,7 @@
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
                         const fetchCount = limit <= 3 ? 5 : Math.min(limit * 2, 24);
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
+                        const data = await jiosaavnAPI.fetchCatalog(`/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
                         const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                         return utils.deduplicateSongs(songs).slice(0, limit);
                     } catch (e) { return []; }
@@ -129,7 +236,7 @@
             searchAlbums: async (query) => {
                 if (isNetworkOffline()) return [];
                 try {
-                    const res = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/albums?query=${encodeURIComponent(query)}&limit=8`);
+                    const res = await jiosaavnAPI.fetchCatalog(`/search/albums?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
                         id: a.id, name: utils.decodeHtml(a.title || a.name || 'Unknown'), artist: utils.decodeHtml(a.description || a.music || 'Album'),
                         img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART),
@@ -141,7 +248,7 @@
             searchArtists: async (query) => {
                 if (isNetworkOffline()) return [];
                 try {
-                    const res = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/artists?query=${encodeURIComponent(query)}&limit=8`);
+                    const res = await jiosaavnAPI.fetchCatalog(`/search/artists?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
                         id: a.id, name: utils.decodeHtml(a.title || a.name || 'Unknown'), artist: utils.decodeHtml(a.description || a.role || 'Artist'),
                         img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART), type: 'artist'
@@ -182,10 +289,18 @@
                 const cacheKey = `trending:${limit}:${getQualityKey()}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
+                    try {
+                        const proxyTrending = await jiosaavnAPI.fetchCatalog(`/trending?limit=${encodeURIComponent(String(limit))}`, 1);
+                        const proxySongs = (proxyTrending?.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                        if (proxySongs.length > 0) {
+                            return utils.deduplicateSongs(proxySongs).slice(0, limit);
+                        }
+                    } catch (_) {}
+
                     const primaryPlaylists = ['47599074', '1297282877'];
                     const allSongs = [];
                     const results = await Promise.allSettled(
-                        primaryPlaylists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}`))
+                        primaryPlaylists.map((plId) => jiosaavnAPI.fetchCatalog(`/playlists?id=${encodeURIComponent(plId)}`))
                     );
                     for (const res of results) {
                         if (res.status === 'fulfilled' && res.value?.data?.songs) {
@@ -212,7 +327,7 @@
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/songs/${encodeURIComponent(id)}/suggestions`);
+                        const data = await jiosaavnAPI.fetchCatalog(`/songs/${encodeURIComponent(id)}/suggestions`);
                         const list = Array.isArray(data.data) ? data.data : (data.data?.results || []);
                         const songs = list.map(jiosaavnAPI.normalizeSong).filter(s => s && String(s.id) !== String(id));
                         return utils.deduplicateSongs(songs).slice(0, limit);
@@ -222,18 +337,30 @@
                     shouldCache: (res) => Array.isArray(res) && res.length > 0
                 });
             },
-            getSong: async (id) => {
+            getSong: async (id, options = {}) => {
                 if (isNetworkOffline()) return null;
                 if (!id) return null;
+                const refresh = Boolean(options && options.refresh);
                 const cacheKey = `song:${id}:${getQualityKey()}`;
-
-                return runCachedCoalesced(cacheKey, async () => {
+                const fetchSong = async () => {
                     try {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/songs/${id}`);
-                        if (data.data && data.data.length > 0) return jiosaavnAPI.normalizeSong(data.data[0]);
+                        const suffix = refresh ? '?refresh=1' : '';
+                        const data = await jiosaavnAPI.fetchCatalog(`/songs/${encodeURIComponent(id)}${suffix}`);
+                        const rawSong = Array.isArray(data.data) ? data.data[0] : data.data;
+                        if (rawSong) return jiosaavnAPI.normalizeSong(rawSong);
                         return null;
                     } catch (e) { return null; }
-                }, {
+                };
+
+                if (refresh) {
+                    const fresh = await fetchSong();
+                    if (fresh && fresh.id) {
+                        apiCache.set(cacheKey, fresh, API_TTL_LONG_MS);
+                    }
+                    return fresh;
+                }
+
+                return runCachedCoalesced(cacheKey, fetchSong, {
                     ttlMs: API_TTL_LONG_MS,
                     shouldCache: (res) => Boolean(res && res.id)
                 });
@@ -245,7 +372,7 @@
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${id}`);
+                        const data = await jiosaavnAPI.fetchCatalog(`/albums?id=${encodeURIComponent(id)}`);
                         if (data.data) {
                             return {
                                 id: data.data.id, name: utils.decodeHtml(data.data.name || data.data.title),
@@ -261,31 +388,76 @@
                 });
             },
             normalizeSong: (song) => {
-                if (!song) return null; let bestUrl = null; const dUrls = song.downloadUrl || [];
-                
-                if(dUrls.length > 0) {
-                    if (state.quality === 'low') bestUrl = dUrls[0].url; 
-                    else if (state.quality === 'medium') bestUrl = dUrls[Math.floor(dUrls.length/2)].url; 
-                    else bestUrl = dUrls[dUrls.length - 1].url; 
+                if (!song) return null;
+                const songId = song.id || song.saavn_id;
+                if (!songId) return null;
+
+                let bestUrl = null;
+                const dUrls = Array.isArray(song.downloadUrl) ? song.downloadUrl : [];
+                if (dUrls.length > 0) {
+                    const quality = getQualityKey();
+                    const preferredIdx = quality === 'low'
+                        ? 0
+                        : (quality === 'medium' ? Math.floor(dUrls.length / 2) : dUrls.length - 1);
+                    const preferredEntry = dUrls[preferredIdx];
+                    const preferredCandidate = preferredEntry?.url || preferredEntry?.link || (typeof preferredEntry === 'string' ? preferredEntry : null);
+                    if (jiosaavnAPI.isStreamingUrl(preferredCandidate)) {
+                        bestUrl = preferredCandidate;
+                    } else {
+                        for (let i = dUrls.length - 1; i >= 0; i--) {
+                            if (i === preferredIdx) continue;
+                            const entry = dUrls[i];
+                            const candidate = entry?.url || entry?.link || (typeof entry === 'string' ? entry : null);
+                            if (jiosaavnAPI.isStreamingUrl(candidate)) {
+                                bestUrl = candidate;
+                                break;
+                            }
+                        }
+                    }
                 }
-                
+                if (!bestUrl) {
+                    const directCandidate = song.url || song.play_url || null;
+                    if (jiosaavnAPI.isStreamingUrl(directCandidate)) {
+                        bestUrl = directCandidate;
+                    }
+                }
+                if (!bestUrl) return null;
+
                 const rawName = song.name || song.title || 'Unknown';
-                const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
+                const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || song.primary_artists || song.artist || 'Unknown Artist';
                 const albumObj = song.album && typeof song.album === 'object' ? song.album : null;
                 const rawAlbumName = albumObj ? (albumObj.name || albumObj.title || '') : (typeof song.album === 'string' ? song.album : '');
                 const rawAlbumId = albumObj?.id || song.albumId || song.album_id || '';
+                const imgCandidate = Array.isArray(song.image)
+                    ? (song.image[2]?.url || song.image[2]?.link || song.image[1]?.url || song.image[1]?.link || song.image[0]?.url || song.image[0]?.link)
+                    : (typeof song.image === 'string' ? song.image : (song.img || song.image_url));
                 return {
-                    id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
+                    id: String(songId), name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
                     album: rawAlbumName ? utils.decodeHtml(rawAlbumName) : '',
                     albumId: rawAlbumId ? String(rawAlbumId) : '',
                     year: song.year ? String(song.year) : '',
-                    img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
-                    url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
-                    duration: song.duration || 0,
+                    img: sanitizeImageUrl(imgCandidate || FALLBACK_ART),
+                    url: bestUrl,
+                    duration: song.duration || song.duration_seconds || 0,
                     source: 'jiosaavn'
                 };
             },
-            isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://')))
+            isStreamingUrl: (url) => {
+                if (typeof url !== 'string') return false;
+                const trimmed = url.trim();
+                if (!trimmed) return false;
+                if (trimmed.startsWith('/api/catalog/stream-proxy?url=')) return true;
+                if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return false;
+                try {
+                    const parsed = new URL(trimmed);
+                    const host = (parsed.hostname || '').toLowerCase();
+                    if (/(?:^|\.)(?:www\.)?(?:jiosaavn|saavn)\.com$/i.test(host)) return false;
+                    if (/\/(?:song|album|artist|featured|s\/playlist)\//i.test(parsed.pathname || '')) return false;
+                    return true;
+                } catch (_) {
+                    return false;
+                }
+            }
         };
 
 

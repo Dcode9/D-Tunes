@@ -148,7 +148,10 @@ test('GET /api/music/similar and /api/music/artist-radio work without language s
   await vercelHandler(reqSimPublic, resSimPublic);
   assert.equal(resSimPublic.statusCode, 200);
   assert.ok(Array.isArray(resSimPublic.json?.songs));
-  assert.equal(resSimPublic.headers['cache-control'], 'public, s-maxage=86400, stale-while-revalidate=604800');
+  const expectedSimCache = resSimPublic.json.songs.length > 0
+    ? 'public, s-maxage=300, stale-while-revalidate=600'
+    : 'no-store, private';
+  assert.equal(resSimPublic.headers['cache-control'], expectedSimCache);
 
   const { req: reqSimPrivate, res: resSimPrivate } = createMockReqRes({
     method: 'GET',

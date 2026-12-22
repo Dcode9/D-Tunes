@@ -1452,20 +1452,9 @@
 
                 const playAllBtn = document.getElementById('playlist-play-all');
                 if (playAllBtn) {
-                    playAllBtn.onclick = async () => {
+                    playAllBtn.onclick = () => {
                         if (songs.length === 0) return;
-                        state.queue = [...songs];
-                        state.userQueue = [];
-                        state.idx = 0;
-                        let first = songs[0];
-                        if ((!first.url || !first.url.startsWith('http')) && typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI.getSong) {
-                            const fetched = await jiosaavnAPI.getSong(first.id).catch(() => null);
-                            if (fetched) {
-                                first = fetched;
-                                state.queue[0] = fetched;
-                            }
-                        }
-                        player.playDirect(first);
+                        player.playCollection(songs, 0, name, { clearUserQueue: true });
                     };
                 }
                 const plPlayNext = document.getElementById('playlist-play-next');
@@ -1738,7 +1727,9 @@
                 ui.updateAlbumSaveButton(ui._activeAlbumId);
 
                 try {
-                    const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${albumId}`);
+                    const data = typeof jiosaavnAPI.fetchCatalog === 'function'
+                        ? await jiosaavnAPI.fetchCatalog(`/albums?id=${encodeURIComponent(albumId)}`)
+                        : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${encodeURIComponent(albumId)}`);
                     const albumData = data.data || {};
                     const title = utils.decodeHtml(albumData.name || albumData.title || 'Album');
                     const artist = utils.decodeHtml(albumData.artist || albumData.primaryArtists || 'Artist');
@@ -1842,14 +1833,20 @@
                     let artistData = null;
                     let resolvedArtistId = String(artistId || '').trim();
                     if (resolvedArtistId) {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${resolvedArtistId}`);
+                        const data = typeof jiosaavnAPI.fetchCatalog === 'function'
+                            ? await jiosaavnAPI.fetchCatalog(`/artists?id=${encodeURIComponent(resolvedArtistId)}`)
+                            : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${encodeURIComponent(resolvedArtistId)}`);
                         artistData = data.data || {};
                     } else {
-                        const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/artists?query=${encodeURIComponent(fallbackName)}`);
+                        const data = typeof jiosaavnAPI.fetchCatalog === 'function'
+                            ? await jiosaavnAPI.fetchCatalog(`/search/artists?query=${encodeURIComponent(fallbackName)}`)
+                            : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/artists?query=${encodeURIComponent(fallbackName)}`);
                         const first = data.data?.results?.[0];
                         if (first?.id) {
                             resolvedArtistId = String(first.id).trim();
-                            const full = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${first.id}`);
+                            const full = typeof jiosaavnAPI.fetchCatalog === 'function'
+                                ? await jiosaavnAPI.fetchCatalog(`/artists?id=${encodeURIComponent(first.id)}`)
+                                : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${encodeURIComponent(first.id)}`);
                             artistData = full.data || {};
                         }
                     }

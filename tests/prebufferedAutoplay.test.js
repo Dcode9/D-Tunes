@@ -803,3 +803,78 @@ test('ai-hub.js: fetchAutoplayCandidates scales linearly with exclusion pool siz
   assert.ok(cleanTitleCalls < 1200, `Expected linear cleanTitle calls (<1200), got ${cleanTitleCalls}`);
 });
 
+test('Solution 4: rapid final-to-final track switch discards stale Autoplay prefetch and populates fresh track Autoplay', async () => {
+  const resolvers = [];
+  const h = createPlayerHarness({
+    queue: [makeTrack('final-a')],
+    idx: 0,
+    repeat: 0,
+    autoplayEnabled: true,
+    fetchAutoplayCandidates: async ({ seedTrack }) => new Promise((resolve) => {
+      resolvers.push({ seedId: seedTrack.id, resolve });
+    }),
+  });
+
+  // Start playing final-a -> triggers prefetch #1 (in flight)
+  await h.player.playDirect(makeTrack('final-a'));
+  assert.equal(resolvers.length, 1);
+  assert.equal(resolvers[0].seedId, 'final-a');
+
+  // Switch immediately to another single-track queue final-b -> triggers prefetch #2
+  h.state.queue = [makeTrack('final-b')];
+  h.state.idx = 0;
+  await h.player.playDirect(makeTrack('final-b'));
+  assert.equal(resolvers.length, 2, 'Second final track must start its own Autoplay prefetch instead of being blocked');
+  assert.equal(resolvers[1].seedId, 'final-b');
+
+  // Stale prefetch #1 resolves late -> must be discarded
+  resolvers[0].resolve([makeTrack('stale-ap')]);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(h.state.autoplayQueue.map((t) => t.id), [], 'Stale prefetch from previous track must be discarded');
+
+  // Fresh prefetch #2 resolves -> populates autoplayQueue
+  resolvers[1].resolve([makeTrack('fresh-ap')]);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(h.state.autoplayQueue.map((t) => t.id), ['fresh-ap'], 'Active track prefetch must populate autoplayQueue');
+});
+
+test('Solution 4: empty-queue player.next() triggers Autoplay and concurrent triggerQueueEndAutoplay calls deduplicate', async () => {
+  let fetchCount = 0;
+  const h = createPlayerHarness({
+    queue: [],
+    userQueue: [],
+    idx: -1,
+    repeat: 0,
+    autoplayEnabled: true,
+    fetchAutoplayCandidates: async () => {
+      fetchCount += 1;
+      await new Promise((r) => setTimeout(r, 20));
+      return [makeTrack('ap-empty-1'), makeTrack('ap-empty-2')];
+    },
+  });
+  h.state.currentTrack = makeTrack('solo-track');
+
+  // Call player.next() on empty queue -> must trigger Autoplay
+  h.player.next(true);
+  // Concurrent triggerQueueEndAutoplay call while first is in flight -> must deduplicate
+  const concurrent = h.player.triggerQueueEndAutoplay();
+  await concurrent;
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(fetchCount, 1, 'Concurrent Autoplay end-of-queue triggers must deduplicate to 1 fetch');
+  assert.equal(h.state.currentTrack.id, 'ap-empty-1', 'Empty-queue next() must play fetched Autoplay track');
+  assert.deepEqual(h.state.autoplayQueue.map((t) => t.id), ['ap-empty-2']);
+});
+
+test('Solution 4: shared collection Play All delegates to player.playCollection instead of mutating queue directly', () => {
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'src/js/ui.js'), 'utf8');
+  const start = uiSrc.indexOf('_renderSharedCollectionView:');
+  assert.notEqual(start, -1, 'Expected _renderSharedCollectionView in src/js/ui.js');
+  const snippet = uiSrc.slice(start, start + 8000);
+  assert.match(
+    snippet,
+    /player\.playCollection\(songs,\s*0,\s*name,\s*\{\s*clearUserQueue:\s*true\s*\}\)/,
+    'Shared collection Play All must delegate to player.playCollection'
+  );
+});
+

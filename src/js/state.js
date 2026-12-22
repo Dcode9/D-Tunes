@@ -166,7 +166,7 @@
             discoverMixes: {},
             searchDebounce: null, hoverProgress: -1, lastHoverProgress: 0.5, isDragging: false, 
             upNextTriggered: false, queueExpanded: false, songDetailsExpanded: false, queueMode: null, sidebarMode: 'queue', fullscreenMode: false, fullscreenTab: 'split', activeQueueTab: 'upnext', mobileSearchOriginView: null, mobileQueueAutoOpened: false, nextTrackPreloadId: null,
-            wasPlayingBeforeHidden: false, userPaused: false, historyDirty: false
+            wasPlayingBeforeHidden: false, userPaused: false, historyDirty: false, pendingResumeTime: null
         };
         window.state = state;
 
@@ -486,6 +486,25 @@
                     ui.enableControls();
                     ui.updateMetadata(state.currentTrack);
 
+                    const safeResumeTime = Number.isFinite(timeSec) && timeSec > 0 ? timeSec : 0;
+                    state.pendingResumeTime = safeResumeTime > 0 ? safeResumeTime : null;
+                    if (safeResumeTime > 0) {
+                        const seekBarEl = document.getElementById('seek-bar');
+                        if (seekBarEl) {
+                            if (track.duration && Number.isFinite(Number(track.duration))) {
+                                seekBarEl.max = Number(track.duration);
+                            }
+                            seekBarEl.value = safeResumeTime;
+                        }
+                        const currTimeEl = document.getElementById('seek-current-time');
+                        if (currTimeEl && typeof utils !== 'undefined' && typeof utils.formatTime === 'function') {
+                            currTimeEl.textContent = utils.formatTime(safeResumeTime);
+                        }
+                        if (track.duration && Number(track.duration) > 0 && typeof currentProgress !== 'undefined') {
+                            currentProgress = Math.max(0, Math.min(1, safeResumeTime / Number(track.duration)));
+                        }
+                    }
+
                     const trackId = String(track.saavn_id || track.id || '');
                     const isStale = () => (
                         persist._hydrateToken !== hydrateToken
@@ -509,20 +528,23 @@
                         }
                         if (typeof audio !== 'undefined' && audio) {
                             audio.src = resolvedUrl;
-                            const resumeAt = state.pendingResumeTime || timeSec;
+                            const resumeAt = state.pendingResumeTime || safeResumeTime;
                             if (resumeAt > 0 && typeof audio.addEventListener === 'function') {
                                 const onMetaLoad = () => {
+                                    if (typeof audio.removeEventListener === 'function') {
+                                        audio.removeEventListener('loadedmetadata', onMetaLoad);
+                                    }
                                     if (!isStale()) {
-                                        try { audio.currentTime = resumeAt; } catch (_) {}
+                                        const targetTime = Number.isFinite(audio.duration) && audio.duration > 0
+                                            ? Math.min(resumeAt, audio.duration)
+                                            : resumeAt;
+                                        try { audio.currentTime = targetTime; } catch (_) {}
                                         if (typeof currentProgress !== 'undefined') {
                                             currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
                                         }
                                         const sb = document.getElementById('seek-bar');
-                                        if (sb) sb.value = resumeAt;
-                                        state.pendingResumeTime = 0;
-                                    }
-                                    if (typeof audio.removeEventListener === 'function') {
-                                        audio.removeEventListener('loadedmetadata', onMetaLoad);
+                                        if (sb) sb.value = targetTime;
+                                        state.pendingResumeTime = null;
                                     }
                                 };
                                 audio.addEventListener('loadedmetadata', onMetaLoad);
@@ -570,10 +592,11 @@
                             if (httpStreamUrl) {
                                 return applyResolvedSource(httpStreamUrl, false);
                             }
-                            if (trackId && typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI && typeof jiosaavnAPI.getSong === 'function') {
+                            const apiRef = (typeof window !== 'undefined' && window.jiosaavnAPI) || (typeof jiosaavnAPI !== 'undefined' ? jiosaavnAPI : null);
+                            if (trackId && apiRef && typeof apiRef.getSong === 'function') {
                                 const rawId = trackId.replace('jiosaavn://', '');
                                 try {
-                                    const details = await jiosaavnAPI.getSong(rawId);
+                                    const details = await apiRef.getSong(rawId);
                                     const dl = details?.url || details?.downloadUrl?.[details.downloadUrl.length - 1]?.url;
                                     if (dl) {
                                         return applyResolvedSource(dl, false);

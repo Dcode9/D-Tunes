@@ -549,6 +549,7 @@ function isPublicCacheableCatalogPath(pathname, searchParams) {
 }
 
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
+const STREAM_URL_PUBLIC_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
 const COMPRESSIBLE_EXTENSIONS = new Set([
@@ -647,6 +648,13 @@ function apiCacheControl(req, pathname, status, urlOrSearchParams) {
     if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
     if ((pathname === '/api/music/similar' || pathname === '/api/music/artist-radio') && isPersonalizedRequest(req, urlOrSearchParams)) {
       return PRIVATE_API_CACHE_CONTROL;
+    }
+    if (
+      pathname === '/api/music/similar' ||
+      pathname === '/api/music/artist-radio' ||
+      isPublicCacheableCatalogPath(pathname, searchParams)
+    ) {
+      return STREAM_URL_PUBLIC_CACHE_CONTROL;
     }
     return PUBLIC_API_CACHE_CONTROL;
   }
@@ -1072,7 +1080,16 @@ async function handleApi(req, res, url) {
       const deps = await recommendationDeps({ seedSongId }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
       const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId }, deps);
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      const uniqueSongs = deduplicateSongs(songs);
+      return sendJson(
+        res,
+        200,
+        { songs: uniqueSongs },
+        undefined,
+        undefined,
+        undefined,
+        uniqueSongs.length === 0 ? { 'cache-control': PRIVATE_API_CACHE_CONTROL } : null
+      );
     } finally {
       reqCtx.cleanup();
     }
@@ -1088,7 +1105,16 @@ async function handleApi(req, res, url) {
       const deps = await recommendationDeps({ seedArtist }, { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
       const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist }, deps);
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      const uniqueSongs = deduplicateSongs(songs);
+      return sendJson(
+        res,
+        200,
+        { songs: uniqueSongs },
+        undefined,
+        undefined,
+        undefined,
+        uniqueSongs.length === 0 ? { 'cache-control': PRIVATE_API_CACHE_CONTROL } : null
+      );
     } finally {
       reqCtx.cleanup();
     }

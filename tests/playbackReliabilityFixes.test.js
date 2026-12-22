@@ -693,3 +693,217 @@ test('Real visualizer.js + main.js: unlockAudioContext waits for real audioConte
     assert.equal(mobileResult.state, 'skipped');
     assert.equal(mobileResult.shouldDetach, true);
 });
+
+test('Solution 3: playDirect falls back to /api/catalog/stream-proxy when CORS playback fails after Web Audio binds', async () => {
+    let playAttempts = 0;
+    const env = createPlaybackSandbox({
+        audioOptions: {
+            onPlay: (audio) => {
+                playAttempts += 1;
+                if (playAttempts === 1) {
+                    const err = new Error('CORS blocked');
+                    err.name = 'NotSupportedError';
+                    throw err;
+                }
+                assert.ok(audio.src.includes('/api/catalog/stream-proxy?url='), 'Retry must use /api/catalog/stream-proxy');
+                assert.equal(audio.crossOrigin, 'anonymous', 'crossOrigin must remain anonymous for stream-proxy retry');
+            },
+        },
+    });
+    env.sandbox.URL = URL;
+    env.sandbox.location = { protocol: 'https:', origin: 'https://tunes.d-verse.in' };
+    env.sandbox.jiosaavnAPI.getStreamProxyUrl = (u) => `https://tunes.d-verse.in/api/catalog/stream-proxy?url=${encodeURIComponent(u)}`;
+
+    // Bind Web Audio first
+    env.audio.crossOrigin = 'anonymous';
+    env.audio.src = 'https://aac.saavncdn.com/first.mp4';
+    vm.runInContext('setupAudioContext();', env.ctx);
+    assert.equal(vm.runInContext('isAudioContextInitialized', env.ctx), true);
+
+    await env.sandbox.player.playDirect({
+        id: 'cors-proxy-1',
+        name: 'Bound Track',
+        artist: 'Artist',
+        url: 'https://aac.saavncdn.com/bound-track.mp4',
+        duration: 210,
+    });
+
+    assert.equal(playAttempts, 2, 'Should retry once via stream-proxy after Web Audio binds');
+    assert.equal(env.state.playing, true, 'Playback must succeed via stream-proxy');
+    assert.ok(env.audio.src.includes('/api/catalog/stream-proxy?url='), 'Active audio src must be proxied');
+});
+
+test('Solution 2: unified playback recovery escalates through refresh and stream-proxy with deferred loadedmetadata seek', async () => {
+    const refreshCalls = [];
+    const playUrls = [];
+    let attempt = 0;
+
+    const env = createPlaybackSandbox({
+        audioOptions: {
+            onPlay: (audio) => {
+                attempt += 1;
+                playUrls.push(audio.src);
+                // 1: initial playDirect succeeds
+                // 2: recovery stage 1 (direct retry) fails
+                // 3: recovery stage 2 (refreshed URL) fails
+                // 4: recovery stage 3 (stream-proxy) succeeds
+                if (attempt === 2 || attempt === 3) {
+                    throw new Error('Network stall');
+                }
+            },
+        },
+    });
+    env.sandbox.URL = URL;
+    env.sandbox.setTimeout = (fn) => { fn(); return 1; };
+    env.sandbox.location = { protocol: 'https:', origin: 'https://tunes.d-verse.in' };
+    env.sandbox.jiosaavnAPI.getStreamProxyUrl = (u) => `https://tunes.d-verse.in/api/catalog/stream-proxy?url=${encodeURIComponent(u)}`;
+    env.sandbox.jiosaavnAPI.getSong = async (id, opts) => {
+        refreshCalls.push({ id, opts });
+        return {
+            id,
+            name: 'Recovered Track',
+            artist: 'Artist',
+            url: 'https://aac.saavncdn.com/fresh-url.mp4',
+            duration: 200,
+        };
+    };
+
+    const track = {
+        id: 'rec-1',
+        name: 'Recoverable Track',
+        artist: 'Artist',
+        url: 'https://aac.saavncdn.com/stale-url.mp4',
+        duration: 200,
+    };
+    env.state.queue = [track];
+    env.state.idx = 0;
+
+    await env.sandbox.player.playDirect(track);
+    env.audio.currentTime = 73;
+    env.audio.duration = 200;
+
+    // Trigger audio error -> escalates direct retry -> refresh (?refresh=1) -> stream-proxy
+    env.audio.dispatchEvent('error');
+    await new Promise((r) => setTimeout(r, 30));
+
+    const forceRefreshCalls = refreshCalls.filter((c) => c.opts && c.opts.refresh === true);
+    assert.equal(forceRefreshCalls.length, 1, 'Recovery must call jiosaavnAPI.getSong with refresh: true');
+    assert.equal(forceRefreshCalls[0].id, 'rec-1');
+    assert.equal(forceRefreshCalls[0].opts.refresh, true);
+    assert.ok(playUrls.some((u) => u.includes('/api/catalog/stream-proxy?url=')), 'Recovery must escalate to stream-proxy');
+
+    // Simulate loadedmetadata after stream-proxy starts -> deferred seek applies saved time (73s)
+    env.audio.currentTime = 0;
+    env.audio.dispatchEvent('loadedmetadata');
+    assert.equal(env.audio.currentTime, 73, 'Deferred loadedmetadata seek must restore saved playback position');
+});
+
+test('Solution 5: state.js persist.apply hydrates via jiosaavnAPI.getSong, preserves pendingResumeTime, and desktop.js forwards ...args', async () => {
+    const stateSrc = fs.readFileSync(path.join(ROOT, 'src/js/state.js'), 'utf8');
+    const desktopSrc = fs.readFileSync(path.join(ROOT, 'src/js/desktop.js'), 'utf8');
+
+    // Verify desktop.js forwards ...args in playDirect wrapper
+    assert.match(desktopSrc, /window\.player\.playDirect\s*=\s*function\s*\(track,\s*\.\.\.args\)/);
+    assert.match(desktopSrc, /originalPlayDirect\.call\(window\.player,\s*track,\s*\.\.\.args\)/);
+    assert.doesNotMatch(stateSrc, /saavnClient\?\.getSongDetails/, 'state.js must not reference undefined saavnClient.getSongDetails');
+
+    // Execute real state.js persist.apply with a persisted track and resume time
+    const getSongCalls = [];
+    let resolveHydration;
+    const saved = {
+        queue: [{ id: 'hydrate-1', name: 'Saved Track', artist: 'Artist', img: '', duration: 240, url: '' }],
+        userQueue: [],
+        idx: 0,
+        track: { id: 'hydrate-1', name: 'Saved Track', artist: 'Artist', img: '', duration: 240, url: '' },
+        time: 95,
+        repeat: 0,
+        shuffle: false,
+        volume: 0.8,
+        muted: false,
+    };
+    const lsMap = new Map([['playbackState', JSON.stringify(saved)]]);
+    const elStub = () => ({ textContent: '', value: '', style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {} });
+    const stateSandbox = {
+        localStorage: {
+            getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+            setItem: (k, v) => lsMap.set(k, String(v)),
+            removeItem: (k) => lsMap.delete(k),
+        },
+        document: {
+            getElementById: () => elStub(),
+            querySelector: () => elStub(),
+            querySelectorAll: () => [],
+            addEventListener() {},
+        },
+        audio: { currentTime: 0, volume: 1, muted: false, src: '', addEventListener() {}, removeEventListener() {} },
+        ui: { enableControls() {}, updateMetadata() {}, updateNP() {}, updatePlayBtn() {}, updateVolumeUI() {}, renderQueue() {}, renderHistory() {} },
+        utils: { fmtTime: (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` },
+        jiosaavnAPI: {
+            isStreamingUrl: (u) => /^https?:\/\//i.test(String(u || '')),
+            getSong: (id) => {
+                getSongCalls.push(id);
+                return new Promise((resolve) => { resolveHydration = resolve; });
+            },
+        },
+        console: { log() {}, warn() {}, error() {} },
+        setTimeout,
+        clearTimeout,
+        Date,
+    };
+    stateSandbox.window = stateSandbox;
+    stateSandbox.globalThis = stateSandbox;
+    const sCtx = vm.createContext(stateSandbox);
+    vm.runInContext(stateSrc, sCtx, { filename: 'src/js/state.js' });
+
+    vm.runInContext('persist.load();', sCtx);
+    assert.equal(vm.runInContext('state.pendingResumeTime', sCtx), 95, 'persist.apply must save pendingResumeTime');
+    assert.deepEqual(getSongCalls, ['hydrate-1'], 'persist.apply must hydrate missing URL via jiosaavnAPI.getSong');
+
+    // Resolve hydration -> updates currentTrack.url
+    resolveHydration({ id: 'hydrate-1', url: 'https://aac.saavncdn.com/hydrated.mp4' });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(vm.runInContext('state.currentTrack.url', sCtx), 'https://aac.saavncdn.com/hydrated.mp4');
+
+    // Now verify player.requestPlay consumes pendingResumeTime and applies deferred seek via playDirect({ startTime })
+    const pEnv = createPlaybackSandbox();
+    const resumeTrack = { id: 'hydrate-1', name: 'Saved Track', artist: 'Artist', url: 'https://aac.saavncdn.com/hydrated.mp4', duration: 240 };
+    pEnv.state.currentTrack = resumeTrack;
+    pEnv.state.queue = [resumeTrack];
+    pEnv.state.idx = 0;
+    pEnv.state.loaded = true;
+    pEnv.state.pendingResumeTime = 95;
+    pEnv.audio.src = '';
+    pEnv.audio.duration = 240;
+
+    pEnv.sandbox.player.togglePlay();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(pEnv.state.pendingResumeTime, null, 'requestPlay must consume pendingResumeTime');
+    pEnv.audio.dispatchEvent('loadedmetadata');
+    assert.equal(pEnv.audio.currentTime, 95, 'playDirect must apply startTime on loadedmetadata');
+});
+
+test('Solution 6: missing playable URL auto-skips to next playable track and caps consecutive skips with toast', async () => {
+    const env = createPlaybackSandbox();
+    const unplayable1 = { id: 'bad-1', name: 'Broken 1', artist: 'A', url: '' };
+    const playable = { id: 'ok-2', name: 'Good Track', artist: 'B', url: 'https://aac.saavncdn.com/good.mp4', duration: 180 };
+    env.state.queue = [unplayable1, playable];
+    env.state.idx = 0;
+
+    await env.sandbox.player.playDirect(unplayable1);
+    await new Promise((r) => setTimeout(r, 30));
+
+    assert.equal(env.state.currentTrack.id, 'ok-2', 'Must auto-skip unplayable track to next playable track');
+    assert.equal(env.state.playing, true, 'Playable next track must start playing');
+
+    // Now test cap: 6 consecutive unplayable tracks -> stops after cap with toast
+    const capEnv = createPlaybackSandbox();
+    capEnv.state.queue = Array.from({ length: 6 }, (_, i) => ({ id: `broken-${i}`, name: `Broken ${i}`, artist: 'X', url: '' }));
+    capEnv.state.idx = 0;
+
+    await capEnv.sandbox.player.playDirect(capEnv.state.queue[0]);
+    await new Promise((r) => setTimeout(r, 50));
+
+    assert.equal(capEnv.state.playing, false, 'Must pause cleanly after hitting missing-URL skip cap');
+    assert.ok(capEnv.toasts.some((t) => /audio unavailable|no audio stream/i.test(t.msg)), 'Must notify user with a toast when stopping');
+});
+

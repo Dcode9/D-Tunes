@@ -320,7 +320,7 @@ test('total JioSaavn outage skips caching empty trending list and returns 503 no
     const recovered = createMockReqRes({ method: 'GET', url: '/api/catalog/trending?limit=10' });
     await vercelApiHandler(recovered.req, recovered.res);
     assert.equal(recovered.res.statusCode, 200);
-    assert.match(recovered.res.headers['cache-control'], /public, s-maxage=86400/);
+    assert.match(recovered.res.headers['cache-control'], /public, s-maxage=300, stale-while-revalidate=600/);
     assert.equal(recovered.res.json.success, true);
     assert.equal(recovered.res.json.data.songs.length, 1);
     assert.equal(recovered.res.json.data.songs[0].saavn_id, 'trend-1');
