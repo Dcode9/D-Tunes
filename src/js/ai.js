@@ -492,25 +492,29 @@ Requirements:
 
     async function postMusicApi(path, payload) {
         if (isOfflineNow()) return null;
-        let controller = null;
-        let timer = null;
+        const init = {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload)
+        };
+        const timers = [];
+        const createSignal = () => {
+            if (typeof AbortController === 'undefined') return undefined;
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+            timers.push(timer);
+            return controller.signal;
+        };
         try {
-            if (typeof AbortController !== 'undefined') {
-                controller = new AbortController();
-                timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-            }
-            const res = await fetch(path, {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify(payload),
-                signal: controller ? controller.signal : undefined
-            });
+            const res = (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.fetchWithAuth === 'function')
+                ? await window.musicAuth.fetchWithAuth(path, init, { createSignal })
+                : await fetch(path, { ...init, signal: createSignal() });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return await res.json();
         } catch (e) {
             return null;
         } finally {
-            if (timer) clearTimeout(timer);
+            for (const timer of timers) clearTimeout(timer);
         }
     }
 

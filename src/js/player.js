@@ -471,7 +471,7 @@
             maybeRecordSkip: () => {
                 if (!state.currentTrack || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 const progress = audio.currentTime / audio.duration;
-                if (progress > 0.02 && progress < 0.5 && recommendationEvents.completedSongId !== state.currentTrack.id) {
+                if (progress >= 0 && progress < 0.5 && recommendationEvents.completedSongId !== state.currentTrack.id) {
                     recommendationEvents.record('skip', state.currentTrack, {
                         playDurationSeconds: Math.floor(audio.currentTime),
                         songDurationSeconds: Math.floor(audio.duration),
