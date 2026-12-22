@@ -21,6 +21,7 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
 ]);
 
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
+const STREAM_URL_PUBLIC_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600';
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
 const CATALOG_SONG_PATH_RE = /^\/api\/catalog\/songs\/[^/]+$/;
@@ -82,6 +83,13 @@ function resolveApiCacheControl(method, pathname, statusCode = 200, req = null, 
     if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
     if ((pathname === '/api/music/similar' || pathname === '/api/music/artist-radio') && isPersonalizedRequest(req, url)) {
       return PRIVATE_API_CACHE_CONTROL;
+    }
+    if (
+      pathname === '/api/music/similar' ||
+      pathname === '/api/music/artist-radio' ||
+      isPublicCacheableCatalogPath(pathname, searchParams)
+    ) {
+      return STREAM_URL_PUBLIC_CACHE_CONTROL;
     }
     return PUBLIC_API_CACHE_CONTROL;
   }

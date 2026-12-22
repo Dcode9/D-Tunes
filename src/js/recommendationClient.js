@@ -75,18 +75,34 @@
     };
   }
 
+  function isValidStreamUrl(url) {
+    if (typeof url !== 'string' || !url) return false;
+    if (typeof window !== 'undefined' && window.jiosaavnAPI && typeof window.jiosaavnAPI.isStreamingUrl === 'function') {
+      return window.jiosaavnAPI.isStreamingUrl(url);
+    }
+    return url.startsWith('http://') || url.startsWith('https://');
+  }
+
   function normalizeSongs(list) {
     if (!Array.isArray(list)) return [];
     const seen = new Set();
-    const out = [];
+    const playable = [];
+    const idOnly = [];
     for (const item of list) {
       const appSong = toAppSong(item);
       const id = appSong && appSong.id != null ? String(appSong.id) : '';
       if (!id || seen.has(id)) continue;
-      seen.add(id);
-      out.push(appSong);
+      const rawUrl = typeof appSong.url === 'string' ? appSong.url.trim() : '';
+      if (rawUrl) {
+        if (!isValidStreamUrl(rawUrl)) continue;
+        seen.add(id);
+        playable.push(appSong);
+      } else {
+        seen.add(id);
+        idOnly.push(appSong);
+      }
     }
-    return out;
+    return playable.length > 0 ? playable : idOnly;
   }
 
   function makeTimeoutSignal(ms) {

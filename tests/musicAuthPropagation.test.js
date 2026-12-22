@@ -332,7 +332,7 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
 
 test('artist-radio returns private no-store cache headers when authenticated or personalized in server.js and api/index.js', async () => {
   const PRIVATE = 'no-store, private';
-  const PUBLIC = 'public, s-maxage=86400, stale-while-revalidate=604800';
+  const PUBLIC = 'public, s-maxage=300, stale-while-revalidate=600';
 
   // Direct helper checks: server.js
   assert.equal(
@@ -375,7 +375,25 @@ test('artist-radio returns private no-store cache headers when authenticated or 
   const origFetch = globalThis.fetch;
   try {
     delete process.env.DTUNES_REQUIRE_AUTH;
-    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ data: { results: [] } }) });
+    let returnEmpty = false;
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          results: returnEmpty
+            ? []
+            : [{
+                id: 'radio-1',
+                name: 'Radio Track',
+                primaryArtists: 'Arijit',
+                duration: 210,
+                image: [{ quality: '500x500', url: 'https://c.saavncdn.com/r1.jpg' }],
+                downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/r1.mp4' }],
+              }],
+        },
+      }),
+    });
 
     const anonRes = await invokeHandler(vercelApiHandler, {
       method: 'GET',
@@ -383,6 +401,25 @@ test('artist-radio returns private no-store cache headers when authenticated or 
     });
     assert.equal(anonRes.status, 200);
     assert.equal(anonRes.headers['cache-control'], PUBLIC);
+
+    returnEmpty = true;
+    require('../lib/saavnClient').clearCache();
+    const origGetLocalCandidates = store.getLocalCandidates;
+    store.getLocalCandidates = () => [];
+    let emptyAnonRes;
+    try {
+      emptyAnonRes = await invokeHandler(vercelApiHandler, {
+        method: 'GET',
+        url: '/api/music/artist-radio?artist=UnknownEmptyArtist999',
+      });
+    } finally {
+      store.getLocalCandidates = origGetLocalCandidates;
+      returnEmpty = false;
+      require('../lib/saavnClient').clearCache();
+    }
+    assert.equal(emptyAnonRes.status, 200);
+    assert.deepEqual(emptyAnonRes.json.songs, []);
+    assert.equal(emptyAnonRes.headers['cache-control'], PRIVATE);
 
     const authRes = await invokeHandler(vercelApiHandler, {
       method: 'GET',

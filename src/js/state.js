@@ -166,7 +166,7 @@
             discoverMixes: {},
             searchDebounce: null, hoverProgress: -1, lastHoverProgress: 0.5, isDragging: false, 
             upNextTriggered: false, queueExpanded: false, songDetailsExpanded: false, queueMode: null, sidebarMode: 'queue', fullscreenMode: false, fullscreenTab: 'split', activeQueueTab: 'upnext', mobileSearchOriginView: null, mobileQueueAutoOpened: false, nextTrackPreloadId: null,
-            wasPlayingBeforeHidden: false, userPaused: false, historyDirty: false
+            wasPlayingBeforeHidden: false, userPaused: false, historyDirty: false, pendingResumeTime: null
         };
         window.state = state;
 
@@ -469,29 +469,65 @@
                     ui.enableControls();
                     ui.updateMetadata(state.currentTrack);
 
+                    const safeResumeTime = Number.isFinite(timeSec) && timeSec > 0 ? timeSec : 0;
+                    state.pendingResumeTime = safeResumeTime > 0 ? safeResumeTime : null;
+                    if (safeResumeTime > 0) {
+                        const seekBarEl = document.getElementById('seek-bar');
+                        if (seekBarEl) {
+                            if (track.duration && Number.isFinite(Number(track.duration))) {
+                                seekBarEl.max = Number(track.duration);
+                            }
+                            seekBarEl.value = safeResumeTime;
+                        }
+                        const currTimeEl = document.getElementById('seek-current-time');
+                        if (currTimeEl && typeof utils !== 'undefined' && typeof utils.formatTime === 'function') {
+                            currTimeEl.textContent = utils.formatTime(safeResumeTime);
+                        }
+                        if (track.duration && Number(track.duration) > 0) {
+                            currentProgress = Math.max(0, Math.min(1, safeResumeTime / Number(track.duration)));
+                        }
+                    }
+
                     const streamUrl = (track.url && track.url.startsWith('http')) ? track.url : null;
+                    const restoredTrackId = String(track.id);
                     if (streamUrl) {
                         audio.src = streamUrl;
                         audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                            audio.currentTime = timeSec;
-                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                            document.getElementById('seek-bar').value = timeSec;
                             audio.removeEventListener('loadedmetadata', onMetaLoad);
+                            if (String(state.currentTrack?.id || '') !== restoredTrackId) return;
+                            const targetTime = Number.isFinite(audio.duration) && audio.duration > 0
+                                ? Math.min(safeResumeTime, audio.duration)
+                                : safeResumeTime;
+                            audio.currentTime = targetTime;
+                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
+                            const sb = document.getElementById('seek-bar');
+                            if (sb) sb.value = targetTime;
+                            state.pendingResumeTime = null;
                         });
                     } else if (track.id) {
-                        const rawId = String(track.id).replace('jiosaavn://', '');
-                        if (window.saavnClient?.getSongDetails) {
-                            window.saavnClient.getSongDetails(rawId).then(details => {
-                                const dl = details?.downloadUrl?.[details.downloadUrl.length - 1]?.url || details?.url;
+                        const rawId = restoredTrackId.replace('jiosaavn://', '');
+                        const apiRef = (typeof window !== 'undefined' && window.jiosaavnAPI) || (typeof jiosaavnAPI !== 'undefined' ? jiosaavnAPI : null);
+                        if (apiRef && typeof apiRef.getSong === 'function') {
+                            apiRef.getSong(rawId).then(details => {
+                                if (String(state.currentTrack?.id || '') !== restoredTrackId) return;
+                                const dl = details?.url || details?.downloadUrl?.[details.downloadUrl.length - 1]?.url || null;
                                 if (dl) {
                                     state.currentTrack.url = dl;
-                                    audio.src = dl;
-                                    audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                                        audio.currentTime = timeSec;
-                                        currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                                        document.getElementById('seek-bar').value = timeSec;
-                                        audio.removeEventListener('loadedmetadata', onMetaLoad);
-                                    });
+                                    if (!audio.src || !String(audio.src).startsWith('http')) {
+                                        audio.src = dl;
+                                        audio.addEventListener('loadedmetadata', function onMetaLoad() {
+                                            audio.removeEventListener('loadedmetadata', onMetaLoad);
+                                            if (String(state.currentTrack?.id || '') !== restoredTrackId) return;
+                                            const targetTime = Number.isFinite(audio.duration) && audio.duration > 0
+                                                ? Math.min(safeResumeTime, audio.duration)
+                                                : safeResumeTime;
+                                            audio.currentTime = targetTime;
+                                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
+                                            const sb = document.getElementById('seek-bar');
+                                            if (sb) sb.value = targetTime;
+                                            state.pendingResumeTime = null;
+                                        });
+                                    }
                                 }
                             }).catch(() => {});
                         }
