@@ -802,9 +802,9 @@ test('Solution 5: state.js persist.apply hydrates via jiosaavnAPI.getSong, prese
     const stateSrc = fs.readFileSync(path.join(ROOT, 'src/js/state.js'), 'utf8');
     const desktopSrc = fs.readFileSync(path.join(ROOT, 'src/js/desktop.js'), 'utf8');
 
-    // Verify desktop.js forwards ...args in playDirect wrapper
-    assert.match(desktopSrc, /window\.player\.playDirect\s*=\s*function\s*\(track,\s*\.\.\.args\)/);
-    assert.match(desktopSrc, /originalPlayDirect\.call\(window\.player,\s*track,\s*\.\.\.args\)/);
+    // Verify desktop.js does NOT monkey-patch window.player.playDirect (uses offlineMedia provider so playDirect(track, { startTime }) works natively)
+    assert.doesNotMatch(desktopSrc, /window\.player\.playDirect\s*=/, 'desktop.js must not monkey-patch window.player.playDirect');
+    assert.match(desktopSrc, /offlineMedia\.registerProvider/, 'desktop.js must register its native provider via offlineMedia');
     assert.doesNotMatch(stateSrc, /saavnClient\?\.getSongDetails/, 'state.js must not reference undefined saavnClient.getSongDetails');
 
     // Execute real state.js persist.apply with a persisted track and resume time
@@ -856,6 +856,7 @@ test('Solution 5: state.js persist.apply hydrates via jiosaavnAPI.getSong, prese
     vm.runInContext(stateSrc, sCtx, { filename: 'src/js/state.js' });
 
     vm.runInContext('persist.load();', sCtx);
+    await new Promise((r) => setImmediate(r));
     assert.equal(vm.runInContext('state.pendingResumeTime', sCtx), 95, 'persist.apply must save pendingResumeTime');
     assert.deepEqual(getSongCalls, ['hydrate-1'], 'persist.apply must hydrate missing URL via jiosaavnAPI.getSong');
 
