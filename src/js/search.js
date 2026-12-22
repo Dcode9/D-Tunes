@@ -384,16 +384,18 @@
                                 <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             </div>
                         </div>
-                        <div class="${cardClass}" ${playAttr} ${blocked ? 'aria-disabled="true" title="Not downloaded — unavailable offline"' : ''}>
-                            <div class="np-art">
-                                <img src="${safeImg}" data-fallback-src="${fallbackArt}" class="np-art-img" loading="lazy" decoding="async" alt="">
-                            </div>
-                            <div class="np-copy">
-                                <div class="marquee-container w-full"><div class="np-title marquee-text">${utils.escapeHtml(song.name || song.title || 'Unknown')}</div></div>
-                                <div class="marquee-container w-full"><div class="np-artist marquee-text">${utils.escapeHtml(song.artist || 'Unknown')}</div></div>
-                            </div>
+                        <div class="${cardClass}" ${blocked ? 'aria-disabled="true"' : ''}>
+                            <button type="button" class="dt-row-trigger" ${playAttr} ${blocked ? 'disabled aria-disabled="true" title="Not downloaded — unavailable offline"' : ''}>
+                                <div class="np-art">
+                                    <img src="${safeImg}" data-fallback-src="${fallbackArt}" class="np-art-img" loading="lazy" decoding="async" alt="">
+                                </div>
+                                <div class="np-copy">
+                                    <div class="marquee-container w-full"><div class="np-title marquee-text">${utils.escapeHtml(song.name || song.title || 'Unknown')}</div></div>
+                                    <div class="marquee-container w-full"><div class="np-artist marquee-text">${utils.escapeHtml(song.artist || 'Unknown')}</div></div>
+                                </div>
+                            </button>
                             ${blocked ? ui.notDownloadedBadge('ml-1') : ''}
-                            <button class="w-9 h-9 flex items-center justify-center text-zinc-400 hover:text-white rounded-full hover:bg-white/10 active:scale-90 transition flex-shrink-0 ml-1" data-action="searchManager.removeFromSearchHistory" data-arg="${utils.escapeHtml(song.id)}" data-stop="1" title="Remove from recent searches" aria-label="Remove from recent searches">
+                            <button type="button" class="w-9 h-9 flex items-center justify-center text-zinc-400 hover:text-white rounded-full hover:bg-white/10 active:scale-90 transition flex-shrink-0 ml-1" data-action="searchManager.removeFromSearchHistory" data-arg="${utils.escapeHtml(song.id)}" data-stop="1" title="Remove from recent searches" aria-label="Remove from recent searches">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                             </button>
                         </div>
@@ -413,6 +415,9 @@
             performFullSearch: async (query) => {
                 ui.switchView('search');
                 document.getElementById('search-title').textContent = `Results for "${query}"`;
+                if (typeof ui.updateViewTitle === 'function') {
+                    ui.updateViewTitle('search', query ? `Search: ${query}` : 'Search');
+                }
                 document.getElementById('search-history-section')?.classList.add('hidden');
                 document.getElementById('search-content').classList.add('hidden');
                 document.getElementById('search-loading').classList.remove('hidden');
@@ -443,16 +448,16 @@
                         ${topBlocked
                             ? `<div class="mt-2">${ui.notDownloadedBadge('px-3 py-1.5 text-[10px]')}</div>`
                             : `<div class="mt-2 flex items-center gap-2.5">
-                            <button class="bg-white text-black px-6 py-2.5 rounded-full font-bold hover:scale-105 active:scale-95 transition flex items-center gap-2 shadow-lg" data-action="ui.playFromQuickSearch" data-arg="${topStoreId}" data-stop="1">
+                            <button type="button" class="bg-white text-black px-6 py-2.5 rounded-full font-bold hover:scale-105 active:scale-95 transition flex items-center gap-2 shadow-lg" data-action="ui.playFromQuickSearch" data-arg="${topStoreId}" data-stop="1">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play
                             </button>
-                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Play next" data-action="player.addNext" data-arg="${topStoreId}" data-stop="1">
+                            <button type="button" class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Play next" aria-label="Play next" data-action="player.addNext" data-arg="${topStoreId}" data-stop="1">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                             </button>
-                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Add to queue" data-action="player.addToQueue" data-arg="${topStoreId}" data-stop="1">
+                            <button type="button" class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Add to queue" aria-label="Add to queue" data-action="player.addToQueue" data-arg="${topStoreId}" data-stop="1">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             </button>
-                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Like" data-action="player.likeSong" data-arg="${utils.escapeHtml(data.top.id)}" data-stop="1">
+                            <button type="button" class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Like" aria-label="Like" data-action="player.likeSong" data-arg="${utils.escapeHtml(data.top.id)}" data-stop="1">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
                             </button>
                         </div>`}
@@ -546,10 +551,10 @@
                         const storeId = songStore.add(song);
                         const blocked = ui.isOfflineUnavailable(song);
                         return `
-                        <div class="flex items-center justify-between p-2 rounded-xl bg-white/5 gap-3 ${blocked ? 'opacity-45 grayscale cursor-not-allowed select-none' : 'hover:bg-white/10 transition cursor-pointer'}"
-                            ${blocked ? 'aria-disabled="true" title="Not downloaded — unavailable offline"' : `data-action="playSongById" data-arg="${storeId}"`}>
+                        <button type="button" class="w-full text-left flex items-center justify-between p-2 rounded-xl bg-white/5 gap-3 ${blocked ? 'opacity-45 grayscale cursor-not-allowed select-none' : 'hover:bg-white/10 transition cursor-pointer'}"
+                            ${blocked ? 'disabled aria-disabled="true" title="Not downloaded — unavailable offline"' : `data-action="playSongById" data-arg="${storeId}"`}>
                             <span class="w-5 text-center text-xs font-mono font-bold text-gray-400 flex-shrink-0">#${index + 1}</span>
-                            <img src="${song.img || FALLBACK_ART}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0">
+                            <img src="${song.img || FALLBACK_ART}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" alt="">
                             <div class="min-w-0 flex-1">
                                 <p class="text-xs font-bold ${blocked ? 'text-gray-400' : 'text-white'} truncate">${utils.escapeHtml(song.name || song.title || 'Track')}</p>
                                 <p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist || 'Artist')}</p>
@@ -558,7 +563,7 @@
                                 ${blocked ? ui.notDownloadedBadge() : ''}
                                 <p class="text-xs font-bold text-[var(--accent-color)] font-mono">${song.plays || 1} plays</p>
                             </div>
-                        </div>`;
+                        </button>`;
                     }).join('')
                     : '<p class="text-sm text-gray-500 py-3">Play more songs to build track stats.</p>';
 

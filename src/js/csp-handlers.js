@@ -33,6 +33,7 @@
 
     var arg = el.getAttribute('data-arg');
     var arg2 = el.getAttribute('data-arg2');
+    var arg3 = el.getAttribute('data-arg3');
 
     switch (action) {
       case 'stop':
@@ -323,6 +324,9 @@
       case 'ui.showMoreQueue':
         if (ui.showMoreQueue) ui.showMoreQueue();
         return;
+      case 'ui.moveQueueItem':
+        if (ui.moveQueueItem) ui.moveQueueItem(arg, parseInt(arg2, 10), parseInt(arg3, 10));
+        return;
       case 'player.seek':
         player.seek(parseFloat(arg));
         return;
@@ -485,6 +489,18 @@
     if (!target || !target.closest) return;
     var el = target.closest('[data-action]');
     if (!el) return;
+    runClickAction(el, event);
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    var target = event.target;
+    if (!target || !target.closest) return;
+    var tag = target.tagName;
+    if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    var el = target.closest('[role="button"][data-action]');
+    if (!el || el !== target) return;
+    event.preventDefault();
     runClickAction(el, event);
   });
 

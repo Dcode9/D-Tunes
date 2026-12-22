@@ -1,0 +1,16 @@
+/* Shared WCAG 2.2 SC 1.4.11 Non-text Contrast tokens (>= 3.0:1 against #000000 - #19191d surfaces) */
+:root {
+    --dt-control-border: rgba(255, 255, 255, 0.45);
+    --dt-control-border-hover: rgba(255, 255, 255, 0.65);
+    --dt-control-focus: #7cc0ff;
+    --dt-control-focus-ring: rgba(124, 192, 255, 0.35);
+    --dt-control-selected-border: #7cc0ff;
+    --dt-control-selected-bg: rgba(120, 180, 255, 0.16);
+    --dt-slider-track: #787880;
+    --dt-slider-track-hover: #96969f;
+    --dt-switch-off-bg: rgba(255, 255, 255, 0.14);
+    --dt-switch-off-border: #787880;
+    --dt-switch-on-bg: #ffffff;
+    --dt-switch-on-border: #ffffff;
+    --dt-switch-on-thumb: #0a0a0c;
+}
