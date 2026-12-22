@@ -366,9 +366,13 @@
                 : (Number.isFinite(durationRaw) && durationRaw > 0
                     ? (durationRaw > 100000 ? Math.round(durationRaw / 1000) : durationRaw)
                     : undefined);
-            const url = typeof song.url === 'string' && song.url.startsWith('http') ? song.url : undefined;
+            const rawUrl = typeof song.url === 'string' ? song.url : '';
+            const url = (rawUrl.startsWith('http://') || rawUrl.startsWith('https://') || rawUrl.startsWith('dtunes-media://'))
+                ? rawUrl
+                : undefined;
+            const { url: _ignoredUrl, ...rest } = song;
             return {
-                ...song,
+                ...rest,
                 id,
                 name: title,
                 title,
@@ -432,6 +436,16 @@
                     origin: 'dtunes-web'
                 };
             },
+            _hydrateToken: 0,
+            _hydrateCleanups: [],
+            cancelHydration: () => {
+                persist._hydrateToken = (persist._hydrateToken || 0) + 1;
+                if (Array.isArray(persist._hydrateCleanups)) {
+                    persist._hydrateCleanups.forEach((fn) => { try { fn(); } catch (_) {} });
+                    persist._hydrateCleanups = [];
+                }
+                state.pendingResumeTime = 0;
+            },
             apply: (data) => {
                 if(!data) return false;
                 const queue = firstArray(data.q, data.queue, data.items, data.queue_items, data.up_next, data.upNext);
@@ -462,39 +476,145 @@
                 }
 
                 if (rawTrack && (rawTrack.id || rawTrack.track_id)) {
+                    persist.cancelHydration();
+                    const hydrateToken = ++persist._hydrateToken;
                     const track = normalizeSongShape(rawTrack);
                     state.currentTrack = track;
                     state.loaded = true;
+                    state.pendingResumeTime = Number.isFinite(timeSec) && timeSec > 0 ? timeSec : 0;
                     document.getElementById('player-footer')?.classList.remove('translate-y-[150%]', 'opacity-0');
                     ui.enableControls();
                     ui.updateMetadata(state.currentTrack);
 
-                    const streamUrl = (track.url && track.url.startsWith('http')) ? track.url : null;
-                    if (streamUrl) {
-                        audio.src = streamUrl;
-                        audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                            audio.currentTime = timeSec;
-                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                            document.getElementById('seek-bar').value = timeSec;
-                            audio.removeEventListener('loadedmetadata', onMetaLoad);
-                        });
-                    } else if (track.id) {
-                        const rawId = String(track.id).replace('jiosaavn://', '');
-                        if (window.saavnClient?.getSongDetails) {
-                            window.saavnClient.getSongDetails(rawId).then(details => {
-                                const dl = details?.downloadUrl?.[details.downloadUrl.length - 1]?.url || details?.url;
-                                if (dl) {
-                                    state.currentTrack.url = dl;
-                                    audio.src = dl;
-                                    audio.addEventListener('loadedmetadata', function onMetaLoad() {
-                                        audio.currentTime = timeSec;
-                                        currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
-                                        document.getElementById('seek-bar').value = timeSec;
-                                        audio.removeEventListener('loadedmetadata', onMetaLoad);
-                                    });
-                                }
-                            }).catch(() => {});
+                    const trackId = String(track.saavn_id || track.id || '');
+                    const isStale = () => (
+                        persist._hydrateToken !== hydrateToken
+                        || !state.currentTrack
+                        || String(state.currentTrack.saavn_id || state.currentTrack.id || '') !== trackId
+                    );
+                    const isCurrentlyOffline = () => {
+                        if (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function') {
+                            return Boolean(window.__dtunesIsOffline());
                         }
+                        if (typeof window !== 'undefined' && typeof window.isDTunesOfflineMode === 'function') {
+                            return Boolean(window.isDTunesOfflineMode());
+                        }
+                        return typeof navigator !== 'undefined' && navigator.onLine === false;
+                    };
+                    const applyResolvedSource = (resolvedUrl, isLocalOffline = false) => {
+                        if (!resolvedUrl || isStale()) return false;
+                        if (state.currentTrack) {
+                            state.currentTrack.url = resolvedUrl;
+                            if (isLocalOffline) state.currentTrack.isOffline = true;
+                        }
+                        if (typeof audio !== 'undefined' && audio) {
+                            audio.src = resolvedUrl;
+                            const resumeAt = state.pendingResumeTime || timeSec;
+                            if (resumeAt > 0 && typeof audio.addEventListener === 'function') {
+                                const onMetaLoad = () => {
+                                    if (!isStale()) {
+                                        try { audio.currentTime = resumeAt; } catch (_) {}
+                                        if (typeof currentProgress !== 'undefined') {
+                                            currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
+                                        }
+                                        const sb = document.getElementById('seek-bar');
+                                        if (sb) sb.value = resumeAt;
+                                        state.pendingResumeTime = 0;
+                                    }
+                                    if (typeof audio.removeEventListener === 'function') {
+                                        audio.removeEventListener('loadedmetadata', onMetaLoad);
+                                    }
+                                };
+                                audio.addEventListener('loadedmetadata', onMetaLoad);
+                            }
+                        }
+                        persist._hydrateCleanups.forEach((fn) => { try { fn(); } catch (_) {} });
+                        persist._hydrateCleanups = [];
+                        return true;
+                    };
+
+                    const resolveLocalUrl = async () => {
+                        if (!trackId) return null;
+                        if (typeof offlineMedia !== 'undefined' && offlineMedia && typeof offlineMedia.isAvailable === 'function' && offlineMedia.isAvailable(track)) {
+                            return await offlineMedia.resolvePlayUrl(track, null).catch(() => null);
+                        }
+                        if (typeof window !== 'undefined' && window.offlineMedia && typeof window.offlineMedia.isAvailable === 'function' && window.offlineMedia.isAvailable(track)) {
+                            return await window.offlineMedia.resolvePlayUrl(track, null).catch(() => null);
+                        }
+                        if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(trackId)) {
+                            return typeof window.dtunesOfflineUrl === 'function'
+                                ? window.dtunesOfflineUrl(trackId)
+                                : `dtunes-media://track/${encodeURIComponent(trackId)}`;
+                        }
+                        if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function' && offlineStore.isDownloaded(trackId)) {
+                            return await offlineStore.getPlayUrl(trackId).catch(() => null);
+                        }
+                        return null;
+                    };
+
+                    const localStaticUrl = (track.url && track.url.startsWith('dtunes-media://')) ? track.url : null;
+                    const httpStreamUrl = (track.url && (track.url.startsWith('http://') || track.url.startsWith('https://'))) ? track.url : null;
+
+                    if (localStaticUrl) {
+                        applyResolvedSource(localStaticUrl, true);
+                    } else {
+                        const tryHydrate = async () => {
+                            if (isStale()) return false;
+                            const localUrl = await resolveLocalUrl();
+                            if (localUrl) {
+                                return applyResolvedSource(localUrl, true);
+                            }
+                            if (isCurrentlyOffline()) {
+                                return false;
+                            }
+                            if (httpStreamUrl) {
+                                return applyResolvedSource(httpStreamUrl, false);
+                            }
+                            if (trackId && typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI && typeof jiosaavnAPI.getSong === 'function') {
+                                const rawId = trackId.replace('jiosaavn://', '');
+                                try {
+                                    const details = await jiosaavnAPI.getSong(rawId);
+                                    const dl = details?.url || details?.downloadUrl?.[details.downloadUrl.length - 1]?.url;
+                                    if (dl) {
+                                        return applyResolvedSource(dl, false);
+                                    }
+                                } catch (_) {}
+                            }
+                            return false;
+                        };
+
+                        Promise.resolve().then(async () => {
+                            const hydrated = await tryHydrate();
+                            if (hydrated || isStale()) return;
+                            // Cold-boot race: local offline indexes (offlineStore.init / refreshOfflineList)
+                            // may still be loading. Retry once they emit a change event.
+                            const onIndexReady = () => {
+                                if (isStale()) {
+                                    persist._hydrateCleanups.forEach((fn) => { try { fn(); } catch (_) {} });
+                                    persist._hydrateCleanups = [];
+                                    return;
+                                }
+                                resolveLocalUrl().then((url) => {
+                                    if (url) applyResolvedSource(url, true);
+                                }).catch(() => {});
+                            };
+                            const mediaApi = (typeof offlineMedia !== 'undefined' && offlineMedia)
+                                || (typeof window !== 'undefined' && window.offlineMedia)
+                                || null;
+                            if (mediaApi && typeof mediaApi.onChange === 'function') {
+                                persist._hydrateCleanups.push(mediaApi.onChange(onIndexReady));
+                            } else if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.onChange === 'function') {
+                                persist._hydrateCleanups.push(offlineStore.onChange(onIndexReady));
+                            }
+                            if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                                window.addEventListener('dtunes:offline-changed', onIndexReady);
+                                persist._hydrateCleanups.push(() => {
+                                    if (typeof window.removeEventListener === 'function') {
+                                        window.removeEventListener('dtunes:offline-changed', onIndexReady);
+                                    }
+                                });
+                            }
+                        }).catch(() => {});
                     }
                 }
                 ui.renderQueue();
