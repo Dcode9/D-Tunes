@@ -217,7 +217,7 @@ test('hung Supabase PostgREST endpoint aborts within stage timeout and falls bac
   );
   const elapsed = Date.now() - startedAt;
 
-  assert.equal(abortedCount, 3, 'all 3 concurrent PostgREST fetches must abort on stage timeout');
+  assert.equal(abortedCount, 4, 'all 4 concurrent PostgREST fetches must abort on stage timeout');
   assert.ok(elapsed < 1000, `hung PostgREST read should abort promptly, took ${elapsed}ms`);
   assert.deepEqual(snapshot.profile, { ...localProfile, user_id: userId });
   assert.ok(Array.isArray(snapshot.recentEvents));

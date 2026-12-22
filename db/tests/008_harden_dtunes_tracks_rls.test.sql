@@ -1013,3 +1013,70 @@ commit;
 \i db/migrations/018_share_tokens_and_mix_snapshots.sql
 \i db/migrations/018_share_tokens_and_mix_snapshots.sql
 \i db/tests/018_share_tokens_and_mix_snapshots.test.sql
+
+-- Apply migration 019 (behavioral events table, RLS, and retention pruning) twice for idempotency.
+\i db/migrations/019_behavioral_events.sql
+\i db/migrations/019_behavioral_events.sql
+
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  insert into public.dtunes_behavioral_events (
+    user_id, track_id, event_type, play_duration_seconds, song_duration_seconds,
+    progress_ratio, song_metadata, context, client_event_id
+  )
+  values (
+    '11111111-2222-4333-8444-555555555555',
+    'unregistered-track-99',
+    'skip',
+    2,
+    240,
+    0.0083,
+    '{"saavn_id":"unregistered-track-99","title":"Early Skip Song","primary_artists":"Test Artist"}'::jsonb,
+    '{"source":"manual"}'::jsonb,
+    'ev-dedup-1'
+  )
+  on conflict (user_id, client_event_id) do nothing;
+
+  insert into public.dtunes_behavioral_events (
+    user_id, track_id, event_type, play_duration_seconds, song_duration_seconds,
+    progress_ratio, song_metadata, context, client_event_id
+  )
+  values (
+    '11111111-2222-4333-8444-555555555555',
+    'unregistered-track-99',
+    'skip',
+    2,
+    240,
+    0.0083,
+    '{"saavn_id":"unregistered-track-99","title":"Early Skip Song","primary_artists":"Test Artist"}'::jsonb,
+    '{"source":"manual"}'::jsonb,
+    'ev-dedup-1'
+  )
+  on conflict (user_id, client_event_id) do nothing;
+
+  do $$
+  declare
+    cnt integer;
+  begin
+    select count(*) into cnt
+    from public.dtunes_behavioral_events
+    where user_id = '11111111-2222-4333-8444-555555555555'::uuid
+      and client_event_id = 'ev-dedup-1';
+    if cnt <> 1 then
+      raise exception 'Expected 1 deduplicated behavioral event, got %', cnt;
+    end if;
+  end $$;
+
+  do $$
+  begin
+    insert into public.dtunes_behavioral_events (user_id, track_id, event_type)
+    values ('22222222-3333-4444-8555-666666666666', 'forbidden-track', 'skip');
+    raise exception 'Expected cross-user INSERT on dtunes_behavioral_events to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+commit;
+

@@ -10,12 +10,38 @@
   const PLAYLIST_CACHE_TTL_MS = 60 * 1000;
   const EVENT_PERSIST_DEBOUNCE_MS = 1200;
 
+  const MAX_LOCAL_EVENTS = 500;
   const playlistCache = new Map();
   const inFlightPlaylists = new Map();
 
   let localEventsBuffer = null;
   let localEventsDirty = false;
   let localEventsFlushTimer = null;
+  let inFlightReplay = null;
+
+  function generateClientEventId() {
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+      }
+    } catch (_) {}
+    return `ev_${Date.now()}_${Math.random().toString(16).slice(2)}_${Math.random().toString(16).slice(2)}`;
+  }
+
+  function isPermanentClientError(status) {
+    return status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429;
+  }
+
+  async function authFetch(url, init = {}, options = {}) {
+    if (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.fetchWithAuth === 'function') {
+      return window.musicAuth.fetchWithAuth(url, init, options);
+    }
+    const requestInit = { ...(init || {}) };
+    if (typeof options.createSignal === 'function' && !requestInit.signal) {
+      requestInit.signal = options.createSignal();
+    }
+    return fetch(url, requestInit);
+  }
 
   function isOffline() {
     try {
@@ -98,6 +124,25 @@
 
   const recentKeys = new Map();
 
+  function loadLocalEvents() {
+    if (!Array.isArray(localEventsBuffer)) {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(LOCAL_EVENTS_KEY) || '[]');
+        localEventsBuffer = Array.isArray(parsed)
+          ? parsed.slice(-MAX_LOCAL_EVENTS).map((item) => {
+              if (item && typeof item === 'object' && !item.clientEventId) {
+                return { ...item, clientEventId: generateClientEventId() };
+              }
+              return item;
+            })
+          : [];
+      } catch (_) {
+        localEventsBuffer = [];
+      }
+    }
+    return localEventsBuffer;
+  }
+
   function flushLocalEvents() {
     if (localEventsFlushTimer) {
       clearTimeout(localEventsFlushTimer);
@@ -106,38 +151,139 @@
     if (!localEventsDirty || !Array.isArray(localEventsBuffer)) return;
     localEventsDirty = false;
     try {
-      localStorage.setItem(LOCAL_EVENTS_KEY, JSON.stringify(localEventsBuffer.slice(-500)));
+      localStorage.setItem(LOCAL_EVENTS_KEY, JSON.stringify(localEventsBuffer.slice(-MAX_LOCAL_EVENTS)));
     } catch (_) {
       // Ignore localStorage quota/parse failures.
     }
   }
 
+  function scheduleLocalEventsFlush() {
+    localEventsDirty = true;
+    if (localEventsFlushTimer) clearTimeout(localEventsFlushTimer);
+    localEventsFlushTimer = setTimeout(flushLocalEvents, EVENT_PERSIST_DEBOUNCE_MS);
+  }
+
   function rememberLocal(payload) {
     try {
-      if (!Array.isArray(localEventsBuffer)) {
-        const parsed = JSON.parse(localStorage.getItem(LOCAL_EVENTS_KEY) || '[]');
-        localEventsBuffer = Array.isArray(parsed) ? parsed : [];
+      const queue = loadLocalEvents();
+      queue.push(payload);
+      if (queue.length > MAX_LOCAL_EVENTS) {
+        localEventsBuffer = queue.slice(-MAX_LOCAL_EVENTS);
       }
-      localEventsBuffer.push(payload);
-      if (localEventsBuffer.length > 500) {
-        localEventsBuffer = localEventsBuffer.slice(-500);
-      }
-      localEventsDirty = true;
-      if (localEventsFlushTimer) clearTimeout(localEventsFlushTimer);
-      localEventsFlushTimer = setTimeout(flushLocalEvents, EVENT_PERSIST_DEBOUNCE_MS);
+      scheduleLocalEventsFlush();
     } catch (_) {
       // Ignore localStorage quota/parse failures.
     }
+  }
+
+  function removeLocalEvent(clientEventId, { flushImmediately = false } = {}) {
+    if (!clientEventId) return;
+    try {
+      const queue = loadLocalEvents();
+      const before = queue.length;
+      localEventsBuffer = queue.filter((item) => !item || item.clientEventId !== clientEventId);
+      if (localEventsBuffer.length !== before) {
+        localEventsDirty = true;
+        if (flushImmediately || localEventsBuffer.length === 0) {
+          flushLocalEvents();
+        } else {
+          scheduleLocalEventsFlush();
+        }
+      }
+    } catch (_) {
+      // Ignore localStorage quota/parse failures.
+    }
+  }
+
+  async function sendEventPayload(payload) {
+    const activeUserId = getUserId();
+    const shouldUpgradeUserId = activeUserId && !String(activeUserId).startsWith('anon_')
+      && (!payload.userId || String(payload.userId).startsWith('anon_') || payload.userId === 'anonymous');
+    const bodyPayload = shouldUpgradeUserId ? { ...payload, userId: activeUserId } : payload;
+
+    try {
+      const response = await authFetch('/api/music/event', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(bodyPayload),
+      }, {
+        createSignal: () => makeTimeoutSignal(EVENT_TIMEOUT_MS),
+      });
+      if (response && response.ok) {
+        return { outcome: 'acked', status: response.status };
+      }
+      if (response && isPermanentClientError(response.status)) {
+        return { outcome: 'drop', status: response.status };
+      }
+      return { outcome: 'retry', status: response ? response.status : 0 };
+    } catch (_) {
+      return { outcome: 'retry', status: 0 };
+    }
+  }
+
+  async function replayPendingEvents() {
+    if (inFlightReplay) return inFlightReplay;
+    inFlightReplay = (async () => {
+      const queue = loadLocalEvents();
+      if (isOffline() || queue.length === 0) {
+        return { replayed: 0, dropped: 0, remaining: queue.length };
+      }
+
+      const snapshot = queue.slice();
+      let replayed = 0;
+      let dropped = 0;
+
+      for (const item of snapshot) {
+        if (isOffline()) break;
+        if (!item || typeof item !== 'object') continue;
+        const clientEventId = item.clientEventId || generateClientEventId();
+        const itemWithId = item.clientEventId ? item : { ...item, clientEventId };
+        const result = await sendEventPayload(itemWithId);
+        if (result.outcome === 'acked') {
+          removeLocalEvent(clientEventId, { flushImmediately: false });
+          replayed += 1;
+        } else if (result.outcome === 'drop') {
+          removeLocalEvent(clientEventId, { flushImmediately: false });
+          dropped += 1;
+        } else {
+          // Stop on transient failure so we preserve order and avoid hammering an unreachable backend.
+          break;
+        }
+      }
+
+      flushLocalEvents();
+      return { replayed, dropped, remaining: loadLocalEvents().length };
+    })().finally(() => {
+      inFlightReplay = null;
+    });
+
+    return inFlightReplay;
   }
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('pagehide', flushLocalEvents);
     window.addEventListener('beforeunload', flushLocalEvents);
+    window.addEventListener('online', () => {
+      void replayPendingEvents();
+    });
   }
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') flushLocalEvents();
+      if (document.visibilityState === 'hidden') {
+        flushLocalEvents();
+      } else if (document.visibilityState === 'visible') {
+        void replayPendingEvents();
+      }
     });
+  }
+  if (typeof window !== 'undefined' && window.dverse && typeof window.dverse.onAuthStateChange === 'function') {
+    try {
+      window.dverse.onAuthStateChange((event, session) => {
+        if (event === 'SIGNED_IN' || (event !== 'SIGNED_OUT' && session && session.access_token)) {
+          void replayPendingEvents();
+        }
+      });
+    } catch (_) {}
   }
 
   async function recordEvent(eventType, song, details = {}) {
@@ -147,6 +293,7 @@
     if (recentKeys.has(key) && now - recentKeys.get(key) < DUPLICATE_WINDOW_MS) return;
     recentKeys.set(key, now);
 
+    const clientEventId = details.clientEventId || generateClientEventId();
     const payload = {
       userId: details.userId || getUserId(),
       songSaavnId: song.saavn_id || song.id,
@@ -155,22 +302,20 @@
       playDurationSeconds: details.playDurationSeconds,
       songDurationSeconds: details.songDurationSeconds || song.duration || song.duration_seconds,
       context: details.context || { source: 'manual' },
+      clientEventId,
     };
     rememberLocal(payload);
 
-    if (isOffline()) return;
-    try {
-      const response = await fetch('/api/music/event', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-    } catch (_) {
-      // Offline/static hosting fallback: keep anonymous history in localStorage and sync later.
+    if (isOffline()) {
+      flushLocalEvents();
+      return;
+    }
+
+    const result = await sendEventPayload(payload);
+    if (result.outcome === 'acked' || result.outcome === 'drop') {
+      removeLocalEvent(clientEventId, { flushImmediately: true });
+    } else {
+      flushLocalEvents();
     }
   }
 
@@ -265,7 +410,9 @@
           : `/api/music/playlist?${params.toString()}`;
 
       try {
-        const response = await fetch(endpoint, { signal: makeTimeoutSignal(API_TIMEOUT_MS) });
+        const response = await authFetch(endpoint, {}, {
+          createSignal: () => makeTimeoutSignal(API_TIMEOUT_MS),
+        });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json().catch(() => null);
         const songs = normalizeSongs(data && data.songs);
@@ -293,18 +440,22 @@
   window.recommendationClient = {
     getUserId,
     recordEvent,
+    replayPendingEvents,
     fetchPlaylist,
     toAppSong,
     toApiSong,
     normalizeLimit,
     _internal: {
       ANON_USER_KEY,
+      LOCAL_EVENTS_KEY,
+      MAX_LOCAL_EVENTS,
       DEFAULT_LIMIT,
       MIN_LIMIT,
       MAX_LIMIT,
       API_TIMEOUT_MS,
       PLAYLIST_CACHE_TTL_MS,
       flushLocalEvents,
+      replayPendingEvents,
     },
   };
 }());

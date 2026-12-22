@@ -140,15 +140,20 @@
         updateMixRatingButtons(playlistId, { isLiked });
 
         try {
-            const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
-                ? window.fetch.bind(window)
-                : (typeof fetch === 'function' ? fetch : null);
-            if (fetchFn) {
-                await fetchFn('/api/music/feedback', {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
+            const init = {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(payload)
+            };
+            if (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.fetchWithAuth === 'function') {
+                await window.musicAuth.fetchWithAuth('/api/music/feedback', init);
+            } else {
+                const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
+                    ? window.fetch.bind(window)
+                    : (typeof fetch === 'function' ? fetch : null);
+                if (fetchFn) {
+                    await fetchFn('/api/music/feedback', init);
+                }
             }
         } catch (_) {}
 
