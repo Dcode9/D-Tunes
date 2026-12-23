@@ -2006,6 +2006,26 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-positioner {
     border-color: rgba(29, 185, 84, 0.5) !important;
 }
 
+/* YouTube Music Importer Status Badges */
+.ytm-track-item {
+    transition: all 0.2s ease;
+}
+.ytm-badge-matched {
+    background: rgba(34, 197, 94, 0.15);
+    color: #4ade80;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+}
+.ytm-badge-searching {
+    background: rgba(255, 255, 255, 0.08);
+    color: #d1d5db;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.ytm-badge-error {
+    background: rgba(255, 0, 51, 0.15);
+    color: #ff4e6b;
+    border: 1px solid rgba(255, 0, 51, 0.35);
+}
+
 .swipe-song {
     transform: translateZ(0);
     backface-visibility: hidden;
@@ -4928,6 +4948,7 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
     position: relative;
     display: flex;
     flex-direction: column;
+    aspect-ratio: 1 / 1.12;
     overflow: hidden;
     border-radius: var(--dtunes-card-radius, 1.5rem);
     background: #0a0a0e;
@@ -4983,6 +5004,14 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
 }
 .pl-action-card--spotify:hover {
     border-color: rgba(29, 185, 84, 0.45);
+}
+.pl-action-card--ytmusic {
+    background: radial-gradient(circle at 28% 20%, rgba(255, 0, 51, 0.24), transparent 62%),
+                linear-gradient(180deg, rgba(24, 10, 14, 0.94), rgba(10, 8, 9, 0.98));
+    border-color: rgba(255, 0, 51, 0.24);
+}
+.pl-action-card--ytmusic:hover {
+    border-color: rgba(255, 0, 51, 0.48);
 }
 
 .pl-action-top {
@@ -5041,7 +5070,8 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
     position: relative;
     z-index: 1;
     width: 100%;
-    aspect-ratio: 1 / 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow: hidden;
     display: flex;
     align-items: center;
@@ -5054,6 +5084,7 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
 .pl-user-meta {
     position: relative;
     z-index: 3;
+    flex-shrink: 0;
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
@@ -5105,6 +5136,9 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
 }
 
 @media (max-width: 767px) {
+    .pl-card {
+        aspect-ratio: 1 / 1.05;
+    }
     .pl-action-card {
         aspect-ratio: 1 / 1.05;
         padding: 0.9rem;
