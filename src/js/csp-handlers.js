@@ -138,6 +138,37 @@
         ui.toggleSpotifyModal(parseBool(arg));
         if (el.getAttribute('data-close-profile') === '1') ui.closeProfileDropdown();
         return;
+      case 'ui.toggleYtMusicModal':
+        if (typeof ui !== 'undefined' && typeof ui.toggleYtMusicModal === 'function') {
+          ui.toggleYtMusicModal(parseBool(arg));
+        }
+        if (el.getAttribute('data-close-profile') === '1') ui.closeProfileDropdown();
+        return;
+      case 'ytMusicImporter.connect':
+        if (window.ytMusicImporter && typeof window.ytMusicImporter.connect === 'function') {
+          window.ytMusicImporter.connect();
+        }
+        return;
+      case 'ytMusicImporter.disconnect':
+        if (window.ytMusicImporter && typeof window.ytMusicImporter.disconnect === 'function') {
+          window.ytMusicImporter.disconnect(parseBool(arg));
+        }
+        return;
+      case 'ytMusicImporter.toggleAllPlaylists':
+        if (window.ytMusicImporter && typeof window.ytMusicImporter.toggleAllPlaylists === 'function') {
+          window.ytMusicImporter.toggleAllPlaylists(parseBool(arg));
+        }
+        return;
+      case 'ytMusicImporter.startImport':
+        if (window.ytMusicImporter && typeof window.ytMusicImporter.startImport === 'function') {
+          window.ytMusicImporter.startImport();
+        }
+        return;
+      case 'ytMusicImporter.openLibraryAfterDone':
+        if (window.ytMusicImporter && typeof window.ytMusicImporter.openLibraryAfterDone === 'function') {
+          window.ytMusicImporter.openLibraryAfterDone();
+        }
+        return;
       case 'ui.toggleEqualizerModal':
         ui.toggleEqualizerModal(parseBool(arg));
         if (el.getAttribute('data-close-profile') === '1') ui.closeProfileDropdown();
@@ -540,6 +571,22 @@
     var action = target.getAttribute('data-change-action');
     if (action === 'ui.updateSettings') {
       ui.updateSettings(target.getAttribute('data-arg'), target.value);
+    } else if (action === 'ytMusicImporter.toggleLikedMusic') {
+      if (window.ytMusicImporter && typeof window.ytMusicImporter.toggleLikedMusic === 'function') {
+        window.ytMusicImporter.toggleLikedMusic(Boolean(target.checked));
+      }
+    } else if (action === 'ytMusicImporter.toggleIncludeNonMusicLikes') {
+      if (window.ytMusicImporter && typeof window.ytMusicImporter.toggleIncludeNonMusicLikes === 'function') {
+        window.ytMusicImporter.toggleIncludeNonMusicLikes(Boolean(target.checked));
+      }
+    } else if (action === 'ytMusicImporter.toggleSubscriptions') {
+      if (window.ytMusicImporter && typeof window.ytMusicImporter.toggleSubscriptions === 'function') {
+        window.ytMusicImporter.toggleSubscriptions(Boolean(target.checked));
+      }
+    } else if (action === 'ytMusicImporter.togglePlaylist') {
+      if (window.ytMusicImporter && typeof window.ytMusicImporter.togglePlaylist === 'function') {
+        window.ytMusicImporter.togglePlaylist(target.dataset ? target.dataset.playlistId : target.getAttribute('data-playlist-id'), Boolean(target.checked));
+      }
     }
   });
 
