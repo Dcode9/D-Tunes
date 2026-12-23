@@ -1080,3 +1080,47 @@ begin;
   end $$;
 commit;
 
+-- Apply migration 020 (covering indexes and bounded taste snapshot RPC) twice for idempotency.
+\i db/migrations/020_taste_summary_rpc.sql
+\i db/migrations/020_taste_summary_rpc.sql
+
+do $$
+declare
+  rpc_definer boolean;
+  dup_idx_exists boolean;
+begin
+  select p.prosecdef into rpc_definer
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'get_user_taste_snapshot';
+  if rpc_definer is distinct from false then
+    raise exception 'Expected get_user_taste_snapshot to remain SECURITY INVOKER';
+  end if;
+
+  select exists (
+    select 1 from pg_indexes
+    where schemaname = 'public' and indexname = 'dtunes_history_user_played_idx'
+  ) into dup_idx_exists;
+  if dup_idx_exists then
+    raise exception 'Expected duplicate index dtunes_history_user_played_idx to be dropped';
+  end if;
+end $$;
+
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  do $$
+  declare
+    snap jsonb;
+  begin
+    select public.get_user_taste_snapshot(24, 90, 500, 300) into snap;
+    if jsonb_typeof(snap->'profile') <> 'object'
+      or jsonb_typeof(snap->'userSongScores') <> 'array'
+      or jsonb_typeof(snap->'recentEvents') <> 'array' then
+      raise exception 'Unexpected taste snapshot shape: %', snap;
+    end if;
+  end $$;
+commit;
+
+
