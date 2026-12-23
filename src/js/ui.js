@@ -970,6 +970,14 @@
             getPlaylistStyle: (name) => {
                 if (name === 'Liked Songs') return { bg: 'bg-gradient-to-br from-red-900/70 via-zinc-950 to-black', icon: '<svg class="w-20 h-20 text-red-500 drop-shadow-xl" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>', customHtml: null };
                 const custom = state.playlistStyles?.[name];
+                const isLegacyYtLikedStyle = custom && custom.shape === 'squircle' && custom.icon === 'heart';
+                if (/^YT Music Liked(?:\s*\(\d+\))?$/.test(name) && (!custom || isLegacyYtLikedStyle)) {
+                    return {
+                        bg: 'bg-gradient-to-br from-[#FF0033]/45 via-[#1c0a0f] to-[#0a0a0e]',
+                        icon: '<svg class="w-16 h-16 text-[#FF4E6B] drop-shadow-xl" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
+                        customHtml: null
+                    };
+                }
                 if (custom) {
                     return {
                         bg: '',
