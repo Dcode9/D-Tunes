@@ -1277,7 +1277,16 @@
                         const offlineUrl = await resolveOfflineTrackUrl(track);
                         if (currentRequestId !== playRequestId) return;
                         if (offlineUrl) {
-                            state.currentTrack = { ...state.currentTrack, url: offlineUrl, isOffline: true };
+                            let hydratedImg = state.currentTrack?.img || track.img || '';
+                            if (!String(hydratedImg).startsWith('dtunes-media://art/')) {
+                                const store = (typeof offlineStore !== 'undefined' && offlineStore) || (typeof window !== 'undefined' && window.offlineStore) || null;
+                                if (store && typeof store.getArtworkUrl === 'function') {
+                                    const cachedArt = await store.getArtworkUrl(track).catch(() => null);
+                                    if (currentRequestId !== playRequestId) return;
+                                    if (cachedArt) hydratedImg = cachedArt;
+                                }
+                            }
+                            state.currentTrack = { ...state.currentTrack, url: offlineUrl, img: hydratedImg, isOffline: true };
                             await setupAndStartPlayback(offlineUrl);
                             return;
                         }

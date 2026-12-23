@@ -50,11 +50,129 @@
                 return result;
             },
 
-            fetchLyricsForTrack: async (track) => {
+            _trackId: (track) => {
+                if (!track || typeof track !== 'object') return '';
+                const raw = track.saavn_id || track.id || track.songid || '';
+                return raw === null || raw === undefined ? '' : String(raw).trim();
+            },
+
+            _cacheKeyFor: (track) => {
+                if (!track) return '';
+                const trackTitle = track.title || track.name || '';
+                const trackArtist = track.artist || track.primary_artists || '';
+                return `${trackTitle}:::${trackArtist}`.toLowerCase();
+            },
+
+            getCachedLyrics: (track) => {
+                const key = lyricsManager._cacheKeyFor(track);
+                return key && lyricsManager.cache.has(key) ? lyricsManager.cache.get(key) : null;
+            },
+
+            _hydrateParsedLines: (data) => {
+                if (!data || typeof data !== 'object') return null;
+                if (data.syncedLyrics && (!Array.isArray(data.parsedLines) || data.parsedLines.length === 0)) {
+                    return { ...data, parsedLines: lyricsManager.parseLrc(data.syncedLyrics) };
+                }
+                return data;
+            },
+
+            _readOfflineLyrics: async (track) => {
+                const id = lyricsManager._trackId(track);
+                if (!id) return null;
+                try {
+                    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.getOfflineLyrics === 'function') {
+                        const nativeLyrics = await window.electronAPI.getOfflineLyrics(id).catch(() => null);
+                        if (nativeLyrics && (nativeLyrics.syncedLyrics || nativeLyrics.plainLyrics || nativeLyrics.instrumental)) {
+                            return lyricsManager._hydrateParsedLines(nativeLyrics);
+                        }
+                    }
+                } catch (_) {}
+                try {
+                    const store = (typeof offlineStore !== 'undefined' && offlineStore)
+                        || (typeof window !== 'undefined' && window.offlineStore)
+                        || null;
+                    if (store && typeof store.getLyrics === 'function') {
+                        const webLyrics = await store.getLyrics(id).catch(() => null);
+                        if (webLyrics && (webLyrics.syncedLyrics || webLyrics.plainLyrics || webLyrics.instrumental)) {
+                            return lyricsManager._hydrateParsedLines(webLyrics);
+                        }
+                    }
+                } catch (_) {}
+                return null;
+            },
+
+            _persistOfflineLyricsIfDownloaded: (track, data) => {
+                if (!track || !data) return;
+                const id = lyricsManager._trackId(track);
+                if (!id) return;
+                try {
+                    if (
+                        typeof window !== 'undefined'
+                        && window.electronAPI
+                        && typeof window.electronAPI.saveOfflineLyrics === 'function'
+                        && typeof window.dtunesIsOfflineTrack === 'function'
+                        && window.dtunesIsOfflineTrack(id)
+                    ) {
+                        window.electronAPI.saveOfflineLyrics(id, data).catch(() => {});
+                    }
+                } catch (_) {}
+                try {
+                    const store = (typeof offlineStore !== 'undefined' && offlineStore)
+                        || (typeof window !== 'undefined' && window.offlineStore)
+                        || null;
+                    if (
+                        store
+                        && typeof store.saveLyrics === 'function'
+                        && ((typeof store.isIndexedDbDownloaded === 'function' && store.isIndexedDbDownloaded(id))
+                            || (typeof store.isDownloaded === 'function' && store.isDownloaded(id)))
+                    ) {
+                        store.saveLyrics(id, data).catch(() => {});
+                    }
+                } catch (_) {}
+            },
+
+            fetchLyricsData: async (track) => {
                 if (!track || (!track.title && !track.name)) return null;
                 const trackTitle = track.title || track.name;
                 const trackArtist = track.artist || track.primary_artists || '';
-                const cacheKey = `${trackTitle}:::${trackArtist}`.toLowerCase();
+                const queryParams = new URLSearchParams({
+                    track: trackTitle,
+                    artist: trackArtist,
+                    album: track.album || '',
+                    duration: String(track.duration || 0)
+                });
+                let res = await fetch(`/api/music/lyrics?${queryParams.toString()}`).catch(() => null);
+                let data = null;
+                if (res && res.ok) {
+                    const json = await res.json();
+                    if (json.success && json.lyrics) data = lyricsManager._hydrateParsedLines(json.lyrics);
+                }
+
+                // Fallback to direct LRCLIB fetch if backend didn't find lyrics
+                if (!data) {
+                    const cleanT = lyricsManager.cleanTitle(trackTitle);
+                    const cleanA = lyricsManager.cleanArtist(trackArtist);
+                    const directRes = await fetch(`https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanT)}&artist_name=${encodeURIComponent(cleanA)}`).catch(() => null);
+                    if (directRes && directRes.ok) {
+                        const lrcJson = await directRes.json();
+                        if (lrcJson.syncedLyrics || lrcJson.plainLyrics || lrcJson.instrumental) {
+                            data = {
+                                track: lrcJson.trackName || trackTitle,
+                                artist: lrcJson.artistName || trackArtist,
+                                syncedLyrics: lrcJson.syncedLyrics || null,
+                                plainLyrics: lrcJson.plainLyrics || null,
+                                instrumental: Boolean(lrcJson.instrumental),
+                                parsedLines: lrcJson.syncedLyrics ? lyricsManager.parseLrc(lrcJson.syncedLyrics) : null
+                            };
+                        }
+                    }
+                }
+                return data;
+            },
+
+            fetchLyricsForTrack: async (track) => {
+                if (!track || (!track.title && !track.name)) return null;
+                const cacheKey = lyricsManager._cacheKeyFor(track);
 
                 if (lyricsManager.cache.has(cacheKey)) {
                     lyricsManager.currentLyrics = lyricsManager.cache.get(cacheKey);
@@ -72,42 +190,30 @@
                 lyricsManager.renderLoading();
 
                 try {
-                    const queryParams = new URLSearchParams({
-                        track: trackTitle,
-                        artist: trackArtist,
-                        album: track.album || '',
-                        duration: String(track.duration || 0)
-                    });
-                    let res = await fetch(`/api/music/lyrics?${queryParams.toString()}`).catch(() => null);
-                    let data = null;
-                    if (res && res.ok) {
-                        const json = await res.json();
-                        if (json.success && json.lyrics) data = json.lyrics;
+                    const offlineData = await lyricsManager._readOfflineLyrics(track);
+                    if (offlineData) {
+                        lyricsManager.currentLyrics = offlineData;
+                        lyricsManager.cache.set(cacheKey, offlineData);
+                        lyricsManager.setIndicator(Boolean(offlineData.syncedLyrics || offlineData.plainLyrics));
+                        lyricsManager.updateUI();
+                        return offlineData;
                     }
 
-                    // Fallback to direct LRCLIB fetch if backend didn't find lyrics
-                    if (!data) {
-                        const cleanT = lyricsManager.cleanTitle(trackTitle);
-                        const cleanA = lyricsManager.cleanArtist(trackArtist);
-                        const directRes = await fetch(`https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanT)}&artist_name=${encodeURIComponent(cleanA)}`).catch(() => null);
-                        if (directRes && directRes.ok) {
-                            const lrcJson = await directRes.json();
-                            if (lrcJson.syncedLyrics || lrcJson.plainLyrics || lrcJson.instrumental) {
-                                data = {
-                                    track: lrcJson.trackName || trackTitle,
-                                    artist: lrcJson.artistName || trackArtist,
-                                    syncedLyrics: lrcJson.syncedLyrics || null,
-                                    plainLyrics: lrcJson.plainLyrics || null,
-                                    instrumental: Boolean(lrcJson.instrumental),
-                                    parsedLines: lrcJson.syncedLyrics ? lyricsManager.parseLrc(lrcJson.syncedLyrics) : null
-                                };
-                            }
-                        }
+                    const isOffline = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline())
+                        || (typeof navigator !== 'undefined' && navigator.onLine === false);
+                    if (isOffline) {
+                        lyricsManager.currentLyrics = null;
+                        lyricsManager.setIndicator(false);
+                        lyricsManager.updateUI();
+                        return null;
                     }
+
+                    const data = await lyricsManager.fetchLyricsData(track);
 
                     lyricsManager.currentLyrics = data;
                     if (data) {
                         lyricsManager.cache.set(cacheKey, data);
+                        lyricsManager._persistOfflineLyricsIfDownloaded(track, data);
                         lyricsManager.setIndicator(Boolean(data.syncedLyrics || data.plainLyrics));
                     } else {
                         lyricsManager.setIndicator(false);
@@ -174,7 +280,10 @@
                 const artImg = document.getElementById('lyrics-modal-art-img');
                 if (titleEl && state.currentTrack) titleEl.textContent = state.currentTrack.name || state.currentTrack.title || 'Unknown';
                 if (artistEl && state.currentTrack) artistEl.textContent = state.currentTrack.artist || 'Unknown';
-                if (artImg && state.currentTrack) artImg.src = state.currentTrack.img || 'DTunes.svg';
+                if (artImg && state.currentTrack) {
+                    const rawArt = state.currentTrack.img || 'DTunes.svg';
+                    artImg.src = typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(rawArt) : rawArt;
+                }
 
                 if (!lyrics) {
                     const emptyHtml = '<div class="text-gray-400 my-auto text-sm py-16 flex flex-col items-center gap-3"><svg class="w-10 h-10 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span class="font-semibold text-gray-300">No lyrics available for this track</span><span class="text-xs text-gray-500">Lyrics match based on track title and artist name</span></div>';

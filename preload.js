@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   downloadTrack: (data) => ipcRenderer.invoke('download-track', data),
   listOfflineTracks: () => ipcRenderer.invoke('offline-list'),
   deleteOfflineTrack: (id) => ipcRenderer.invoke('offline-delete', id),
+  getOfflineLyrics: (id) => ipcRenderer.invoke('offline-get-lyrics', id),
+  saveOfflineLyrics: (id, lyrics) => ipcRenderer.invoke('offline-save-lyrics', id, lyrics),
   setSystemVolume: (value) => ipcRenderer.send('system-volume-set', value),
   getSystemVolume: () => ipcRenderer.invoke('system-volume-get'),
   onSystemVolumeChanged: (cb) => {

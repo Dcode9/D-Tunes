@@ -743,7 +743,12 @@
                     window.dtunesDesktop?.isDesktop ||
                     (typeof window.isWindowsApp === "function" && window.isWindowsApp())
                 );
-                const isOffline = isDesktop && (
+                const supportsOffline = isDesktop || Boolean(
+                    window.offlineMedia &&
+                    typeof window.offlineMedia.isPlatformSupported === "function" &&
+                    window.offlineMedia.isPlatformSupported()
+                );
+                const isOffline = supportsOffline && (
                     (typeof window.isDTunesOfflineMode === "function" && window.isDTunesOfflineMode()) ||
                     (typeof navigator !== "undefined" && !navigator.onLine)
                 );

@@ -497,6 +497,83 @@ describe('Async Offline I/O, In-Memory Index Cache, and Bounded Track LRU Cache'
     }
   });
 
+  test('11. Electron offline lyrics sidecar lifecycle: download writes .lyrics.json, IPC handlers read/backfill, delete removes file', async () => {
+    assert.equal(typeof loaded.ipcHandlers.get('offline-get-lyrics'), 'function', 'offline-get-lyrics IPC handler must be registered');
+    assert.equal(typeof loaded.ipcHandlers.get('offline-save-lyrics'), 'function', 'offline-save-lyrics IPC handler must be registered');
+
+    const env = createTempEnv();
+    try {
+      const audioPayload = Buffer.from('FAKE-AAC-AUDIO-STREAM-DATA');
+      const mgr = loaded.createOfflineManager({
+        offlineDir: env.offlineDir,
+        offlineIndexPath: env.offlineIndexPath,
+        offlineKeyFile: env.offlineKeyFile,
+        net: {
+          fetch: async () => ({
+            ok: true,
+            status: 200,
+            arrayBuffer: async () => audioPayload.buffer.slice(audioPayload.byteOffset, audioPayload.byteOffset + audioPayload.byteLength)
+          })
+        }
+      });
+
+      const lyricsPayload = {
+        track: 'Midnight City',
+        artist: 'M83',
+        syncedLyrics: '[00:10.00] Waiting in a car',
+        plainLyrics: 'Waiting in a car',
+        instrumental: false,
+        parsedLines: [{ time: 10, text: 'Waiting in a car' }]
+      };
+
+      const dl = await mgr.handleDownloadTrack({
+        id: 'trk-lyrics-1',
+        name: 'Midnight City',
+        artist: 'M83',
+        url: 'https://aac.saavncdn.com/m83.mp4',
+        lyrics: lyricsPayload
+      });
+      assert.equal(dl.success, true);
+
+      const index = await mgr.handleProtocolRequest ? await mgr.readOfflineIndex() : {};
+      assert.equal(index['trk-lyrics-1'].lyricsFile, 'trk-lyrics-1.lyrics.json');
+      const sidecarPath = path.join(env.offlineDir, 'trk-lyrics-1.lyrics.json');
+      assert.equal(fs.existsSync(sidecarPath), true, '.lyrics.json sidecar must exist on disk');
+
+      const readBack = await mgr.handleGetOfflineLyrics('trk-lyrics-1');
+      assert.equal(readBack.syncedLyrics, '[00:10.00] Waiting in a car');
+      assert.deepEqual(readBack.parsedLines, [{ time: 10, text: 'Waiting in a car' }]);
+
+      // Download a track without lyrics, then backfill via handleSaveOfflineLyrics
+      const dl2 = await mgr.handleDownloadTrack({
+        id: 'trk-lyrics-2',
+        name: 'Outro',
+        artist: 'M83',
+        url: 'https://aac.saavncdn.com/outro.mp4'
+      });
+      assert.equal(dl2.success, true);
+      assert.equal(await mgr.handleGetOfflineLyrics('trk-lyrics-2'), null);
+
+      const backfill = await mgr.handleSaveOfflineLyrics('trk-lyrics-2', {
+        track: 'Outro',
+        artist: 'M83',
+        plainLyrics: 'I am the king of my own land',
+        instrumental: false
+      });
+      assert.equal(backfill.success, true);
+      const readBack2 = await mgr.handleGetOfflineLyrics('trk-lyrics-2');
+      assert.equal(readBack2.plainLyrics, 'I am the king of my own land');
+
+      // Deleting track cleans up .lyrics.json sidecar
+      const del = await mgr.handleDeleteTrack('trk-lyrics-1');
+      assert.equal(del.success, true);
+      assert.equal(fs.existsSync(sidecarPath), false, 'handleDeleteTrack must remove .lyrics.json sidecar');
+      assert.equal(await mgr.handleGetOfflineLyrics('trk-lyrics-1'), null);
+    } finally {
+      env.cleanup();
+    }
+  });
+
   test('cleanup main loader temp dir', () => {
     loaded.cleanup();
   });

@@ -427,3 +427,39 @@ test('lib/saavnClient strips malicious upstream image URLs in /artists and /albu
     await new Promise((resolve) => mockServer.close(resolve));
   }
 });
+
+test('sanitizeImageUrl allows safe dtunes-media://art/{id} and same-origin blob: URLs while rejecting unsafe variants', () => {
+  const { sanitizeImageUrl, safeCssUrl, FALLBACK_ART } = loadUtilsAndUi();
+
+  assert.equal(sanitizeImageUrl('dtunes-media://art/track_123-abc'), 'dtunes-media://art/track_123-abc');
+  assert.equal(sanitizeImageUrl('dtunes-media://art/id safe'), FALLBACK_ART, 'raw space in dtunes-media art URL must be rejected');
+  assert.equal(sanitizeImageUrl('dtunes-media://art/track%2D42'), 'dtunes-media://art/track%2D42');
+  assert.equal(
+    sanitizeImageUrl('blob:http://127.0.0.1:3456/550e8400-e29b-41d4-a716-446655440000'),
+    'blob:http://127.0.0.1:3456/550e8400-e29b-41d4-a716-446655440000'
+  );
+  assert.equal(
+    safeCssUrl('dtunes-media://art/track_123'),
+    "url('dtunes-media://art/track_123')"
+  );
+
+  const rejected = [
+    'dtunes-media://track/track_123',
+    'dtunes-media://art/../../etc/passwd',
+    'dtunes-media://art/a%2F..%2Fb',
+    'dtunes-media://art/..',
+    'dtunes-media://art/track_123?foo=bar',
+    'dtunes-media://art/track_123#hash',
+    'dtunes-media://art/',
+    'blob:https://evil.example/550e8400-e29b-41d4-a716-446655440000',
+    'blob:null/550e8400-e29b-41d4-a716-446655440000',
+    'javascript:alert(1)',
+    'data:image/svg+xml,<svg/>',
+    'file:///C:/Windows/win.ini',
+  ];
+
+  for (const candidate of rejected) {
+    assert.equal(sanitizeImageUrl(candidate), FALLBACK_ART, `must reject ${candidate}`);
+  }
+});
+
