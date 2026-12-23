@@ -180,10 +180,39 @@
                 const cacheKey = `trending:${limit}:${getQualityKey()}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
-                    const primaryPlaylists = ['47599074', '1297282877'];
+                    // Tier 1: Server-side daily LLM-curated trending endpoint (cached once/day in IST)
+                    try {
+                        const res = await fetch(`/api/catalog/trending?limit=${encodeURIComponent(limit)}`);
+                        if (res && res.ok) {
+                            const payload = await res.json();
+                            const list = payload?.data?.songs || payload?.songs || [];
+                            if (Array.isArray(list) && list.length > 0) {
+                                const normalized = list.map((s) => {
+                                    if (!s) return null;
+                                    const base = s.raw_metadata_json ? jiosaavnAPI.normalizeSong(s.raw_metadata_json) : null;
+                                    if (base && base.id) return base;
+                                    return {
+                                        id: s.id || s.saavn_id,
+                                        name: utils.decodeHtml(s.name || s.title || 'Unknown'),
+                                        artist: utils.decodeHtml(s.artist || s.primaryArtists || 'Unknown Artist'),
+                                        img: sanitizeImageUrl(s.img || s.image_url || FALLBACK_ART),
+                                        url: jiosaavnAPI.isStreamingUrl(s.url || s.play_url) ? (s.url || s.play_url) : null,
+                                        duration: s.duration || s.duration_seconds || 0,
+                                        source: 'jiosaavn'
+                                    };
+                                }).filter((s) => s && s.id && jiosaavnAPI.isStreamingUrl(s.url));
+                                if (normalized.length > 0) {
+                                    return utils.deduplicateSongs(normalized).slice(0, limit);
+                                }
+                            }
+                        }
+                    } catch (_) {}
+
+                    // Tier 2: Direct live JioSaavn editorial charts fallback
+                    const primaryPlaylists = ['1134548194', '47599074', '1261305331'];
                     const allSongs = [];
                     const results = await Promise.allSettled(
-                        primaryPlaylists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}`))
+                        primaryPlaylists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}&limit=30`))
                     );
                     for (const res of results) {
                         if (res.status === 'fulfilled' && res.value?.data?.songs) {
@@ -193,7 +222,7 @@
                     }
                     if (allSongs.length < limit) {
                         try {
-                            const fallback = await jiosaavnAPI.searchSongs('Top Bollywood Hits 2026', limit);
+                            const fallback = await jiosaavnAPI.searchSongs('Latest Hindi Hits 2026', limit);
                             allSongs.push(...fallback);
                         } catch (e) {}
                     }
