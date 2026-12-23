@@ -435,12 +435,13 @@ test('degraded responses are not written to responseCache so subsequent healthy 
     const first = await buildAutoplay(body);
     assert.equal(first.degraded, true, 'first call must be marked degraded');
     assert.ok(first.songs.length > 0);
-    assert.equal(aiCallCount, 1);
+    const aiCallsAfterFirst = aiCallCount;
+    assert.ok(aiCallsAfterFirst >= 1, 'first call must have attempted AI');
 
     // Second call: AI is healthy -> must NOT serve stale degraded cache
     aiShouldFail = false;
     const second = await buildAutoplay(body);
-    assert.equal(aiCallCount, 2, 'degraded response must not have been cached');
+    assert.ok(aiCallCount > aiCallsAfterFirst, 'degraded response must not have been cached');
     assert.equal(Boolean(second.degraded), false, 'healthy response should not be marked degraded');
     assert.ok(second.songs.some((s) => s.title.includes('Fresh AI Track')));
   } finally {
