@@ -179,7 +179,7 @@
                 if (isNetworkOffline()) return [];
                 const normalizedFilter = String(filterKey || 'all').trim().toLowerCase() || 'all';
                 const filterMap = {
-                    all: { playlists: ['47599074', '1297282877'], fallbackQuery: 'Top Bollywood Hits 2026' },
+                    all: { playlists: ['1134548194', '47599074', '1261305331'], fallbackQuery: 'Latest Hindi Hits 2026' },
                     hindi: { playlists: ['110858205', '47599074'], fallbackQuery: 'Trending Today Hindi' },
                     english: { playlists: ['82914609', '1297282877'], fallbackQuery: 'Top English Hits 2026' },
                     punjabi: { playlists: ['1134543272'], fallbackQuery: 'Top Punjabi Hits 2026' },
@@ -194,10 +194,41 @@
                 const cacheKey = `trending:${effectiveFilter}:${limit}:${getQualityKey()}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
+                    // Tier 1: Server-side daily LLM-curated trending endpoint (cached once/day in IST) for default 'all' filter
+                    if (effectiveFilter === 'all') {
+                        try {
+                            const res = await fetch(`/api/catalog/trending?limit=${encodeURIComponent(limit)}`);
+                            if (res && res.ok) {
+                                const payload = await res.json();
+                                const list = payload?.data?.songs || payload?.songs || [];
+                                if (Array.isArray(list) && list.length > 0) {
+                                    const normalized = list.map((s) => {
+                                        if (!s) return null;
+                                        const base = s.raw_metadata_json ? jiosaavnAPI.normalizeSong(s.raw_metadata_json) : null;
+                                        if (base && base.id) return base;
+                                        return {
+                                            id: s.id || s.saavn_id,
+                                            name: utils.decodeHtml(s.name || s.title || 'Unknown'),
+                                            artist: utils.decodeHtml(s.artist || s.primaryArtists || 'Unknown Artist'),
+                                            img: sanitizeImageUrl(s.img || s.image_url || FALLBACK_ART),
+                                            url: jiosaavnAPI.isStreamingUrl(s.url || s.play_url) ? (s.url || s.play_url) : null,
+                                            duration: s.duration || s.duration_seconds || 0,
+                                            source: 'jiosaavn'
+                                        };
+                                    }).filter((s) => s && s.id);
+                                    if (normalized.length > 0) {
+                                        return utils.deduplicateSongs(normalized).slice(0, limit);
+                                    }
+                                }
+                            }
+                        } catch (_) {}
+                    }
+
+                    // Tier 2: Direct live JioSaavn editorial / regional charts fallback
                     const allSongs = [];
                     if (config.playlists.length > 0) {
                         const results = await Promise.allSettled(
-                            config.playlists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}`))
+                            config.playlists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}&limit=30`))
                         );
                         for (const res of results) {
                             if (res.status === 'fulfilled' && res.value?.data?.songs) {

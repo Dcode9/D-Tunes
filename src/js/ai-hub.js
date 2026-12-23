@@ -28,12 +28,13 @@
     function writeLocalDailyCache(uid, pl) { const r = writeDailyMixCache(uid, pl); if (r) { try { localStorage.setItem(LOCAL_MADE_FOR_YOU_CACHE_KEY, JSON.stringify(r)); } catch (_) {} } return r; }
 
     const DAILY_MIXES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-    const TRENDING_CACHE_KEY = 'dtunes_trending_cache_v1';
-    const TRENDING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+    const TRENDING_CACHE_KEY = 'dtunes_trending_cache_v2';
+    const LEGACY_TRENDING_CACHE_KEY = 'dtunes_trending_cache_v1';
+    const TRENDING_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
     const HOME_FILTER_STORAGE_KEY = 'dtunes_home_filter';
     const HOME_FILTER_KEYS = ['all', 'hindi', 'english', 'punjabi', 'tamil', 'telugu', 'chill', 'workout', 'party'];
     const HOME_FILTER_SUBTITLES = {
-        all: "Today's most played global and regional hits.",
+        all: "Refreshed daily from India's top charts.",
         hindi: 'Top Hindi hits trending right now.',
         english: 'Global English pop and chart toppers.',
         punjabi: 'Trending Punjabi bangers and chart hits.',
@@ -44,7 +45,7 @@
         party: 'Dance-floor anthems and party starters.'
     };
     const HOME_FILTER_FALLBACK_QUERIES = {
-        all: 'Top Bollywood Hits 2026',
+        all: 'Latest Hindi Hits 2026',
         hindi: 'Trending Today Hindi',
         english: 'Top English Hits 2026',
         punjabi: 'Top Punjabi Hits 2026',
@@ -321,12 +322,38 @@
         return normalized === 'all' ? TRENDING_CACHE_KEY : `${TRENDING_CACHE_KEY}_${normalized}`;
     }
 
+    function getTrendingDateKey(nowMs = Date.now()) {
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Kolkata',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(new Date(nowMs));
+            const y = parts.find((p) => p.type === 'year')?.value;
+            const m = parts.find((p) => p.type === 'month')?.value;
+            const d = parts.find((p) => p.type === 'day')?.value;
+            if (y && m && d) return `${y}-${m}-${d}`;
+        } catch (_) {}
+        return new Date(nowMs).toISOString().slice(0, 10);
+    }
+
+    function getNextMidnightIstMs(nowMs = Date.now()) {
+        const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+        const shifted = nowMs + IST_OFFSET_MS;
+        const nextDayShifted = (Math.floor(shifted / (24 * 60 * 60 * 1000)) + 1) * 24 * 60 * 60 * 1000;
+        return Math.max(nowMs + 60 * 1000, nextDayShifted - IST_OFFSET_MS);
+    }
+
     function readTrendingCache(filterKey = 'all') {
         try {
+            try { localStorage.removeItem(LEGACY_TRENDING_CACHE_KEY); } catch (_) {}
             const raw = localStorage.getItem(getTrendingCacheKey(filterKey));
             if (!raw) return null;
             const data = JSON.parse(raw);
             if (!data || !Array.isArray(data.songs) || data.songs.length === 0) return null;
+            const todayKey = getTrendingDateKey();
+            if (data.dateKey !== todayKey) return null;
             const expiresAt = Date.parse(data.expiresAt);
             const isCacheValid = Number.isFinite(expiresAt) && expiresAt > Date.now();
             if (!isCacheValid) return null;
@@ -340,11 +367,14 @@
     function writeTrendingCache(songs, filterKey = 'all') {
         try {
             if (!Array.isArray(songs) || songs.length === 0) return;
+            try { localStorage.removeItem(LEGACY_TRENDING_CACHE_KEY); } catch (_) {}
+            const nowMs = Date.now();
             localStorage.setItem(getTrendingCacheKey(filterKey), JSON.stringify({
                 songs,
                 filter: normalizeHomeFilter(filterKey),
-                savedAt: new Date().toISOString(),
-                expiresAt: new Date(Date.now() + TRENDING_CACHE_TTL_MS).toISOString()
+                dateKey: getTrendingDateKey(nowMs),
+                savedAt: new Date(nowMs).toISOString(),
+                expiresAt: new Date(getNextMidnightIstMs(nowMs)).toISOString()
             }));
         } catch (_) {}
     }
