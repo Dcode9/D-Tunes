@@ -294,12 +294,37 @@
         }
     }
 
+    function getTrendingDateKey(nowMs = Date.now()) {
+        try {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Kolkata',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(new Date(nowMs));
+            const y = parts.find((p) => p.type === 'year')?.value;
+            const m = parts.find((p) => p.type === 'month')?.value;
+            const d = parts.find((p) => p.type === 'day')?.value;
+            if (y && m && d) return `${y}-${m}-${d}`;
+        } catch (_) {}
+        return new Date(nowMs).toISOString().slice(0, 10);
+    }
+
+    function getNextMidnightIstMs(nowMs = Date.now()) {
+        const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+        const shifted = nowMs + IST_OFFSET_MS;
+        const nextDayShifted = (Math.floor(shifted / (24 * 60 * 60 * 1000)) + 1) * 24 * 60 * 60 * 1000;
+        return Math.max(nowMs + 60 * 1000, nextDayShifted - IST_OFFSET_MS);
+    }
+
     function readTrendingCache() {
         try {
             const raw = localStorage.getItem(TRENDING_CACHE_KEY);
             if (!raw) return null;
             const data = JSON.parse(raw);
             if (!data || !Array.isArray(data.songs) || data.songs.length === 0) return null;
+            const todayKey = getTrendingDateKey();
+            if (data.dateKey && data.dateKey !== todayKey) return null;
             const expiresAt = Date.parse(data.expiresAt);
             const isCacheValid = Number.isFinite(expiresAt) && expiresAt > Date.now();
             if (!isCacheValid) return null;
@@ -313,10 +338,12 @@
     function writeTrendingCache(songs) {
         try {
             if (!Array.isArray(songs) || songs.length === 0) return;
+            const nowMs = Date.now();
             localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify({
                 songs,
-                savedAt: new Date().toISOString(),
-                expiresAt: new Date(Date.now() + TRENDING_CACHE_TTL_MS).toISOString()
+                dateKey: getTrendingDateKey(nowMs),
+                savedAt: new Date(nowMs).toISOString(),
+                expiresAt: new Date(getNextMidnightIstMs(nowMs)).toISOString()
             }));
         } catch (_) {}
     }
