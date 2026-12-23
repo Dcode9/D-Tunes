@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.6.0-automix4';
+const VERSION = 'dtunes-shell-v1.6.0-automix5';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -171,12 +171,14 @@ function unversionedUrl(url) {
 
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
-  const cached = (await cache.match(request))
-    || (await cache.match(request, { ignoreSearch: true }));
+  const hasQuery = urlHasSearch(request.url);
+  const exactCached = await cache.match(request);
+  const fallbackCached = hasQuery ? null : await cache.match(request, { ignoreSearch: true });
+  const cached = exactCached || fallbackCached;
   const network = fetch(request).then((response) => {
     if (response && (response.ok || response.type === 'opaque')) {
       const writes = [cache.put(request, response.clone())];
-      if (urlHasSearch(request.url)) {
+      if (hasQuery) {
         writes.push(cache.put(unversionedUrl(request.url), response.clone()));
       }
       Promise.allSettled(writes).catch(() => {});
@@ -189,6 +191,10 @@ async function staleWhileRevalidate(request) {
   }
   const fresh = await network;
   if (fresh) return fresh;
+  if (hasQuery) {
+    const offlineFallback = await cache.match(request, { ignoreSearch: true });
+    if (offlineFallback) return offlineFallback;
+  }
   return new Response('', { status: 504 });
 }
 

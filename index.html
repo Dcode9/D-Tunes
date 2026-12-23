@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.6.0-automix4" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.6.0-automix4" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.6.0-automix5" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.6.0-automix5" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.6.0-automix4">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.6.0-automix5">
     <script>
       (function () {
         try {
@@ -826,7 +826,7 @@
         <!-- Account Area (Profile & Settings) -->
         <div id="header-account" class="relative flex items-center justify-end gap-2 w-auto md:w-auto flex-shrink-0">
             <!-- Cue Live DJ Header Button -->
-            <button id="btn-cue-header" type="button" onclick="window.cueDJ && window.cueDJ.togglePanel()" class="cue-header-btn" title="Cue — Live AI DJ" aria-label="Open Cue Live DJ" aria-pressed="false">
+            <button id="btn-cue-header" type="button" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.togglePanel();" class="cue-header-btn" title="Cue — Live AI DJ" aria-label="Open Cue Live DJ" aria-pressed="false">
                 <span class="cue-live-dot" aria-hidden="true"></span>
                 <span class="cue-header-label">Cue</span>
             </button>
@@ -1919,7 +1919,7 @@
                         <line x1="8" y1="22" x2="16" y2="22"/>
                     </svg>
                 </button>
-                <button onclick="window.cueDJ && window.cueDJ.togglePanel()" id="btn-cue-player" class="control-icon-btn cue-icon-btn p-2" title="Cue — Live AI DJ" aria-label="Open Cue Live DJ" aria-pressed="false">
+                <button onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.togglePanel();" id="btn-cue-player" class="control-icon-btn cue-icon-btn p-2" title="Cue — Live AI DJ" aria-label="Open Cue Live DJ" aria-pressed="false">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="12" cy="12" r="9"/>
                         <circle cx="12" cy="12" r="2.5"/>
@@ -2230,7 +2230,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.6.0-automix4"></script>
+    <script defer src="dist/app.min.js?v=1.6.0-automix5"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

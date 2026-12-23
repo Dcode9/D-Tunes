@@ -5729,6 +5729,9 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
    CUE LIVE DJ — MEZZOTINT GLASS HEADER BUTTON & SHEET
    ============================================================================ */
 .cue-header-btn {
+    position: relative;
+    z-index: 5;
+    pointer-events: auto;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -5775,10 +5778,10 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
 }
 
 .cue-sheet {
-    position: fixed;
+    position: fixed !important;
     right: 24px;
     bottom: 108px;
-    z-index: 95;
+    z-index: 190 !important;
     width: min(370px, calc(100vw - 28px));
     padding: 16px;
     border-radius: 24px;
@@ -5793,7 +5796,7 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     color: #f4f4f5;
 }
 .cue-sheet.is-open {
-    display: flex;
+    display: flex !important;
 }
 @media (max-width: 767px) {
     .cue-sheet {
