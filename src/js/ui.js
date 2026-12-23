@@ -654,6 +654,18 @@
                     modal.classList.add('hidden');
                 }
             },
+            toggleYtMusicModal: (show) => {
+                const modal = document.getElementById('ytmusic-modal');
+                if (!modal) return;
+                if (show) {
+                    modal.classList.remove('hidden');
+                    if (typeof window !== 'undefined' && window.ytMusicImporter && typeof window.ytMusicImporter.onModalOpen === 'function') {
+                        window.ytMusicImporter.onModalOpen();
+                    }
+                } else {
+                    modal.classList.add('hidden');
+                }
+            },
             toggleChangelogModal: (show) => {
                 const modal = document.getElementById('changelog-modal');
                 if (show) modal.classList.remove('hidden');
@@ -1588,6 +1600,21 @@
                     <div class="pl-action-meta">
                         <div class="marquee-container w-full"><h3 class="pl-action-title text-[#1DB954] marquee-text">Import Spotify</h3></div>
                         <p class="pl-action-sub">Bring your playlists</p>
+                    </div>
+                </div>`;
+
+                // YouTube Music Import Mezzotint Action Card
+                html += `
+                <div class="pl-card pl-action-card pl-action-card--ytmusic group" onclick="ui.toggleYtMusicModal(true)">
+                    <div class="pl-action-top">
+                        <span class="pl-action-badge bg-[#FF0033]/18 border border-[#FF0033]/35 text-[#FF4E6B]">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
+                        </span>
+                        <span class="pl-action-tag text-[#FF4E6B] border-[#FF0033]/25 bg-[#FF0033]/10">Import</span>
+                    </div>
+                    <div class="pl-action-meta">
+                        <div class="marquee-container w-full"><h3 class="pl-action-title text-[#FF4E6B] marquee-text">Import YT Music</h3></div>
+                        <p class="pl-action-sub">Playlists, likes & artists</p>
                     </div>
                 </div>`;
 
