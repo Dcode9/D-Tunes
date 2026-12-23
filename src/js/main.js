@@ -187,11 +187,14 @@
                 playheadRafId = requestAnimationFrame(tickPlayhead);
             };
             const startPlayheadTick = () => {
-                if (document.hidden || !state.playing || audio.paused || audio.ended) return;
+                const isScaling = Boolean(typeof window !== 'undefined' && window.automix && window.automix.isSeekbarScaling && window.automix.isSeekbarScaling());
+                if (document.hidden || !state.playing) return;
+                if (!isScaling && (audio.paused || audio.ended)) return;
                 if (playheadRafId === null) {
                     playheadRafId = requestAnimationFrame(tickPlayhead);
                 }
             };
+            window.__dtunesStartPlayheadTick = startPlayheadTick;
             audio.addEventListener('play', () => {
                 startPlayheadTick();
                 if (!document.hidden && typeof viz !== 'undefined' && viz.start) viz.start();
@@ -201,6 +204,8 @@
                 if (!document.hidden && typeof viz !== 'undefined' && viz.start) viz.start();
             });
             audio.addEventListener('pause', () => {
+                const isBridging = Boolean(typeof window !== 'undefined' && window.automix && ((window.automix.isBridgeActive && window.automix.isBridgeActive()) || (window.automix.isSuppressingAudioEvents && window.automix.isSuppressingAudioEvents())));
+                if (isBridging) return;
                 stopPlayheadTick();
                 if (Number.isFinite(audio.duration) && audio.duration > 0) {
                     paintPlayhead(audio.currentTime / audio.duration);
@@ -208,10 +213,14 @@
                 if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
             });
             audio.addEventListener('ended', () => {
+                const isBridging = Boolean(typeof window !== 'undefined' && window.automix && ((window.automix.isBridgeActive && window.automix.isBridgeActive()) || (window.automix.isSuppressingAudioEvents && window.automix.isSuppressingAudioEvents())));
+                if (isBridging) return;
                 stopPlayheadTick();
                 if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
             });
             audio.addEventListener('seeked', () => {
+                const isBridging = Boolean(typeof window !== 'undefined' && window.automix && ((window.automix.isBridgeActive && window.automix.isBridgeActive()) || (window.automix.isSuppressingAudioEvents && window.automix.isSuppressingAudioEvents())));
+                if (isBridging) return;
                 if (Number.isFinite(audio.duration) && audio.duration > 0) {
                     paintPlayhead(audio.currentTime / audio.duration);
                 }
@@ -222,17 +231,18 @@
                 startPlayheadTick();
             });
             document.addEventListener('visibilitychange', () => {
+                const isBridgePlaying = Boolean(typeof window !== 'undefined' && window.automix && window.automix.isBridgePlaying && window.automix.isBridgePlaying());
                 if (document.hidden) {
                     stopPlayheadTick();
                     if (typeof viz !== 'undefined' && viz.stop) viz.stop();
-                } else if (state.playing && !audio.paused && !audio.ended) {
+                } else if (state.playing && ((!audio.paused && !audio.ended) || isBridgePlaying)) {
                     startPlayheadTick();
                     if (typeof viz !== 'undefined' && viz.start) viz.start();
                 } else {
                     if (Number.isFinite(audio.duration) && audio.duration > 0) {
                         paintPlayhead(audio.currentTime / audio.duration);
                     }
-                    if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
+                    if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic(true);
                 }
             });
 

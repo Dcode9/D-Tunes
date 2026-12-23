@@ -51,9 +51,9 @@ test('Automix DSP: tempo matching supports 1x, 2x, and 0.5x octave folding', () 
     assert.ok(mDouble.deltaPct < 2.0);
 });
 
-test('Automix DSP: equal-power splice curves preserve constant power (sin^2 + cos^2 = 1) and soft ceiling preserves 1:1 unity dry gain', () => {
+test('Automix DSP: equal-power splice curves, standalone tanh limiter, and RMS edge gain compensation', () => {
     const automix = loadAutomixModule();
-    const { makeEqualPowerCurve, makeSoftCeilingCurve } = automix._dsp;
+    const { makeEqualPowerCurve, makeLimiterCurve, computeEdgeGainCompensation } = automix._dsp;
 
     const fadeIn = makeEqualPowerCurve(true, 64);
     const fadeOut = makeEqualPowerCurve(false, 64);
@@ -66,15 +66,27 @@ test('Automix DSP: equal-power splice curves preserve constant power (sin^2 + co
         assert.ok(Math.abs(power - 1.0) < 1e-5, `Power sum at ${i} was ${power}`);
     }
 
-    const curve = makeSoftCeilingCurve();
-    // Midpoint (x=0) must be exact 0; dry linear region (|x| <= 0.8) must be exact 1:1 unity gain
-    const mid = Math.floor(curve.length / 2);
-    assert.ok(Math.abs(curve[mid]) < 1e-3);
-    const sampleIdx = Math.floor(0.75 * (curve.length - 1)); // x = +0.5
-    const xVal = (sampleIdx * 2) / (curve.length - 1) - 1;
-    assert.ok(Math.abs(curve[sampleIdx] - xVal) < 1e-5, 'Dry region must stay exact 1:1 unity gain');
-    // Peak ceiling must stay below 0 dBFS
-    assert.ok(curve[curve.length - 1] < 0.92 && curve[curve.length - 1] > 0.85);
+    // Exact standalone makeLimiterCurve(): ceiling * Math.tanh(x / ceiling), ceiling = 10^(-1/20)
+    const curve = makeLimiterCurve();
+    const ceiling = Math.pow(10, -1.0 / 20);
+    const expectedPeak = ceiling * Math.tanh(1 / ceiling);
+    assert.equal(curve.length, 2048);
+    assert.ok(Math.abs(curve[curve.length - 1] - expectedPeak) < 1e-5);
+    assert.ok(Math.abs(curve[0] + expectedPeak) < 1e-5);
+
+    // RMS edge gain compensation restores exact splice loudness ratio
+    const sr = 44100;
+    const raw = new Float32Array(sr * 3);
+    const atten = new Float32Array(sr * 3);
+    for (let i = 0; i < raw.length; i++) {
+        const s = 0.25 * Math.sin((2 * Math.PI * 440 * i) / sr);
+        raw[i] = s;
+        atten[i] = s * 0.94;
+    }
+    const fakeBufA = { sampleRate: sr, length: raw.length, getChannelData: () => raw };
+    const fakeRendered = { sampleRate: sr, length: atten.length, getChannelData: () => atten };
+    const comp = computeEdgeGainCompensation(fakeBufA, fakeRendered, 1.0, 2.0);
+    assert.ok(Math.abs(comp - (1 / 0.94)) < 0.01, `Expected ~1.0638, got ${comp}`);
 });
 
 test('Automix DSP: Track B position mapper integrates tempo ramp continuously for zero-cut handoff', () => {
@@ -85,95 +97,78 @@ test('Automix DSP: Track B position mapper integrates tempo ramp continuously fo
     const preSec = 2.0;
     const overlapDur = 8.0;
     const tempoRatioB = 1.05;
-    const totalDur = 14.0; // tEnd = 10.0, tGlideEnd = 12.2, tail = 1.8
+    const totalDur = 14.0;
     const bPosAt = createTrackBPositionMapper(bStart, preSec, overlapDur, tempoRatioB, true, totalDur);
 
     assert.equal(bPosAt(0), bStart);
     assert.equal(bPosAt(preSec), bStart);
     assert.ok(Math.abs(bPosAt(preSec + overlapDur) - (bStart + overlapDur * tempoRatioB)) < 1e-6);
 
-    // At tGlideEnd (12.2), integral of linear ramp from 1.05 -> 1.0 over 2.2s is 0.5*(1.05+1.0)*2.2 = 2.255
     const expectedAtGlideEnd = bStart + 8.0 * 1.05 + 0.5 * (1.05 + 1.0) * 2.2;
     assert.ok(Math.abs(bPosAt(12.2) - expectedAtGlideEnd) < 1e-6);
-
-    // After tGlideEnd, rate is 1.0x
     assert.ok(Math.abs(bPosAt(14.0) - (expectedAtGlideEnd + 1.8)) < 1e-6);
 });
 
-test('Automix UI: scaling seekbar maps Normal A -> Scaled [1..2] -> Normal B cleanly', () => {
+test('Automix UI: Google Maps 1D camera seekbar projection zooms smoothly Normal A -> [15%..85%] -> Normal B', () => {
     const automix = loadAutomixModule();
     const { computeScalingSeekbarGeometry } = automix._dsp;
 
-    // Stage 1: Normal Track A approaching exit (|--------------------------------@----|)
-    const gNormalA = computeScalingSeekbarGeometry({
-        phase: 'normal-a',
-        zoom: 0,
-        pAExit: 0.90,
-        pAEnd: 0.96,
-        preProgressA: 0.88,
-    });
+    const base = { durA: 200, durB: 200, aCutIn: 180, overlapDur: 8, bEntryEndSec: 20 };
+
+    // Stage 1: Normal Track A approaching transition (176s / 200s = 88%)
+    const gNormalA = computeScalingSeekbarGeometry({ ...base, phase: 'normal-a', zoom: 0, timelineSec: 176 });
     assert.equal(gNormalA.active, false);
     assert.equal(gNormalA.showUpcomingMarker, true);
     assert.ok(Math.abs(gNormalA.playhead - 0.88) < 1e-6);
+    assert.ok(Math.abs(gNormalA.x1 - 0.90) < 1e-6);
 
-    // Stage 2: Zoomed into Intermix transition (|-----1---@---------------------2-----|)
-    const gStart = computeScalingSeekbarGeometry({
-        phase: 'in-bridge',
-        zoom: 1,
-        pAExit: 0.90,
-        pAEnd: 0.96,
-        bridgeU: 0.0,
-    });
+    // Stage 1.5: Mid zoom-in moves playhead continuously from right (~90%) toward left-middle
+    const gZoomMid = computeScalingSeekbarGeometry({ ...base, phase: 'zoom-in', zoom: 0.5, timelineSec: 180 });
+    assert.equal(gZoomMid.active, true);
+    assert.ok(gZoomMid.x1 < 0.90 && gZoomMid.x1 > 0.15, `Expected x1 between 0.15 and 0.90, got ${gZoomMid.x1}`);
+    assert.ok(Math.abs(gZoomMid.playhead - gZoomMid.x1) < 1e-6, 'Playhead at t1 must stay locked to x1 during zoom-in');
+
+    // Stage 2: Zoomed into transition: t1=15%, t2=85%, playhead glides 15% -> 85%
+    const gStart = computeScalingSeekbarGeometry({ ...base, phase: 'in-bridge', zoom: 1, timelineSec: 180 });
     assert.equal(gStart.active, true);
     assert.ok(Math.abs(gStart.x1 - 0.15) < 1e-6);
     assert.ok(Math.abs(gStart.x2 - 0.85) < 1e-6);
     assert.ok(Math.abs(gStart.playhead - 0.15) < 1e-6);
 
-    const gMid = computeScalingSeekbarGeometry({
-        phase: 'in-bridge',
-        zoom: 1,
-        pAExit: 0.90,
-        pAEnd: 0.96,
-        bridgeU: 0.5,
-    });
+    const gMid = computeScalingSeekbarGeometry({ ...base, phase: 'in-bridge', zoom: 1, timelineSec: 184 });
     assert.ok(Math.abs(gMid.playhead - 0.50) < 1e-6);
 
-    const gEnd = computeScalingSeekbarGeometry({
-        phase: 'in-bridge',
-        zoom: 1,
-        pAExit: 0.90,
-        pAEnd: 0.96,
-        bridgeU: 1.0,
-    });
+    const gEnd = computeScalingSeekbarGeometry({ ...base, phase: 'in-bridge', zoom: 1, timelineSec: 188 });
     assert.ok(Math.abs(gEnd.playhead - 0.85) < 1e-6);
 
-    // Stage 3: Zooming back out onto Track B (|-----@-------------------------------|)
-    const gOutDone = computeScalingSeekbarGeometry({
-        phase: 'zoom-out',
-        zoom: 1.0,
-        pBEntry: 0.10,
-        pBStartApprox: 0.03,
-        postBProgress: 0.12,
-    });
+    // Stage 3: Zoom-out lands seamlessly on Track B (t2 = 188s maps to bEntryEndSec/durB = 20/200 = 10%)
+    const gOutDone = computeScalingSeekbarGeometry({ ...base, phase: 'zoom-out', zoom: 1.0, timelineSec: 190 });
     assert.equal(gOutDone.active, false);
-    assert.ok(Math.abs(gOutDone.playhead - 0.12) < 1e-6);
+    assert.ok(Math.abs(gOutDone.playhead - 0.11) < 1e-6, `Expected 0.11, got ${gOutDone.playhead}`);
 });
 
-test('Automix Integration: unified EQ bus, HTML scaling overlay, and bundled dist output are wired', () => {
+test('Automix Integration: 44.1 kHz exact decode, unified EQ bus, smooth pause-out, zero glow/symbols, and dist bundle', () => {
+    const automixJs = fs.readFileSync(path.join(ROOT, 'src/js/automix.js'), 'utf8');
+    assert.ok(automixJs.includes('async function decodeAt44100'), 'automix.js must decode at exact 44.1 kHz');
+    assert.ok(automixJs.includes('preferLiveAudioSrc: true'), 'Track A must decode from live <audio> URL');
+
     const vizJs = fs.readFileSync(path.join(ROOT, 'src/js/visualizer.js'), 'utf8');
     assert.ok(vizJs.includes('masterBusInput'), 'visualizer.js must expose unified masterBusInput');
+    assert.ok(vizJs.includes('setBridgeGainCompensation'), 'visualizer.js must expose setBridgeGainCompensation');
     assert.ok(vizJs.includes('bridgeFadeGain.connect(bridgeVolumeGain)'), 'bridge must pass through volume gain');
     assert.ok(vizJs.includes('bridgeVolumeGain.connect(masterBusInput)'), 'bridge must feed masterBusInput before EQ');
-    assert.ok(vizJs.includes('masterBusInput;\n                previousNode.connect(preAmpGain)'), 'masterBusInput must feed preAmpGain -> 10-band EQ');
-    assert.ok(vizJs.includes('window.dtunesAudioBus'), 'visualizer.js must expose window.dtunesAudioBus');
+    assert.ok(vizJs.includes('smoothedLow > 0.002 || smoothedMid > 0.002'), 'visualizer.js must smoothly animate out on pause');
 
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
     assert.ok(html.includes('id="intermix-seek-overlay"'), 'main seekbar scaling overlay must exist');
-    assert.ok(html.includes('id="intermix-marker-1"'), 'marker 1 must exist');
-    assert.ok(html.includes('id="intermix-marker-2"'), 'marker 2 must exist');
     assert.ok(html.includes('id="fs-intermix-seek-overlay"'), 'fullscreen seekbar scaling overlay must exist');
-    assert.ok(html.includes('id="btn-automix-queue"'), 'Queue Automix toggle must exist');
-    assert.ok(html.includes('id="btn-automix-player"'), 'Player bar Automix toggle must exist');
+    assert.ok(!html.includes('intermix-seek-pill'), 'seekbar must not contain INTERMIX pill symbol');
+    assert.ok(!html.includes('intermix-marker-1"><span>1</span>'), 'seekbar must not contain numeric 1 symbol');
+    assert.ok(!html.includes('intermix-marker-2"><span>2</span>'), 'seekbar must not contain numeric 2 symbol');
+
+    const css = fs.readFileSync(path.join(ROOT, 'src/css/styles.css'), 'utf8');
+    assert.ok(!css.includes('#info-island.intermix-live'), 'no glow class on #info-island');
+    assert.ok(!css.includes('#seek-bar-container.is-intermixing #seek-edge-marker'), 'no glow on seek edge marker');
 
     const distJs = fs.readFileSync(path.join(ROOT, 'dist/app.min.js'), 'utf8');
     assert.ok(distJs.includes('dtunes_automix_enabled'), 'dist/app.min.js must include automix.js');

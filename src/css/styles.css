@@ -5656,100 +5656,34 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     pointer-events: none;
     z-index: 1;
     opacity: 0;
-    transition: opacity 0.22s ease;
-    overflow: visible;
+    overflow: hidden;
+    contain: layout style;
 }
 
 .intermix-bridge-span {
     position: absolute;
+    left: 0;
     top: 50%;
-    height: 4px;
-    transform: translateY(-50%);
+    width: 100%;
+    height: 3px;
+    transform-origin: 0 50%;
     border-radius: 9999px;
-    background: linear-gradient(90deg, rgba(56, 189, 248, 0.82), rgba(167, 139, 250, 0.92), rgba(251, 113, 133, 0.85));
-    box-shadow: 0 0 12px rgba(167, 139, 250, 0.48), 0 0 4px rgba(56, 189, 248, 0.35);
-    will-change: left, width;
-}
-
-#seek-bar-container.is-intermixing .intermix-bridge-span,
-#fs-seek-bar-container.is-intermixing .intermix-bridge-span {
-    height: 6px;
-    box-shadow: 0 0 18px rgba(167, 139, 250, 0.62), 0 0 6px rgba(56, 189, 248, 0.45);
+    background: rgba(255, 255, 255, 0.34);
+    box-shadow: none;
+    will-change: transform;
 }
 
 .intermix-marker {
     position: absolute;
+    left: 0;
     top: 50%;
-    width: 2px;
-    height: 14px;
-    transform: translate(-50%, -50%);
+    width: 1.5px;
+    height: 9px;
+    margin-left: -0.75px;
     border-radius: 9999px;
-    will-change: left, opacity;
-}
-
-.intermix-marker-1 {
-    background: #38bdf8;
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
-}
-
-.intermix-marker-2 {
-    background: #fb7185;
-    box-shadow: 0 0 8px rgba(251, 113, 133, 0.85);
-}
-
-.intermix-marker span {
-    position: absolute;
-    bottom: calc(100% + 3px);
-    left: 50%;
-    transform: translateX(-50%);
-    font-family: 'JetBrains Mono', ui-monospace, monospace;
-    font-size: 8.5px;
-    font-weight: 700;
-    line-height: 1;
-    padding: 1.5px 4px;
-    border-radius: 9999px;
-    background: rgba(7, 8, 12, 0.86);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    color: rgba(255, 255, 255, 0.9);
-    letter-spacing: 0.02em;
-}
-
-.intermix-marker-1 span {
-    color: #7dd3fc;
-    border-color: rgba(56, 189, 248, 0.45);
-}
-
-.intermix-marker-2 span {
-    color: #fda4af;
-    border-color: rgba(251, 113, 133, 0.45);
-}
-
-.intermix-seek-pill {
-    position: absolute;
-    top: calc(50% + 9px);
-    transform: translateX(-50%);
-    font-family: 'JetBrains Mono', ui-monospace, monospace;
-    font-size: 8px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    color: #e9d5ff;
-    background: rgba(12, 10, 22, 0.84);
-    border: 1px solid rgba(167, 139, 250, 0.42);
-    border-radius: 9999px;
-    padding: 1.5px 6px;
-    opacity: 0;
-    white-space: nowrap;
-    box-shadow: 0 2px 10px rgba(139, 92, 246, 0.28);
-}
-
-#seek-bar-container.is-intermixing #seek-edge-marker,
-#fs-seek-bar-container.is-intermixing #fs-seek-edge-marker {
-    box-shadow: 0 0 14px rgba(192, 132, 252, 0.95), 0 0 4px #ffffff;
-}
-
-#info-island.intermix-live {
-    box-shadow: 0 12px 42px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(167, 139, 250, 0.32), 0 0 28px rgba(139, 92, 246, 0.18);
-    transition: box-shadow 0.45s ease;
+    background: rgba(255, 255, 255, 0.72);
+    box-shadow: none;
+    will-change: transform, opacity;
 }
 
 .queue-automix-btn {

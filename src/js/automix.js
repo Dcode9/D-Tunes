@@ -1,19 +1,17 @@
 // =========================================================================
 // D'TUNES AUTOMIX / INTERMIX ENGINE
-// - Precision 5.8ms beat/bar/key & smart outro/intro analyzer
-// - Dual-lane OfflineAudioContext Intermix bridge (160Hz sub swap, 2500Hz vocal pocket,
-//   27% stereo shimmer halo, 11% scale pitch morph, micro-phase lock, smart 2/4/6/8 bars)
-// - Unified EQ Bus integration (Track A -> Bridge -> Track B all flow through the exact
-//   same preAmpGain -> 10-band EQ -> masterLimiter -> analyser chain)
-// - Sample-accurate equal-power zero-cut handoffs (A -> Bridge and Bridge -> B)
-// - Scaling Seekbar visual engine:
-//     Normal A:   |--------------------------------@----|
-//     Transition: |-----1---@---------------------2-----|
-//     Normal B:   |-----@-------------------------------|
+// - 100% bit-exact 44.1 kHz Intermix DSP (5.8ms beat/bar/key analyzer,
+//   smart 2/4/6/8-bar overlap, +/-65ms micro-phase lock, 160Hz sub swap,
+//   2500Hz vocal pocket, locked 27% shimmer, locked 11% scale morph, -1dBFS limiter)
+// - Unified EQ Bus integration (Track A, Bridge, and Track B all flow through
+//   masterBusInput -> preAmpGain -> 10-band EQ -> masterLimiter -> analyser)
+// - RMS-matched edge gain compensation + equal-power zero-cut splices
+// - Google Maps-style 1D camera pan & zoom seekbar (GPU transform-only, zero glow, zero symbols)
 // =========================================================================
 (function initDTunesAutomix() {
     'use strict';
 
+    // Exact locked studio constants matching standalone D'Tunes Intermix
     const SR = 44100;
     const SHIMMER_LOCKED = 0.27;     // Locked 27%
     const SCALE_MORPH_LOCKED = 0.11; // Locked 11%
@@ -24,16 +22,16 @@
     const MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
     const MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 
-    // Scaling seekbar geometry constants
-    const MARKER_1_ZOOMED = 0.15;    // Position of "1" (Track A -> Transition) when scaled
-    const MARKER_2_ZOOMED = 0.85;    // Position of "2" (Transition -> Track B) when scaled
-    const ZOOM_IN_MS = 650;          // Smooth scale-in duration
-    const ZOOM_OUT_MS = 680;         // Smooth scale-out duration
-    const SPLICE_IN_XFADE_SEC = 0.065;   // 65ms equal-power splice A -> Bridge
-    const SPLICE_OUT_XFADE_SEC = 0.120;  // 120ms equal-power splice Bridge -> B
-    const TRACK_B_PRECUE_LEAD_SEC = 0.45; // Start Track B silently 450ms early to lock clock
-    const PREPARE_LEAD_SEC = 38;     // Begin background prep when within 38s of exit (or early)
-    const CACHE_MAX_ENTRIES = 4;     // Bounded LRU cache for decoded buffers & analyses
+    // Google Maps-style 1D camera seekbar constants
+    const MARKER_1_ZOOMED = 0.15;    // Track A -> Transition anchor when zoomed in
+    const MARKER_2_ZOOMED = 0.85;    // Transition -> Track B anchor when zoomed in
+    const ZOOM_IN_MS = 620;
+    const ZOOM_OUT_MS = 640;
+    const SPLICE_IN_XFADE_SEC = 0.060;
+    const SPLICE_OUT_XFADE_SEC = 0.120;
+    const TRACK_B_PRECUE_LEAD_SEC = 0.45;
+    const PREPARE_LEAD_SEC = 42;
+    const CACHE_MAX_ENTRIES = 4;
     const STORAGE_KEY = 'dtunes_automix_enabled';
 
     function readEnabledPref() {
@@ -71,9 +69,10 @@
         return a + (b - a) * t;
     }
 
-    function easeInOutCubic(t) {
+    // Smooth quintic ease-in-out (identical feel to native map camera pan/zoom)
+    function easeInOutQuint(t) {
         const x = clamp01(t);
-        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+        return x < 0.5 ? 16 * x * x * x * x * x : 1 - Math.pow(-2 * x + 2, 5) / 2;
     }
 
     // Equal-power cosine crossfade curve generator (0 -> 1 or 1 -> 0)
@@ -87,7 +86,7 @@
     }
 
     // =========================================================================
-    // 1. PRECISION BEAT, BAR, KEY & SMART OUTRO/INTRO ANALYZER (5.8 ms grid)
+    // 1. EXACT PRECISION BEAT, BAR, KEY & SMART OUTRO/INTRO ANALYZER (44.1 kHz)
     // =========================================================================
     function analyzeTrackPrecision(audioBuffer) {
         const sr = audioBuffer.sampleRate;
@@ -553,25 +552,42 @@
         return buf;
     }
 
-    function makeSoftCeilingCurve() {
-        // Unity linear below 0.88, soft tanh knee approaching -0.8 dBFS ceiling
-        // Keeps dry Track A lead-in and dry Track B tail-out at exact 1:1 gain with live <audio>!
-        const n = 4096, curve = new Float32Array(n);
-        const ceiling = Math.pow(10, -0.8 / 20); // ~0.912
-        const knee = 0.80;
+    // Exact limiter curve from standalone Intermix
+    function makeLimiterCurve() {
+        const n = 2048, curve = new Float32Array(n);
+        const ceiling = Math.pow(10, -1.0 / 20);
         for (let i = 0; i < n; i++) {
             const x = (i * 2) / (n - 1) - 1;
-            const ax = Math.abs(x);
-            if (ax <= knee) {
-                curve[i] = x;
-            } else {
-                const over = ax - knee;
-                const range = Math.max(0.01, ceiling - knee);
-                const compressed = knee + range * Math.tanh(over / range);
-                curve[i] = x < 0 ? -compressed : compressed;
-            }
+            curve[i] = ceiling * Math.tanh(x / ceiling);
         }
         return curve;
+    }
+
+    // Measure dry-edge RMS ratio so bridge playback matches live <audio> loudness seamlessly
+    function computeEdgeGainCompensation(rawBufA, renderedBuf, handoffInSec, preSec) {
+        try {
+            const sr = rawBufA.sampleRate;
+            const winSec = Math.min(1.5, Math.max(0.3, preSec * 0.5));
+            const count = Math.floor(winSec * sr);
+            const rawStart = Math.floor(handoffInSec * sr);
+            if (count < 256 || rawStart + count >= rawBufA.length || count >= renderedBuf.length) {
+                return 1 / 0.94;
+            }
+            const r0 = rawBufA.getChannelData(0);
+            const b0 = renderedBuf.getChannelData(0);
+            let eRaw = 0, eRen = 0;
+            for (let i = 0; i < count; i += 4) {
+                const rv = r0[rawStart + i];
+                const bv = b0[i];
+                eRaw += rv * rv;
+                eRen += bv * bv;
+            }
+            if (eRen < 1e-8 || eRaw < 1e-8) return 1 / 0.94;
+            const ratio = Math.sqrt(eRaw / eRen);
+            return Math.max(0.95, Math.min(1.12, ratio));
+        } catch (_) {
+            return 1 / 0.94;
+        }
     }
 
     // Exact integral of Track B's playback position at any bridge timestamp t
@@ -598,7 +614,7 @@
     }
 
     // =========================================================================
-    // 2. PRECISION INTERMIX BRIDGE RENDERER (UNITY-GAIN DRY EDGES + EXACT DSP)
+    // 2. BIT-EXACT 44.1 kHz INTERMIX BRIDGE RENDERER
     // =========================================================================
     async function renderIntermixBridge(bufA, a, bufB, b) {
         if (!a.bars.length || !b.bars.length) return null;
@@ -615,7 +631,7 @@
         const rawBStart = barB.startSec;
         const overlapDur = overlapBars * 4 * a.beatSec;
 
-        if (aCutIn < 2.0 || overlapDur < 1.5 || b.duration < overlapDur + 4.0) return null;
+        if (aCutIn < 2.0 || overlapDur < 1.5 || b.duration < overlapDur + 3.0) return null;
 
         const beatLocked = tempoMatch.deltaPct <= BEAT_LOCK_MAX_PCT;
         const tempoRatioB = beatLocked ? tempoMatch.ratio : 1.0;
@@ -625,10 +641,9 @@
             : { offsetSec: 0, offsetMs: 0, confidence: 0 };
         const bStart = Math.max(0, rawBStart + micro.offsetSec);
 
-        // Short dry lead-in (2.0s) & dry tail-out (3.2s) so splices happen strictly in dry
-        // single-track audio with exact unity gain and zero loudness/phase discontinuity
-        const preSec = Math.min(2.0, Math.max(0.6, aCutIn - 0.5));
-        const postSec = Math.min(3.4, Math.max(2.6, b.duration - (bStart + overlapDur) - 2.0));
+        // Exact standalone preSec & postSec so filter settling, reverb tail, and tempo glide are identical
+        const preSec = Math.min(5.0, aCutIn);
+        const postSec = Math.min(7.0, Math.max(3.0, b.duration - (bStart + overlapDur)));
         const totalDur = preSec + overlapDur + postSec;
         const handoffInSec = Math.max(0, aCutIn - preSec);
 
@@ -637,26 +652,20 @@
 
         const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
         if (!OfflineCtx) return null;
-        const renderSr = (typeof audioContext !== 'undefined' && audioContext && audioContext.sampleRate)
-            ? audioContext.sampleRate
-            : SR;
-        const offCtx = new OfflineCtx(2, Math.ceil(totalDur * renderSr), renderSr);
+
+        // Always render at exact SR = 44100 Hz (100% identical to standalone Intermix)
+        const offCtx = new OfflineCtx(2, Math.ceil(totalDur * SR), SR);
         const shimmerIR = buildShimmerImpulse(offCtx, 2.0);
 
-        // Unity gain at dry edges (0..preSec and tEnd+1.5..totalDur), gentle 0.95 headroom
-        // dip only across the summed A+B+Shimmer overlap window -> ZERO loudness step at splices!
         const masterGain = offCtx.createGain();
-        const tSwap = preSec + overlapDur * 0.50;
-        const tEnd = preSec + overlapDur;
-        masterGain.gain.setValueAtTime(1.0, 0);
-        masterGain.gain.setValueAtTime(1.0, preSec);
-        masterGain.gain.linearRampToValueAtTime(0.95, tSwap);
-        masterGain.gain.linearRampToValueAtTime(1.0, Math.min(totalDur, tEnd + 1.2));
-
+        masterGain.gain.value = 0.94;
         const shaper = offCtx.createWaveShaper();
-        shaper.curve = makeSoftCeilingCurve();
+        shaper.curve = makeLimiterCurve();
         masterGain.connect(shaper);
         shaper.connect(offCtx.destination);
+
+        const tSwap = preSec + overlapDur * 0.50;
+        const tEnd = preSec + overlapDur;
 
         // TRACK A — Sub/Kick (<160 Hz)
         const srcABeat = offCtx.createBufferSource();
@@ -673,7 +682,7 @@
             gainABeat.gain.linearRampToValueAtTime(0.0, preSec + overlapDur * 0.35);
         }
         srcABeat.connect(filtASub); filtASub.connect(gainABeat); gainABeat.connect(masterGain);
-        srcABeat.start(0, handoffInSec, preSec + overlapDur + 0.25);
+        srcABeat.start(0, handoffInSec, preSec + overlapDur + 0.2);
 
         // TRACK A — Dry Mid/High Lead (>160 Hz, Strict Vocal Pocket)
         const srcALead = offCtx.createBufferSource();
@@ -756,6 +765,7 @@
 
         const rendered = await offCtx.startRendering();
         const bPosAt = createTrackBPositionMapper(bStart, preSec, overlapDur, tempoRatioB, beatLocked, rendered.duration);
+        const edgeGainComp = computeEdgeGainCompensation(bufA, rendered, handoffInSec, preSec);
 
         return {
             rendered,
@@ -771,6 +781,7 @@
             bEntryEndSec: bPosAt(tEnd),
             bResumeAtEnd: bPosAt(rendered.duration),
             bPosAt,
+            edgeGainComp,
             tempoRatioB,
             beatLocked,
             overlapBars,
@@ -785,22 +796,22 @@
     }
 
     // =========================================================================
-    // 3. CORS-SAFE CHUNKED AUDIO FETCHER + BOUNDED LRU DECODED TRACK CACHE
+    // 3. CORS-SAFE CHUNKED AUDIO FETCHER + 44.1 kHz DECODER + BOUNDED LRU CACHE
     // =========================================================================
-    const trackCache = new Map(); // trackId -> { buffer, analysis }
+    const trackCache = new Map(); // cacheKey -> { buffer, analysis, url }
 
-    function cacheGet(id) {
-        if (!id || !trackCache.has(id)) return null;
-        const val = trackCache.get(id);
-        trackCache.delete(id);
-        trackCache.set(id, val);
+    function cacheGet(key) {
+        if (!key || !trackCache.has(key)) return null;
+        const val = trackCache.get(key);
+        trackCache.delete(key);
+        trackCache.set(key, val);
         return val;
     }
 
-    function cacheSet(id, val) {
-        if (!id) return;
-        if (trackCache.has(id)) trackCache.delete(id);
-        trackCache.set(id, val);
+    function cacheSet(key, val) {
+        if (!key) return;
+        if (trackCache.has(key)) trackCache.delete(key);
+        trackCache.set(key, val);
         while (trackCache.size > CACHE_MAX_ENTRIES) {
             const oldestKey = trackCache.keys().next().value;
             trackCache.delete(oldestKey);
@@ -809,20 +820,17 @@
 
     async function fetchAudioArrayBuffer(url, signal) {
         if (!url) throw new Error('Missing audio URL');
-        // Local blob / desktop offline protocol / same-origin
         if (url.startsWith('blob:') || url.startsWith('dtunes-media://') || url.startsWith('/')) {
             const res = await fetch(url, { signal });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return res.arrayBuffer();
         }
-        // Try direct CORS fetch first (fast 1-shot when CDN sends ACAO)
         try {
             const direct = await fetch(url, { mode: 'cors', signal });
             if (direct.ok) return await direct.arrayBuffer();
         } catch (err) {
             if (signal && signal.aborted) throw err;
         }
-        // Fallback: chunked Range reassembly via /api/catalog/stream-proxy (2 MiB cap per chunk)
         const proxyBase = `/api/catalog/stream-proxy?url=${encodeURIComponent(url)}`;
         const CHUNK = 2 * 1024 * 1024;
         const chunks = [];
@@ -859,8 +867,15 @@
         return merged.buffer;
     }
 
-    async function resolvePlayableUrlForTrack(track) {
+    async function resolvePlayableUrlForTrack(track, { preferLiveAudioSrc = false } = {}) {
         if (!track) return null;
+        // For Track A, always prefer the EXACT URL currently playing in <audio> so codec priming matches
+        if (preferLiveAudioSrc && typeof audio !== 'undefined' && audio) {
+            const liveSrc = audio.currentSrc || audio.src;
+            if (liveSrc && (liveSrc.startsWith('http') || liveSrc.startsWith('blob:') || liveSrc.startsWith('dtunes-media://'))) {
+                return liveSrc;
+            }
+        }
         const offlineId = track.saavn_id || track.id;
         if (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(offlineId)) {
             const offUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
@@ -879,41 +894,45 @@
         return track.url || null;
     }
 
-    function getDecodeContext() {
-        if (typeof audioContext !== 'undefined' && audioContext) return audioContext;
+    // Dedicated 44.1 kHz OfflineAudioContext decoder: guarantees exact 44100 Hz PCM
+    // without allocating an extra hardware AudioContext or being skewed by 48 kHz devices!
+    async function decodeAt44100(arrayBuffer) {
+        const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        if (OfflineCtx) {
+            const decoderCtx = new OfflineCtx(2, 1, SR);
+            return decoderCtx.decodeAudioData(arrayBuffer.slice(0));
+        }
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
-        if (!decodeFallbackCtx) decodeFallbackCtx = new AC();
-        return decodeFallbackCtx;
+        const ac = new AC({ sampleRate: SR });
+        try {
+            return await ac.decodeAudioData(arrayBuffer.slice(0));
+        } finally {
+            try { ac.close(); } catch (_) {}
+        }
     }
 
-    let decodeFallbackCtx = null;
-
-    async function fetchAndAnalyzeTrack(track, signal) {
+    async function fetchAndAnalyzeTrack(track, signal, opts = {}) {
         if (!track || !track.id) return null;
-        const cached = cacheGet(track.id);
-        if (cached) return cached;
-
-        const url = await resolvePlayableUrlForTrack(track);
+        const url = await resolvePlayableUrlForTrack(track, opts);
         if (!url) return null;
+        const cacheKey = `${track.id}::${url}`;
+        const cached = cacheGet(cacheKey);
+        if (cached) return cached;
         if (signal && signal.aborted) return null;
 
         const ab = await fetchAudioArrayBuffer(url, signal);
         if (signal && signal.aborted) return null;
 
-        const ctx = getDecodeContext();
-        if (!ctx) return null;
-
-        const buffer = await ctx.decodeAudioData(ab.slice(0));
-        if (signal && signal.aborted) return null;
+        const buffer = await decodeAt44100(ab);
+        if (!buffer || (signal && signal.aborted)) return null;
 
         const analysis = analyzeTrackPrecision(buffer);
         const entry = { buffer, analysis, url };
-        cacheSet(track.id, entry);
+        cacheSet(cacheKey, entry);
         return entry;
     }
 
-    // Encode AudioBuffer to WAV Blob URL (used only for mobile non-WebAudio fallback)
     function encodeAudioBufferToWavBlobUrl(ab) {
         const numCh = Math.min(2, ab.numberOfChannels);
         const len = ab.length;
@@ -945,147 +964,168 @@
     }
 
     // =========================================================================
-    // 4. SCALING SEEKBAR GEOMETRY & DOM PAINTER
+    // 4. GOOGLE MAPS-STYLE 1D CAMERA SEEKBAR PROJECTION (ZERO GLOW, ZERO SYMBOLS)
     // =========================================================================
     function computeScalingSeekbarGeometry(params) {
         const {
             phase,         // 'normal-a' | 'zoom-in' | 'in-bridge' | 'zoom-out' | 'idle'
-            zoom,          // 0..1 eased zoom factor
-            pAExit,        // aCutIn / durA (e.g. 0.90)
-            pAEnd,         // Math.min(1, (aCutIn + overlapDur) / durA)
-            pBEntry,       // bEntryEndSec / durB (e.g. 0.12)
-            pBStartApprox, // Math.max(0, (bEntryEndSec - overlapDur) / durB)
-            bridgeU,       // 0..1 progress inside [preSec .. tEnd]
-            postBProgress, // current normal progress on Track B during zoom-out
-            preProgressA,  // current normal progress on Track A during preSec
+            zoom,          // 0..1 raw linear progress for zoom-in or zoom-out
+            durA = 180,
+            durB = 180,
+            aCutIn = 160,
+            overlapDur = 8,
+            bEntryEndSec = 15,
+            timelineSec = 0, // continuous timeline time where Track A is [0..durA], bridge is [aCutIn..aCutIn+overlapDur], Track B continues seamlessly after aCutIn+overlapDur
         } = params;
 
-        if (phase === 'idle' || phase === 'normal-a') {
-            return {
-                active: false,
-                showUpcomingMarker: phase === 'normal-a' && Number.isFinite(pAExit),
-                x1: clamp01(pAExit),
-                x2: clamp01(pAEnd),
-                playhead: clamp01(preProgressA),
-                zoom: 0,
-                phase,
-            };
+        const safeDurA = Math.max(1, durA);
+        const safeDurB = Math.max(1, durB);
+        const safeOverlap = Math.max(0.5, overlapDur);
+        const t1 = aCutIn;
+        const t2 = aCutIn + safeOverlap;
+
+        // Target zoomed camera frames [t1, t2] at [MARKER_1_ZOOMED (15%), MARKER_2_ZOOMED (85%)]
+        const zoomSpan = safeOverlap / (MARKER_2_ZOOMED - MARKER_1_ZOOMED);
+        const zoomStart = t1 - MARKER_1_ZOOMED * zoomSpan;
+        const zoomEnd = zoomStart + zoomSpan;
+
+        // Track B camera in the unified continuous timeline: t2 sits at bEntryEndSec / durB
+        const trackBCamStart = t2 - bEntryEndSec;
+        const trackBCamEnd = trackBCamStart + safeDurB;
+
+        let camStart = 0;
+        let camEnd = safeDurA;
+        let active = false;
+        let zoomFactor = 0;
+
+        if (phase === 'normal-a' || phase === 'idle') {
+            camStart = 0;
+            camEnd = safeDurA;
+            active = false;
+            zoomFactor = 0;
+        } else if (phase === 'zoom-in') {
+            const z = easeInOutQuint(zoom);
+            camStart = lerp(0, zoomStart, z);
+            camEnd = lerp(safeDurA, zoomEnd, z);
+            active = true;
+            zoomFactor = z;
+        } else if (phase === 'in-bridge') {
+            camStart = zoomStart;
+            camEnd = zoomEnd;
+            active = true;
+            zoomFactor = 1;
+        } else if (phase === 'zoom-out') {
+            const z = easeInOutQuint(zoom);
+            camStart = lerp(zoomStart, trackBCamStart, z);
+            camEnd = lerp(zoomEnd, trackBCamEnd, z);
+            zoomFactor = 1 - z;
+            active = zoomFactor > 0.002;
         }
 
-        if (phase === 'zoom-in' || phase === 'in-bridge') {
-            const z = phase === 'in-bridge' ? 1 : easeInOutCubic(zoom);
-            const x1 = lerp(pAExit, MARKER_1_ZOOMED, z);
-            const x2 = lerp(Math.min(1, Math.max(pAExit + 0.04, pAEnd)), MARKER_2_ZOOMED, z);
-            const u = clamp01(bridgeU);
-            const playhead = clamp01(x1 + u * (x2 - x1));
-            return { active: true, showUpcomingMarker: false, x1, x2, playhead, zoom: z, phase };
-        }
+        const invSpan = 1 / Math.max(0.1, camEnd - camStart);
+        const project = (t) => (t - camStart) * invSpan;
 
-        if (phase === 'zoom-out') {
-            const z = 1 - easeInOutCubic(zoom); // 1 -> 0
-            const targetB = clamp01(postBProgress);
-            const x2 = lerp(targetB, MARKER_2_ZOOMED, z);
-            const x1 = lerp(clamp01(pBStartApprox), MARKER_1_ZOOMED, z);
-            const playhead = clamp01(lerp(targetB, MARKER_2_ZOOMED, z));
-            return { active: z > 0.002, showUpcomingMarker: false, x1, x2, playhead, zoom: z, phase };
-        }
+        return {
+            active,
+            showUpcomingMarker: phase === 'normal-a' && Number.isFinite(t1),
+            x1: clamp01(project(t1)),
+            x2: clamp01(project(t2)),
+            playhead: clamp01(project(timelineSec)),
+            zoom: zoomFactor,
+            phase,
+        };
+    }
 
-        return { active: false, showUpcomingMarker: false, x1: 0, x2: 0, playhead: 0, zoom: 0, phase: 'idle' };
+    // Cached DOM refs + cached container widths so rAF NEVER causes layout thrashing!
+    let _seekDomCache = null;
+    function getSeekDomCache() {
+        if (_seekDomCache && _seekDomCache[0]?.container?.isConnected) return _seekDomCache;
+        const makeEntry = (prefix) => {
+            const container = document.getElementById(`${prefix}seek-bar-container`);
+            const overlay = document.getElementById(`${prefix}intermix-seek-overlay`);
+            const span = document.getElementById(`${prefix}intermix-bridge-span`);
+            const m1 = document.getElementById(`${prefix}intermix-marker-1`);
+            const m2 = document.getElementById(`${prefix}intermix-marker-2`);
+            const entry = { container, overlay, span, m1, m2, width: container ? container.offsetWidth : 0 };
+            if (container && typeof ResizeObserver !== 'undefined') {
+                const ro = new ResizeObserver(() => { entry.width = container.offsetWidth || 0; });
+                ro.observe(container);
+            }
+            return entry;
+        };
+        _seekDomCache = [makeEntry(''), makeEntry('fs-')];
+        return _seekDomCache;
     }
 
     function applySeekbarOverlayDom(geom) {
-        const targets = [
-            {
-                container: document.getElementById('seek-bar-container'),
-                overlay: document.getElementById('intermix-seek-overlay'),
-                span: document.getElementById('intermix-bridge-span'),
-                m1: document.getElementById('intermix-marker-1'),
-                m2: document.getElementById('intermix-marker-2'),
-                pill: document.getElementById('intermix-seek-pill'),
-            },
-            {
-                container: document.getElementById('fs-seek-bar-container'),
-                overlay: document.getElementById('fs-intermix-seek-overlay'),
-                span: document.getElementById('fs-intermix-bridge-span'),
-                m1: document.getElementById('fs-intermix-marker-1'),
-                m2: document.getElementById('fs-intermix-marker-2'),
-                pill: document.getElementById('fs-intermix-seek-pill'),
-            },
-        ];
-
-        const island = document.getElementById('info-island');
-        if (island) {
-            island.classList.toggle('intermix-live', Boolean(geom && geom.active));
-        }
-
-        for (const t of targets) {
+        const targets = getSeekDomCache();
+        for (let i = 0; i < targets.length; i++) {
+            const t = targets[i];
             if (!t.container || !t.overlay) continue;
             if (!geom || (!geom.active && !geom.showUpcomingMarker)) {
-                t.container.classList.remove('is-intermixing', 'has-intermix-cue');
-                t.overlay.style.opacity = '0';
+                if (t.overlay._vis !== false) {
+                    t.overlay._vis = false;
+                    t.container.classList.remove('is-intermixing', 'has-intermix-cue');
+                    t.overlay.style.opacity = '0';
+                }
                 continue;
             }
 
-            const leftPct = (geom.x1 * 100).toFixed(3);
-            const widthPct = (Math.max(0.005, geom.x2 - geom.x1) * 100).toFixed(3);
-            const rightMarkerPct = (geom.x2 * 100).toFixed(3);
+            const w = t.width || t.container.offsetWidth || 1;
+            const x1Px = geom.x1 * w;
+            const x2Px = geom.x2 * w;
+            const spanW = Math.max(2, x2Px - x1Px);
 
+            t.overlay._vis = true;
             if (geom.active) {
                 t.container.classList.add('is-intermixing');
                 t.container.classList.remove('has-intermix-cue');
-                t.overlay.style.opacity = String(Math.max(0.15, geom.zoom));
+                t.overlay.style.opacity = String(Math.max(0.05, geom.zoom));
             } else {
                 t.container.classList.remove('is-intermixing');
                 t.container.classList.add('has-intermix-cue');
-                t.overlay.style.opacity = '0.78';
+                t.overlay.style.opacity = '0.55';
             }
 
+            // Pure GPU compositor transforms — zero layout reflow!
             if (t.span) {
-                t.span.style.left = `${leftPct}%`;
-                t.span.style.width = `${widthPct}%`;
+                t.span.style.transform = `translate3d(${x1Px.toFixed(2)}px, -50%, 0) scaleX(${(spanW / w).toFixed(5)})`;
             }
             if (t.m1) {
-                t.m1.style.left = `${leftPct}%`;
-                t.m1.style.opacity = geom.active ? String(clamp01(geom.zoom * 1.25)) : '0.85';
+                t.m1.style.transform = `translate3d(${x1Px.toFixed(2)}px, -50%, 0)`;
+                t.m1.style.opacity = geom.active ? String(clamp01(geom.zoom * 1.25)) : '0.7';
             }
             if (t.m2) {
-                t.m2.style.left = `${rightMarkerPct}%`;
+                t.m2.style.transform = `translate3d(${x2Px.toFixed(2)}px, -50%, 0)`;
                 t.m2.style.opacity = geom.active ? String(clamp01(geom.zoom * 1.25)) : '0';
-            }
-            if (t.pill) {
-                const midPct = (((geom.x1 + geom.x2) * 0.5) * 100).toFixed(2);
-                t.pill.style.left = `${midPct}%`;
-                t.pill.style.opacity = geom.active && geom.zoom > 0.35 ? String(clamp01((geom.zoom - 0.35) / 0.65)) : '0';
             }
         }
     }
 
     // =========================================================================
-    // 5. LIVE STREAM AUTOMIX ORCHESTRATOR
+    // 5. LIVE STREAM AUTOMIX ORCHESTRATOR (SINGLE rAF LOOP, ZERO LAG)
     // =========================================================================
     const engine = {
         enabled: readEnabledPref(),
-        // Prepared bridge for (trackA -> trackB)
-        prepared: null,       // { pairKey, trackA, trackB, bridge, trackBUrl }
+        prepared: null,
         preparingKey: null,
         prepAbort: null,
-        // Active bridge playback state
-        active: false,        // True from Splice 1 until Splice 2 finishes
-        bridgePlaying: false, // True while bridgeSource is actively outputting audio
+        active: false,
+        bridgePlaying: false,
         pausedOffset: 0,
         bridgeStartCtx: 0,
         bridgeSource: null,
         bridgeBlobUrl: null,
-        bridgeAudioEl: null,  // Mobile fallback only
+        bridgeAudioEl: null,
         midpointCommitted: false,
         trackBPreloaded: false,
         trackBWarmed: false,
         spliceOutStarted: false,
         suppressAudioEvents: false,
-        // Scaling seekbar animation state
-        zoomPhase: 'idle',    // 'idle' | 'zoom-in' | 'in-bridge' | 'zoom-out'
+        zoomPhase: 'idle',
         zoomStartPerf: 0,
         lastZoomOutMeta: null,
+        lastPaintedSecond: -1,
         rafId: 0,
         spliceInTimer: null,
         spliceOutTimer: null,
@@ -1105,9 +1145,9 @@
             }
             if (!silent && typeof ui !== 'undefined' && ui.showToast) {
                 ui.showToast(
-                    this.enabled ? 'Automix enabled — seamless Intermix transitions active' : 'Automix turned off',
+                    this.enabled ? 'Automix enabled' : 'Automix turned off',
                     this.enabled ? 'success' : 'info',
-                    2400
+                    2200
                 );
             }
         },
@@ -1117,8 +1157,7 @@
         },
 
         syncToggleButtons() {
-            const ids = ['btn-automix-queue', 'btn-automix-player'];
-            ids.forEach((id) => {
+            ['btn-automix-queue', 'btn-automix-player'].forEach((id) => {
                 const btn = document.getElementById(id);
                 if (!btn) return;
                 btn.classList.toggle('is-active', this.enabled);
@@ -1155,11 +1194,10 @@
             return this.pausedOffset;
         },
 
-        // Background preparation of Track A -> Track B bridge
         async prepareForCurrentAndNext() {
             if (!this.enabled) return;
             if (typeof state === 'undefined' || !state.currentTrack) return;
-            if (state.repeat === 2) return; // Repeat-one loops current song; do not mix away
+            if (state.repeat === 2) return;
             if (typeof getUpcomingTrack !== 'function') return;
 
             const trackA = state.currentTrack;
@@ -1182,7 +1220,7 @@
 
             try {
                 const [dataA, dataB] = await Promise.all([
-                    fetchAndAnalyzeTrack(trackA, abortCtrl.signal),
+                    fetchAndAnalyzeTrack(trackA, abortCtrl.signal, { preferLiveAudioSrc: true }),
                     fetchAndAnalyzeTrack(trackB, abortCtrl.signal),
                 ]);
                 if (abortCtrl.signal.aborted) return;
@@ -1191,12 +1229,11 @@
                 const bridge = await renderIntermixBridge(dataA.buffer, dataA.analysis, dataB.buffer, dataB.analysis);
                 if (abortCtrl.signal.aborted || !bridge) return;
 
-                // Ensure current track didn't change while rendering
                 if (!state.currentTrack || state.currentTrack.id !== trackA.id) return;
 
                 this.prepared = {
                     pairKey,
-                    trackA: { ...trackA },
+                    trackA: { ...trackA, url: dataA.url || trackA.url },
                     trackB: { ...trackB, url: dataB.url || trackB.url },
                     bridge,
                     trackBUrl: dataB.url || trackB.url,
@@ -1222,12 +1259,13 @@
             }
         },
 
-        // Called on every animation frame while normal audio is playing
+        // Called by main.js's single playhead rAF loop
         onPlaybackTick() {
             if (!this.enabled) return false;
-            if (this.active) return true;
-
-            // Animate zoom-out smoothly after Bridge -> Track B handoff
+            if (this.active) {
+                this._stepBridgeFrame();
+                return true;
+            }
             if (this.zoomPhase === 'zoom-out' && this.lastZoomOutMeta) {
                 this._paintZoomOutFrame();
                 return true;
@@ -1240,7 +1278,6 @@
             const cur = audio.currentTime;
             const remaining = audio.duration - cur;
 
-            // Trigger background preparation when within PREPARE_LEAD_SEC (or early if short song)
             if (remaining <= PREPARE_LEAD_SEC && !this.prepared && !this.preparingKey) {
                 this.prepareForCurrentAndNext();
             }
@@ -1259,21 +1296,23 @@
             const b = this.prepared.bridge;
             const durA = audio.duration || b.durA;
 
-            // Show subtle upcoming transition cue on Track A's seekbar once bridge is ready
             if (cur < b.handoffInSec) {
                 applySeekbarOverlayDom(computeScalingSeekbarGeometry({
                     phase: 'normal-a',
                     zoom: 0,
-                    pAExit: b.aCutIn / durA,
-                    pAEnd: Math.min(1, (b.aCutIn + b.overlapDur) / durA),
-                    preProgressA: cur / durA,
+                    durA,
+                    durB: b.durB,
+                    aCutIn: b.aCutIn,
+                    overlapDur: b.overlapDur,
+                    bEntryEndSec: b.bEntryEndSec,
+                    timelineSec: cur,
                 }));
                 return false;
             }
 
-            // Engage Splice 1 right at handoffInSec (which is preSec seconds before aCutIn, inside pure Track A)!
             if (cur >= b.handoffInSec && cur < b.aCutIn + 1.5) {
                 this._engageBridge(cur);
+                this._stepBridgeFrame();
                 return true;
             }
 
@@ -1285,6 +1324,11 @@
             const { bridge, trackB, trackBUrl } = this.prepared;
             const offset = Math.max(0, Math.min(bridge.preSec + 0.5, currentTrackATime - bridge.handoffInSec));
 
+            // Ensure desktop unified EQ bus is initialized before splicing
+            if (typeof setupAudioContext === 'function' && !(window.dtunesAudioBus && window.dtunesAudioBus.isReady())) {
+                setupAudioContext();
+            }
+
             this.active = true;
             this.bridgePlaying = true;
             this.pausedOffset = offset;
@@ -1292,7 +1336,8 @@
             this.trackBPreloaded = false;
             this.trackBWarmed = false;
             this.spliceOutStarted = false;
-            this.zoomPhase = 'idle'; // Zoom-in begins when bridgeElapsed reaches bridge.preSec (i.e. exact aCutIn)
+            this.zoomPhase = 'idle';
+            this.lastPaintedSecond = -1;
 
             const bus = window.dtunesAudioBus;
             const useWebAudio = Boolean(bus && bus.isReady && bus.isReady());
@@ -1300,6 +1345,7 @@
             if (useWebAudio) {
                 const ac = bus.getContext();
                 if (ac.state === 'suspended') ac.resume().catch(() => {});
+                if (bus.setBridgeGainCompensation) bus.setBridgeGainCompensation(bridge.edgeGainComp || 1.0);
                 bus.syncVolume(audio.muted ? 0 : audio.volume);
 
                 const src = ac.createBufferSource();
@@ -1310,7 +1356,6 @@
                 const mainGain = bus.getMainGain();
                 const bridgeFade = bus.getBridgeFadeGain();
 
-                // Sample-accurate 65ms equal-power cosine crossfade (Track A -> Bridge)
                 mainGain.gain.cancelScheduledValues(now);
                 bridgeFade.gain.cancelScheduledValues(now);
                 mainGain.gain.setValueCurveAtTime(makeEqualPowerCurve(false), now, SPLICE_IN_XFADE_SEC);
@@ -1326,7 +1371,6 @@
                     }
                 };
 
-                // Once mainStreamGain hits 0, silently pause audio and pre-cue Track B!
                 if (this.spliceInTimer) clearTimeout(this.spliceInTimer);
                 this.spliceInTimer = setTimeout(() => {
                     this.spliceInTimer = null;
@@ -1334,7 +1378,6 @@
                     this._silentlyPreloadTrackB(trackB, trackBUrl, bridge);
                 }, Math.ceil(SPLICE_IN_XFADE_SEC * 1000) + 25);
             } else {
-                // Mobile / non-AudioContext fallback using secondary <audio> element
                 try {
                     this.bridgeBlobUrl = encodeAudioBufferToWavBlobUrl(bridge.rendered);
                     const bEl = new Audio();
@@ -1372,7 +1415,6 @@
             }
 
             if (typeof viz !== 'undefined' && viz.start) viz.start();
-            this._startBridgeLoop();
         },
 
         _silentlyPreloadTrackB(trackB, trackBUrl, bridge) {
@@ -1420,7 +1462,6 @@
             this.midpointCommitted = true;
             const { trackA, trackB } = this.prepared;
 
-            // Record completion of Track A
             if (typeof recommendationEvents !== 'undefined' && trackA && recommendationEvents.completedSongId !== trackA.id) {
                 recommendationEvents.completedSongId = trackA.id;
                 recommendationEvents.record('play_complete', trackA, {
@@ -1429,7 +1470,6 @@
                 });
             }
 
-            // Advance queue pointer cleanly to Track B
             if (state.userQueue && state.userQueue.length > 0 && state.userQueue[0]?.id === trackB.id) {
                 state.userQueue.shift();
             } else if (state.queue && state.queue.length > 0) {
@@ -1453,7 +1493,6 @@
             state.upNextTriggered = false;
             document.getElementById('queue-wrapper')?.classList.remove('preview-expanded', 'track-swap-out');
 
-            // Update play history
             const nowIso = new Date().toISOString();
             const entry = { ...state.currentTrack, playedAt: nowIso, played_at: nowIso };
             state.playHistory = (state.playHistory || []).filter((t) => t.id !== trackB.id);
@@ -1484,8 +1523,7 @@
             const useWebAudio = Boolean(bus && bus.isReady && bus.isReady() && this.bridgeSource);
             const expectedB = Math.max(0, bridge.bPosAt(bridgeElapsed));
 
-            // Micro-correct audio.currentTime only if drifted > 40ms
-            if (Math.abs((audio.currentTime || 0) - expectedB) > 0.04) {
+            if (Math.abs((audio.currentTime || 0) - expectedB) > 0.025) {
                 try { audio.currentTime = expectedB; } catch (_) {}
             }
             if (audio.paused) {
@@ -1543,7 +1581,6 @@
                 audio.play().catch(() => {});
             }
 
-            // Ensure seekbar max reflects Track B's full duration
             const seekBar = document.getElementById('seek-bar');
             const durB = (Number.isFinite(audio.duration) && audio.duration > 0)
                 ? audio.duration
@@ -1555,7 +1592,6 @@
             if (fsDurEl && typeof utils !== 'undefined') fsDurEl.textContent = utils.formatTime(durB);
 
             if (typeof primeNextTrack === 'function') primeNextTrack();
-            // Kick off background preparation for Track B -> Track C
             setTimeout(() => this.prepareForCurrentAndNext(), 600);
         },
 
@@ -1577,111 +1613,96 @@
             }
         },
 
-        _startBridgeLoop() {
-            if (this.rafId) cancelAnimationFrame(this.rafId);
-            const tick = () => {
-                this.rafId = 0;
-                if (!this.active && this.zoomPhase !== 'zoom-out') return;
+        // Single-loop frame update called directly from main.js's tickPlayhead
+        _stepBridgeFrame() {
+            if (!this.active || !this.prepared) return;
+            const b = this.prepared.bridge;
+            const elapsed = this.getBridgeElapsed();
+            const durA = b.durA || 1;
+            const durB = (Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (b.durB || 1);
 
-                if (this.active && this.prepared) {
-                    const b = this.prepared.bridge;
-                    const elapsed = this.getBridgeElapsed();
-                    const durA = b.durA || 1;
-                    const durB = (Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (b.durB || 1);
+            if (!this.midpointCommitted && elapsed >= b.tSwap) {
+                this._commitMidpointTrackB();
+            }
+            if (!this.trackBWarmed && elapsed >= b.totalDur - TRACK_B_PRECUE_LEAD_SEC) {
+                this._warmStartTrackB(b, elapsed);
+            }
+            if (!this.spliceOutStarted && elapsed >= b.totalDur - SPLICE_OUT_XFADE_SEC - 0.03) {
+                this._beginSpliceOutToTrackB(b, elapsed);
+            }
+            if (this.midpointCommitted && typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
+                lyricsManager.syncTime(b.bPosAt(elapsed));
+            }
 
-                    // 1. Midpoint track metadata handoff at bass swap (tSwap)
-                    if (!this.midpointCommitted && elapsed >= b.tSwap) {
-                        this._commitMidpointTrackB();
-                    }
+            // Map elapsed bridge time onto the unified continuous camera timeline
+            const t1 = b.aCutIn;
+            const t2 = b.aCutIn + b.overlapDur;
+            let timelineSec;
+            if (elapsed <= b.tEnd) {
+                timelineSec = b.handoffInSec + elapsed;
+            } else {
+                const curBTime = b.bPosAt(elapsed);
+                timelineSec = t2 + Math.max(0, curBTime - b.bEntryEndSec);
+            }
 
-                    // 2. Warm-start Track B silently 450ms before bridge ends
-                    if (!this.trackBWarmed && elapsed >= b.totalDur - TRACK_B_PRECUE_LEAD_SEC) {
-                        this._warmStartTrackB(b, elapsed);
-                    }
-
-                    // 3. Begin 120ms equal-power splice out to Track B
-                    if (!this.spliceOutStarted && elapsed >= b.totalDur - SPLICE_OUT_XFADE_SEC - 0.03) {
-                        this._beginSpliceOutToTrackB(b, elapsed);
-                    }
-
-                    // 4. Sync lyrics during Track B portion of bridge
-                    if (this.midpointCommitted && typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
-                        lyricsManager.syncTime(b.bPosAt(elapsed));
-                    }
-
-                    // 5. Scaling Seekbar Phase Machine:
-                    //    [0 .. preSec):         normal-a (|--------------------------------@----|)
-                    //    [preSec .. tEnd]:      zoom-in -> in-bridge (|-----1---@---------------------2-----|)
-                    //    (tEnd .. totalDur]:    zoom-out (|-----@-------------------------------|)
-                    let geom;
-                    const pAExit = clamp01(b.aCutIn / durA);
-                    const pAEnd = clamp01((b.aCutIn + b.overlapDur) / durA);
-                    const pBEntry = clamp01(b.bEntryEndSec / durB);
-                    const pBStartApprox = clamp01((b.bEntryEndSec - b.overlapDur) / durB);
-
-                    if (elapsed < b.preSec) {
-                        const trackATime = b.handoffInSec + elapsed;
-                        geom = computeScalingSeekbarGeometry({
-                            phase: 'normal-a',
-                            zoom: 0,
-                            pAExit,
-                            pAEnd,
-                            preProgressA: trackATime / durA,
-                        });
-                        this._paintSeekbarTimeAndPlayhead(geom, trackATime, durA);
-                    } else if (elapsed <= b.tEnd) {
-                        if (this.zoomPhase === 'idle') {
-                            this.zoomPhase = 'zoom-in';
-                            this.zoomStartPerf = performance.now();
-                        }
-                        const zoomRaw = clamp01((performance.now() - this.zoomStartPerf) / ZOOM_IN_MS);
-                        if (zoomRaw >= 1) this.zoomPhase = 'in-bridge';
-                        const bridgeU = clamp01((elapsed - b.preSec) / Math.max(0.1, b.overlapDur));
-                        geom = computeScalingSeekbarGeometry({
-                            phase: this.zoomPhase,
-                            zoom: zoomRaw,
-                            pAExit,
-                            pAEnd,
-                            pBEntry,
-                            pBStartApprox,
-                            bridgeU,
-                        });
-                        const displayCurr = this.midpointCommitted ? b.bPosAt(elapsed) : (b.handoffInSec + elapsed);
-                        const displayDur = this.midpointCommitted ? durB : durA;
-                        this._paintSeekbarTimeAndPlayhead(geom, displayCurr, displayDur);
-                    } else {
-                        if (this.zoomPhase !== 'zoom-out') {
-                            this.zoomPhase = 'zoom-out';
-                            this.zoomStartPerf = performance.now();
-                            this.lastZoomOutMeta = { pBEntry, pBStartApprox, durB };
-                        }
-                        const zoomOutRaw = clamp01((performance.now() - this.zoomStartPerf) / ZOOM_OUT_MS);
-                        const curBTime = b.bPosAt(elapsed);
-                        geom = computeScalingSeekbarGeometry({
-                            phase: 'zoom-out',
-                            zoom: zoomOutRaw,
-                            pAExit,
-                            pAEnd,
-                            pBEntry,
-                            pBStartApprox,
-                            postBProgress: curBTime / durB,
-                        });
-                        this._paintSeekbarTimeAndPlayhead(geom, curBTime, durB);
-                        if (zoomOutRaw >= 1) {
-                            this.zoomPhase = 'idle';
-                            this.lastZoomOutMeta = null;
-                            applySeekbarOverlayDom(null);
-                        }
-                    }
-                } else if (this.zoomPhase === 'zoom-out') {
-                    this._paintZoomOutFrame();
+            let geom;
+            if (elapsed < b.preSec) {
+                geom = computeScalingSeekbarGeometry({
+                    phase: 'normal-a',
+                    zoom: 0,
+                    durA,
+                    durB,
+                    aCutIn: t1,
+                    overlapDur: b.overlapDur,
+                    bEntryEndSec: b.bEntryEndSec,
+                    timelineSec,
+                });
+                this._paintSeekbarTimeAndPlayhead(geom, b.handoffInSec + elapsed, durA);
+            } else if (elapsed <= b.tEnd) {
+                if (this.zoomPhase === 'idle') {
+                    this.zoomPhase = 'zoom-in';
+                    this.zoomStartPerf = performance.now();
                 }
-
-                if (this.active || this.zoomPhase === 'zoom-out') {
-                    this.rafId = requestAnimationFrame(tick);
+                const zoomRaw = clamp01((performance.now() - this.zoomStartPerf) / ZOOM_IN_MS);
+                if (zoomRaw >= 1) this.zoomPhase = 'in-bridge';
+                geom = computeScalingSeekbarGeometry({
+                    phase: this.zoomPhase,
+                    zoom: zoomRaw,
+                    durA,
+                    durB,
+                    aCutIn: t1,
+                    overlapDur: b.overlapDur,
+                    bEntryEndSec: b.bEntryEndSec,
+                    timelineSec,
+                });
+                const displayCurr = this.midpointCommitted ? b.bPosAt(elapsed) : (b.handoffInSec + elapsed);
+                const displayDur = this.midpointCommitted ? durB : durA;
+                this._paintSeekbarTimeAndPlayhead(geom, displayCurr, displayDur);
+            } else {
+                if (this.zoomPhase !== 'zoom-out') {
+                    this.zoomPhase = 'zoom-out';
+                    this.zoomStartPerf = performance.now();
+                    this.lastZoomOutMeta = { durA, durB, aCutIn: t1, overlapDur: b.overlapDur, bEntryEndSec: b.bEntryEndSec };
                 }
-            };
-            this.rafId = requestAnimationFrame(tick);
+                const zoomOutRaw = clamp01((performance.now() - this.zoomStartPerf) / ZOOM_OUT_MS);
+                const curBTime = b.bPosAt(elapsed);
+                geom = computeScalingSeekbarGeometry({
+                    phase: 'zoom-out',
+                    zoom: zoomOutRaw,
+                    durA,
+                    durB,
+                    aCutIn: t1,
+                    overlapDur: b.overlapDur,
+                    bEntryEndSec: b.bEntryEndSec,
+                    timelineSec,
+                });
+                this._paintSeekbarTimeAndPlayhead(geom, curBTime, durB);
+                if (zoomOutRaw >= 1) {
+                    this.zoomPhase = 'idle';
+                    this.lastZoomOutMeta = null;
+                    applySeekbarOverlayDom(null);
+                }
+            }
         },
 
         _paintZoomOutFrame() {
@@ -1690,16 +1711,22 @@
                 applySeekbarOverlayDom(null);
                 return;
             }
-            const { pBEntry, pBStartApprox, durB } = this.lastZoomOutMeta;
-            const liveDur = (Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : durB;
-            const liveCurr = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+            const m = this.lastZoomOutMeta;
+            const liveDur = (Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : m.durB;
+            const liveCurr = Number.isFinite(audio.currentTime) ? audio.currentTime : m.bEntryEndSec;
             const zoomOutRaw = clamp01((performance.now() - this.zoomStartPerf) / ZOOM_OUT_MS);
+            const t2 = m.aCutIn + m.overlapDur;
+            const timelineSec = t2 + (liveCurr - m.bEntryEndSec);
+
             const geom = computeScalingSeekbarGeometry({
                 phase: 'zoom-out',
                 zoom: zoomOutRaw,
-                pBEntry,
-                pBStartApprox,
-                postBProgress: liveCurr / Math.max(1, liveDur),
+                durA: m.durA,
+                durB: liveDur,
+                aCutIn: m.aCutIn,
+                overlapDur: m.overlapDur,
+                bEntryEndSec: m.bEntryEndSec,
+                timelineSec,
             });
             this._paintSeekbarTimeAndPlayhead(geom, liveCurr, liveDur);
             if (zoomOutRaw >= 1) {
@@ -1719,30 +1746,32 @@
                 const maxVal = Number(seekBar.max) || displayDurSec || 100;
                 seekBar.value = geom.playhead * maxVal;
             }
-            const currEl = document.getElementById('seek-current-time');
-            const durEl = document.getElementById('seek-duration-time');
-            const fsCurrEl = document.getElementById('fs-curr-time');
-            const fsDurEl = document.getElementById('fs-dur-time');
-            const fsEdge = document.getElementById('fs-seek-edge-marker');
-            const fsViz = document.getElementById('fs-visualizer-canvas');
-            if (typeof utils !== 'undefined' && utils.formatTime) {
-                const fc = utils.formatTime(Math.max(0, Math.floor(displayCurrSec)));
+            // Only update DOM text nodes when the integer second changes (avoids 60fps text reflow)
+            const secInt = Math.max(0, Math.floor(displayCurrSec));
+            if (secInt !== this.lastPaintedSecond && typeof utils !== 'undefined' && utils.formatTime) {
+                this.lastPaintedSecond = secInt;
+                const fc = utils.formatTime(secInt);
                 const fd = utils.formatTime(Math.max(0, Math.floor(displayDurSec)));
+                const currEl = document.getElementById('seek-current-time');
+                const durEl = document.getElementById('seek-duration-time');
                 if (currEl) currEl.textContent = fc;
                 if (durEl) durEl.textContent = fd;
                 if (state.fullscreenMode) {
+                    const fsCurrEl = document.getElementById('fs-curr-time');
+                    const fsDurEl = document.getElementById('fs-dur-time');
                     if (fsCurrEl) fsCurrEl.textContent = fc;
                     if (fsDurEl) fsDurEl.textContent = fd;
                 }
             }
             if (state.fullscreenMode) {
                 const pct = geom.playhead * 100;
+                const fsEdge = document.getElementById('fs-seek-edge-marker');
+                const fsViz = document.getElementById('fs-visualizer-canvas');
                 if (fsEdge) fsEdge.style.left = `${pct}%`;
                 if (fsViz) fsViz.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
             }
         },
 
-        // Pause / Resume / Scrub / Cancel during an active bridge
         pauseBridge() {
             if (!this.active || !this.bridgePlaying) return false;
             this.pausedOffset = this.getBridgeElapsed();
@@ -1757,7 +1786,7 @@
             }
             if (this.spliceInTimer) { clearTimeout(this.spliceInTimer); this.spliceInTimer = null; }
             if (this.spliceOutTimer) { clearTimeout(this.spliceOutTimer); this.spliceOutTimer = null; }
-            if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
+            // Smoothly animate waveform out instead of snapping flat
             if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
             return true;
         },
@@ -1770,6 +1799,7 @@
             if (bus && bus.isReady && bus.isReady()) {
                 const ac = bus.getContext();
                 if (ac.state === 'suspended') ac.resume().catch(() => {});
+                if (bus.setBridgeGainCompensation) bus.setBridgeGainCompensation(bridge.edgeGainComp || 1.0);
                 bus.syncVolume(audio.muted ? 0 : audio.volume);
                 const src = ac.createBufferSource();
                 src.buffer = bridge.rendered;
@@ -1791,16 +1821,15 @@
             }
             this.bridgePlaying = true;
             if (typeof viz !== 'undefined' && viz.start) viz.start();
-            this._startBridgeLoop();
+            if (typeof window.__dtunesStartPlayheadTick === 'function') window.__dtunesStartPlayheadTick();
             return true;
         },
 
         handleSeekDuringBridge(normX) {
             if (!this.active || !this.prepared) return false;
-            const { bridge, trackA, trackB } = this.prepared;
+            const { bridge, trackA } = this.prepared;
             const x = clamp01(normX);
 
-            // Scrubbing inside the [1 .. 2] transition span scrubs the Intermix bridge directly
             if (x >= MARKER_1_ZOOMED && x <= MARKER_2_ZOOMED) {
                 const u = (x - MARKER_1_ZOOMED) / (MARKER_2_ZOOMED - MARKER_1_ZOOMED);
                 const newBridgeSec = bridge.preSec + u * bridge.overlapDur;
@@ -1810,20 +1839,10 @@
                 this.spliceOutStarted = false;
                 this.trackBWarmed = false;
                 if (wasPlaying) this.resumeBridge();
-                else {
-                    const geom = computeScalingSeekbarGeometry({
-                        phase: 'in-bridge',
-                        zoom: 1,
-                        pAExit: bridge.aCutIn / (bridge.durA || 1),
-                        pAEnd: Math.min(1, (bridge.aCutIn + bridge.overlapDur) / (bridge.durA || 1)),
-                        bridgeU: u,
-                    });
-                    this._paintSeekbarTimeAndPlayhead(geom, newBridgeSec, bridge.totalDur);
-                }
+                else this._stepBridgeFrame();
                 return true;
             }
 
-            // Scrubbing past marker 2 -> jump straight into Track B at that position
             if (x > MARKER_2_ZOOMED) {
                 const targetB = Math.min(bridge.durB - 0.5, bridge.bEntryEndSec + ((x - MARKER_2_ZOOMED) / (1 - MARKER_2_ZOOMED)) * Math.max(10, bridge.durB - bridge.bEntryEndSec));
                 if (!this.midpointCommitted) this._commitMidpointTrackB();
@@ -1832,7 +1851,6 @@
                 return true;
             }
 
-            // Scrubbing before marker 1 -> exit bridge and jump back into Track A
             const targetA = Math.max(0, (x / MARKER_1_ZOOMED) * bridge.aCutIn);
             this.cancel('seek_back_a');
             if (typeof player !== 'undefined' && player.playDirect && trackA) {
@@ -1864,7 +1882,6 @@
             }
         },
 
-        // Export pure helpers for unit tests
         _dsp: {
             analyzeTrackPrecision,
             chooseSmartOverlapBars,
@@ -1874,7 +1891,8 @@
             createTrackBPositionMapper,
             computeScalingSeekbarGeometry,
             makeEqualPowerCurve,
-            makeSoftCeilingCurve,
+            makeLimiterCurve,
+            computeEdgeGainCompensation,
         },
     };
 

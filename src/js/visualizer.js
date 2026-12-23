@@ -123,16 +123,26 @@
                 analyserData = new Uint8Array(analyser.frequencyBinCount);
                 isAudioContextInitialized = true;
 
+                let bridgeGainComp = 1.0;
+                let lastBridgeVolume = (audio && !audio.muted) ? (Number.isFinite(audio.volume) ? audio.volume : 1.0) : 0.0;
                 window.dtunesAudioBus = {
                     isReady: () => Boolean(isAudioContextInitialized && audioContext && masterBusInput && mainStreamGain && bridgeFadeGain && bridgeVolumeGain),
                     getContext: () => audioContext,
                     getBridgeInput: () => bridgeFadeGain,
                     getMainGain: () => mainStreamGain,
                     getBridgeFadeGain: () => bridgeFadeGain,
+                    setBridgeGainCompensation: (comp) => {
+                        const c = Number.isFinite(comp) ? Math.max(0.5, Math.min(2.0, comp)) : 1.0;
+                        bridgeGainComp = c;
+                        if (!audioContext || !bridgeVolumeGain) return;
+                        const v = (audio && !audio.muted) ? (Number.isFinite(audio.volume) ? audio.volume : lastBridgeVolume) : 0.0;
+                        bridgeVolumeGain.gain.setTargetAtTime(v * bridgeGainComp, audioContext.currentTime, 0.015);
+                    },
                     syncVolume: (vol) => {
                         if (!audioContext || !bridgeVolumeGain) return;
                         const v = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 1));
-                        bridgeVolumeGain.gain.setTargetAtTime(v, audioContext.currentTime, 0.015);
+                        lastBridgeVolume = v;
+                        bridgeVolumeGain.gain.setTargetAtTime(v * bridgeGainComp, audioContext.currentTime, 0.015);
                     },
                 };
 
@@ -179,11 +189,24 @@
                 }
                 isVizLoopRunning = false;
             },
-            drawStatic: () => {
+            drawStatic: (forceImmediate = false) => {
+                if (!state.loaded || document.hidden) {
+                    viz.stop();
+                    smoothedLow = 0;
+                    smoothedMid = 0;
+                    return;
+                }
+                // Animate waveform smoothly out on pause (mirroring paused -> play decay)
+                if (!forceImmediate && (smoothedLow > 0.002 || smoothedMid > 0.002)) {
+                    if (!isVizLoopRunning) {
+                        isVizLoopRunning = true;
+                        vizRafId = requestAnimationFrame(viz.render);
+                    }
+                    return;
+                }
                 viz.stop();
                 smoothedLow = 0;
                 smoothedMid = 0;
-                if (!state.loaded || document.hidden) return;
                 drawFlatLine();
             },
             start: () => {
@@ -215,7 +238,7 @@
                 }
                 const isBridgePlaying = Boolean(typeof window !== 'undefined' && window.automix && window.automix.isBridgePlaying && window.automix.isBridgePlaying());
                 const isActuallyPlaying = Boolean(state.playing && ((!audio.paused && !audio.ended) || isBridgePlaying));
-                if (!isActuallyPlaying) {
+                if (!isActuallyPlaying && smoothedLow <= 0.002 && smoothedMid <= 0.002) {
                     smoothedLow = 0;
                     smoothedMid = 0;
                     drawFlatLine();
@@ -236,20 +259,22 @@
                     lastClipProgress = currentProgress;
                 }
 
-                time += 0.05;
+                time += isActuallyPlaying ? 0.05 : 0.035;
                 let targetLow = 0, targetMid = 0;
-                if (isAudioContextInitialized && analyserData) {
-                    analyser.getByteFrequencyData(analyserData);
-                    let sumLow = 0;
-                    for (let i = 0; i < VIZ_LOW_BINS_END; i++) sumLow += analyserData[i];
-                    let sumMid = 0;
-                    for (let i = VIZ_MID_BINS_START; i < VIZ_MID_BINS_END; i++) sumMid += analyserData[i];
-                    targetLow = sumLow / (VIZ_LOW_BINS_END * 255);
-                    targetMid = sumMid / ((VIZ_MID_BINS_END - VIZ_MID_BINS_START) * 255);
-                } else {
-                    // Fallback motion when frequency data is unavailable (e.g., iOS restrictions).
-                    targetLow = 0.2 + (0.16 * (0.5 + 0.5 * Math.sin(time * 2.8)));
-                    targetMid = 0.12 + (0.09 * (0.5 + 0.5 * Math.cos(time * 3.4)));
+                if (isActuallyPlaying) {
+                    if (isAudioContextInitialized && analyserData) {
+                        analyser.getByteFrequencyData(analyserData);
+                        let sumLow = 0;
+                        for (let i = 0; i < VIZ_LOW_BINS_END; i++) sumLow += analyserData[i];
+                        let sumMid = 0;
+                        for (let i = VIZ_MID_BINS_START; i < VIZ_MID_BINS_END; i++) sumMid += analyserData[i];
+                        targetLow = sumLow / (VIZ_LOW_BINS_END * 255);
+                        targetMid = sumMid / ((VIZ_MID_BINS_END - VIZ_MID_BINS_START) * 255);
+                    } else {
+                        // Fallback motion when frequency data is unavailable (e.g., iOS restrictions).
+                        targetLow = 0.2 + (0.16 * (0.5 + 0.5 * Math.sin(time * 2.8)));
+                        targetMid = 0.12 + (0.09 * (0.5 + 0.5 * Math.cos(time * 3.4)));
+                    }
                 }
 
                 smoothedLow += (targetLow - smoothedLow) * 0.1;
