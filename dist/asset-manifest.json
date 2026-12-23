@@ -1,9 +1,9 @@
 {
-  "buildHash": "23a1fa2a",
+  "buildHash": "a036f9ae",
   "assets": {
-    "app.min.css": "/dist/app.d7e8397c.min.css",
+    "app.min.css": "/dist/app.93685494.min.css",
     "glass-ios.min.css": "/dist/glass-ios.7a1ce7bf.min.css",
     "wrapped.min.css": "/dist/wrapped.31c4b9f8.min.css",
-    "app.min.js": "/dist/app.a78aeda1.min.js"
+    "app.min.js": "/dist/app.8bb31341.min.js"
   }
 }

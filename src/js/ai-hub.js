@@ -200,16 +200,29 @@
         );
     };
 
+    const isOfflineSupported = () => {
+        if (isDesktopApp()) return true;
+        if (typeof window !== "undefined" && window.offlineMedia && typeof window.offlineMedia.isPlatformSupported === "function") {
+            return Boolean(window.offlineMedia.isPlatformSupported());
+        }
+        return false;
+    };
+
     const isOfflineMode = () => {
         try {
+            const isDesktop = isDesktopApp();
+            const hasCapabilityGate = typeof window !== "undefined" && window.offlineMedia && typeof window.offlineMedia.isPlatformSupported === "function";
+            const isSupported = isDesktop || isOfflineSupported();
+            if (hasCapabilityGate && !isSupported) {
+                return false;
+            }
             if (typeof window !== "undefined" && typeof window.__dtunesIsOffline === "function") {
                 return window.__dtunesIsOffline();
             }
-            // Strict constraint: offline features are ONLY for Windows desktop version, never web
-            const isDesktop = isDesktopApp();
+            // Shared offline capability gate: Windows Electron desktop and iOS ONLY
             if (isDesktop) {
                 // desktop offline mode active
-            } else {
+            } else if (!isSupported) {
                 return false;
             }
             return typeof navigator !== "undefined" && navigator.onLine === false;

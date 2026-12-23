@@ -386,3 +386,115 @@ test('Offline downloads: offlineStore unifies Windows native desktop downloads a
     assert.equal(store.isDownloaded('nat-1'), false);
     assert.equal(store.usage().count, 0);
 });
+
+test('Offline downloads: persists artwork blobs and synced lyrics in v2 stores, tolerates artwork/lyrics errors, and cleans up on remove/clear', async () => {
+    const offlineSrc = read(offlinePath);
+    assert.match(offlineSrc, /DB_VERSION\s*=\s*2/, 'offlineStore must bump DB_VERSION to 2');
+    assert.match(offlineSrc, /ARTWORK_STORE\s*=\s*'artwork'/, 'offlineStore must define artwork store');
+    assert.match(offlineSrc, /LYRICS_STORE\s*=\s*'lyrics'/, 'offlineStore must define lyrics store');
+
+    const audioBytes = new Uint8Array(1024).fill(7);
+    const artBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const revoked = [];
+    let blobSeq = 0;
+
+    const syncedSample = {
+        track: 'Starlight',
+        artist: 'Muse',
+        syncedLyrics: '[00:01.00] Far away\n[00:05.00] This ship is taking me far away',
+        plainLyrics: 'Far away\nThis ship is taking me far away',
+        instrumental: false,
+        parsedLines: [
+            { time: 1, text: 'Far away' },
+            { time: 5, text: 'This ship is taking me far away' }
+        ]
+    };
+
+    const store = loadOfflineStore({
+        fetch: async (url) => {
+            if (String(url).includes('art-ok.jpg')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: (h) => (String(h).toLowerCase() === 'content-type' ? 'image/jpeg' : String(artBytes.byteLength)) },
+                    arrayBuffer: async () => artBytes.buffer.slice(0)
+                };
+            }
+            if (String(url).includes('art-html.jpg')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: (h) => (String(h).toLowerCase() === 'content-type' ? 'text/html' : '12') },
+                    arrayBuffer: async () => new Uint8Array(12).buffer
+                };
+            }
+            if (String(url).includes('art-fail.jpg')) {
+                throw new Error('artwork network failure');
+            }
+            return bufferResponse(audioBytes);
+        },
+        globals: {
+            URL: {
+                createObjectURL: (blob) => `blob:https://tunes.d-verse.in/obj-${++blobSeq}-${blob.type}`,
+                revokeObjectURL: (u) => revoked.push(u)
+            },
+            lyricsManager: {
+                fetchLyricsData: async (song) => (song.id === 's-art-ok' ? syncedSample : null)
+            }
+        }
+    });
+
+    await store.init();
+    await store.download({
+        id: 's-art-ok',
+        name: 'Starlight',
+        artist: 'Muse',
+        img: 'https://c.saavncdn.com/art-ok.jpg',
+        url: 'https://aac.saavncdn.com/starlight.mp4'
+    });
+
+    const artUrl = await store.getArtworkUrl('s-art-ok');
+    assert.ok(artUrl && artUrl.startsWith('blob:https://tunes.d-verse.in/'), 'cached artwork must resolve to blob URL');
+    assert.equal(await store.getArtworkUrl('s-art-ok'), artUrl, 'repeated getArtworkUrl reuses cached blob URL');
+
+    const savedLyrics = await store.getLyrics('s-art-ok');
+    assert.equal(savedLyrics.syncedLyrics, syncedSample.syncedLyrics);
+    assert.equal(savedLyrics.parsedLines.length, 2);
+
+    // Non-image or failing artwork must NOT fail audio download
+    await store.download({
+        id: 's-art-html',
+        name: 'Bad Art Type',
+        artist: 'A',
+        img: 'https://c.saavncdn.com/art-html.jpg',
+        url: 'https://aac.saavncdn.com/bad-type.mp4'
+    });
+    assert.equal(store.isDownloaded('s-art-html'), true);
+    assert.equal(await store.getArtworkUrl('s-art-html'), null, 'non-image response must not be cached as artwork');
+
+    await store.download({
+        id: 's-art-fail',
+        name: 'Failed Art',
+        artist: 'A',
+        img: 'https://c.saavncdn.com/art-fail.jpg',
+        url: 'https://aac.saavncdn.com/fail-art.mp4'
+    });
+    assert.equal(store.isDownloaded('s-art-fail'), true);
+    assert.equal(await store.getArtworkUrl('s-art-fail'), null);
+
+    // Lazy lyrics backfill via saveLyrics
+    const saved = await store.saveLyrics('s-art-fail', { plainLyrics: 'Backfilled line', instrumental: false });
+    assert.equal(saved, true);
+    assert.equal((await store.getLyrics('s-art-fail')).plainLyrics, 'Backfilled line');
+
+    // remove() revokes artwork blob URL and deletes artwork & lyrics records
+    await store.remove('s-art-ok');
+    assert.ok(revoked.includes(artUrl), 'remove must revoke artwork blob URL');
+    assert.equal(await store.getArtworkUrl('s-art-ok'), null);
+    assert.equal(await store.getLyrics('s-art-ok'), null);
+
+    // clear() wipes remaining lyrics records
+    await store.clear();
+    assert.equal(await store.getLyrics('s-art-fail'), null);
+});
+

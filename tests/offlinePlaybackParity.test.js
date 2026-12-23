@@ -598,3 +598,218 @@ test('Reload hydration: normalizeSongShape preserves dtunes-media:// and strips 
     assert.equal(getSongCalls, 1, 'online reload hydration must call jiosaavnAPI.getSong');
     assert.equal(audioEl.src, 'https://aac.saavncdn.com/online_online-9.mp4');
 });
+
+test('Shared offline capability gate: Windows Electron & iOS supported, Android/macOS/desktop web hidden, iOS A2HS prompt & persistent storage work', async () => {
+    let persistCalled = 0;
+    const iosWin = {
+        navigator: {
+            userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+            platform: 'iPhone',
+            maxTouchPoints: 5,
+            standalone: false,
+            storage: {
+                persist: async () => { persistCalled += 1; return true; }
+            }
+        },
+        matchMedia: () => ({ matches: false })
+    };
+    const iosCtx = vm.createContext({
+        window: iosWin,
+        navigator: iosWin.navigator,
+        console, Map, Set, Date, JSON, Math, Number, String, Object, Array, Error, Promise, RegExp, Boolean, isNaN, parseInt
+    });
+    vm.runInContext(read('src/js/offline-media.js'), iosCtx, { filename: 'offline-media.js' });
+    assert.equal(iosWin.offlineMedia.isIOSPlatform(), true);
+    assert.equal(iosWin.offlineMedia.isStandaloneIOS(), false);
+    assert.equal(iosWin.offlineMedia.isPlatformSupported(), true);
+    assert.equal(await iosWin.offlineMedia.requestPersistentStorage(), true);
+    assert.equal(persistCalled, 1);
+
+    // iPadOS (MacIntel + touch) is also supported
+    const ipad = loadOfflineMediaContext({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', platform: 'MacIntel', maxTouchPoints: 5 });
+    assert.equal(ipad.offlineMedia.isIOSPlatform(), true);
+    assert.equal(ipad.offlineMedia.isPlatformSupported(), true);
+
+    // macOS desktop Safari/Chrome without touch is NOT supported
+    const macWeb = loadOfflineMediaContext({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/124.0', platform: 'MacIntel', maxTouchPoints: 0 });
+    assert.equal(macWeb.offlineMedia.isIOSPlatform(), false);
+    assert.equal(macWeb.offlineMedia.isPlatformSupported(), false);
+
+    // UI visibility & iOS A2HS prompt behavior
+    const makeEl = (id) => {
+        const classes = new Set();
+        return {
+            id,
+            textContent: '',
+            innerHTML: '',
+            style: {},
+            classList: {
+                add: (...c) => c.forEach((x) => classes.add(x)),
+                remove: (...c) => c.forEach((x) => classes.delete(x)),
+                toggle: (c, force) => { if (force) classes.add(c); else classes.delete(c); },
+                contains: (c) => classes.has(c)
+            },
+            getAttribute: (k) => (k === 'data-tab' ? id.replace('lib-tab-', '') : null)
+        };
+    };
+
+    const runUiVisibility = ({ supported, isIos, isStandalone }) => {
+        const tabDl = makeEl('lib-tab-downloads');
+        const tileDl = makeEl('lib-tile-downloads');
+        const playAllBtn = makeEl('btn-play-all-offline');
+        const dlPanel = makeEl('library-tab-content-downloads');
+        const allPanel = makeEl('library-tab-content-all');
+        const a2hsBanner = makeEl('ios-a2hs-banner');
+        a2hsBanner.classList.add('hidden');
+        const byId = {
+            'lib-tab-downloads': tabDl,
+            'lib-tile-downloads': tileDl,
+            'btn-play-all-offline': playAllBtn,
+            'library-tab-content-downloads': dlPanel,
+            'library-tab-content-all': allPanel,
+            'ios-a2hs-banner': a2hsBanner
+        };
+        const storage = new Map();
+        const win = {
+            addEventListener: () => {},
+            removeEventListener: () => {},
+            offlineMedia: {
+                isPlatformSupported: () => supported,
+                isIOSPlatform: () => isIos,
+                isStandaloneIOS: () => isStandalone
+            }
+        };
+        const ctx = vm.createContext({
+            window: win,
+            document: {
+                getElementById: (id) => byId[id] || null,
+                querySelectorAll: (sel) => (sel === '[data-offline-feature="true"]' ? [tabDl, tileDl, playAllBtn] : []),
+                documentElement: { style: { setProperty: () => {} } },
+                body: { classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false } }
+            },
+            localStorage: {
+                getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+                setItem: (k, v) => storage.set(k, String(v))
+            },
+            console, setTimeout, clearTimeout, JSON, Map, Set, Date, Promise, Array, Object, String, Number, Math, RegExp, Error,
+            FALLBACK_ART: 'DTunes.svg',
+            state: { currentTrack: null, playing: false, likedArtists: [], playHistory: [], playlists: {}, likedIds: [], savedAlbums: [] },
+            songStore: { add: () => 's', get: () => null },
+            utils: { escapeHtml: (s) => String(s ?? ''), escapeJs: (s) => String(s ?? '') },
+            deviceMode: { isMobileUI: () => false },
+            player: {}
+        });
+        vm.runInContext(read('src/js/ui.js'), ctx, { filename: 'ui.js' });
+        win.ui.applyOfflinePlatformVisibility();
+        win.ui.updateIosA2hsPrompt();
+        return { ui: win.ui, tabDl, tileDl, playAllBtn, a2hsBanner, storage };
+    };
+
+    // Unsupported browser hides Downloads controls and A2HS banner
+    const webRes = runUiVisibility({ supported: false, isIos: false, isStandalone: false });
+    assert.equal(webRes.tabDl.classList.contains('hidden'), true);
+    assert.equal(webRes.tileDl.classList.contains('hidden'), true);
+    assert.equal(webRes.playAllBtn.classList.contains('hidden'), true);
+    assert.equal(webRes.a2hsBanner.classList.contains('hidden'), true);
+
+    // Non-standalone iOS Safari shows Downloads controls and dismissible A2HS banner
+    const iosSafariRes = runUiVisibility({ supported: true, isIos: true, isStandalone: false });
+    assert.equal(iosSafariRes.tabDl.classList.contains('hidden'), false);
+    assert.equal(iosSafariRes.tileDl.classList.contains('hidden'), false);
+    assert.equal(iosSafariRes.playAllBtn.classList.contains('hidden'), false);
+    assert.equal(iosSafariRes.a2hsBanner.classList.contains('hidden'), false);
+    iosSafariRes.ui.dismissIosA2hsPrompt();
+    assert.equal(iosSafariRes.a2hsBanner.classList.contains('hidden'), true);
+    assert.equal(iosSafariRes.storage.get('dtunes_ios_a2hs_dismissed'), '1');
+
+    // Standalone iOS PWA shows Downloads controls and keeps A2HS banner hidden
+    const iosPwaRes = runUiVisibility({ supported: true, isIos: true, isStandalone: true });
+    assert.equal(iosPwaRes.tabDl.classList.contains('hidden'), false);
+    assert.equal(iosPwaRes.a2hsBanner.classList.contains('hidden'), true);
+});
+
+test('lyricsManager reads offline persisted lyrics with zero network calls, backfills downloaded tracks online, and sanitizes modal artwork', async () => {
+    let fetchCalls = 0;
+    const savedWebLyrics = new Map();
+    const artImg = { src: '' };
+    const desktopCont = { innerHTML: '', querySelectorAll: () => [] };
+    const mobileCont = { innerHTML: '', querySelectorAll: () => [] };
+    const els = {
+        'lyrics-modal-art-img': artImg,
+        'lyrics-scroll-container': desktopCont,
+        'mobile-lyrics-scroll': mobileCont
+    };
+
+    const offlineSample = {
+        track: 'Offline Song',
+        artist: 'Artist A',
+        syncedLyrics: '[00:02.00] Offline synced line',
+        plainLyrics: 'Offline synced line',
+        instrumental: false
+    };
+
+    let offlineFlag = true;
+    const win = {
+        __dtunesIsOffline: () => offlineFlag,
+        offlineStore: {
+            isIndexedDbDownloaded: (id) => id === 'dl-1' || id === 'dl-2',
+            getLyrics: async (id) => (id === 'dl-1' ? offlineSample : (savedWebLyrics.get(id) || null)),
+            saveLyrics: async (id, data) => { savedWebLyrics.set(id, data); return true; }
+        }
+    };
+
+    const ctx = vm.createContext({
+        window: win,
+        navigator: { get onLine() { return !offlineFlag; } },
+        document: {
+            getElementById: (id) => els[id] || null,
+            body: { dataset: {} },
+            visibilityState: 'visible'
+        },
+        state: {
+            currentTrack: { id: 'dl-1', name: 'Offline Song', artist: 'Artist A', img: 'javascript:alert(1)' }
+        },
+        audio: { currentTime: 0 },
+        offlineStore: win.offlineStore,
+        utils: { escapeHtml: (s) => String(s ?? '') },
+        sanitizeImageUrl: (u) => (String(u).startsWith('javascript:') ? 'DTunes.svg' : u),
+        fetch: async () => {
+            fetchCalls += 1;
+            return {
+                ok: true,
+                json: async () => ({
+                    success: true,
+                    lyrics: {
+                        track: 'Online Backfill',
+                        artist: 'Artist B',
+                        syncedLyrics: '[00:03.00] Backfilled synced line',
+                        plainLyrics: 'Backfilled synced line',
+                        instrumental: false
+                    }
+                })
+            };
+        },
+        URLSearchParams,
+        encodeURIComponent,
+        console, Map, Set, Array, Object, String, Number, Boolean, RegExp, Error, Promise, parseInt,
+        requestAnimationFrame: () => 0,
+        cancelAnimationFrame: () => {}
+    });
+
+    vm.runInContext(`${read('src/js/lyrics.js')}\n;window.lyricsManager = lyricsManager;`, ctx, { filename: 'lyrics.js' });
+
+    // 1. Offline lookup reads persisted lyrics without touching fetch() and sanitizes modal artwork
+    const res1 = await win.lyricsManager.fetchLyricsForTrack({ id: 'dl-1', name: 'Offline Song', artist: 'Artist A' });
+    assert.equal(fetchCalls, 0, 'offline lyrics lookup must not make network calls');
+    assert.equal(res1.syncedLyrics, '[00:02.00] Offline synced line');
+    assert.equal(res1.parsedLines.length, 1);
+    assert.equal(artImg.src, 'DTunes.svg', 'lyrics modal artwork must be sanitized');
+
+    // 2. Online fetch for an already-downloaded track without saved lyrics backfills offlineStore
+    offlineFlag = false;
+    const res2 = await win.lyricsManager.fetchLyricsForTrack({ id: 'dl-2', name: 'Online Backfill', artist: 'Artist B' });
+    assert.equal(fetchCalls, 1);
+    assert.equal(res2.syncedLyrics, '[00:03.00] Backfilled synced line');
+    assert.equal(savedWebLyrics.has('dl-2'), true, 'online lyrics fetch must lazily backfill downloaded track');
+});
+

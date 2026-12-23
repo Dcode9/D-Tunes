@@ -1200,6 +1200,18 @@ function createOfflineManager(options = {}) {
         }
       }
 
+      let lyricsFile = null;
+      const normalizedLyrics = sanitizeOfflineLyrics(data.lyrics);
+      if (normalizedLyrics) {
+        try {
+          lyricsFile = offlineLyricsFileName(trackId);
+          await fsMod.promises.writeFile(path.join(offlineDir, lyricsFile), JSON.stringify(normalizedLyrics), 'utf8');
+        } catch (lyricsErr) {
+          lyricsFile = null;
+          console.warn('[Offline] Could not cache track lyrics:', lyricsErr.message);
+        }
+      }
+
       const trackName = data.name || data.title || 'Unknown Track';
       const normalizedAlbum = (data.album && typeof data.album === 'object')
         ? String(data.album.name || data.album.title || '')
@@ -1223,6 +1235,7 @@ function createOfflineManager(options = {}) {
           artistIds: normalizedArtistIds,
           img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
           artFile: artFile || undefined,
+          lyricsFile: lyricsFile || undefined,
           duration: Number(data.duration) || 0,
           file,
           size: plain.length,
@@ -1238,6 +1251,68 @@ function createOfflineManager(options = {}) {
     }
   }
 
+  function offlineLyricsFileName(trackId) {
+    return `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.lyrics.json`;
+  }
+
+  function sanitizeOfflineLyrics(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const syncedLyrics = typeof raw.syncedLyrics === 'string' && raw.syncedLyrics.trim() ? raw.syncedLyrics : null;
+    const plainLyrics = typeof raw.plainLyrics === 'string' && raw.plainLyrics.trim() ? raw.plainLyrics : null;
+    const instrumental = Boolean(raw.instrumental);
+    if (!syncedLyrics && !plainLyrics && !instrumental) return null;
+    const parsedLines = Array.isArray(raw.parsedLines)
+      ? raw.parsedLines
+        .filter((line) => line && Number.isFinite(Number(line.time)) && typeof line.text === 'string')
+        .map((line) => ({ time: Number(line.time), text: line.text }))
+      : null;
+    return {
+      track: typeof raw.track === 'string' ? raw.track : '',
+      artist: typeof raw.artist === 'string' ? raw.artist : '',
+      syncedLyrics,
+      plainLyrics,
+      instrumental,
+      parsedLines
+    };
+  }
+
+  async function handleGetOfflineLyrics(id) {
+    try {
+      const trackId = String(id || '').trim();
+      if (!trackId) return null;
+      const index = await readOfflineIndex();
+      const entry = index[trackId];
+      if (!entry || !entry.lyricsFile) return null;
+      const safeName = path.basename(entry.lyricsFile);
+      const raw = await fsMod.promises.readFile(path.join(offlineDir, safeName), 'utf8');
+      return sanitizeOfflineLyrics(JSON.parse(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function handleSaveOfflineLyrics(id, lyrics) {
+    try {
+      const trackId = String(id || '').trim();
+      if (!trackId) return { success: false, error: 'Missing track id' };
+      const normalized = sanitizeOfflineLyrics(lyrics);
+      if (!normalized) return { success: false, error: 'Invalid lyrics payload' };
+      const index = await readOfflineIndex();
+      if (!index[trackId]) return { success: false, error: 'Track not downloaded' };
+      await fsMod.promises.mkdir(offlineDir, { recursive: true });
+      const lyricsFile = offlineLyricsFileName(trackId);
+      await fsMod.promises.writeFile(path.join(offlineDir, lyricsFile), JSON.stringify(normalized), 'utf8');
+      await enqueueOfflineIndexWrite((idx) => {
+        if (idx[trackId]) {
+          idx[trackId].lyricsFile = lyricsFile;
+        }
+      });
+      return { success: true, lyricsFile };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  }
+
   async function handleDeleteTrack(id) {
     try {
       evictCachedTrack(id);
@@ -1247,6 +1322,9 @@ function createOfflineManager(options = {}) {
         await unlinkIfExists(path.join(offlineDir, entry.file));
         if (entry.artFile) {
           await unlinkIfExists(path.join(offlineDir, entry.artFile));
+        }
+        if (entry.lyricsFile) {
+          await unlinkIfExists(path.join(offlineDir, path.basename(entry.lyricsFile)));
         }
         delete index[id];
       });
@@ -1329,6 +1407,8 @@ function createOfflineManager(options = {}) {
     enqueueOfflineIndexWrite,
     handleDownloadTrack,
     handleDeleteTrack,
+    handleGetOfflineLyrics,
+    handleSaveOfflineLyrics,
     handleProtocolRequest,
     evictCachedTrack,
     clearDecryptedTrackCache,
@@ -1865,6 +1945,8 @@ ipcMain.on('media-state-update', (_event, state = {}) => {
 ipcMain.handle('download-track', (_event, data) => handleDownloadTrack(data));
 ipcMain.handle('offline-list', async () => Object.values(await readOfflineIndex()));
 ipcMain.handle('offline-delete', (_event, id) => offlineManager.handleDeleteTrack(id));
+ipcMain.handle('offline-get-lyrics', (_event, id) => offlineManager.handleGetOfflineLyrics(id));
+ipcMain.handle('offline-save-lyrics', (_event, id, lyrics) => offlineManager.handleSaveOfflineLyrics(id, lyrics));
 
 ipcMain.on('system-volume-set', (_event, value) => winVolume.setVolume(value));
 ipcMain.handle('system-volume-get', () => winVolume.getVolume());

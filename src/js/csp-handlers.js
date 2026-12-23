@@ -74,6 +74,11 @@
       case 'ui.switchLibraryTab':
         ui.switchLibraryTab(arg);
         return;
+      case 'ui.dismissIosA2hsPrompt':
+        if (typeof ui !== 'undefined' && typeof ui.dismissIosA2hsPrompt === 'function') {
+          ui.dismissIosA2hsPrompt();
+        }
+        return;
       case 'ui.switchMobilePlayerTab':
         ui.switchMobilePlayerTab(arg);
         return;

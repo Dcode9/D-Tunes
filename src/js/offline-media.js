@@ -46,6 +46,7 @@
                 typeof window !== 'undefined' && (
                     (window.electronAPI && window.electronAPI.isDesktopApp)
                     || window.isDTunesDesktop
+                    || window.dtunesDesktop?.isDesktop
                     || (typeof window.isWindowsApp === 'function' && window.isWindowsApp())
                 )
             );
@@ -58,6 +59,30 @@
                 return /iPad|iPhone|iPod/i.test(ua)
                     || (platform === 'MacIntel' && maxTouch > 1)
                     || (typeof document !== 'undefined' && document.documentElement?.getAttribute?.('data-os') === 'ios');
+            };
+
+            const isStandaloneIOS = () => {
+                if (!isIOSPlatform()) return false;
+                if (typeof navigator !== 'undefined' && navigator.standalone === true) return true;
+                if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+                    try {
+                        if (window.matchMedia('(display-mode: standalone)').matches) return true;
+                    } catch (_) {}
+                }
+                return false;
+            };
+
+            let persistPromise = null;
+            const requestPersistentStorage = () => {
+                if (persistPromise) return persistPromise;
+                if (typeof navigator === 'undefined' || !navigator.storage || typeof navigator.storage.persist !== 'function') {
+                    return Promise.resolve(false);
+                }
+                persistPromise = Promise.resolve()
+                    .then(() => navigator.storage.persist())
+                    .then((granted) => Boolean(granted))
+                    .catch(() => false);
+                return persistPromise;
             };
 
             const isPlatformSupported = () => {
@@ -311,6 +336,9 @@
                 if (!isPlatformSupported()) {
                     throw new Error('Offline downloads are supported on Windows desktop and iOS only.');
                 }
+                if (isIOSPlatform()) {
+                    requestPersistentStorage().catch(() => {});
+                }
                 const ordered = sortedProviders();
                 let lastErr = null;
                 for (const provider of ordered) {
@@ -415,6 +443,10 @@
                 formatProgress,
                 formatBytes,
                 supported,
+                isDesktopPlatform,
+                isIOSPlatform,
+                isStandaloneIOS,
+                requestPersistentStorage,
                 isPlatformSupported,
                 onChange,
                 notifyChange

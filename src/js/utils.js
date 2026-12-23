@@ -419,6 +419,22 @@
         const FALLBACK_ART = 'DTunes.svg';
         const _UNSAFE_URL_CHARS = /["'<>()\\\s\x00-\x1f\x7f]/;
 
+        const _SAFE_DTUNES_ART_PATH = /^\/[A-Za-z0-9_%-]+$/;
+
+        const getCurrentOrigin = () => {
+            if (typeof window === 'undefined' || !window.location) return '';
+            if (typeof window.location.origin === 'string' && window.location.origin && window.location.origin !== 'null') {
+                return window.location.origin;
+            }
+            if (typeof window.location.href === 'string' && window.location.href) {
+                try {
+                    const loc = new URL(window.location.href);
+                    if (loc.origin && loc.origin !== 'null') return loc.origin;
+                } catch (_) {}
+            }
+            return '';
+        };
+
         const sanitizeImageUrl = (value) => {
             if (typeof value !== 'string') {
                 return FALLBACK_ART;
@@ -440,6 +456,39 @@
                 const parsed = new URL(url);
                 if (parsed.protocol === 'http:') {
                     parsed.protocol = 'https:';
+                }
+                if (parsed.protocol === 'dtunes-media:') {
+                    if (
+                        parsed.hostname !== 'art'
+                        || !_SAFE_DTUNES_ART_PATH.test(parsed.pathname)
+                        || parsed.search
+                        || parsed.hash
+                        || _UNSAFE_URL_CHARS.test(parsed.href)
+                    ) {
+                        return FALLBACK_ART;
+                    }
+                    try {
+                        const decoded = decodeURIComponent(parsed.pathname);
+                        if (decoded.includes('..') || decoded.indexOf('/', 1) !== -1) {
+                            return FALLBACK_ART;
+                        }
+                    } catch (_) {
+                        return FALLBACK_ART;
+                    }
+                    return parsed.href;
+                }
+                if (parsed.protocol === 'blob:') {
+                    const currentOrigin = getCurrentOrigin();
+                    if (
+                        !currentOrigin
+                        || !parsed.origin
+                        || parsed.origin === 'null'
+                        || parsed.origin !== currentOrigin
+                        || _UNSAFE_URL_CHARS.test(parsed.href)
+                    ) {
+                        return FALLBACK_ART;
+                    }
+                    return parsed.href;
                 }
                 if (parsed.protocol !== 'https:' || !parsed.hostname) {
                     return FALLBACK_ART;
