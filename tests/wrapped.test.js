@@ -349,7 +349,8 @@ test('Wrapped persona service enforces per-caller rate limits and degrades clean
 test('POST /api/music/wrapped-persona enforces auth when DTUNES_REQUIRE_AUTH=1, caches repeats, and throttles bursts', async () => {
   resetWrappedPersonaState();
   const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
-  const prevEndpoint = process.env.AI_ENDPOINT;
+  const prevEndpoint = process.env.GROQ_ENDPOINT;
+  const prevGroqKey = process.env.GROQ_API_KEY;
 
   let stubAiCalls = 0;
   const stubAiServer = http.createServer((req, res) => {
@@ -376,7 +377,8 @@ test('POST /api/music/wrapped-persona enforces auth when DTUNES_REQUIRE_AUTH=1, 
   const aiPort = stubAiServer.address().port;
 
   try {
-    process.env.AI_ENDPOINT = `http://127.0.0.1:${aiPort}/api/chat`;
+    process.env.GROQ_ENDPOINT = `http://127.0.0.1:${aiPort}/api/chat`;
+    process.env.GROQ_API_KEY = 'gsk_test_key';
 
     // 1. DTUNES_REQUIRE_AUTH=1 without Bearer token -> 401 and 0 AI calls (server.js & api/index.js)
     process.env.DTUNES_REQUIRE_AUTH = '1';
@@ -439,8 +441,10 @@ test('POST /api/music/wrapped-persona enforces auth when DTUNES_REQUIRE_AUTH=1, 
     await new Promise((resolve) => stubAiServer.close(resolve));
     if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
-    if (prevEndpoint === undefined) delete process.env.AI_ENDPOINT;
-    else process.env.AI_ENDPOINT = prevEndpoint;
+    if (prevEndpoint === undefined) delete process.env.GROQ_ENDPOINT;
+    else process.env.GROQ_ENDPOINT = prevEndpoint;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroqKey;
     resetWrappedPersonaState();
   }
 });

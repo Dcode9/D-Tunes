@@ -199,8 +199,10 @@ function extractMethodBody(source, signature) {
 test('callAI honors timeoutMs, retries, and retryDelayMs overrides while preserving defaults', async () => {
   const { callAI } = require('../lib/aiClient');
   const origFetch = global.fetch;
+  const prevGroqKey = process.env.GROQ_API_KEY;
 
   try {
+    process.env.GROQ_API_KEY = 'gsk_test_key';
     // 1. Default behavior: 1 initial + 2 retries = 3 attempts
     let defaultAttempts = 0;
     global.fetch = async () => {
@@ -235,6 +237,8 @@ test('callAI honors timeoutMs, retries, and retryDelayMs overrides while preserv
     assert.ok(elapsedMs < 500, `timeoutMs: 80 must abort quickly, took ${elapsedMs}ms`);
   } finally {
     global.fetch = origFetch;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroqKey;
   }
 });
 
@@ -243,6 +247,8 @@ test('buildAutoplay passes per-route AI budget under 5000ms and completes fallba
   let capturedOptions = null;
   let fetchCalls = 0;
   const origFetch = global.fetch;
+  const prevGroqKey = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'gsk_test_key';
 
   global.fetch = async (_url, init) => {
     fetchCalls += 1;
@@ -281,6 +287,8 @@ test('buildAutoplay passes per-route AI budget under 5000ms and completes fallba
     assert.equal(result.songs.length, 8);
   } finally {
     global.fetch = origFetch;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroqKey;
   }
 });
 

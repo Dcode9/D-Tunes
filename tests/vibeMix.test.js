@@ -427,6 +427,8 @@ test('buildVibeMix passes per-route AI budget under 5000ms and completes fallbac
   let capturedOptions = null;
   let fetchCalls = 0;
   const origFetch = global.fetch;
+  const prevGroqKey = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'gsk_test_key';
 
   global.fetch = async (_url, init) => {
     fetchCalls += 1;
@@ -467,6 +469,8 @@ test('buildVibeMix passes per-route AI budget under 5000ms and completes fallbac
     assert.equal(result.songs.length, 8);
   } finally {
     global.fetch = origFetch;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroqKey;
   }
 });
 

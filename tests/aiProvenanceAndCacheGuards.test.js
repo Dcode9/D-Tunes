@@ -105,8 +105,8 @@ function createMockReqRes({ method = 'POST', url = '/', headers = {}, body = {} 
 }
 
 test('aiClient exports unified DEFAULT_MODEL and DEFAULT_PROVIDER and removes mercury-2.5 drift', () => {
-  assert.equal(DEFAULT_MODEL, 'mercury-3');
-  assert.equal(DEFAULT_PROVIDER, 'inception');
+  assert.equal(DEFAULT_MODEL, 'openai/gpt-oss-20b');
+  assert.equal(DEFAULT_PROVIDER, 'groq');
   assert.equal(LEGACY_MODEL, DEFAULT_MODEL);
   assert.equal(LEGACY_PROVIDER, DEFAULT_PROVIDER);
 
@@ -217,7 +217,7 @@ test('callAIWithMeta respects process.env.AI_MODEL and callAI returns parsed dat
   const prevModel = process.env.AI_MODEL;
   let capturedBody = null;
   try {
-    process.env.AI_MODEL = 'mercury-4-test';
+    process.env.AI_MODEL = 'openai/gpt-oss-120b';
     const data = await callAI('prompt', 'sys', {
       retryDelayMs: 0,
       fetch: async (_url, init) => {
@@ -229,7 +229,7 @@ test('callAIWithMeta respects process.env.AI_MODEL and callAI returns parsed dat
         };
       },
     });
-    assert.equal(capturedBody.model, 'mercury-4-test');
+    assert.equal(capturedBody.model, 'openai/gpt-oss-120b');
     assert.deepEqual(data, { songs: [{ title: 'A', artist: 'B' }] });
   } finally {
     if (prevModel === undefined) delete process.env.AI_MODEL;
@@ -358,12 +358,14 @@ test('generateLegacyDailyMixes, buildAutoplay, buildMixes, buildVibeMix, and gen
 
 test('server.js attaches X-DTunes-AI-Source and X-DTunes-Degraded headers on all curation routes', async () => {
   const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevGroqKey = process.env.GROQ_API_KEY;
   const origFetch = global.fetch;
   try {
     delete process.env.DTUNES_REQUIRE_AUTH;
+    process.env.GROQ_API_KEY = 'gsk_test_key';
     global.fetch = async (url) => {
       const str = String(url);
-      if (str.includes('ai.d-verse.in')) {
+      if (str.includes('api.groq.com')) {
         return { ok: false, status: 429, json: async () => ({}) };
       }
       return {
@@ -397,19 +399,23 @@ test('server.js attaches X-DTunes-AI-Source and X-DTunes-Degraded headers on all
     global.fetch = origFetch;
     if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroqKey;
   }
 });
 
 test('responseCache skips degraded responses from buildMixes and buildAutoplay so the next request retries AI immediately', async () => {
   clearResponseCache();
+  const prevGroqKey = process.env.GROQ_API_KEY;
   const origFetch = global.fetch;
   let aiCallCount = 0;
   let shouldThrottle = true;
 
   try {
+    process.env.GROQ_API_KEY = 'gsk_test_key';
     global.fetch = async (url) => {
       const str = String(url);
-      if (str.includes('ai.d-verse.in')) {
+      if (str.includes('api.groq.com')) {
         aiCallCount += 1;
         if (shouldThrottle) {
           return { ok: false, status: 429, json: async () => ({}) };
@@ -493,6 +499,8 @@ test('responseCache skips degraded responses from buildMixes and buildAutoplay s
     assert.equal(aiCallCount, 4);
   } finally {
     global.fetch = origFetch;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroqKey;
     clearResponseCache();
   }
 });

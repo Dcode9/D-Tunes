@@ -226,6 +226,8 @@ test('HTTP disconnect on /api/music/autoplay, /api/music/vibe-mix, and /api/musi
   clearResponseCache();
   saavnClient.clearCache();
   const originalFetch = globalThis.fetch;
+  const prevGroqKey = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'gsk_test_key';
 
   const routes = [
     { path: '/api/music/autoplay', body: { userId: 'u-abort', seedTitle: 'Starboy', seedArtist: 'The Weeknd', limit: 8 }, runner: serverHandler },
@@ -240,7 +242,7 @@ test('HTTP disconnect on /api/music/autoplay, /api/music/vibe-mix, and /api/musi
 
       globalThis.fetch = (url, init = {}) => {
         const strUrl = String(url);
-        if (strUrl.includes('ai.d-verse.in')) {
+        if (strUrl.includes('api.groq.com')) {
           aiFetchStarted = true;
           return new Promise((_resolve, reject) => {
             if (init.signal) {
@@ -275,6 +277,8 @@ test('HTTP disconnect on /api/music/autoplay, /api/music/vibe-mix, and /api/musi
     }
   } finally {
     globalThis.fetch = originalFetch;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroqKey;
     clearResponseCache();
     saavnClient.clearCache();
   }
@@ -383,6 +387,8 @@ test('degraded responses are not written to responseCache so subsequent healthy 
   saavnClient.clearCache();
   saavnClient.resetCircuitBreaker();
   const originalFetch = globalThis.fetch;
+  const prevGroqKey = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = 'gsk_test_key';
 
   let aiCallCount = 0;
   let aiShouldFail = true;
@@ -390,7 +396,7 @@ test('degraded responses are not written to responseCache so subsequent healthy 
   try {
     globalThis.fetch = async (url) => {
       const strUrl = String(url);
-      if (strUrl.includes('ai.d-verse.in')) {
+      if (strUrl.includes('api.groq.com')) {
         aiCallCount += 1;
         if (aiShouldFail) {
           return { ok: false, status: 503, json: async () => ({ error: 'throttled' }) };
@@ -445,6 +451,8 @@ test('degraded responses are not written to responseCache so subsequent healthy 
     assert.ok(second.songs.some((s) => s.title.includes('Fresh AI Track')));
   } finally {
     globalThis.fetch = originalFetch;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroqKey;
     clearResponseCache();
     saavnClient.clearCache();
   }
