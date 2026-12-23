@@ -966,6 +966,13 @@
     // =========================================================================
     // 4. GOOGLE MAPS-STYLE 1D CAMERA SEEKBAR PROJECTION (ZERO GLOW, ZERO SYMBOLS)
     // =========================================================================
+    function easeInOutCubic(t) {
+        const x = clamp01(t);
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    }
+
+    // True Google Maps-style camera: logarithmic scale interpolation + linear anchor pan.
+    // Guarantees constant perceptual zoom velocity with zero late-snap jerk.
     function computeScalingSeekbarGeometry(params) {
         const {
             phase,         // 'normal-a' | 'zoom-in' | 'in-bridge' | 'zoom-out' | 'idle'
@@ -975,7 +982,7 @@
             aCutIn = 160,
             overlapDur = 8,
             bEntryEndSec = 15,
-            timelineSec = 0, // continuous timeline time where Track A is [0..durA], bridge is [aCutIn..aCutIn+overlapDur], Track B continues seamlessly after aCutIn+overlapDur
+            timelineSec = 0,
         } = params;
 
         const safeDurA = Math.max(1, durA);
@@ -989,10 +996,6 @@
         const zoomStart = t1 - MARKER_1_ZOOMED * zoomSpan;
         const zoomEnd = zoomStart + zoomSpan;
 
-        // Track B camera in the unified continuous timeline: t2 sits at bEntryEndSec / durB
-        const trackBCamStart = t2 - bEntryEndSec;
-        const trackBCamEnd = trackBCamStart + safeDurB;
-
         let camStart = 0;
         let camEnd = safeDurA;
         let active = false;
@@ -1004,9 +1007,12 @@
             active = false;
             zoomFactor = 0;
         } else if (phase === 'zoom-in') {
-            const z = easeInOutQuint(zoom);
-            camStart = lerp(0, zoomStart, z);
-            camEnd = lerp(safeDurA, zoomEnd, z);
+            const z = easeInOutCubic(zoom);
+            const span = safeDurA * Math.pow(zoomSpan / safeDurA, z);
+            const anchor0 = t1 / safeDurA;
+            const anchorScreen = lerp(anchor0, MARKER_1_ZOOMED, z);
+            camStart = t1 - anchorScreen * span;
+            camEnd = camStart + span;
             active = true;
             zoomFactor = z;
         } else if (phase === 'in-bridge') {
@@ -1015,9 +1021,12 @@
             active = true;
             zoomFactor = 1;
         } else if (phase === 'zoom-out') {
-            const z = easeInOutQuint(zoom);
-            camStart = lerp(zoomStart, trackBCamStart, z);
-            camEnd = lerp(zoomEnd, trackBCamEnd, z);
+            const z = easeInOutCubic(zoom);
+            const span = zoomSpan * Math.pow(safeDurB / zoomSpan, z);
+            const targetBAnchor = clamp01(bEntryEndSec / safeDurB);
+            const anchorScreen = lerp(MARKER_2_ZOOMED, targetBAnchor, z);
+            camStart = t2 - anchorScreen * span;
+            camEnd = camStart + span;
             zoomFactor = 1 - z;
             active = zoomFactor > 0.002;
         }
@@ -1124,6 +1133,7 @@
         suppressAudioEvents: false,
         zoomPhase: 'idle',
         zoomStartPerf: 0,
+        zoomOutDone: false,
         lastZoomOutMeta: null,
         lastPaintedSecond: -1,
         rafId: 0,
@@ -1337,6 +1347,7 @@
             this.trackBWarmed = false;
             this.spliceOutStarted = false;
             this.zoomPhase = 'idle';
+            this.zoomOutDone = false;
             this.lastPaintedSecond = -1;
 
             const bus = window.dtunesAudioBus;
@@ -1679,28 +1690,42 @@
                 const displayDur = this.midpointCommitted ? durB : durA;
                 this._paintSeekbarTimeAndPlayhead(geom, displayCurr, displayDur);
             } else {
-                if (this.zoomPhase !== 'zoom-out') {
-                    this.zoomPhase = 'zoom-out';
-                    this.zoomStartPerf = performance.now();
-                    this.lastZoomOutMeta = { durA, durB, aCutIn: t1, overlapDur: b.overlapDur, bEntryEndSec: b.bEntryEndSec };
-                }
-                const zoomOutRaw = clamp01((performance.now() - this.zoomStartPerf) / ZOOM_OUT_MS);
                 const curBTime = b.bPosAt(elapsed);
-                geom = computeScalingSeekbarGeometry({
-                    phase: 'zoom-out',
-                    zoom: zoomOutRaw,
-                    durA,
-                    durB,
-                    aCutIn: t1,
-                    overlapDur: b.overlapDur,
-                    bEntryEndSec: b.bEntryEndSec,
-                    timelineSec,
-                });
-                this._paintSeekbarTimeAndPlayhead(geom, curBTime, durB);
-                if (zoomOutRaw >= 1) {
-                    this.zoomPhase = 'idle';
-                    this.lastZoomOutMeta = null;
-                    applySeekbarOverlayDom(null);
+                if (this.zoomOutDone) {
+                    geom = {
+                        active: false,
+                        showUpcomingMarker: false,
+                        x1: 0,
+                        x2: 0,
+                        playhead: clamp01(curBTime / Math.max(1, durB)),
+                        zoom: 0,
+                        phase: 'idle',
+                    };
+                    this._paintSeekbarTimeAndPlayhead(geom, curBTime, durB);
+                } else {
+                    if (this.zoomPhase !== 'zoom-out') {
+                        this.zoomPhase = 'zoom-out';
+                        this.zoomStartPerf = performance.now();
+                        this.lastZoomOutMeta = { durA, durB, aCutIn: t1, overlapDur: b.overlapDur, bEntryEndSec: b.bEntryEndSec };
+                    }
+                    const zoomOutRaw = clamp01((performance.now() - this.zoomStartPerf) / ZOOM_OUT_MS);
+                    geom = computeScalingSeekbarGeometry({
+                        phase: 'zoom-out',
+                        zoom: zoomOutRaw,
+                        durA,
+                        durB,
+                        aCutIn: t1,
+                        overlapDur: b.overlapDur,
+                        bEntryEndSec: b.bEntryEndSec,
+                        timelineSec,
+                    });
+                    this._paintSeekbarTimeAndPlayhead(geom, curBTime, durB);
+                    if (zoomOutRaw >= 1) {
+                        this.zoomOutDone = true;
+                        this.zoomPhase = 'idle';
+                        this.lastZoomOutMeta = null;
+                        applySeekbarOverlayDom(null);
+                    }
                 }
             }
         },
@@ -1868,6 +1893,7 @@
             this.bridgePlaying = false;
             this.suppressAudioEvents = false;
             this.zoomPhase = 'idle';
+            this.zoomOutDone = false;
             this.lastZoomOutMeta = null;
             this.clearPrepared();
             applySeekbarOverlayDom(null);

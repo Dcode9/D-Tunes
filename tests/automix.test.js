@@ -122,10 +122,10 @@ test('Automix UI: Google Maps 1D camera seekbar projection zooms smoothly Normal
     assert.ok(Math.abs(gNormalA.playhead - 0.88) < 1e-6);
     assert.ok(Math.abs(gNormalA.x1 - 0.90) < 1e-6);
 
-    // Stage 1.5: Mid zoom-in moves playhead continuously from right (~90%) toward left-middle
+    // Stage 1.5: Logarithmic Google Maps zoom moves anchor t1 smoothly to exact midpoint (0.5*(0.90+0.15)=0.525) at z=0.5
     const gZoomMid = computeScalingSeekbarGeometry({ ...base, phase: 'zoom-in', zoom: 0.5, timelineSec: 180 });
     assert.equal(gZoomMid.active, true);
-    assert.ok(gZoomMid.x1 < 0.90 && gZoomMid.x1 > 0.15, `Expected x1 between 0.15 and 0.90, got ${gZoomMid.x1}`);
+    assert.ok(Math.abs(gZoomMid.x1 - 0.525) < 1e-6, `Expected exact midpoint 0.525, got ${gZoomMid.x1}`);
     assert.ok(Math.abs(gZoomMid.playhead - gZoomMid.x1) < 1e-6, 'Playhead at t1 must stay locked to x1 during zoom-in');
 
     // Stage 2: Zoomed into transition: t1=15%, t2=85%, playhead glides 15% -> 85%
@@ -169,6 +169,11 @@ test('Automix Integration: 44.1 kHz exact decode, unified EQ bus, smooth pause-o
     const css = fs.readFileSync(path.join(ROOT, 'src/css/styles.css'), 'utf8');
     assert.ok(!css.includes('#info-island.intermix-live'), 'no glow class on #info-island');
     assert.ok(!css.includes('#seek-bar-container.is-intermixing #seek-edge-marker'), 'no glow on seek edge marker');
+
+    assert.ok(automixJs.includes('this.zoomOutDone = true'), 'zoom-out must run once and never loop during postSec');
+    assert.ok(html.includes('v=1.6.0-automix2'), 'index.html must bust browser cache for updated Automix bundle');
+    const swJs = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+    assert.ok(swJs.includes('dtunes-shell-v1.6.0-automix2'), 'sw.js must bump shell cache version');
 
     const distJs = fs.readFileSync(path.join(ROOT, 'dist/app.min.js'), 'utf8');
     assert.ok(distJs.includes('dtunes_automix_enabled'), 'dist/app.min.js must include automix.js');
