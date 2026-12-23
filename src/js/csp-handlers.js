@@ -137,6 +137,25 @@
         ui.toggleSpotifyModal(parseBool(arg));
         if (el.getAttribute('data-close-profile') === '1') ui.closeProfileDropdown();
         return;
+      case 'ui.toggleYtMusicModal':
+        ui.toggleYtMusicModal(parseBool(arg));
+        if (el.getAttribute('data-close-profile') === '1') ui.closeProfileDropdown();
+        return;
+      case 'ytMusicImporter.connect':
+        if (window.ytMusicImporter) window.ytMusicImporter.connect();
+        return;
+      case 'ytMusicImporter.disconnect':
+        if (window.ytMusicImporter) window.ytMusicImporter.disconnect(parseBool(arg));
+        return;
+      case 'ytMusicImporter.toggleAllPlaylists':
+        if (window.ytMusicImporter) window.ytMusicImporter.toggleAllPlaylists(parseBool(arg));
+        return;
+      case 'ytMusicImporter.startImport':
+        if (window.ytMusicImporter) window.ytMusicImporter.startImport();
+        return;
+      case 'ytMusicImporter.openLibraryAfterDone':
+        if (window.ytMusicImporter) window.ytMusicImporter.openLibraryAfterDone();
+        return;
       case 'ui.toggleEqualizerModal':
         ui.toggleEqualizerModal(parseBool(arg));
         if (el.getAttribute('data-close-profile') === '1') ui.closeProfileDropdown();
@@ -465,6 +484,14 @@
     var action = target.getAttribute('data-change-action');
     if (action === 'ui.updateSettings') {
       ui.updateSettings(target.getAttribute('data-arg'), target.value);
+    } else if (action === 'ytMusicImporter.toggleLikedMusic') {
+      if (window.ytMusicImporter) window.ytMusicImporter.toggleLikedMusic(target.checked);
+    } else if (action === 'ytMusicImporter.toggleIncludeNonMusicLikes') {
+      if (window.ytMusicImporter) window.ytMusicImporter.toggleIncludeNonMusicLikes(target.checked);
+    } else if (action === 'ytMusicImporter.toggleSubscriptions') {
+      if (window.ytMusicImporter) window.ytMusicImporter.toggleSubscriptions(target.checked);
+    } else if (action === 'ytMusicImporter.togglePlaylist') {
+      if (window.ytMusicImporter) window.ytMusicImporter.togglePlaylist(target.dataset.playlistId, target.checked);
     }
   });
 
