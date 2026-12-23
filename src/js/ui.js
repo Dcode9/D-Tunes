@@ -3264,7 +3264,11 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const rect = track.getBoundingClientRect();
                 const clickX = e.clientX - rect.left;
                 const ratio = Math.max(0, Math.min(1, clickX / rect.width));
-                player.seek(ratio * audio.duration);
+                if (window.__dtunesIntermixActive && window.intermixEngine && typeof window.intermixEngine.handleSeekRatio === 'function') {
+                    window.intermixEngine.handleSeekRatio(ratio);
+                } else {
+                    player.seek(ratio * audio.duration);
+                }
             },
             handleFullscreenSeekHover: (e) => {
                 const track = document.getElementById('fs-seek-bar-container');

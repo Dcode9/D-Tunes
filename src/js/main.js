@@ -26,6 +26,7 @@
                 lastClipProgress = p;
             }
         }
+        window.__dtunesPaintPlayhead = paintPlayhead;
 
         function paintUpNextPreview() {
             const nextTrack = (typeof getUpcomingTrack === 'function') ? getUpcomingTrack() : null;
@@ -175,7 +176,7 @@
                 playheadRafId = null;
                 if (document.hidden || !state.playing || audio.paused || audio.ended) return;
                 const isTransitioning = (typeof trackTransition !== 'undefined' && trackTransition.active);
-                if (!state.isDragging && !state.isGlidingToStart && !isTransitioning && Number.isFinite(audio.duration) && audio.duration > 0) {
+                if (!state.isDragging && !state.isGlidingToStart && !isTransitioning && !window.__dtunesIntermixSeekControlled && Number.isFinite(audio.duration) && audio.duration > 0) {
                     paintPlayhead(audio.currentTime / audio.duration);
                 }
                 playheadRafId = requestAnimationFrame(tickPlayhead);
@@ -270,8 +271,13 @@
             }, { passive: true });
 
             seekBar.addEventListener('input', () => {
-                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 const nextTime = parseFloat(seekBar.value);
+                if (window.__dtunesIntermixActive && window.intermixEngine && typeof window.intermixEngine.handleSeekRatio === 'function') {
+                    const maxVal = parseFloat(seekBar.max) || 1;
+                    if (Number.isFinite(nextTime) && maxVal > 0) window.intermixEngine.handleSeekRatio(nextTime / maxVal);
+                    return;
+                }
+                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 if (!Number.isFinite(nextTime)) return;
                 paintPlayhead(nextTime / audio.duration);
                 audio.currentTime = nextTime;
@@ -283,8 +289,14 @@
             });
 
             seekBar.addEventListener('change', () => {
-                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 const nextTime = parseFloat(seekBar.value);
+                if (window.__dtunesIntermixActive && window.intermixEngine && typeof window.intermixEngine.handleSeekRatio === 'function') {
+                    const maxVal = parseFloat(seekBar.max) || 1;
+                    if (Number.isFinite(nextTime) && maxVal > 0) window.intermixEngine.handleSeekRatio(nextTime / maxVal);
+                    setDragging(false);
+                    return;
+                }
+                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 if (!Number.isFinite(nextTime)) return;
                 audio.currentTime = nextTime;
                 updateMediaPosition();
@@ -812,6 +824,7 @@
             audio.addEventListener('timeupdate', () => {
                 if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) lyricsManager.syncTime(audio.currentTime);
                 if (window.listeningSession) listeningSession.update();
+                if (window.__dtunesIntermixActive || window.__dtunesIntermixSeekControlled) return;
                 if (Number.isFinite(audio.duration) && audio.duration > 0 && !state.isDragging) {
                     if (document.activeElement !== seekBar) seekBar.value = audio.currentTime;
                     paintPlayhead(audio.currentTime / audio.duration);

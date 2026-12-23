@@ -1,16 +1,16 @@
         // ============================================
         // VISUALIZER & AUDIO ENGINE
         // ============================================
-        let audioContext, analyser, source, preAmpGain, masterLimiter, eqFilters = {}, isAudioContextInitialized = false;
+        let audioContext, analyser, source, deckGainNode, intermixBusGain, preAmpGain, masterLimiter, eqFilters = {}, isAudioContextInitialized = false;
+        let mobileIntermixCtx = null, mobileIntermixInput = null, mobileIntermixPreAmp = null, mobileIntermixEqFilters = {}, mobileIntermixLimiter = null, mobileIntermixVolGain = null;
         let analyserData = null;
         let smoothedLow = 0, smoothedMid = 0, currentProgress = 0, time = 0, hoverIntensity = 0; let visualizerCtx;
         let vizCanvas = null, vizSeekTrack = null, lastClipProgress = -1;
         let resizeCanvas = () => {};
 
-        const applyEqualizer = () => {
-            if (!isAudioContextInitialized || !audioContext) return;
-            const now = audioContext.currentTime;
-
+        const applyEqualizerToChain = (ctx, filtersMap, preAmpNode) => {
+            if (!ctx || !filtersMap) return 0;
+            const now = ctx.currentTime;
             let maxPositiveGain = 0;
             let positiveGainSum = 0;
 
@@ -20,9 +20,9 @@
                     if (val > maxPositiveGain) maxPositiveGain = val;
                     positiveGainSum += val;
                 }
-                if (eqFilters[band.key]) {
+                if (filtersMap[band.key]) {
                     // Smooth exponential transition prevents zipper noise and pops
-                    eqFilters[band.key].gain.setTargetAtTime(val, now, 0.02);
+                    filtersMap[band.key].gain.setTargetAtTime(val, now, 0.02);
                 }
             });
 
@@ -35,15 +35,81 @@
                 targetPreAmpDb = Math.max(-12, Math.min(0, targetPreAmpDb));
             }
 
-            if (preAmpGain) {
+            if (preAmpNode) {
                 const linearPreAmp = Math.pow(10, targetPreAmpDb / 20);
-                preAmpGain.gain.setTargetAtTime(linearPreAmp, now, 0.02);
+                preAmpNode.gain.setTargetAtTime(linearPreAmp, now, 0.02);
             }
+            return targetPreAmpDb;
+        };
 
+        const applyEqualizer = () => {
+            let targetPreAmpDb = 0;
+            if (isAudioContextInitialized && audioContext) {
+                targetPreAmpDb = applyEqualizerToChain(audioContext, eqFilters, preAmpGain);
+            }
+            if (mobileIntermixCtx) {
+                targetPreAmpDb = applyEqualizerToChain(mobileIntermixCtx, mobileIntermixEqFilters, mobileIntermixPreAmp);
+            }
             if (ui && typeof ui.updateEqualizerMonitoring === 'function') {
                 ui.updateEqualizerMonitoring(targetPreAmpDb);
             }
         };
+
+        function ensureMobileIntermixBus() {
+            if (mobileIntermixCtx) {
+                if (mobileIntermixCtx.state === 'suspended') {
+                    mobileIntermixCtx.resume().catch(() => {});
+                }
+                return mobileIntermixCtx;
+            }
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return null;
+                mobileIntermixCtx = new AudioCtx();
+                if (mobileIntermixCtx.state === 'suspended') {
+                    mobileIntermixCtx.resume().catch(() => {});
+                }
+                mobileIntermixInput = mobileIntermixCtx.createGain();
+                mobileIntermixInput.gain.setValueAtTime(1.0, mobileIntermixCtx.currentTime);
+
+                mobileIntermixPreAmp = mobileIntermixCtx.createGain();
+                mobileIntermixPreAmp.gain.setValueAtTime(1.0, mobileIntermixCtx.currentTime);
+                mobileIntermixInput.connect(mobileIntermixPreAmp);
+
+                let prev = mobileIntermixPreAmp;
+                mobileIntermixEqFilters = {};
+                EQ_BANDS.forEach((band) => {
+                    const filter = mobileIntermixCtx.createBiquadFilter();
+                    filter.type = band.type;
+                    filter.frequency.setValueAtTime(band.frequency, mobileIntermixCtx.currentTime);
+                    filter.Q.setValueAtTime(band.q || (band.type === 'peaking' ? 1.414 : 0.707), mobileIntermixCtx.currentTime);
+                    filter.gain.setValueAtTime(Number(state.equalizer[band.key] || 0), mobileIntermixCtx.currentTime);
+                    mobileIntermixEqFilters[band.key] = filter;
+                    prev.connect(filter);
+                    prev = filter;
+                });
+
+                mobileIntermixLimiter = mobileIntermixCtx.createDynamicsCompressor();
+                mobileIntermixLimiter.threshold.setValueAtTime(-0.8, mobileIntermixCtx.currentTime);
+                mobileIntermixLimiter.knee.setValueAtTime(3.0, mobileIntermixCtx.currentTime);
+                mobileIntermixLimiter.ratio.setValueAtTime(20.0, mobileIntermixCtx.currentTime);
+                mobileIntermixLimiter.attack.setValueAtTime(0.002, mobileIntermixCtx.currentTime);
+                mobileIntermixLimiter.release.setValueAtTime(0.050, mobileIntermixCtx.currentTime);
+
+                mobileIntermixVolGain = mobileIntermixCtx.createGain();
+                mobileIntermixVolGain.gain.setValueAtTime(Math.max(0, Math.min(1, audio ? audio.volume : 1)), mobileIntermixCtx.currentTime);
+
+                prev.connect(mobileIntermixLimiter);
+                mobileIntermixLimiter.connect(mobileIntermixVolGain);
+                mobileIntermixVolGain.connect(mobileIntermixCtx.destination);
+
+                applyEqualizerToChain(mobileIntermixCtx, mobileIntermixEqFilters, mobileIntermixPreAmp);
+                return mobileIntermixCtx;
+            } catch (e) {
+                console.warn('[DTunes] Mobile Intermix bus setup failed:', e);
+                return null;
+            }
+        }
 
         function setupAudioContext() {
             if (isMobileDevice) return; // Do not attach Web Audio API on mobile as it mutes audio in background and silent mode
@@ -67,13 +133,21 @@
                 
                 source = audioContext.createMediaElementSource(audio);
                 
+                // Deck A & Intermix Bus Gains (both feed preAmpGain -> 10-Band EQ -> Limiter -> Analyser)
+                deckGainNode = audioContext.createGain();
+                deckGainNode.gain.setValueAtTime(1.0, audioContext.currentTime);
+
+                intermixBusGain = audioContext.createGain();
+                intermixBusGain.gain.setValueAtTime(Math.max(0, Math.min(1, audio ? audio.volume : 1)), audioContext.currentTime);
+
                 // 1. Dynamic Headroom Pre-Amp Stage
                 preAmpGain = audioContext.createGain();
                 preAmpGain.gain.setValueAtTime(1.0, audioContext.currentTime);
                 
-                let previousNode = source;
-                previousNode.connect(preAmpGain);
-                previousNode = preAmpGain;
+                source.connect(deckGainNode);
+                deckGainNode.connect(preAmpGain);
+                intermixBusGain.connect(preAmpGain);
+                let previousNode = preAmpGain;
                 
                 // 2. 10-Band Studio Equalizer Chain with musical Q
                 eqFilters = {};
@@ -110,6 +184,41 @@
                 isAudioContextInitialized = false;
             }
         }
+
+        // Unified Audio Bus API for seamless EQ-integrated Intermix & Cue transitions
+        window.__dtunesAudioBus = {
+            ensureContext: () => {
+                if (!isMobileDevice) {
+                    if (!isAudioContextInitialized) setupAudioContext();
+                    if (audioContext && audioContext.state === 'suspended') {
+                        audioContext.resume().catch(() => {});
+                    }
+                    if (isAudioContextInitialized && audioContext) return audioContext;
+                }
+                return ensureMobileIntermixBus();
+            },
+            getContext: () => {
+                if (isAudioContextInitialized && audioContext) return audioContext;
+                return mobileIntermixCtx || null;
+            },
+            getDeckGain: () => (isAudioContextInitialized ? deckGainNode : null),
+            getIntermixInput: () => {
+                if (isAudioContextInitialized && intermixBusGain) return intermixBusGain;
+                ensureMobileIntermixBus();
+                return mobileIntermixInput;
+            },
+            isUnifiedDesktopBus: () => Boolean(isAudioContextInitialized && audioContext && deckGainNode && intermixBusGain),
+            setVolume: (val) => {
+                const v = Math.max(0, Math.min(1, Number(val) || 0));
+                if (isAudioContextInitialized && audioContext && intermixBusGain) {
+                    intermixBusGain.gain.setTargetAtTime(v, audioContext.currentTime, 0.015);
+                }
+                if (mobileIntermixCtx && mobileIntermixVolGain) {
+                    mobileIntermixVolGain.gain.setTargetAtTime(v, mobileIntermixCtx.currentTime, 0.015);
+                }
+            },
+        };
+
         // Visualizer frequency bin ranges: bins 0-4 = bass/low, bins 10-39 = mid frequencies.
         const VIZ_LOW_BINS_END = 5, VIZ_MID_BINS_START = 10, VIZ_MID_BINS_END = 40;
         const VIZ_SILENCE_THRESHOLD = 0.001;
@@ -159,7 +268,8 @@
                     viz.stop();
                     return;
                 }
-                const isActuallyPlaying = Boolean(state.playing && !audio.paused && !audio.ended);
+                const isIntermixPlaying = Boolean(window.__dtunesIntermixActive && !window.__dtunesIntermixPaused);
+                const isActuallyPlaying = Boolean(state.playing && ((!audio.paused && !audio.ended) || isIntermixPlaying));
                 if (!isActuallyPlaying) {
                     viz.drawStatic();
                     return;
@@ -180,7 +290,8 @@
                     isVizLoopRunning = false;
                     return;
                 }
-                const isActuallyPlaying = Boolean(state.playing && !audio.paused && !audio.ended);
+                const isIntermixPlaying = Boolean(window.__dtunesIntermixActive && !window.__dtunesIntermixPaused);
+                const isActuallyPlaying = Boolean(state.playing && ((!audio.paused && !audio.ended) || isIntermixPlaying));
                 if (!isActuallyPlaying) {
                     smoothedLow = 0;
                     smoothedMid = 0;

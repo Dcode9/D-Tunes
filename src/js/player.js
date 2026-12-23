@@ -141,6 +141,10 @@
         const requestPlay = async () => {
             if (!state.loaded && !state.currentTrack) return;
             state.userPaused = false;
+            if (window.__dtunesIntermixActive && window.intermixEngine && window.intermixEngine.isPaused()) {
+                await window.intermixEngine.resumeBridge();
+                return;
+            }
             if (state.currentTrack && (!audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:')))) {
                 await player.playDirect(state.currentTrack);
                 return;
@@ -165,6 +169,10 @@
 
         const requestPause = () => {
             state.userPaused = true;
+            if (window.__dtunesIntermixActive && window.intermixEngine && typeof window.intermixEngine.pauseBridge === 'function') {
+                window.intermixEngine.pauseBridge();
+                return;
+            }
             audio.pause();
             state.playing = false;
             ui.updatePlayBtn();
@@ -401,6 +409,9 @@
 
             playDirect: async (track) => {
                 if (!track) return;
+                if (window.intermixEngine && typeof window.intermixEngine.cancelActiveBridge === 'function') {
+                    window.intermixEngine.cancelActiveBridge();
+                }
                 if (isOfflineBlockedTrack(track)) {
                     notifyOfflineBlockedTrack(track);
                     return;
@@ -621,6 +632,11 @@
             },
             seek: (time) => {
                 if (!state.loaded || !Number.isFinite(time)) return;
+                if (window.__dtunesIntermixActive && window.intermixEngine && typeof window.intermixEngine.handleSeekRatio === 'function') {
+                    const denom = (Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (Number(state.currentTrack?.duration) || 1);
+                    window.intermixEngine.handleSeekRatio(time / denom);
+                    return;
+                }
                 const targetTime = Math.max(0, Math.min(time, audio.duration || time));
                 audio.currentTime = targetTime;
                 currentProgress = audio.duration ? targetTime / audio.duration : 0;
@@ -777,7 +793,7 @@
                     player.playDirect(state.queue[prevIdx]);
                 }
             },
-            setVolume: (val) => { audio.volume = Math.max(0, Math.min(1, val)); },
+            setVolume: (val) => { const v = Math.max(0, Math.min(1, val)); audio.volume = v; if (window.__dtunesAudioBus && typeof window.__dtunesAudioBus.setVolume === 'function') window.__dtunesAudioBus.setVolume(v); },
             toggleShuffle: () => { 
                 state.shuffle = !state.shuffle; 
                 localStorage.setItem('playShuffle', state.shuffle);
@@ -1112,6 +1128,7 @@
             if (typeof viz !== 'undefined' && viz.start) viz.start();
         });
         audio.addEventListener('pause', () => { 
+            if (window.__dtunesIntermixActive) return;
             // Only update play state if the user explicitly requested a pause,
             // or if the playback naturally ended, or if the page is visible.
             if (state.userPaused || audio.ended || document.visibilityState !== 'hidden') {
@@ -1139,7 +1156,7 @@
         let stallCheckTimer = null;
         ['loadstart', 'waiting', 'stalled'].forEach((eventName) => {
             audio.addEventListener(eventName, () => {
-                if (!state.currentTrack) return;
+                if (!state.currentTrack || window.__dtunesIntermixActive) return;
                 state.loading = true;
                 ui.setPlayerLoading(true);
 
