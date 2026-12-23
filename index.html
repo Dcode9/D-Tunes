@@ -1780,7 +1780,11 @@
                                     <span>History</span>
                                 </button>
                             </div>
-                            <div class="flex items-center gap-1 flex-shrink-0">
+                            <div class="flex items-center gap-1.5 flex-shrink-0">
+                                <button id="btn-automix-queue" onclick="window.automix && window.automix.toggle(); event.stopPropagation();" class="queue-automix-btn is-active" title="Automix — Seamless Intermix Transitions" aria-label="Toggle Automix" aria-pressed="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2.5-5 5.5-5 8 0s5.5 5 8 0"/><path d="M6 12c2.5 5 5.5 5 8 0s5.5-5 8 0" opacity="0.65"/></svg>
+                                    <span>Automix</span>
+                                </button>
                                 <button id="btn-clear-queue" onclick="player.clearQueue(); event.stopPropagation();" class="queue-clear-btn" title="Clear queue" aria-label="Clear queue" disabled>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
                                     <span id="btn-clear-queue-label">Clear</span>
@@ -1878,6 +1882,12 @@
                 <div id="seek-bar-container" class="custom-slider-container flex-1 h-[42px] disabled relative flex items-center cursor-pointer group">
                     <div id="seek-tooltip">0:00</div>
                     <div id="seek-bar-track" class="slider-track-bg"></div>
+                    <div id="intermix-seek-overlay" class="intermix-seek-overlay" aria-hidden="true">
+                        <div id="intermix-bridge-span" class="intermix-bridge-span"></div>
+                        <div id="intermix-marker-1" class="intermix-marker intermix-marker-1"><span>1</span></div>
+                        <div id="intermix-marker-2" class="intermix-marker intermix-marker-2"><span>2</span></div>
+                        <div id="intermix-seek-pill" class="intermix-seek-pill">INTERMIX</div>
+                    </div>
                     <canvas id="visualizer-canvas"></canvas>
                     <div id="seek-edge-marker" class="slider-rounded-edge" style="left: 0%;"></div>
                     <input type="range" id="seek-bar" value="0" step="any" disabled class="custom-slider-input" aria-label="Seek track">
@@ -1902,6 +1912,12 @@
                         <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                         <line x1="12" y1="19" x2="12" y2="22"/>
                         <line x1="8" y1="22" x2="16" y2="22"/>
+                    </svg>
+                </button>
+                <button onclick="window.automix && window.automix.toggle()" id="btn-automix-player" class="control-icon-btn automix-icon-btn p-2 is-active active-state" title="Automix — Seamless Intermix Transitions" aria-label="Toggle Automix" aria-pressed="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 12c2.5-5 5.5-5 8 0s5.5 5 8 0"/>
+                        <path d="M6 12c2.5 5 5.5 5 8 0s5.5-5 8 0" opacity="0.55"/>
                     </svg>
                 </button>
                 <button onclick="ui.toggleEqualizerModal(true)" id="btn-equalizer" class="control-icon-btn p-2" title="Studio Equalizer & Bass Control (E)" aria-label="Equalizer">
@@ -2241,6 +2257,12 @@
                     <div id="fs-seek-bar-container" class="custom-slider-container flex-1 h-[36px] relative flex items-center cursor-pointer group" onclick="ui.handleFullscreenSeek(event)" onmousemove="ui.handleFullscreenSeekHover(event)" onmouseleave="ui.handleFullscreenSeekLeave()">
                         <div id="fs-seek-tooltip" class="custom-seek-tooltip">0:00</div>
                         <div id="fs-seek-bar-track" class="slider-track-bg"></div>
+                        <div id="fs-intermix-seek-overlay" class="intermix-seek-overlay" aria-hidden="true">
+                            <div id="fs-intermix-bridge-span" class="intermix-bridge-span"></div>
+                            <div id="fs-intermix-marker-1" class="intermix-marker intermix-marker-1"><span>1</span></div>
+                            <div id="fs-intermix-marker-2" class="intermix-marker intermix-marker-2"><span>2</span></div>
+                            <div id="fs-intermix-seek-pill" class="intermix-seek-pill">INTERMIX</div>
+                        </div>
                         <canvas id="fs-visualizer-canvas"></canvas>
                         <div id="fs-seek-edge-marker" class="slider-rounded-edge" style="left: 0%;"></div>
                     </div>

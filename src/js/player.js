@@ -95,6 +95,9 @@
                     preloadAudio.src = playUrl;
                     preloadAudio.load();
                 }
+                if (typeof window !== 'undefined' && window.automix && window.automix.isEnabled && window.automix.isEnabled()) {
+                    window.automix.prepareForCurrentAndNext();
+                }
             } catch (e) {}
         };
 
@@ -138,6 +141,12 @@
         const requestPlay = async () => {
             if (!state.loaded && !state.currentTrack) return;
             state.userPaused = false;
+            if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
+                window.automix.resumeBridge();
+                state.playing = true;
+                ui.updatePlayBtn();
+                return;
+            }
             if (state.currentTrack && (!audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:')))) {
                 await player.playDirect(state.currentTrack);
                 return;
@@ -162,6 +171,9 @@
 
         const requestPause = () => {
             state.userPaused = true;
+            if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
+                window.automix.pauseBridge();
+            }
             audio.pause();
             state.playing = false;
             ui.updatePlayBtn();
@@ -398,6 +410,9 @@
 
             playDirect: async (track) => {
                 if (!track) return;
+                if (typeof window !== 'undefined' && window.automix && window.automix.cancel) {
+                    window.automix.cancel('play_direct');
+                }
                 if (isOfflineBlockedTrack(track)) {
                     notifyOfflineBlockedTrack(track);
                     return;
@@ -754,7 +769,13 @@
                     player.playDirect(state.queue[prevIdx]);
                 }
             },
-            setVolume: (val) => { audio.volume = Math.max(0, Math.min(1, val)); },
+            setVolume: (val) => {
+                const v = Math.max(0, Math.min(1, val));
+                audio.volume = v;
+                if (typeof window !== 'undefined' && window.dtunesAudioBus && window.dtunesAudioBus.syncVolume) {
+                    window.dtunesAudioBus.syncVolume(audio.muted ? 0 : v);
+                }
+            },
             toggleShuffle: () => { 
                 state.shuffle = !state.shuffle; 
                 localStorage.setItem('playShuffle', state.shuffle);
@@ -1072,7 +1093,14 @@
             }
         };
 
-        audio.addEventListener('play', () => { 
+        audio.addEventListener('volumechange', () => {
+            if (typeof window !== 'undefined' && window.dtunesAudioBus && window.dtunesAudioBus.syncVolume) {
+                window.dtunesAudioBus.syncVolume(audio.muted ? 0 : audio.volume);
+            }
+        });
+
+        audio.addEventListener('play', () => {
+            if (typeof window !== 'undefined' && window.automix && window.automix.isSuppressingAudioEvents && window.automix.isSuppressingAudioEvents()) return;
             state.playing = true;
             state.wasPlayingBeforeHidden = true;
             state.userPaused = false;
@@ -1088,7 +1116,8 @@
             }
             if (typeof viz !== 'undefined' && viz.start) viz.start();
         });
-        audio.addEventListener('pause', () => { 
+        audio.addEventListener('pause', () => {
+            if (typeof window !== 'undefined' && window.automix && (window.automix.isSuppressingAudioEvents() || window.automix.isBridgePlaying())) return;
             // Only update play state if the user explicitly requested a pause,
             // or if the playback naturally ended, or if the page is visible.
             if (state.userPaused || audio.ended || document.visibilityState !== 'hidden') {
@@ -1117,6 +1146,7 @@
         ['loadstart', 'waiting', 'stalled'].forEach((eventName) => {
             audio.addEventListener(eventName, () => {
                 if (!state.currentTrack) return;
+                if (typeof window !== 'undefined' && window.automix && (window.automix.isSuppressingAudioEvents() || window.automix.isBridgeActive())) return;
                 state.loading = true;
                 ui.setPlayerLoading(true);
 
@@ -1195,6 +1225,7 @@
         // element and UI state without false triggers from buffering readyState.
         setInterval(() => {
             if (!state.loaded || isPlaybackPending) return;
+            if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) return;
             const isAudioRunning = !audio.paused && !audio.ended;
             if (isAudioRunning !== state.playing && !state.loading) {
                 state.playing = isAudioRunning;

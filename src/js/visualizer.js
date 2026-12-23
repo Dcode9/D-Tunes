@@ -1,7 +1,7 @@
         // ============================================
         // VISUALIZER & AUDIO ENGINE
         // ============================================
-        let audioContext, analyser, source, preAmpGain, masterLimiter, eqFilters = {}, isAudioContextInitialized = false;
+        let audioContext, analyser, source, masterBusInput, mainStreamGain, bridgeFadeGain, bridgeVolumeGain, preAmpGain, masterLimiter, eqFilters = {}, isAudioContextInitialized = false;
         let analyserData = null;
         let smoothedLow = 0, smoothedMid = 0, currentProgress = 0, time = 0, hoverIntensity = 0; let visualizerCtx;
         let vizCanvas = null, vizSeekTrack = null, lastClipProgress = -1;
@@ -66,12 +66,31 @@
                 analyser.smoothingTimeConstant = 0.8;
                 
                 source = audioContext.createMediaElementSource(audio);
-                
+
+                // 0. Unified Master Bus (live <audio> + Automix/Intermix bridge feed the exact same EQ & Limiter)
+                masterBusInput = audioContext.createGain();
+                masterBusInput.gain.setValueAtTime(1.0, audioContext.currentTime);
+
+                mainStreamGain = audioContext.createGain();
+                mainStreamGain.gain.setValueAtTime(1.0, audioContext.currentTime);
+
+                bridgeFadeGain = audioContext.createGain();
+                bridgeFadeGain.gain.setValueAtTime(0.0, audioContext.currentTime);
+
+                bridgeVolumeGain = audioContext.createGain();
+                bridgeVolumeGain.gain.setValueAtTime((audio && !audio.muted) ? (Number.isFinite(audio.volume) ? audio.volume : 1.0) : 0.0, audioContext.currentTime);
+
+                source.connect(mainStreamGain);
+                mainStreamGain.connect(masterBusInput);
+
+                bridgeFadeGain.connect(bridgeVolumeGain);
+                bridgeVolumeGain.connect(masterBusInput);
+
                 // 1. Dynamic Headroom Pre-Amp Stage
                 preAmpGain = audioContext.createGain();
                 preAmpGain.gain.setValueAtTime(1.0, audioContext.currentTime);
-                
-                let previousNode = source;
+
+                let previousNode = masterBusInput;
                 previousNode.connect(preAmpGain);
                 previousNode = preAmpGain;
                 
@@ -103,7 +122,20 @@
                 
                 analyserData = new Uint8Array(analyser.frequencyBinCount);
                 isAudioContextInitialized = true;
-                
+
+                window.dtunesAudioBus = {
+                    isReady: () => Boolean(isAudioContextInitialized && audioContext && masterBusInput && mainStreamGain && bridgeFadeGain && bridgeVolumeGain),
+                    getContext: () => audioContext,
+                    getBridgeInput: () => bridgeFadeGain,
+                    getMainGain: () => mainStreamGain,
+                    getBridgeFadeGain: () => bridgeFadeGain,
+                    syncVolume: (vol) => {
+                        if (!audioContext || !bridgeVolumeGain) return;
+                        const v = Math.max(0, Math.min(1, Number.isFinite(vol) ? vol : 1));
+                        bridgeVolumeGain.gain.setTargetAtTime(v, audioContext.currentTime, 0.015);
+                    },
+                };
+
                 applyEqualizer();
             } catch(e) {
                 console.warn('[DTunes] AudioContext setup notice, falling back to direct audio:', e);
@@ -159,7 +191,8 @@
                     viz.stop();
                     return;
                 }
-                const isActuallyPlaying = Boolean(state.playing && !audio.paused && !audio.ended);
+                const isBridgePlaying = Boolean(typeof window !== 'undefined' && window.automix && window.automix.isBridgePlaying && window.automix.isBridgePlaying());
+                const isActuallyPlaying = Boolean(state.playing && ((!audio.paused && !audio.ended) || isBridgePlaying));
                 if (!isActuallyPlaying) {
                     viz.drawStatic();
                     return;
@@ -180,7 +213,8 @@
                     isVizLoopRunning = false;
                     return;
                 }
-                const isActuallyPlaying = Boolean(state.playing && !audio.paused && !audio.ended);
+                const isBridgePlaying = Boolean(typeof window !== 'undefined' && window.automix && window.automix.isBridgePlaying && window.automix.isBridgePlaying());
+                const isActuallyPlaying = Boolean(state.playing && ((!audio.paused && !audio.ended) || isBridgePlaying));
                 if (!isActuallyPlaying) {
                     smoothedLow = 0;
                     smoothedMid = 0;

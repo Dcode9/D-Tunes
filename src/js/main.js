@@ -173,7 +173,13 @@
             };
             const tickPlayhead = () => {
                 playheadRafId = null;
-                if (document.hidden || !state.playing || audio.paused || audio.ended) return;
+                const automixHandled = Boolean(typeof window !== 'undefined' && window.automix && window.automix.onPlaybackTick && window.automix.onPlaybackTick());
+                if (document.hidden || !state.playing) return;
+                if (automixHandled) {
+                    playheadRafId = requestAnimationFrame(tickPlayhead);
+                    return;
+                }
+                if (audio.paused || audio.ended) return;
                 const isTransitioning = (typeof trackTransition !== 'undefined' && trackTransition.active);
                 if (!state.isDragging && !state.isGlidingToStart && !isTransitioning && Number.isFinite(audio.duration) && audio.duration > 0) {
                     paintPlayhead(audio.currentTime / audio.duration);
@@ -270,9 +276,14 @@
             }, { passive: true });
 
             seekBar.addEventListener('input', () => {
-                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                const maxVal = parseFloat(seekBar.max) || audio.duration || 100;
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
+                if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
+                    paintPlayhead(nextTime / Math.max(1e-6, maxVal));
+                    return;
+                }
+                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 paintPlayhead(nextTime / audio.duration);
                 audio.currentTime = nextTime;
                 updateMediaPosition();
@@ -283,9 +294,15 @@
             });
 
             seekBar.addEventListener('change', () => {
-                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                const maxVal = parseFloat(seekBar.max) || audio.duration || 100;
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
+                if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
+                    window.automix.handleSeekDuringBridge(nextTime / Math.max(1e-6, maxVal));
+                    setDragging(false);
+                    return;
+                }
+                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 audio.currentTime = nextTime;
                 updateMediaPosition();
                 paintPlayhead(nextTime / audio.duration);
@@ -810,6 +827,10 @@
             let lastPersistSecond = -1;
             let lastRenderedSecond = -1;
             audio.addEventListener('timeupdate', () => {
+                if (typeof window !== 'undefined' && window.automix) {
+                    if (window.automix.isBridgeActive && window.automix.isBridgeActive()) return;
+                    if (window.automix.onPlaybackTick && window.automix.onPlaybackTick()) return;
+                }
                 if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) lyricsManager.syncTime(audio.currentTime);
                 if (window.listeningSession) listeningSession.update();
                 if (Number.isFinite(audio.duration) && audio.duration > 0 && !state.isDragging) {
@@ -871,6 +892,7 @@
             
             // Seamless Swap Out Track Animation
             audio.addEventListener('ended', () => {
+                if (typeof window !== 'undefined' && window.automix && (window.automix.isBridgeActive() || window.automix.isSuppressingAudioEvents())) return;
                 resetSeekbarAndTimes(null);
                 if (state.currentTrack && recommendationEvents.completedSongId !== state.currentTrack.id) {
                     recommendationEvents.completedSongId = state.currentTrack.id;

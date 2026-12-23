@@ -3260,10 +3260,15 @@ const mPlayBtn = document.getElementById('m-icon-play');
             },
             handleFullscreenSeek: (e) => {
                 const track = document.getElementById('fs-seek-bar-container') || document.getElementById('fs-seek-track');
-                if (!track || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                if (!track) return;
                 const rect = track.getBoundingClientRect();
                 const clickX = e.clientX - rect.left;
                 const ratio = Math.max(0, Math.min(1, clickX / rect.width));
+                if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
+                    window.automix.handleSeekDuringBridge(ratio);
+                    return;
+                }
+                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 player.seek(ratio * audio.duration);
             },
             handleFullscreenSeekHover: (e) => {

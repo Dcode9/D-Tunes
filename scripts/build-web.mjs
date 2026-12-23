@@ -75,6 +75,7 @@ const jsOrder = [
   'src/js/offline.js',
   'src/js/player.js',
   'src/js/visualizer.js',
+  'src/js/automix.js',
   'src/js/theme.js',
   'src/js/lyrics.js',
   'src/js/ui.js',
