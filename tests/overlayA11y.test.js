@@ -35,7 +35,7 @@ function loadOverlayA11yInEnv(env, extraGlobals = {}) {
     };
 }
 
-test('Static HTML contracts: all 11 static modals expose dialog semantics and valid aria-labelledby', () => {
+test('Static HTML contracts: all 12 static modals expose dialog semantics and valid aria-labelledby', () => {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
     const expectedModals = [
         ['profile-modal', 'profile-modal-title'],
@@ -44,6 +44,7 @@ test('Static HTML contracts: all 11 static modals expose dialog semantics and va
         ['playlist-selector-modal', 'pl-sel-title'],
         ['equalizer-modal', 'equalizer-modal-title'],
         ['spotify-modal', 'spotify-modal-title'],
+        ['ytmusic-modal', 'ytmusic-modal-title'],
         ['sleep-timer-modal', 'sleep-timer-modal-title'],
         ['playlist-editor-modal', 'playlist-editor-modal-title'],
         ['changelog-modal', 'changelog-modal-title'],
