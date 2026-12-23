@@ -84,6 +84,7 @@ const jsBundles = {
   'chunk-media.min.js': [
     'src/js/offline.js',
     'src/js/spotify.js',
+    'src/js/youtubeMusic.js',
     'src/js/timer.js',
     'src/js/context-menu.js',
     'src/js/visualizer.js',

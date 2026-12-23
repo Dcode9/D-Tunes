@@ -256,6 +256,12 @@
                     matchedSongs: []
                 });
             }
+            if (!window.ytMusicImporter) {
+                window.ytMusicImporter = createLazyProxy('media', 'ytMusicImporter', {
+                    token: null,
+                    isImporting: false
+                });
+            }
             if (!window.offlineStore) {
                 window.offlineStore = {
                     __isLazyStub: true,
