@@ -1026,6 +1026,21 @@ async function handleApi(req, res, url) {
     }
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/config/youtube') {
+    const DEFAULT_YOUTUBE_CLIENT_ID = '906225273455-bu2ec4j3rmverrq7mojos30fsa2bk0va.apps.googleusercontent.com';
+    const hasOverride = process.env.YOUTUBE_CLIENT_ID !== undefined || process.env.GOOGLE_YOUTUBE_CLIENT_ID !== undefined;
+    const rawClientId = process.env.YOUTUBE_CLIENT_ID !== undefined
+      ? process.env.YOUTUBE_CLIENT_ID
+      : (process.env.GOOGLE_YOUTUBE_CLIENT_ID !== undefined ? process.env.GOOGLE_YOUTUBE_CLIENT_ID : '');
+    const clientId = String(hasOverride ? rawClientId : DEFAULT_YOUTUBE_CLIENT_ID).trim();
+    return sendJson(res, 200, {
+      ok: true,
+      configured: Boolean(clientId),
+      clientId,
+      scope: 'https://www.googleapis.com/auth/youtube.readonly',
+    });
+  }
+
   if (url.pathname === '/api/catalog/stream-proxy') {
     return await handleStreamProxy(req, res, url, { sendJson });
   }
