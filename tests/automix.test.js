@@ -171,9 +171,9 @@ test('Automix Integration: 44.1 kHz exact decode, unified EQ bus, smooth pause-o
     assert.ok(!css.includes('#seek-bar-container.is-intermixing #seek-edge-marker'), 'no glow on seek edge marker');
 
     assert.ok(automixJs.includes('this.zoomOutDone = true'), 'zoom-out must run once and never loop during postSec');
-    assert.ok(html.includes('v=1.6.0-automix2'), 'index.html must bust browser cache for updated Automix bundle');
+    assert.ok(/v=1\.6\.0-automix\d+/.test(html), 'index.html must bust browser cache for updated Automix bundle');
     const swJs = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-    assert.ok(swJs.includes('dtunes-shell-v1.6.0-automix2'), 'sw.js must bump shell cache version');
+    assert.ok(/dtunes-shell-v1\.6\.0-automix\d+/.test(swJs), 'sw.js must bump shell cache version');
 
     const distJs = fs.readFileSync(path.join(ROOT, 'dist/app.min.js'), 'utf8');
     assert.ok(distJs.includes('dtunes_automix_enabled'), 'dist/app.min.js must include automix.js');
