@@ -69,6 +69,7 @@ const jsOrder = [
   'src/js/utils.js',
   'src/js/api.js',
   'src/js/spotify.js',
+  'src/js/youtubeMusic.js',
   'src/js/timer.js',
   'src/js/offline.js',
   'src/js/offline-manager.js',
