@@ -72,7 +72,7 @@ test('startCueSession always starts from entry_sec 0 and schedules wake_up_at_se
     {
       callAIWithMeta: async () => ({
         ok: true,
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-20b',
         data: {
           action: 'start_session',
           next_track_query: 'The Weeknd - Blinding Lights',
@@ -106,7 +106,7 @@ test('wakeCueSession handles user anytime interrupt with lyrics', async () => {
       fetchLyrics: async () => ({ lines: [{ time: 70, text: 'Famous chorus line' }] }),
       callAIWithMeta: async () => ({
         ok: true,
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-20b',
         data: {
           action: 'immediate_transition',
           next_track_query: 'Artist B - Famous Hook',
@@ -127,4 +127,60 @@ test('wakeCueSession handles user anytime interrupt with lyrics', async () => {
   assert.equal(res.decision.entry_label, 'Chorus');
   assert.equal(res.decision.mix_style, 'acapella_echo');
   assert.equal(res.hasNextLyrics, true);
+});
+
+test('aiClient uses supported Groq model, strips quoted keys, and ignores legacy Mercury AI_MODEL', async () => {
+  assert.equal(aiClient.DEFAULT_MODEL, 'openai/gpt-oss-20b');
+
+  const prevAiModel = process.env.AI_MODEL;
+  const prevGroqModel = process.env.GROQ_MODEL;
+  const prevGroqKey = process.env.GROQ_API_KEY;
+  try {
+    process.env.AI_MODEL = 'mercury-3';
+    delete process.env.GROQ_MODEL;
+    process.env.GROQ_API_KEY = '  "gsk_test_123"  ';
+
+    assert.equal(aiClient.resolveGroqModel(), 'openai/gpt-oss-20b');
+    assert.equal(aiClient.resolveGroqApiKey(), 'gsk_test_123');
+
+    let captured = null;
+    const res = await aiClient.callAIWithMeta('{"task":"test json"}', 'Return json only.', {
+      fetchImpl: async (url, init) => {
+        captured = { url, headers: init.headers, body: JSON.parse(init.body) };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ choices: [{ message: { content: '{"ok":true}' } }] }),
+        };
+      },
+    });
+
+    assert.equal(res.ok, true);
+    assert.equal(captured.url, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(captured.headers.authorization, 'Bearer gsk_test_123');
+    assert.equal(captured.body.model, 'openai/gpt-oss-20b');
+    assert.equal(captured.body.reasoning_effort, 'low');
+  } finally {
+    if (prevAiModel === undefined) delete process.env.AI_MODEL; else process.env.AI_MODEL = prevAiModel;
+    if (prevGroqModel === undefined) delete process.env.GROQ_MODEL; else process.env.GROQ_MODEL = prevGroqModel;
+    if (prevGroqKey === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = prevGroqKey;
+  }
+});
+
+test('aiClient fails fast on non-retryable 401/404 responses', async () => {
+  let attempts = 0;
+  const res = await aiClient.callAIWithMeta('{"task":"test json"}', 'Return json only.', {
+    apiKey: 'gsk_invalid',
+    fetchImpl: async () => {
+      attempts += 1;
+      return {
+        ok: false,
+        status: 401,
+        text: async () => '{"error":{"message":"Invalid API Key"}}',
+      };
+    },
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 401);
+  assert.equal(attempts, 1);
 });
