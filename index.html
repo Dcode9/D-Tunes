@@ -460,6 +460,140 @@
         </div>
     </div>
 
+    <!-- YOUTUBE MUSIC IMPORT MODAL -->
+    <div id="ytmusic-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleYtMusicModal(false)">
+        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+            <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-[#FF0033]/15 border border-[#FF0033]/30 flex items-center justify-center text-[#FF4E6B] shadow-lg shadow-[#FF0033]/20">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-semibold text-white">Import from YouTube Music</h3>
+                        <p class="text-xs text-gray-400">Connect your Google account (read-only YouTube access)</p>
+                    </div>
+                </div>
+                <button onclick="ui.toggleYtMusicModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close YouTube Music Modal">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Error Banner -->
+            <div id="ytm-error-banner" class="hidden mb-3 px-3.5 py-2.5 rounded-xl bg-red-500/15 border border-red-500/35 text-xs text-red-200 font-medium flex-shrink-0"></div>
+
+            <!-- View 1: Unconfigured -->
+            <div id="ytm-view-unconfigured" class="hidden flex-col gap-3">
+                <div class="p-4 rounded-2xl bg-white/5 border border-white/10 text-xs text-gray-300 space-y-2 leading-relaxed">
+                    <p class="font-semibold text-white">Google OAuth setup required</p>
+                    <p>Set the <code class="px-1.5 py-0.5 rounded bg-black/40 text-[#FF4E6B] font-mono">YOUTUBE_CLIENT_ID</code> environment variable on your server (see <code class="px-1.5 py-0.5 rounded bg-black/40 font-mono">.env.example</code>).</p>
+                    <ol class="list-decimal list-inside space-y-1 text-gray-400 pt-1">
+                        <li>Enable <strong class="text-gray-200">YouTube Data API v3</strong> in Google Cloud Console.</li>
+                        <li>Create an <strong class="text-gray-200">OAuth 2.0 Web Client ID</strong> and add this site's origin under Authorized JavaScript origins.</li>
+                        <li>Restart the server or redeploy after setting <code class="font-mono">YOUTUBE_CLIENT_ID</code>.</li>
+                    </ol>
+                </div>
+                <div class="flex justify-end">
+                    <button type="button" onclick="ui.toggleYtMusicModal(false)" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Close</button>
+                </div>
+            </div>
+
+            <!-- View 2: Connect -->
+            <div id="ytm-view-connect" class="hidden flex-col gap-4">
+                <div class="p-4 rounded-2xl bg-white/5 border border-white/10 text-xs text-gray-300 space-y-2 leading-relaxed">
+                    <p class="font-semibold text-white">What gets imported from your YouTube account:</p>
+                    <ul class="space-y-1.5 text-gray-300">
+                        <li>• <strong class="text-white">Your Playlists</strong> → saved as D'Tunes playlists</li>
+                        <li>• <strong class="text-white">Liked Music Videos</strong> → saved as a separate <span class="text-white">"YT Music Liked"</span> playlist</li>
+                        <li>• <strong class="text-white">Subscribed Channels</strong> → matched to D'Tunes Liked Artists</li>
+                    </ul>
+                    <p class="text-[11px] text-gray-400 pt-1">Uses Google's official read-only YouTube Data API v3. Your token stays in memory only and is never stored on D'Tunes servers. Note: Google's API does not expose listening history or dislikes.</p>
+                </div>
+                <button id="btn-ytm-connect" type="button" onclick="ytMusicImporter.connect()" class="w-full py-3 rounded-xl bg-[#FF0033] hover:bg-[#e0002d] text-white text-sm font-bold transition shadow-lg shadow-[#FF0033]/25 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
+                    <span>Connect YouTube Music</span>
+                </button>
+            </div>
+
+            <!-- View 3: Loading -->
+            <div id="ytm-view-loading" class="hidden flex-col items-center justify-center gap-3 py-10">
+                <div class="w-8 h-8 border-2 border-[#FF0033] border-t-transparent rounded-full animate-spin"></div>
+                <p id="ytm-loading-label" class="text-xs text-gray-300 font-medium">Loading your YouTube Music library...</p>
+            </div>
+
+            <!-- View 4: Select items -->
+            <div id="ytm-view-select" class="hidden flex-col flex-1 overflow-hidden gap-3">
+                <div id="ytm-profile-card" class="flex items-center gap-3 p-3 rounded-2xl bg-white/5 border border-white/10 flex-shrink-0"></div>
+
+                <div class="flex flex-col gap-2 flex-shrink-0">
+                    <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition cursor-pointer">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <input id="ytm-check-liked" type="checkbox" class="accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" onchange="ytMusicImporter.toggleLikedMusic(this.checked)">
+                            <div class="min-w-0">
+                                <p class="text-xs font-semibold text-white">YT Music Liked (playlist)</p>
+                                <p id="ytm-liked-count" class="text-[11px] text-gray-400 truncate">0 music videos</p>
+                            </div>
+                        </div>
+                    </label>
+                    <label class="flex items-center gap-2 pl-9 text-[11px] text-gray-400 cursor-pointer select-none">
+                        <input id="ytm-include-nonmusic" type="checkbox" class="accent-[#FF0033] w-3.5 h-3.5 rounded" onchange="ytMusicImporter.toggleIncludeNonMusicLikes(this.checked)">
+                        <span>Include non-music liked videos</span>
+                    </label>
+                    <label class="flex items-center gap-3 p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition cursor-pointer">
+                        <input id="ytm-check-subs" type="checkbox" class="accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" onchange="ytMusicImporter.toggleSubscriptions(this.checked)">
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold text-white">Subscribed Channels</p>
+                            <p id="ytm-subs-count" class="text-[11px] text-gray-400 truncate">0 channels → matched to Liked Artists</p>
+                        </div>
+                    </label>
+                </div>
+
+                <div class="flex items-center justify-between pt-1 flex-shrink-0">
+                    <p class="text-xs font-semibold text-gray-300">Playlists <span id="ytm-playlists-header-count" class="text-gray-500">(0)</span></p>
+                    <div class="flex items-center gap-2 text-[11px]">
+                        <button type="button" onclick="ytMusicImporter.toggleAllPlaylists(true)" class="text-gray-400 hover:text-white transition cursor-pointer">Select all</button>
+                        <span class="text-gray-600">•</span>
+                        <button type="button" onclick="ytMusicImporter.toggleAllPlaylists(false)" class="text-gray-400 hover:text-white transition cursor-pointer">Clear</button>
+                    </div>
+                </div>
+
+                <div id="ytm-playlists-list" class="overflow-y-auto custom-scrollbar flex flex-col gap-1.5 flex-1 min-h-[100px] max-h-[240px] pr-1"></div>
+
+                <div class="flex items-center justify-end gap-2 pt-3 border-t border-white/5 flex-shrink-0">
+                    <button type="button" onclick="ui.toggleYtMusicModal(false)" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Cancel</button>
+                    <button id="btn-ytm-start-import" type="button" onclick="ytMusicImporter.startImport()" class="px-5 py-2.5 rounded-xl bg-[#FF0033] hover:bg-[#e0002d] text-white text-xs font-black transition shadow-lg shadow-[#FF0033]/25 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">Import Selected</button>
+                </div>
+            </div>
+
+            <!-- View 5: Importing -->
+            <div id="ytm-view-importing" class="hidden flex-col flex-1 overflow-hidden">
+                <div class="flex items-center justify-between py-2 border-b border-white/5 mb-2 flex-shrink-0">
+                    <div class="min-w-0">
+                        <h4 id="ytm-import-title" class="text-sm font-medium text-white truncate max-w-[320px]">Importing from YouTube Music...</h4>
+                        <p id="ytm-import-counter" class="text-xs text-[#FF4E6B] font-medium">Preparing...</p>
+                    </div>
+                    <div class="w-5 h-5 border-2 border-[#FF0033] border-t-transparent rounded-full animate-spin flex-shrink-0"></div>
+                </div>
+                <div id="ytm-progress-list" class="overflow-y-auto custom-scrollbar flex flex-col gap-1.5 flex-1 max-h-[280px] pr-1"></div>
+            </div>
+
+            <!-- View 6: Done -->
+            <div id="ytm-view-done" class="hidden flex-col gap-4 py-2">
+                <div class="p-4 rounded-2xl bg-white/5 border border-white/10 text-center space-y-2">
+                    <div class="w-11 h-11 mx-auto rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                    </div>
+                    <h4 id="ytm-done-title" class="text-base font-semibold text-white">YouTube Music Import Complete</h4>
+                    <p id="ytm-done-summary" class="text-xs text-gray-300"></p>
+                    <p id="ytm-done-sync" class="text-[11px] text-gray-400"></p>
+                </div>
+                <div class="flex items-center gap-3">
+                    <button type="button" onclick="ui.toggleYtMusicModal(false)" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Close</button>
+                    <button type="button" onclick="ytMusicImporter.openLibraryAfterDone()" class="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-[1.02] transition shadow-lg shadow-black/40 cursor-pointer">Open in Library</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- SLEEP TIMER MODAL -->
     <div id="sleep-timer-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleSleepTimerModal(false)">
         <div class="glass-panel p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-all flex flex-col mx-4">
@@ -894,6 +1028,12 @@
                         </div>
                         <span>Import Spotify</span>
                     </button>
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.toggleYtMusicModal(true); ui.closeProfileDropdown();">
+                        <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-[#FF4E6B] transition">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
+                        </div>
+                        <span>Import YT Music</span>
+                    </button>
                     <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.switchView('stats'); ui.closeProfileDropdown();">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
@@ -1114,6 +1254,10 @@
                         <button onclick="ui.toggleSpotifyModal(true)" class="px-3.5 py-2 rounded-full bg-[#1DB954]/15 hover:bg-[#1DB954]/25 text-[#1DB954] text-xs font-semibold border border-[#1DB954]/25 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                             <span>Import Spotify</span>
+                        </button>
+                        <button onclick="ui.toggleYtMusicModal(true)" class="px-3.5 py-2 rounded-full bg-[#FF0033]/15 hover:bg-[#FF0033]/25 text-[#FF4E6B] text-xs font-semibold border border-[#FF0033]/25 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
+                            <span>Import YT Music</span>
                         </button>
                     </div>
                 </div>

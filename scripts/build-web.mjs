@@ -70,6 +70,7 @@ const jsOrder = [
   'src/js/a11y-state.js',
   'src/js/api.js',
   'src/js/spotify.js',
+  'src/js/youtubeMusic.js',
   'src/js/timer.js',
   'src/js/state.js',
   'src/js/context-menu.js',
