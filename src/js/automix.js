@@ -461,24 +461,24 @@
         const gB = sliceGroove(b, entryBarIdx, 4);
         const softEdges = (gA < 0.65 && gB < 0.65);
 
-        let bars = 4;
+        let bars = 6;
         if (!beatLocked) {
-            bars = softEdges ? 4 : 2;
-        } else if (softEdges && harmonicFriendly && a.bpm >= 95) {
-            bars = 6;
-        } else if (a.bpm >= 140 && tempoMatch.deltaPct <= 4.0 && harmonicFriendly) {
+            bars = softEdges ? 6 : 4;
+        } else if (softEdges && harmonicFriendly && a.bpm >= 90) {
+            bars = 8;
+        } else if (a.bpm >= 115 && tempoMatch.deltaPct <= 5.0 && harmonicFriendly) {
             bars = 8;
         } else if (a.bpm < 82 && !softEdges) {
-            bars = 2;
+            bars = 4;
         } else if (tempoMatch.deltaPct > 6.5 && !harmonicFriendly) {
-            bars = 2;
+            bars = 4;
         }
 
-        const maxAvailA = Math.max(2, a.bars.length - exitBarIdx);
-        const maxAvailB = Math.max(2, b.bars.length - entryBarIdx);
+        const maxAvailA = Math.max(4, a.lastActiveBar);
+        const maxAvailB = Math.max(4, b.bars.length - entryBarIdx);
         const cap = Math.min(maxAvailA, maxAvailB);
-        if (bars > cap) bars = Math.max(2, cap - (cap % 2));
-        return Math.max(2, Math.min(8, bars));
+        if (bars > cap) bars = Math.max(4, cap - (cap % 2));
+        return Math.max(4, Math.min(8, bars));
     }
 
     function computeMicroPhaseLock(a, b, aCutIn, bStart, overlapDur, tempoRatioB) {
