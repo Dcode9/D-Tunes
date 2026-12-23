@@ -193,12 +193,14 @@ test('jsonStore.shouldUseRemote requires non-empty accessToken in production and
     assert.equal(fetchCalls, 0);
     assert.equal(localSnapshot.profile.user_id, TEST_UUID);
 
-    // Valid accessToken -> queries PostgREST (history, likes, library, behavioral_events) and hydrates remote taste profile
+    // Valid accessToken -> attempts RPC first, then falls back to 4 PostgREST table queries when mock returns []
+    store.clearTasteCache();
     const remoteSnapshot = await store.getRecommendationTasteData(TEST_UUID, { hours: 24 }, { accessToken: TOKEN_1 });
-    assert.equal(fetchCalls, 4);
+    assert.equal(fetchCalls, 5);
     assert.ok(remoteSnapshot.profile.artist_scores_json['Remote Artist'] > 0);
     assert.ok(remoteSnapshot.profile.language_scores_json.Hindi > 0);
   } finally {
+    store.clearTasteCache();
     globalThis.fetch = origFetch;
     if (prevRemote === undefined) delete process.env.DTUNES_REMOTE_TASTE;
     else process.env.DTUNES_REMOTE_TASTE = prevRemote;
@@ -294,6 +296,7 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
 
     // With valid Bearer token -> all 7 return 200 or 201
     for (const ep of endpoints) {
+      store.clearTasteCache();
       const beforeCalls = postgrestCalls.length;
       const res = await invokeHandler(serverHandler, {
         method: ep.method,
@@ -314,6 +317,7 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
       }
     }
   } finally {
+    store.clearTasteCache();
     globalThis.fetch = origFetch;
     if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = prevAuth;

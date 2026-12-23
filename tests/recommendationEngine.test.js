@@ -88,3 +88,106 @@ test('scoreCandidate matches profile language scores case-insensitively and igno
     'Profile language_scores_json must match song.language case-insensitively'
   );
 });
+
+test('diversify multi-pass indexed output matches reference quadratic behavior and handles edge cases', () => {
+  const { areDuplicateTracks, createDuplicateIndex, extractTrackMeta } = require('../lib/deduplication');
+
+  // Reference quadratic diversify implementation for exact parity check
+  function referenceDiversify(scoredSongs, limit, config, options = {}) {
+    const parsedLimit = Number(limit);
+    const maxSongs = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.round(parsedLimit) : scoredSongs.length;
+    const floor = Math.max(0, Math.min(Number(options.minSongs) || 0, maxSongs));
+    const rawCap = Number(config.maxSongsPerArtist);
+    const artistCap = Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : Infinity;
+    const picked = [];
+    const pickedIds = new Set();
+    const perArtist = new Map();
+    const takePass = (relax) => {
+      for (const song of scoredSongs) {
+        if (picked.length >= maxSongs) return;
+        const id = String(song.saavn_id || song.saavnId || song.id || '');
+        if (!id || pickedIds.has(id)) continue;
+        if (picked.some((existing) => areDuplicateTracks(existing, song))) continue;
+        const artists = String(song.primary_artists || song.primaryArtists || song.artist || '').split(',').map((a) => a.trim()).filter(Boolean);
+        if (!relax && artists.some((a) => (perArtist.get(a) || 0) >= artistCap)) continue;
+        picked.push(song);
+        pickedIds.add(id);
+        for (const a of artists) perArtist.set(a, (perArtist.get(a) || 0) + 1);
+      }
+    };
+    takePass(false);
+    if (picked.length < floor) takePass(true);
+    return picked;
+  }
+
+  const pool = [
+    { id: 'a1', title: 'Midnight Echo', primary_artists: 'Alpha', album: 'Original', duration_seconds: 210 },
+    { id: 'a2', title: 'Midnight Echo (From "Best Hits")', primary_artists: 'Alpha', album: 'Best Hits', duration_seconds: 210 },
+    { id: 'a3', title: 'Starlight', primary_artists: 'Alpha', album: 'Original', duration_seconds: 200 },
+    { id: 'a4', title: 'Moonbeam', primary_artists: 'Alpha', album: 'Original', duration_seconds: 0 },
+    // Capped in pass 1, includes duplicate ID and fuzzy duplicate inside deferred
+    { id: 'a5', title: 'Dawn', primary_artists: 'Alpha', album: 'Original', duration_seconds: 195 },
+    { id: 'a5', title: 'Dawn', primary_artists: 'Alpha', album: 'Original', duration_seconds: 195 },
+    { id: 'a6', title: 'Dawn - Single', primary_artists: 'Alpha', album: 'Single', duration_seconds: 195 },
+    { id: 'a7', title: 'Dawn (Acoustic)', primary_artists: 'Alpha', album: 'Unplugged', duration_seconds: 190 },
+    { id: 'a8', title: 'Horizon', primary_artists: 'Alpha', album: 'Original', duration_seconds: 220 },
+    { id: 'b1', title: 'Ocean Wave', primary_artists: 'Beta', album: 'Sea', duration_seconds: 180 },
+    { id: 'b2', title: 'Ocean Wave - OST', primary_artists: 'Beta', album: 'OST', duration_seconds: 182 },
+    { id: 'c1', saavn_id: 'a1', title: 'Cross-ID Alias', primary_artists: 'Gamma', duration_seconds: 210 },
+  ];
+
+  const cfg = { maxSongsPerArtist: 2 };
+  const actual = diversify(pool, 7, cfg, { minSongs: 6 });
+  const expected = referenceDiversify(pool, 7, cfg, { minSongs: 6 });
+  assert.deepEqual(actual.map((s) => s.id), expected.map((s) => s.id));
+  assert.equal(actual.length, 7);
+
+  // Edge cases: empty pool, non-finite limit, non-finite artistCap
+  assert.deepEqual(diversify([], 10), []);
+  assert.equal(diversify(pool.slice(0, 3), NaN, { maxSongsPerArtist: NaN }).length, 2);
+  assert.equal(diversify(pool.slice(0, 3), Infinity, { maxSongsPerArtist: Infinity }).length, 2);
+
+  // Verify createDuplicateIndex performs O(1) bucketed lookups
+  const idx = createDuplicateIndex();
+  const s1 = { id: 'x1', title: 'Neon Lights', primary_artists: 'Nova', duration_seconds: 200 };
+  const s2 = { id: 'x2', title: 'Neon Lights (From "OST")', primary_artists: 'Nova', duration_seconds: 200 };
+  const s3 = { id: 'x3', title: 'Neon Lights (Remix)', primary_artists: 'Nova', duration_seconds: 200 };
+  idx.add(s1, extractTrackMeta(s1));
+  assert.equal(idx.has(s2), true);
+  assert.equal(idx.has(s3), false);
+});
+
+test('getRecommendations pre-extracts seedSong metadata once and excludes fuzzy seed duplicates', async () => {
+  const { getRecommendations } = require('../lib/recommendationEngine');
+  const pool = [
+    { id: 'seed-dup', title: 'Kesariya (From "Brahmastra")', primary_artists: 'Arijit Singh', album: 'Brahmastra', duration_seconds: 268, year: 2022 },
+    { id: 'seed-alt', title: 'Kesariya (Acoustic)', primary_artists: 'Arijit Singh', album: 'Unplugged', duration_seconds: 260, year: 2022 },
+    ...Array.from({ length: 14 }, (_, i) => ({
+      id: `keep-${i}`,
+      title: `Unique Song ${i}`,
+      primary_artists: `Artist ${i}`,
+      album: `Album ${i}`,
+      duration_seconds: 200,
+      year: 2023,
+    })),
+  ];
+
+  const deps = {
+    getTasteProfile: async () => ({ artist_scores_json: {}, language_scores_json: {}, album_scores_json: {} }),
+    getRecentEvents: async () => [],
+    getUserSongScores: async () => [],
+    getLocalCandidates: async () => pool,
+    fetchExternalCandidates: async () => [],
+  };
+
+  const withSeed = await getRecommendations('u1', {
+    limit: 15,
+    seedSong: { id: 'seed-1', title: 'Kesariya', primary_artists: 'Arijit Singh', duration_seconds: 268 },
+  }, deps);
+  assert.ok(!withSeed.some((s) => s.id === 'seed-dup'), 'fuzzy duplicate of seedSong must be excluded');
+  assert.ok(withSeed.some((s) => s.id === 'seed-alt'), 'distinct acoustic alternate of seedSong must be preserved');
+
+  // Falsy seedSong must not throw
+  const withoutSeed = await getRecommendations('u1', { limit: 15, seedSong: null }, deps);
+  assert.equal(withoutSeed.length, 15);
+});

@@ -470,4 +470,54 @@ test('buildVibeMix passes per-route AI budget under 5000ms and completes fallbac
   }
 });
 
+test('buildVibeMix with infuseTaste: false makes zero remote taste calls when AI supplies enough tracks and hydrates lazily on fallback', async () => {
+  let tasteCalls = 0;
+  const customStore = {
+    getMixFeedback: async () => [],
+    getRecommendationTasteData: async () => {
+      tasteCalls += 1;
+      return {
+        profile: { artist_scores_json: { 'Artist 1': 10 }, language_scores_json: { English: 5 } },
+        recentEvents: [],
+        userSongScores: [],
+      };
+    },
+    getTasteProfile: () => {
+      tasteCalls += 1;
+      return { artist_scores_json: { 'Artist 1': 10 } };
+    },
+  };
+
+  // Case 1: AI supplies enough playable tracks -> 0 taste calls
+  const fullAi = await buildVibeMix(
+    { userId: 'u-no-taste', prompt: 'Ambient study', limit: 8, infuseTaste: false },
+    {
+      saavn: createFakeSaavn(),
+      callAI: async () => ({
+        title: 'Ambient Study',
+        description: 'Pure focus.',
+        styleIndex: 2,
+        songs: Array.from({ length: 10 }, (_, i) => ({ title: `Track ${i + 1}`, artist: `Artist ${i + 1}` })),
+      }),
+      getRecommendations: async () => CATALOG.slice(0, 16),
+      store: customStore,
+    }
+  );
+  assert.equal(fullAi.songs.length, 8);
+  assert.equal(tasteCalls, 0, 'infuseTaste: false must make zero taste hydration calls when AI returns enough tracks');
+
+  // Case 2: AI returns empty -> lazy fallback hydrates taste for getRecommendations
+  const fallbackRes = await buildVibeMix(
+    { userId: 'u-no-taste-fallback', prompt: 'Ambient study', limit: 8, infuseTaste: false },
+    {
+      saavn: createFakeSaavn(),
+      callAI: async () => null,
+      getRecommendations: async () => CATALOG.slice(0, 16),
+      store: customStore,
+    }
+  );
+  assert.equal(fallbackRes.songs.length, 8);
+  assert.equal(tasteCalls, 1, 'infuseTaste: false should lazily hydrate taste only when engine fallback runs');
+});
+
 
