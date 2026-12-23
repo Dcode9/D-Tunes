@@ -403,6 +403,7 @@
                     return;
                 }
                 const currentRequestId = ++playRequestId;
+                const startAt = typeof intermix !== 'undefined' ? intermix.onTrack(track.id) : 0;
                 recommendationEvents.maybeRecordSkip();
                 isPlaybackPending = true;
                 
@@ -434,6 +435,7 @@
                     audio.preload = 'auto';
                     audio.src = urlToPlay;
                     audio.load();
+                    if (startAt) audio.currentTime = startAt;
 
                     state.loaded = true;
                     ui.enableControls();

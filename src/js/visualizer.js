@@ -72,7 +72,9 @@
                 preAmpGain.gain.setValueAtTime(1.0, audioContext.currentTime);
                 
                 let previousNode = source;
-                previousNode.connect(preAmpGain);
+                // Intermix gates the element and feeds its own decks into preAmpGain (same EQ).
+                if (typeof intermix !== 'undefined') intermix.attach(audioContext, source, preAmpGain);
+                else previousNode.connect(preAmpGain);
                 previousNode = preAmpGain;
                 
                 // 2. 10-Band Studio Equalizer Chain with musical Q

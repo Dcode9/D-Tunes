@@ -5646,3 +5646,7 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
         transform: none !important;
     }
 }
+
+/* Intermix zooming seekbar */
+.intermix-on > :not(.intermix-bar) { opacity: 0 !important; }
+.intermix-bar { position: absolute; top: 0; left: 4px; width: calc(100% - 8px); height: 100%; pointer-events: none; z-index: 3; }
