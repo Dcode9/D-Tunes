@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const saavn = require('../lib/saavnClient');
+const { TRENDING_PLAYLIST_SOURCES } = require('../lib/trendingService');
 const {
   externalCandidates,
   buildRecommendations,
@@ -232,12 +233,14 @@ test('getArtistTopSongs does not cache transient /search/artists errors or empty
 
 test('getTrending caches fixed playlists across differing limits and runs fallback only when needed', async () => {
   saavn.clearCache();
+  const playlistCount = TRENDING_PLAYLIST_SOURCES.length;
+  const trendingOpts = { disableExternalCharts: true, disableAI: true };
   const mock = mockFetch(async (url) => {
     if (url.includes('/playlists?id=')) {
       const plId = new URL(url).searchParams.get('id');
       return jsonResponse({
         success: true,
-        data: { songs: makeRawSongs(`pl-${plId}`, 10, 'Trending Artist') },
+        data: { songs: makeRawSongs(`pl-${plId}`, 6, 'Trending Artist') },
       });
     }
     if (url.includes('/search/songs')) {
@@ -251,34 +254,34 @@ test('getTrending caches fixed playlists across differing limits and runs fallba
   });
 
   try {
-    // 4 playlists * 10 songs = 40 cached songs
-    const t30 = await saavn.getTrending(30);
-    const t15 = await saavn.getTrending(15);
-    const t40 = await saavn.getTrending(40);
+    // 5 playlists * 6 songs = 30 cached songs
+    const t25 = await saavn.getTrending(25, trendingOpts);
+    const t15 = await saavn.getTrending(15, trendingOpts);
+    const t30 = await saavn.getTrending(30, trendingOpts);
 
-    assert.equal(t30.length, 30);
+    assert.equal(t25.length, 25);
     assert.equal(t15.length, 15);
-    assert.equal(t40.length, 40);
-    // Only the 4 fixed playlist requests were made
-    assert.equal(mock.calls.length, 4);
+    assert.equal(t30.length, 30);
+    // Only the fixed trending playlist requests were made
+    assert.equal(mock.calls.length, playlistCount);
     assert.equal(mock.calls.filter((u) => u.includes('/search/songs')).length, 0);
 
     // Mutating returned slice must not affect cached playlist pool
     t15.push({ saavn_id: 'mutated-trending' });
-    const t15Again = await saavn.getTrending(15);
+    const t15Again = await saavn.getTrending(15, trendingOpts);
     assert.equal(t15Again.length, 15);
-    assert.equal(mock.calls.length, 4);
+    assert.equal(mock.calls.length, playlistCount);
 
-    // Requesting limit > 40 triggers fallback searchSongs without re-fetching playlists
-    const t60 = await saavn.getTrending(60);
-    assert.equal(t60.length, 60);
-    assert.equal(mock.calls.filter((u) => u.includes('/playlists?id=')).length, 4);
-    assert.equal(mock.calls.filter((u) => u.includes('/search/songs')).length, 4);
+    // Requesting limit > 30 triggers fallback searchSongs without re-fetching playlists
+    const t45 = await saavn.getTrending(45, trendingOpts);
+    assert.equal(t45.length, 45);
+    assert.equal(mock.calls.filter((u) => u.includes('/playlists?id=')).length, playlistCount);
+    assert.equal(mock.calls.filter((u) => u.includes('/search/songs')).length, 3);
 
-    // Subsequent call with limit <= 40 still hits cached playlist pool with 0 extra fetches
-    const t20 = await saavn.getTrending(20);
+    // Subsequent call with limit <= 30 still hits cached playlist pool with 0 extra fetches
+    const t20 = await saavn.getTrending(20, trendingOpts);
     assert.equal(t20.length, 20);
-    assert.equal(mock.calls.length, 8);
+    assert.equal(mock.calls.length, playlistCount + 3);
   } finally {
     mock.restore();
     saavn.clearCache();
@@ -420,8 +423,8 @@ test('buildRecommendations backfill reuses cached trending playlists without re-
     const playlistCalls = mock.calls.filter((u) => u.includes('/playlists?id='));
     assert.equal(
       playlistCalls.length,
-      4,
-      `Expected 4 playlist calls total (reused by backfill), got ${playlistCalls.length}`
+      TRENDING_PLAYLIST_SOURCES.length,
+      `Expected ${TRENDING_PLAYLIST_SOURCES.length} playlist calls total (reused by backfill), got ${playlistCalls.length}`
     );
   } finally {
     mock.restore();
