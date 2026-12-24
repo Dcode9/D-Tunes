@@ -466,3 +466,115 @@ test('iOS offscreen haptic clicks never close Cue sheet and mobile deviceMode is
   assert.match(stateSrc, /window\.deviceMode = deviceMode/);
   assert.match(uiSrc, /__dtunesLastMobileExpandAt/);
 });
+
+test('startCueSession locks Track 2 alongside Track 1 and initializes agentMemory', async () => {
+  const { startCueSession } = require('../lib/cueService');
+  const resolvedCalls = [];
+  const res = await startCueSession(
+    { moodPrompt: 'Bollywood Fusion', pacingMode: 'dj_cut' },
+    {
+      callAIWithMeta: async () => ({
+        ok: true,
+        model: 'openai/gpt-oss-20b',
+        data: {
+          action: 'start_session',
+          next_track_query: 'A.R. Rahman - Tere Bina',
+          backup_track_queries: ['Pritam - Kesariya'],
+          locked_next_track_query: 'Ritviz - Udd Gaye',
+          upcoming_options: ['Ritviz - Udd Gaye', 'Nucleya - Laung Gawacha'],
+          exit_sec: 95,
+          wake_up_at_sec: 65,
+          dj_line: 'Opening with Tere Bina, Udd Gaye locked next',
+          memory_note: 'Starting soulful Bollywood fusion before lifting into electronic folk.',
+        },
+      }),
+      resolveTrack: async (q) => {
+        resolvedCalls.push(q);
+        if (q.includes('Tere Bina')) {
+          return { id: 't1', title: 'Tere Bina', artist: 'A.R. Rahman', duration: 240, url: 'https://cdn.example/t1.mp4' };
+        }
+        if (q.includes('Udd Gaye')) {
+          return { id: 't2', title: 'Udd Gaye', artist: 'Ritviz', duration: 200, url: 'https://cdn.example/t2.mp4' };
+        }
+        return null;
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.track.id, 't1');
+  assert.equal(res.lockedNextTrack.id, 't2');
+  assert.ok(res.agentMemory);
+  assert.equal(res.agentMemory.originalPrompt, 'Bollywood Fusion');
+  assert.equal(res.agentMemory.lockedNextTrack.id, 't2');
+  assert.ok(res.agentMemory.arcSummary.includes('Bollywood fusion'));
+  assert.ok(res.agentMemory.playedTracks.some((t) => t.id === 't1'));
+});
+
+test('finalizeCueTransition loads LRCLIB lyrics for BOTH songs and updates agentMemory with lyric-timed exit/entry', async () => {
+  const { finalizeCueTransition } = require('../lib/cueService');
+  const lyricQueries = [];
+  let seenPrompt = '';
+  const res = await finalizeCueTransition(
+    {
+      moodPrompt: 'Bollywood Fusion',
+      pacingMode: 'dj_cut',
+      currentTime: 18,
+      currentTrack: { id: 't1', title: 'Tere Bina', artist: 'A.R. Rahman', duration: 240 },
+      nextTrack: { id: 't2', title: 'Udd Gaye', artist: 'Ritviz', duration: 200 },
+      agentMemory: {
+        originalPrompt: 'Bollywood Fusion',
+        arcSummary: 'Opening soulful before lifting energy.',
+        playedTracks: [{ id: 't1', title: 'Tere Bina', artist: 'A.R. Rahman' }],
+      },
+    },
+    {
+      fetchLyrics: async (title, artist) => {
+        lyricQueries.push(`${artist} - ${title}`);
+        if (title === 'Tere Bina') {
+          return { lines: [{ time: 30, text: 'Tere bina besuadi' }, { time: 88, text: 'Spotlight chorus peak ends' }] };
+        }
+        return { lines: [{ time: 10, text: 'Soft build' }, { time: 28, text: 'Hum toh udd gaye hook' }] };
+      },
+      callAIWithMeta: async (prompt) => {
+        seenPrompt = prompt;
+        return {
+          ok: true,
+          model: 'openai/gpt-oss-20b',
+          data: {
+            action: 'schedule_transition',
+            confirmed: true,
+            exit_sec: 92,
+            entry_sec: 26,
+            entry_label: 'Pre-Hook',
+            mix_style: 'lead_over_beat',
+            overlap_bars: 8,
+            dj_line: 'Blending right after the chorus into Udd Gaye',
+            reason: 'Current spotlight chorus finishes around 88s; next hook lands at 28s.',
+            memory_note: 'Transitioning from soulful peak into upbeat electronic hook.',
+          },
+        };
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(lyricQueries.length, 2);
+  assert.equal(res.lyricsUsed.current, true);
+  assert.equal(res.lyricsUsed.next, true);
+  assert.ok(seenPrompt.includes('Spotlight chorus peak ends'));
+  assert.ok(seenPrompt.includes('Hum toh udd gaye hook'));
+  assert.equal(res.decision.exit_sec, 92);
+  assert.equal(res.decision.entry_sec, 26);
+  assert.equal(res.decision.entry_label, 'Pre-Hook');
+  assert.ok(res.agentMemory.arcSummary.includes('upbeat electronic hook'));
+});
+
+test('Daily Mix like/dislike buttons keep relative layout and haptics.js guards :has(> .dverse-haptic-cover)', () => {
+  const aiHubSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai-hub.js'), 'utf8');
+  const hapticsSrc = fs.readFileSync(path.join(__dirname, '..', 'haptics.js'), 'utf8');
+  assert.match(hapticsSrc, /:has\(> \.dverse-haptic-cover\)/);
+  assert.match(aiHubSrc, /data-mix-feedback-btn="like" data-haptic="none"/);
+  assert.match(aiHubSrc, /data-mix-feedback-btn="dislike" data-haptic="none"/);
+  assert.match(aiHubSrc, /relative p-1\.5 rounded-full/);
+});

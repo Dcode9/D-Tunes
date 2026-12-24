@@ -84,7 +84,7 @@
     var st = document.createElement('style');
     st.id = 'dverse-haptic-style';
     st.textContent =
-      '.dverse-haptic-host{position:relative !important;}' +
+      '.dverse-haptic-host,:has(> .dverse-haptic-cover){position:relative !important;}' +
       '.dverse-haptic-cover{' +
         'position:absolute !important;' +
         'inset:0 !important;' +

@@ -35,6 +35,7 @@ const {
   suggestCuePrompts,
   startCueSession,
   wakeCueSession,
+  finalizeCueTransition,
 } = require('./lib/cueService');
 const {
   DEFAULT_CURATION_BUDGET_MS,
@@ -523,6 +524,23 @@ async function handleApi(req, res, url) {
       const body = await parseBodyAllowInvalid(req);
       if (reqCtx.signal.aborted) return;
       const result = await wakeCueSession(body, {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, result.ok ? 200 : 502, result, req, url.pathname, url, aiResponseHeaders(result));
+    } finally {
+      reqCtx.cleanup();
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/cue/finalize') {
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const body = await parseBodyAllowInvalid(req);
+      if (reqCtx.signal.aborted) return;
+      const result = await finalizeCueTransition(body, {
         accessToken: bearerToken(req),
         signal: reqCtx.signal,
         deadlineMs: reqCtx.deadlineMs,
