@@ -2709,6 +2709,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     try { e.stopPropagation(); } catch (_) {}
                 }
                 const isMobile = typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI();
+                if (isMobile && Date.now() - (window.__dtunesLastMobileExpandAt || 0) < 600) {
+                    return;
+                }
                 if (isMobile && !document.body.classList.contains('mobile-player-open')) {
                     if (state.currentTrack) ui.toggleMobilePlayer(true);
                     return;

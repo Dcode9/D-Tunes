@@ -217,6 +217,7 @@
                 }
             }
         };
+        window.deviceMode = deviceMode;
 
 
         const stripTouchHoverClasses = () => {

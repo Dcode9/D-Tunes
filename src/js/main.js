@@ -420,9 +420,10 @@
                 const touchEndX = e.changedTouches[0].screenX; const touchEndY = e.changedTouches[0].screenY;
                 const deltaX = touchEndX - touchStartX; const deltaY = touchEndY - touchStartY;
 
-                if (Math.abs(deltaX) < 12 && Math.abs(deltaY) < 12) {
+                if (Math.abs(deltaX) < 16 && Math.abs(deltaY) < 16) {
                     resetCompactSwipe();
                     lastMobileExpandAt = Date.now();
+                    window.__dtunesLastMobileExpandAt = lastMobileExpandAt;
                     haptics.pulse('medium');
                     ui.toggleMobilePlayer(true);
                     return;
@@ -441,6 +442,7 @@
                 } else if (deltaY < -40) {
                     resetCompactSwipe();
                     lastMobileExpandAt = Date.now();
+                    window.__dtunesLastMobileExpandAt = lastMobileExpandAt;
                     haptics.pulse('medium');
                     ui.toggleMobilePlayer(true);
                 } else {
@@ -454,6 +456,7 @@
                 const now = Date.now();
                 if (now - lastMobileExpandAt < 450 || now - lastCompactSwipeAt < 450) return;
                 lastMobileExpandAt = now;
+                window.__dtunesLastMobileExpandAt = lastMobileExpandAt;
                 haptics.pulse('medium');
                 ui.toggleMobilePlayer(true);
             });

@@ -1228,20 +1228,30 @@
       });
     }
 
-    document.getElementById('cue-automix-btn')?.addEventListener('click', () => {
+    document.getElementById('cue-automix-btn')?.addEventListener('click', (e) => {
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
       if (window.automix && typeof window.automix.toggle === 'function') {
         window.automix.toggle();
       }
       syncAutomixButton();
     });
 
-    document.getElementById('cue-stop-btn')?.addEventListener('click', stopSession);
-    document.getElementById('cue-close-btn')?.addEventListener('click', () => togglePanel(false));
+    document.getElementById('cue-stop-btn')?.addEventListener('click', (e) => {
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+      stopSession();
+    });
+    document.getElementById('cue-close-btn')?.addEventListener('click', (e) => {
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+      togglePanel(false);
+    });
 
     document.addEventListener('click', (e) => {
       if (!cueState.panelOpen) return;
       const target = e.target;
       if (!target) return;
+      if (target.isConnected === false) return;
+      if (target.id === 'dverse-hx' || (target.getAttribute && target.getAttribute('for') === 'dverse-hx')) return;
+      if (target.closest && target.closest('[data-haptic-offscreen], [data-haptic-cover]')) return;
       if (sheet.contains(target)) return;
       if (target.closest && (target.closest('#btn-cue-header') || target.closest('#btn-cue-player'))) return;
       togglePanel(false);

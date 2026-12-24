@@ -451,3 +451,18 @@ test('startCueSession fallback extracts clean genre keywords from sentence promp
   assert.equal(seenQueries[0], 'Bollywood Fusion');
   assert.equal(res.track.title, 'Jai Ho');
 });
+
+test('iOS offscreen haptic clicks never close Cue sheet and mobile deviceMode is exposed globally', () => {
+  const hapticsSrc = fs.readFileSync(path.join(__dirname, '..', 'haptics.js'), 'utf8');
+  const cueSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'cue.js'), 'utf8');
+  const stateSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'state.js'), 'utf8');
+  const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui.js'), 'utf8');
+
+  assert.match(hapticsSrc, /label\.addEventListener\('click', stopEvent\)/);
+  assert.match(hapticsSrc, /input\.addEventListener\('click', stopEvent\)/);
+  assert.match(hapticsSrc, /data-haptic-offscreen/);
+  assert.match(cueSrc, /data-haptic-offscreen/);
+  assert.match(cueSrc, /target\.isConnected === false/);
+  assert.match(stateSrc, /window\.deviceMode = deviceMode/);
+  assert.match(uiSrc, /__dtunesLastMobileExpandAt/);
+});

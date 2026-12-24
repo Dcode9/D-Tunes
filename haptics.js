@@ -21,15 +21,22 @@
     if (root) return;
     root = document.createElement('div');
     root.setAttribute('aria-hidden', 'true');
+    root.setAttribute('data-haptic-offscreen', '');
     root.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
     input = document.createElement('input');
     input.type = 'checkbox';
     input.setAttribute('switch', '');
     input.id = 'dverse-hx';
+    input.setAttribute('data-haptic-offscreen', '');
     input.tabIndex = -1;
     label = document.createElement('label');
     label.htmlFor = 'dverse-hx';
+    label.setAttribute('data-haptic-offscreen', '');
     label.tabIndex = -1;
+    input.addEventListener('click', stopEvent);
+    input.addEventListener('change', stopEvent);
+    label.addEventListener('click', stopEvent);
+    root.addEventListener('click', stopEvent);
     root.appendChild(input);
     root.appendChild(label);
     (document.body || document.documentElement).appendChild(root);
@@ -112,6 +119,7 @@
     if (!el.matches || !el.matches(OVERLAY_HOST_SEL)) return false;
     if (el.matches('input,select,textarea,option,optgroup,label,canvas,svg,video,audio,iframe,form,body,html')) return false;
     if (el.getAttribute('data-haptic') === 'none') return false;
+    if (el.closest && el.closest('[data-haptic="none"]')) return false;
     if (el.hasAttribute('data-haptic-cover') || el.classList.contains('dverse-haptic-switch')) return false;
     if (el.querySelector(':scope > [data-haptic-cover]')) return false;
     // For generic [onclick] containers, skip if they wrap nested interactive controls.

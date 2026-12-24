@@ -5967,6 +5967,10 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     background: rgba(255, 255, 255, 0.18);
     color: #ffffff;
 }
+.cue-next-card.hidden,
+.cue-setlist.hidden {
+    display: none !important;
+}
 .cue-setlist {
     display: flex;
     flex-wrap: nowrap;
