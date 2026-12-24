@@ -204,3 +204,29 @@ test('Cue UI buttons and sheet are wired in index.html and bundled into dist/app
   assert.ok(bundle.includes('dtunes_unified_song_stats_v1'), 'cue.js must be bundled into dist/app.min.js');
   assert.ok(bundle.includes('dtunes_automix_enabled'), 'automix.js must remain bundled in dist/app.min.js');
 });
+
+test('sanitizeTrackQuery strips leaked schema hints and scoreTrackMatch rejects unrelated catalog results', () => {
+  const { sanitizeTrackQuery, scoreTrackMatch } = require('../lib/cueService');
+  assert.equal(
+    sanitizeTrackQuery('A.R. Rahman - Jaan Pehechaan (Track 1 to open the set)'),
+    'A.R. Rahman - Jaan Pehechaan'
+  );
+  assert.equal(
+    scoreTrackMatch('Bon Iver - Skinny Love', { title: 'You Make It Easy To Fall In Love', artist: 'Three Crosses' }).accepted,
+    false
+  );
+  assert.equal(
+    scoreTrackMatch('Bonobo - Kiara', { title: 'Bad Boy (feat. Luana Kiara)', artist: 'Raaban, Tungevaag' }).accepted,
+    false
+  );
+  assert.equal(
+    scoreTrackMatch('The Weeknd - Blinding Lights', { title: 'Blinding Lights', artist: 'The Weeknd' }).accepted,
+    true
+  );
+});
+
+test('clampTimingToDuration enforces sensible floor so long tracks never wake at 15s', () => {
+  const clamped = clampTimingToDuration({ exit_sec: 38, wake_up_at_sec: 15 }, 204);
+  assert.ok(clamped.exit_sec >= 110 && clamped.exit_sec <= 192, `unexpected exit_sec: ${clamped.exit_sec}`);
+  assert.ok(clamped.wake_up_at_sec >= 60 && clamped.wake_up_at_sec <= clamped.exit_sec - 25, `unexpected wake_up_at_sec: ${clamped.wake_up_at_sec}`);
+});

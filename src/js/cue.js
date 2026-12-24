@@ -3,6 +3,7 @@
  *
  * - Integrates natively with D'Tunes Mezzotint header (#btn-cue-header) & player bar (#btn-cue-player)
  * - Hands off scheduled next tracks directly to Automix (state.userQueue + window.automix.prepareForCurrentAndNext)
+ * - Tracks per-track wake schedules cleanly across Automix transitions and manual skips without re-firing loops
  * - Tracks unified song datapoints (>=7s history gate + recommendation discovery conversion) with Supabase cloud sync
  */
 (function initDTunesCue() {
@@ -13,6 +14,8 @@
   const STATS_STORAGE_KEY = 'dtunes_unified_song_stats_v1';
   const RECENT_HISTORY_KEY = 'dtunes_recent_play_timestamps_v1';
   const DAY_MS = 24 * 60 * 60 * 1000;
+  const AUTH_TIMEOUT_MS = 1200;
+  const MAX_PAYLOAD_SONG_STATS = 60;
 
   function readStatsMap() {
     try {
@@ -165,6 +168,12 @@
     }));
   }
 
+  function getCompactSongStatsForApi(appState) {
+    return getUnifiedSongDatapoints(appState)
+      .sort((a, b) => ((b.isLiked ? 4 : 0) + (b.playCount || 0)) - ((a.isLiked ? 4 : 0) + (a.playCount || 0)))
+      .slice(0, MAX_PAYLOAD_SONG_STATS);
+  }
+
   function getRecentAutoplayContext(appState) {
     const cutoff = Date.now() - DAY_MS;
     const recent = readRecentHistory().filter((e) => Date.parse(e.playedAt) >= cutoff && (e.playedSeconds || 0) >= MIN_HISTORY_SECONDS);
@@ -183,12 +192,18 @@
     const headers = { 'content-type': 'application/json' };
     let userId = null;
     try {
-      const session = await window.dverse?.getSession?.();
-      if (session?.access_token) {
-        headers.authorization = `Bearer ${session.access_token}`;
-      }
-      if (session?.user?.id) {
-        userId = session.user.id;
+      const getter = window.dverse?.getSession;
+      if (typeof getter === 'function') {
+        const session = await Promise.race([
+          getter(),
+          new Promise((resolve) => setTimeout(() => resolve(null), AUTH_TIMEOUT_MS)),
+        ]);
+        if (session?.access_token) {
+          headers.authorization = `Bearer ${session.access_token}`;
+        }
+        if (session?.user?.id) {
+          userId = session.user.id;
+        }
       }
     } catch (_) {}
     return { headers, userId };
@@ -212,6 +227,27 @@
     };
   }
 
+  function computeFallbackWakeSec(durationSec) {
+    const dur = Number(durationSec) || 0;
+    if (dur >= 90) return Math.max(45, Math.round(dur - 45));
+    if (dur >= 45) return Math.max(20, Math.round(dur * 0.55));
+    return 120;
+  }
+
+  function computeSafeWakeSec(requestedWake, durationSec) {
+    const dur = Number(durationSec) || 0;
+    if (!Number.isFinite(Number(requestedWake))) {
+      return computeFallbackWakeSec(dur);
+    }
+    const raw = Math.round(Number(requestedWake));
+    if (dur >= 90) {
+      const minWake = Math.max(40, Math.round(dur * 0.45));
+      const maxWake = Math.max(minWake, Math.round(dur - 30));
+      return Math.max(minWake, Math.min(maxWake, raw));
+    }
+    return Math.max(20, raw);
+  }
+
   const cueState = {
     active: false,
     panelOpen: false,
@@ -221,7 +257,11 @@
     source: null,
     nextDecision: null,
     nextTrack: null,
+    activeTrackId: null,
+    wakeForTrackId: null,
+    wokeForTrackId: null,
     wakeUpAtSec: null,
+    pendingNextWakeUpAtSec: null,
     wakeInFlight: false,
     sessionHistory: [],
   };
@@ -288,7 +328,9 @@
     const statusEl = document.getElementById('cue-status-strip');
     if (statusEl) {
       if (!cueState.active) {
-        statusEl.textContent = 'Set a mood or vibe. Cue picks Track 1 and queues beat-matched blends through Automix.';
+        statusEl.textContent = cueState.statusText && cueState.statusText !== 'Idle'
+          ? cueState.statusText
+          : 'Set a mood or vibe. Cue picks Track 1 and queues beat-matched blends through Automix.';
       } else {
         statusEl.textContent = cueState.statusText || 'Cue is live.';
       }
@@ -342,6 +384,37 @@
     }
   }
 
+  function armWakeForCurrentTrack(track, requestedWakeSec) {
+    if (!track || !track.id) return;
+    cueState.activeTrackId = track.id;
+    cueState.wakeForTrackId = track.id;
+    cueState.wokeForTrackId = null;
+    cueState.wakeUpAtSec = computeSafeWakeSec(requestedWakeSec, track.duration);
+    cueState.pendingNextWakeUpAtSec = null;
+  }
+
+  async function postCueJson(endpoint, payload, headers) {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    let data = null;
+    try {
+      data = await resp.json();
+    } catch (_) {
+      data = null;
+    }
+    if (!resp.ok) {
+      const errMsg = data?.error || data?.fallbackReason || `HTTP ${resp.status}`;
+      const err = new Error(errMsg);
+      err.status = resp.status;
+      err.payload = data;
+      throw err;
+    }
+    return data || {};
+  }
+
   async function startSession(moodPrompt, tasteBalance) {
     if (cueState.wakeInFlight) return;
     cueState.wakeInFlight = true;
@@ -351,29 +424,33 @@
     cueState.active = true;
     cueState.source = null;
     cueState.nextTrack = null;
+    cueState.pendingNextWakeUpAtSec = null;
     renderCueUI();
 
     try {
       const { headers, userId } = await getAuthHeadersAndUser();
-      const resp = await fetch('/api/cue/session', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          userId,
-          moodPrompt: cueState.moodPrompt,
-          tasteBalance: cueState.tasteBalance,
-          songStats: getUnifiedSongDatapoints(window.state),
-        }),
-      });
-      const data = await resp.json();
+      const current = window.state?.currentTrack || null;
+      const data = await postCueJson('/api/cue/session', {
+        userId,
+        moodPrompt: cueState.moodPrompt,
+        tasteBalance: cueState.tasteBalance,
+        currentTrack: current ? {
+          id: current.id || current.saavn_id || '',
+          title: current.title || current.name || '',
+          artist: current.artist || current.primary_artists || '',
+          duration: Number(current.duration) || 0,
+        } : undefined,
+        songStats: getCompactSongStatsForApi(window.state),
+      }, headers);
+
       cueState.source = data.source || 'ai';
       cueState.nextDecision = data.decision || null;
-      cueState.wakeUpAtSec = data.decision?.wake_up_at_sec ?? null;
       cueState.statusText = data.decision?.dj_line || 'Cue is live';
 
       const track = normalizeForPlayer(data.track);
       if (track && window.player && typeof window.player.playDirect === 'function') {
         cueState.sessionHistory = [track];
+        armWakeForCurrentTrack(track, data.decision?.wake_up_at_sec);
         recordNewRecommendation(track);
         await window.player.playDirect(track);
         if (window.ui && typeof window.ui.showToast === 'function') {
@@ -383,8 +460,9 @@
         cueState.statusText = 'Could not find a playable track right now. Try another mood.';
         cueState.active = false;
       }
-    } catch (_) {
-      cueState.statusText = 'Connection interrupted. Try starting Cue again.';
+    } catch (err) {
+      console.warn('[Cue] startSession failed:', err);
+      cueState.statusText = 'Could not reach Cue DJ right now. Tap Start Cue to retry.';
       cueState.active = false;
     } finally {
       cueState.wakeInFlight = false;
@@ -401,46 +479,67 @@
 
     const audioEl = document.getElementById('audio-el');
     const current = window.state?.currentTrack || {};
+    const currentId = String(current.id || current.saavn_id || '').trim();
+    const currentDuration = Math.round(
+      (Number.isFinite(audioEl?.duration) && audioEl.duration > 30 ? audioEl.duration : 0) ||
+      Number(current.duration) ||
+      210
+    );
+
     try {
       const { headers, userId } = await getAuthHeadersAndUser();
-      const resp = await fetch('/api/cue/wake', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          userId,
-          moodPrompt: cueState.moodPrompt,
-          userRequest: String(userRequest || '').trim() || undefined,
-          currentTrack: current,
-          currentTime: Math.floor(audioEl?.currentTime || 0),
-          sessionHistory: cueState.sessionHistory,
-          songStats: getUnifiedSongDatapoints(window.state),
-        }),
-      });
-      const data = await resp.json();
+      const data = await postCueJson('/api/cue/wake', {
+        userId,
+        moodPrompt: cueState.moodPrompt,
+        userRequest: String(userRequest || '').trim() || undefined,
+        currentTrack: {
+          id: currentId,
+          title: current.title || current.name || '',
+          artist: current.artist || current.primary_artists || '',
+          duration: currentDuration,
+        },
+        currentTime: Math.floor(audioEl?.currentTime || 0),
+        sessionHistory: cueState.sessionHistory.slice(-20).map((s) => ({
+          id: s.id || s.saavn_id || '',
+          title: s.title || s.name || '',
+          artist: s.artist || s.primary_artists || '',
+        })),
+        songStats: getCompactSongStatsForApi(window.state),
+      }, headers);
+
       cueState.source = data.source || cueState.source;
       cueState.nextDecision = data.decision || null;
-      cueState.wakeUpAtSec = data.decision?.wake_up_at_sec ?? null;
       cueState.statusText = data.decision?.dj_line || 'Next track queued';
 
       const nextTrack = normalizeForPlayer(data.nextTrack);
       if (nextTrack) {
-        cueState.nextTrack = nextTrack;
         recordNewRecommendation(nextTrack);
         cueState.sessionHistory.push(nextTrack);
         if (cueState.sessionHistory.length > 30) cueState.sessionHistory.shift();
 
         if (isInterrupt && window.player && typeof window.player.playDirect === 'function') {
-          await window.player.playDirect(nextTrack);
           cueState.nextTrack = null;
+          armWakeForCurrentTrack(nextTrack, data.decision?.wake_up_at_sec);
+          await window.player.playDirect(nextTrack);
           if (window.ui && typeof window.ui.showToast === 'function') {
             window.ui.showToast(`Cue steered to ${nextTrack.title}`, 'success');
           }
         } else {
+          // Keep current track marked as woken; hold Track N+1's wake time until it actually starts playing
+          cueState.nextTrack = nextTrack;
+          cueState.wokeForTrackId = currentId || cueState.activeTrackId;
+          cueState.wakeUpAtSec = null;
+          cueState.pendingNextWakeUpAtSec = computeSafeWakeSec(
+            data.decision?.wake_up_at_sec,
+            nextTrack.duration
+          );
           queueTrackForAutomix(nextTrack);
         }
       }
-    } catch (_) {
+    } catch (err) {
+      console.warn('[Cue] wakeNow failed:', err);
       cueState.statusText = 'Cue paused — tap Steer Cue to retry.';
+      // Allow retry if user steers or on next track
     } finally {
       cueState.wakeInFlight = false;
       renderCueUI();
@@ -449,12 +548,43 @@
 
   function stopSession() {
     cueState.active = false;
+    cueState.activeTrackId = null;
+    cueState.wakeForTrackId = null;
+    cueState.wokeForTrackId = null;
     cueState.wakeUpAtSec = null;
+    cueState.pendingNextWakeUpAtSec = null;
     cueState.nextTrack = null;
     cueState.nextDecision = null;
     cueState.source = null;
     cueState.statusText = 'Idle';
     cueState.panelOpen = false;
+    renderCueUI();
+  }
+
+  function syncTrackTransition(audioEl) {
+    if (!cueState.active) return;
+    const current = window.state?.currentTrack;
+    const currentId = String(current?.id || current?.saavn_id || '').trim();
+    if (!currentId || currentId === cueState.activeTrackId) return;
+
+    const realDur = (Number.isFinite(audioEl?.duration) && audioEl.duration > 30)
+      ? audioEl.duration
+      : (Number(current?.duration) || 210);
+
+    const matchedQueued = cueState.nextTrack && cueState.nextTrack.id === currentId;
+    const nextWake = matchedQueued && Number.isFinite(cueState.pendingNextWakeUpAtSec)
+      ? cueState.pendingNextWakeUpAtSec
+      : computeFallbackWakeSec(realDur);
+
+    cueState.activeTrackId = currentId;
+    cueState.wakeForTrackId = currentId;
+    cueState.wokeForTrackId = null;
+    cueState.wakeUpAtSec = computeSafeWakeSec(nextWake, realDur);
+    cueState.pendingNextWakeUpAtSec = null;
+    if (matchedQueued) {
+      cueState.nextTrack = null;
+      cueState.statusText = `Playing ${current.title || 'next track'} — Cue is listening for the next blend`;
+    }
     renderCueUI();
   }
 
@@ -544,13 +674,25 @@
       togglePanel(false);
     });
 
-    // Wake Cue on schedule as the current track approaches its exit point
+    // Track transitions & scheduled Cue wakeups without infinite re-firing
     const audioEl = document.getElementById('audio-el');
     if (audioEl) {
+      audioEl.addEventListener('loadedmetadata', () => {
+        syncTrackTransition(audioEl);
+        if (cueState.active && Number.isFinite(audioEl.duration) && audioEl.duration > 30 && Number.isFinite(cueState.wakeUpAtSec)) {
+          cueState.wakeUpAtSec = computeSafeWakeSec(cueState.wakeUpAtSec, audioEl.duration);
+        }
+      });
       audioEl.addEventListener('timeupdate', () => {
-        if (!cueState.active || cueState.wakeInFlight) return;
+        if (!cueState.active) return;
+        syncTrackTransition(audioEl);
+        if (cueState.wakeInFlight) return;
+        const currentId = String(window.state?.currentTrack?.id || window.state?.currentTrack?.saavn_id || '').trim();
+        if (!currentId) return;
+        if (cueState.wakeForTrackId !== currentId || cueState.wokeForTrackId === currentId) return;
         if (!Number.isFinite(cueState.wakeUpAtSec)) return;
         if (audioEl.currentTime >= cueState.wakeUpAtSec) {
+          cueState.wokeForTrackId = currentId;
           cueState.wakeUpAtSec = null;
           wakeNow('');
         }
