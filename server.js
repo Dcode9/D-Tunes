@@ -32,6 +32,7 @@ const {
   MIN_HISTORY_SECONDS,
   buildDailyMixSnapshot,
   buildAutoplaySnapshot,
+  suggestCuePrompts,
   startCueSession,
   wakeCueSession,
 } = require('./lib/cueService');
@@ -494,6 +495,23 @@ async function handleApi(req, res, url) {
       });
       if (reqCtx.signal.aborted) return;
       return sendJson(res, result.ok ? 200 : 502, result, req, url.pathname, url, aiResponseHeaders(result));
+    } finally {
+      reqCtx.cleanup();
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/cue/prompts') {
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+    try {
+      const body = await parseBodyAllowInvalid(req);
+      if (reqCtx.signal.aborted) return;
+      const result = await suggestCuePrompts(body, {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, result, req, url.pathname, url, aiResponseHeaders(result));
     } finally {
       reqCtx.cleanup();
     }

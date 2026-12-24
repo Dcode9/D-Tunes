@@ -230,3 +230,126 @@ test('clampTimingToDuration enforces sensible floor so long tracks never wake at
   assert.ok(clamped.exit_sec >= 110 && clamped.exit_sec <= 192, `unexpected exit_sec: ${clamped.exit_sec}`);
   assert.ok(clamped.wake_up_at_sec >= 60 && clamped.wake_up_at_sec <= clamped.exit_sec - 25, `unexpected wake_up_at_sec: ${clamped.wake_up_at_sec}`);
 });
+
+test('suggestCuePrompts returns AI-tailored prompts from Daily Mix taste data and falls back cleanly', async () => {
+  const { suggestCuePrompts } = require('../lib/cueService');
+  const taste = {
+    artists: [{ name: 'Arijit Singh', count: 14 }, { name: 'The Weeknd', count: 9 }],
+    playlists: [{ name: 'Midnight Drives', count: 12, songs: [{ title: 'Kesariya', artist: 'Arijit Singh' }] }],
+    liked: [{ title: 'Starboy', artist: 'The Weeknd' }],
+    history: [{ title: 'Tum Hi Ho', artist: 'Arijit Singh' }],
+  };
+  const aiRes = await suggestCuePrompts(
+    { taste, localHour: 23 },
+    {
+      callAIWithMeta: async () => ({
+        ok: true,
+        model: 'openai/gpt-oss-20b',
+        data: {
+          suggestions: [
+            { label: 'Midnight Arijit', prompt: 'Soulful late-night Arijit Singh and warm Hindi melodies' },
+            { label: 'Weeknd Synth', prompt: 'Moody midnight synth drives like The Weeknd and Starboy' },
+            { label: 'Midnight Drives+', prompt: 'Expand my Midnight Drives playlist with hidden gems' },
+          ],
+        },
+      }),
+    }
+  );
+  assert.equal(aiRes.ok, true);
+  assert.equal(aiRes.source, 'ai');
+  assert.equal(aiRes.suggestions.length, 3);
+
+  const fbRes = await suggestCuePrompts(
+    { taste, localHour: 23 },
+    { callAIWithMeta: async () => ({ ok: false, reason: 'timeout', data: null }) }
+  );
+  assert.equal(fbRes.ok, true);
+  assert.equal(fbRes.source, 'fallback');
+  assert.ok(fbRes.suggestions.some((s) => s.prompt.includes('Arijit Singh')));
+  assert.ok(fbRes.suggestions.some((s) => s.prompt.includes('Midnight Drives')));
+});
+
+test('cue.js submitPrompt handles D-Tunes object-map state.playlists without throwing and plays track', async () => {
+  const vm = require('node:vm');
+  const code = fs.readFileSync(path.join(ROOT, 'src/js/cue.js'), 'utf8');
+  let fetchCalledWith = null;
+  let playedTrack = null;
+
+  const elements = {
+    'cue-prompt-input': { value: 'chill indie night', addEventListener() {} },
+    'cue-balance': { value: '60' },
+    'cue-sheet': { classList: { toggle() {} }, contains: () => false },
+    'cue-chips': { innerHTML: '', appendChild() {} },
+    'cue-go-btn': { disabled: false, textContent: 'Start Cue' },
+    'cue-status-strip': { textContent: '' },
+    'cue-engine-badge': { textContent: '', className: '' },
+    'cue-next-card': { classList: { add() {}, remove() {} } },
+    'cue-stop-btn': { classList: { toggle() {} }, addEventListener() {} },
+    'audio-el': { addEventListener() {}, currentTime: 0, duration: 200 },
+  };
+
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    JSON,
+    Promise,
+    Set,
+    Map,
+    Array,
+    Object,
+    Number,
+    String,
+    Boolean,
+    localStorage: { getItem: () => null, setItem() {} },
+    document: {
+      readyState: 'complete',
+      getElementById: (id) => elements[id] || null,
+      createElement: () => ({
+        type: '', className: '', textContent: '', title: '',
+        setAttribute() {}, addEventListener() {},
+      }),
+      addEventListener() {},
+    },
+    fetch: async (url, opts) => {
+      fetchCalledWith = { url, body: JSON.parse(opts.body) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          source: 'ai',
+          decision: { dj_line: 'Rolling chill indie night', wake_up_at_sec: 140 },
+          track: { id: 'trk-1', title: 'Apocalypse', artist: 'Cigarettes After Sex', duration: 290, url: 'https://cdn.example.com/a.mp4' },
+        }),
+      };
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.window.innerWidth = 1280;
+  sandbox.window.addEventListener = () => {};
+  sandbox.window.state = {
+    playlists: { 'Midnight Chill': [{ id: 'p1', name: 'Kesariya', artist: 'Arijit Singh' }] },
+    likedIds: ['p1'],
+    libraryIds: ['p1'],
+    playHistory: [{ id: 'p1', name: 'Kesariya', artist: 'Arijit Singh' }],
+    artistPlayCounts: { 'Arijit Singh': 12 },
+    dislikedSongs: [],
+    playing: true,
+  };
+  sandbox.window.player = {
+    playDirect: async (t) => { playedTrack = t; },
+  };
+
+  vm.runInNewContext(code, sandbox);
+  await sandbox.window.cueDJ.submitPrompt();
+
+  assert.ok(fetchCalledWith, 'fetch(/api/cue/session) must be called');
+  assert.equal(fetchCalledWith.url, '/api/cue/session');
+  assert.equal(fetchCalledWith.body.moodPrompt, 'chill indie night');
+  assert.equal(fetchCalledWith.body.taste.playlists[0].name, 'Midnight Chill');
+  assert.equal(fetchCalledWith.body.taste.artists[0].name, 'Arijit Singh');
+  assert.ok(playedTrack && playedTrack.id === 'trk-1', 'returned track must be played via player.playDirect');
+});

@@ -1,10 +1,10 @@
 /**
- * Cue — Autonomous Groq-Powered Live DJ & Unified Rec Tracker for D'Tunes (Automix Edition)
+ * Cue — Autonomous Groq-Powered Live DJ & Personalized Prompt Engine for D'Tunes (Automix Edition)
  *
- * - Integrates natively with D'Tunes Mezzotint header (#btn-cue-header) & player bar (#btn-cue-player)
- * - Hands off scheduled next tracks directly to Automix (state.userQueue + window.automix.prepareForCurrentAndNext)
+ * - Uses the exact same library & taste datapoints as Daily Mix (playlists, artistPlayCounts, likedIds, libraryIds, playHistory, dislikedSongs, listening stats)
+ * - Generates personalized prompt chips in the Cue sheet from the user's library & taste
+ * - Vibe & song quality always come first (never skips great matching songs over beat similarity)
  * - Tracks per-track wake schedules cleanly across Automix transitions and manual skips without re-firing loops
- * - Tracks unified song datapoints (>=7s history gate + recommendation discovery conversion) with Supabase cloud sync
  */
 (function initDTunesCue() {
   if (typeof window === 'undefined' || window.__dtunesCueInitialized) return;
@@ -15,7 +15,9 @@
   const RECENT_HISTORY_KEY = 'dtunes_recent_play_timestamps_v1';
   const DAY_MS = 24 * 60 * 60 * 1000;
   const AUTH_TIMEOUT_MS = 1200;
+  const STATS_FETCH_TIMEOUT_MS = 900;
   const MAX_PAYLOAD_SONG_STATS = 60;
+  const PROMPT_CACHE_TTL_MS = 10 * 60 * 1000;
 
   function readStatsMap() {
     try {
@@ -47,6 +49,46 @@
     try {
       localStorage.setItem(RECENT_HISTORY_KEY, JSON.stringify(entries.slice(0, 120)));
     } catch (_) {}
+  }
+
+  function resolveSongFromState(item, appState) {
+    if (!item) return null;
+    if (typeof item === 'object') return item;
+    const id = String(item);
+    try {
+      const fromStore = window.songStore && typeof window.songStore.get === 'function'
+        ? window.songStore.get(id)
+        : null;
+      if (fromStore) return fromStore;
+    } catch (_) {}
+    const historyList = Array.isArray(appState?.playHistory) ? appState.playHistory : [];
+    const fromHistory = historyList.find((h) => h && String(h.id || h.saavn_id || '') === id);
+    if (fromHistory) return fromHistory;
+    const favList = Array.isArray(appState?.favorites) ? appState.favorites : [];
+    const fromFav = favList.find((f) => f && String(f.id || f.saavn_id || '') === id);
+    if (fromFav) return fromFav;
+    return null;
+  }
+
+  function iteratePlaylists(playlistsValue) {
+    const out = [];
+    if (!playlistsValue) return out;
+    if (Array.isArray(playlistsValue)) {
+      for (const pl of playlistsValue) {
+        if (!pl || typeof pl !== 'object') continue;
+        const songs = Array.isArray(pl.songs) ? pl.songs : [];
+        if (songs.length > 0) out.push({ name: String(pl.name || pl.title || 'Playlist'), songs });
+      }
+      return out;
+    }
+    if (typeof playlistsValue === 'object') {
+      for (const [name, songs] of Object.entries(playlistsValue)) {
+        if (Array.isArray(songs) && songs.length > 0) {
+          out.push({ name: String(name), songs });
+        }
+      }
+    }
+    return out;
   }
 
   function recordNewRecommendation(song) {
@@ -133,14 +175,82 @@
 
   function getUnifiedSongDatapoints(appState) {
     const map = readStatsMap();
-    const likedIds = new Set((appState?.favorites || []).map((s) => String(s.id || s.saavn_id || '')));
+    const likedIds = new Set();
     const playlistIds = new Set();
-    (appState?.playlists || []).forEach((pl) => {
-      (pl.songs || []).forEach((s) => playlistIds.add(String(s.id || s.saavn_id || '')));
-    });
+    const libraryIds = new Set();
 
-    for (const fav of (appState?.favorites || [])) {
-      const id = String(fav.id || fav.saavn_id || '').trim();
+    const favList = Array.isArray(appState?.favorites) ? appState.favorites : [];
+    for (const fav of favList) {
+      const id = String(fav?.id || fav?.saavn_id || '').trim();
+      if (id) likedIds.add(id);
+    }
+
+    const rawLikedIds = Array.isArray(appState?.likedIds) ? appState.likedIds : [];
+    for (const item of rawLikedIds) {
+      const song = resolveSongFromState(item, appState);
+      const id = String(song?.id || song?.saavn_id || (typeof item === 'string' ? item : '')).trim();
+      if (id) likedIds.add(id);
+      if (song && id && !map[id]) {
+        map[id] = {
+          id,
+          title: song.title || song.name || '',
+          artist: song.artist || song.primary_artists || '',
+          album: song.album || '',
+          inLibrary: true,
+          isLiked: true,
+          playCount: 1,
+          avgCompletionPct: 80,
+          timesRecommendedNew: 0,
+          timesPlayedFromRec: 0,
+        };
+      }
+    }
+
+    const rawLibIds = Array.isArray(appState?.libraryIds) ? appState.libraryIds : [];
+    for (const item of rawLibIds) {
+      const song = resolveSongFromState(item, appState);
+      const id = String(song?.id || song?.saavn_id || (typeof item === 'string' ? item : '')).trim();
+      if (id) libraryIds.add(id);
+      if (song && id && !map[id]) {
+        map[id] = {
+          id,
+          title: song.title || song.name || '',
+          artist: song.artist || song.primary_artists || '',
+          album: song.album || '',
+          inLibrary: true,
+          isLiked: likedIds.has(id),
+          playCount: 1,
+          avgCompletionPct: 75,
+          timesRecommendedNew: 0,
+          timesPlayedFromRec: 0,
+        };
+      }
+    }
+
+    for (const pl of iteratePlaylists(appState?.playlists)) {
+      for (const s of pl.songs) {
+        const id = String(s?.id || s?.saavn_id || '').trim();
+        if (!id) continue;
+        playlistIds.add(id);
+        if (!map[id]) {
+          map[id] = {
+            id,
+            title: s.title || s.name || '',
+            artist: s.artist || s.primary_artists || '',
+            album: s.album || '',
+            inLibrary: true,
+            isLiked: likedIds.has(id),
+            playCount: 1,
+            avgCompletionPct: 75,
+            timesRecommendedNew: 0,
+            timesPlayedFromRec: 0,
+          };
+        }
+      }
+    }
+
+    for (const fav of favList) {
+      const id = String(fav?.id || fav?.saavn_id || '').trim();
       if (!id) continue;
       if (!map[id]) {
         map[id] = {
@@ -164,7 +274,7 @@
     return Object.values(map).map((item) => ({
       ...item,
       isLiked: item.isLiked || likedIds.has(item.id),
-      inLibrary: item.inLibrary || likedIds.has(item.id) || playlistIds.has(item.id),
+      inLibrary: item.inLibrary || likedIds.has(item.id) || libraryIds.has(item.id) || playlistIds.has(item.id),
     }));
   }
 
@@ -174,13 +284,172 @@
       .slice(0, MAX_PAYLOAD_SONG_STATS);
   }
 
+  function buildLocalTasteSnapshot(appState) {
+    const toPair = (item) => {
+      const song = resolveSongFromState(item, appState);
+      if (!song) return null;
+      const title = String(song.name || song.title || '').trim();
+      if (!title) return null;
+      return {
+        title,
+        artist: String(song.artist || song.primary_artists || '').trim(),
+      };
+    };
+
+    const playlists = iteratePlaylists(appState?.playlists)
+      .slice(0, 10)
+      .map((pl) => ({
+        name: pl.name,
+        count: pl.songs.length,
+        songs: pl.songs.slice(0, 8).map((s) => ({
+          title: String(s?.name || s?.title || '').trim(),
+          artist: String(s?.artist || s?.primary_artists || '').trim(),
+        })).filter((s) => s.title),
+      }));
+
+    const history = (Array.isArray(appState?.playHistory) ? appState.playHistory : [])
+      .slice(0, 25)
+      .map((h) => ({
+        title: String(h?.name || h?.title || '').trim(),
+        artist: String(h?.artist || h?.primary_artists || '').trim(),
+        playedAt: h?.playedAt || '',
+      }))
+      .filter((h) => h.title);
+
+    const liked = (Array.isArray(appState?.likedIds) ? appState.likedIds : [])
+      .map(toPair)
+      .filter(Boolean)
+      .slice(0, 60);
+
+    const library = (Array.isArray(appState?.libraryIds) ? appState.libraryIds : [])
+      .map(toPair)
+      .filter(Boolean)
+      .slice(0, 60);
+
+    const disliked = (Array.isArray(appState?.dislikedSongs) ? appState.dislikedSongs : [])
+      .map(toPair)
+      .filter(Boolean)
+      .slice(0, 50);
+
+    // Combine explicit artistPlayCounts with inferred artist frequency from liked/playlists/history
+    const artistCounts = new Map();
+    if (appState?.artistPlayCounts && typeof appState.artistPlayCounts === 'object') {
+      for (const [name, count] of Object.entries(appState.artistPlayCounts)) {
+        const clean = String(name || '').trim();
+        if (clean) artistCounts.set(clean, (artistCounts.get(clean) || 0) + (Number(count) || 1));
+      }
+    }
+    const tallyArtists = (list, weight) => {
+      for (const s of list) {
+        const raw = String(s?.artist || '').trim();
+        if (!raw) continue;
+        const primary = raw.split(',')[0].trim();
+        if (!primary || /^artist|unknown/i.test(primary)) continue;
+        artistCounts.set(primary, (artistCounts.get(primary) || 0) + weight);
+      }
+    };
+    tallyArtists(liked, 3);
+    tallyArtists(history, 2);
+    for (const pl of playlists) tallyArtists(pl.songs, 2);
+
+    const artists = Array.from(artistCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([name, count]) => ({ name, count }));
+
+    return { playlists, history, artists, liked, library, disliked, stats: [] };
+  }
+
+  async function buildCueTastePayload(appState) {
+    const taste = buildLocalTasteSnapshot(appState);
+    try {
+      const fetcher = window.dverse?.dtunes?.fetchListeningStats;
+      if (typeof fetcher === 'function') {
+        const rows = await Promise.race([
+          fetcher(15),
+          new Promise((resolve) => setTimeout(() => resolve([]), STATS_FETCH_TIMEOUT_MS)),
+        ]);
+        if (Array.isArray(rows) && rows.length > 0) {
+          taste.stats = rows.map((row) => {
+            const track = row?.dtunes_tracks || {};
+            return {
+              title: String(track.title || '').trim(),
+              artist: String(track.artist || '').trim(),
+              playCount: Number(row?.play_count) || 0,
+            };
+          }).filter((s) => s.title);
+        }
+      }
+    } catch (_) {}
+    return taste;
+  }
+
+  function buildInstantLocalPrompts(appState) {
+    const taste = buildLocalTasteSnapshot(appState);
+    const out = [];
+    const hour = new Date().getHours();
+    const timeSuggestion = hour >= 22 || hour < 5
+      ? { label: 'Late Night', prompt: 'Late night chill vibes tailored to my taste' }
+      : hour < 12
+        ? { label: 'Morning Boost', prompt: 'Fresh morning energy blending my favorites with feel-good tracks' }
+        : hour < 17
+          ? { label: 'Afternoon Flow', prompt: 'Smooth afternoon flow matching my library vibe' }
+          : { label: 'Evening Unwind', prompt: 'Golden hour unwind with warm melodic tracks I love' };
+
+    if (taste.artists.length >= 2) {
+      out.push({
+        label: `${taste.artists[0].name} Mix`,
+        prompt: `Songs like ${taste.artists[0].name} and ${taste.artists[1].name} with fresh discoveries`,
+      });
+    } else if (taste.artists.length === 1) {
+      out.push({
+        label: `${taste.artists[0].name} Vibe`,
+        prompt: `Play standout tracks around ${taste.artists[0].name}'s vibe`,
+      });
+    }
+
+    if (taste.playlists.length >= 1) {
+      const pl = taste.playlists[0];
+      out.push({
+        label: pl.name.slice(0, 22),
+        prompt: `Play songs matching my "${pl.name}" playlist vibe plus new gems`,
+      });
+    }
+
+    const topSong = taste.liked[0] || taste.history[0];
+    if (topSong) {
+      out.push({
+        label: `Like ${topSong.title.slice(0, 16)}`,
+        prompt: `Great songs with the same vibe as ${topSong.title} by ${topSong.artist || 'my favorites'}`,
+      });
+    }
+
+    out.push(timeSuggestion);
+    out.push({ label: 'High Energy', prompt: 'Upbeat, high-energy bangers across languages that fit my taste' });
+    out.push({ label: 'Deep Discovery', prompt: 'Surprise me with underrated gems I have never played before' });
+
+    const deduped = [];
+    const seen = new Set();
+    for (const item of out) {
+      const key = item.label.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(item);
+      if (deduped.length >= 5) break;
+    }
+    return deduped;
+  }
+
   function getRecentAutoplayContext(appState) {
     const cutoff = Date.now() - DAY_MS;
     const recent = readRecentHistory().filter((e) => Date.parse(e.playedAt) >= cutoff && (e.playedSeconds || 0) >= MIN_HISTORY_SECONDS);
+    const historyArr = Array.isArray(appState?.playHistory)
+      ? appState.playHistory
+      : (Array.isArray(appState?.history) ? appState.history : []);
     return {
       windowHours: 24,
       recentHistory: recent,
-      sessionHistory: (appState?.history || []).slice(0, 20).map((s) => ({
+      sessionHistory: historyArr.slice(0, 20).map((s) => ({
         id: s.id || s.saavn_id || '',
         title: s.title || s.name || '',
         artist: s.artist || s.primary_artists || '',
@@ -207,6 +476,14 @@
       }
     } catch (_) {}
     return { headers, userId };
+  }
+
+  function primeAudioForUserGesture() {
+    try {
+      if (typeof window.audioContext !== 'undefined' && window.audioContext && window.audioContext.state === 'suspended') {
+        window.audioContext.resume().catch(() => {});
+      }
+    } catch (_) {}
   }
 
   function normalizeForPlayer(track) {
@@ -264,12 +541,89 @@
     pendingNextWakeUpAtSec: null,
     wakeInFlight: false,
     sessionHistory: [],
+    promptSuggestions: [],
+    promptsLoadedAt: 0,
+    promptsLoading: false,
   };
+
+  function renderPromptChips() {
+    const container = document.getElementById('cue-chips');
+    if (!container) return;
+    const list = cueState.promptSuggestions.length > 0
+      ? cueState.promptSuggestions
+      : buildInstantLocalPrompts(window.state);
+
+    container.innerHTML = '';
+    for (const item of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cue-chip';
+      btn.textContent = item.label;
+      btn.title = item.prompt;
+      btn.setAttribute('data-cue-prompt', item.prompt);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        primeAudioForUserGesture();
+        const input = document.getElementById('cue-prompt-input');
+        if (input) input.value = item.prompt;
+        if (cueState.active) {
+          wakeNow(item.prompt);
+        } else {
+          const balance = Number(document.getElementById('cue-balance')?.value || 55);
+          startSession(item.prompt, balance);
+        }
+      });
+      container.appendChild(btn);
+    }
+  }
+
+  async function refreshPrompts(force = false) {
+    if (cueState.promptsLoading) return;
+    if (!force && cueState.promptsLoadedAt && (Date.now() - cueState.promptsLoadedAt) < PROMPT_CACHE_TTL_MS) {
+      renderPromptChips();
+      return;
+    }
+
+    // Show instant library-grounded chips immediately before Groq returns
+    if (cueState.promptSuggestions.length === 0 || force) {
+      cueState.promptSuggestions = buildInstantLocalPrompts(window.state);
+      renderPromptChips();
+    }
+
+    cueState.promptsLoading = true;
+    try {
+      const { headers, userId } = await getAuthHeadersAndUser();
+      const taste = await buildCueTastePayload(window.state);
+      const hasTaste = Boolean(
+        taste.artists.length || taste.playlists.length || taste.liked.length || taste.history.length
+      );
+      if (!hasTaste) {
+        cueState.promptsLoadedAt = Date.now();
+        return;
+      }
+      const data = await postCueJson('/api/cue/prompts', {
+        userId,
+        localHour: new Date().getHours(),
+        taste,
+        songStats: getCompactSongStatsForApi(window.state),
+      }, headers);
+      if (Array.isArray(data?.suggestions) && data.suggestions.length > 0) {
+        cueState.promptSuggestions = data.suggestions;
+        cueState.promptsLoadedAt = Date.now();
+        renderPromptChips();
+      }
+    } catch (err) {
+      console.warn('[Cue] prompt suggestions fallback:', err);
+    } finally {
+      cueState.promptsLoading = false;
+    }
+  }
 
   function togglePanel(force) {
     cueState.panelOpen = typeof force === 'boolean' ? force : !cueState.panelOpen;
     renderCueUI();
     if (cueState.panelOpen) {
+      refreshPrompts(false);
       setTimeout(() => {
         const input = document.getElementById('cue-prompt-input');
         if (input && window.innerWidth >= 768) input.focus();
@@ -330,7 +684,7 @@
       if (!cueState.active) {
         statusEl.textContent = cueState.statusText && cueState.statusText !== 'Idle'
           ? cueState.statusText
-          : 'Set a mood or vibe. Cue picks Track 1 and queues beat-matched blends through Automix.';
+          : 'Describe a vibe or tap a suggestion from your library. Cue plays matching songs nonstop.';
       } else {
         statusEl.textContent = cueState.statusText || 'Cue is live.';
       }
@@ -345,7 +699,7 @@
         const meta = document.getElementById('cue-next-meta');
         if (img) img.src = cueState.nextTrack.img || '';
         if (title) title.textContent = cueState.nextTrack.title || '';
-        const entry = cueState.nextDecision?.entry_label || 'Automix';
+        const entry = cueState.nextDecision?.entry_label || 'Up Next';
         if (meta) meta.textContent = `${cueState.nextTrack.artist || ''} • ${entry}`;
       } else {
         nextCard.classList.add('hidden');
@@ -373,7 +727,6 @@
   function queueTrackForAutomix(track) {
     if (!track || typeof window.state === 'undefined') return;
     if (!Array.isArray(window.state.userQueue)) window.state.userQueue = [];
-    // Avoid duplicating the same track at the front of userQueue
     window.state.userQueue = window.state.userQueue.filter((t) => t && t.id !== track.id);
     window.state.userQueue.unshift(track);
     if (window.ui && typeof window.ui.renderQueue === 'function') {
@@ -417,6 +770,7 @@
 
   async function startSession(moodPrompt, tasteBalance) {
     if (cueState.wakeInFlight) return;
+    primeAudioForUserGesture();
     cueState.wakeInFlight = true;
     cueState.moodPrompt = String(moodPrompt || '').trim();
     cueState.tasteBalance = Number.isFinite(tasteBalance) ? tasteBalance : cueState.tasteBalance;
@@ -428,7 +782,10 @@
     renderCueUI();
 
     try {
-      const { headers, userId } = await getAuthHeadersAndUser();
+      const [{ headers, userId }, taste] = await Promise.all([
+        getAuthHeadersAndUser(),
+        buildCueTastePayload(window.state),
+      ]);
       const current = window.state?.currentTrack || null;
       const data = await postCueJson('/api/cue/session', {
         userId,
@@ -440,6 +797,7 @@
           artist: current.artist || current.primary_artists || '',
           duration: Number(current.duration) || 0,
         } : undefined,
+        taste,
         songStats: getCompactSongStatsForApi(window.state),
       }, headers);
 
@@ -453,6 +811,9 @@
         armWakeForCurrentTrack(track, data.decision?.wake_up_at_sec);
         recordNewRecommendation(track);
         await window.player.playDirect(track);
+        if (window.state && !window.state.playing) {
+          cueState.statusText = `Loaded ${track.title} — tap Play to start listening`;
+        }
         if (window.ui && typeof window.ui.showToast === 'function') {
           window.ui.showToast(`Cue Live: ${track.title}`, 'success');
         }
@@ -472,9 +833,10 @@
 
   async function wakeNow(userRequest = '') {
     if (!cueState.active || cueState.wakeInFlight) return;
+    primeAudioForUserGesture();
     cueState.wakeInFlight = true;
     const isInterrupt = Boolean(String(userRequest || '').trim());
-    cueState.statusText = isInterrupt ? 'Steering the set...' : 'Picking the next blend...';
+    cueState.statusText = isInterrupt ? 'Steering the set...' : 'Picking the next track...';
     renderCueUI();
 
     const audioEl = document.getElementById('audio-el');
@@ -487,7 +849,10 @@
     );
 
     try {
-      const { headers, userId } = await getAuthHeadersAndUser();
+      const [{ headers, userId }, taste] = await Promise.all([
+        getAuthHeadersAndUser(),
+        buildCueTastePayload(window.state),
+      ]);
       const data = await postCueJson('/api/cue/wake', {
         userId,
         moodPrompt: cueState.moodPrompt,
@@ -504,6 +869,7 @@
           title: s.title || s.name || '',
           artist: s.artist || s.primary_artists || '',
         })),
+        taste,
         songStats: getCompactSongStatsForApi(window.state),
       }, headers);
 
@@ -525,7 +891,6 @@
             window.ui.showToast(`Cue steered to ${nextTrack.title}`, 'success');
           }
         } else {
-          // Keep current track marked as woken; hold Track N+1's wake time until it actually starts playing
           cueState.nextTrack = nextTrack;
           cueState.wokeForTrackId = currentId || cueState.activeTrackId;
           cueState.wakeUpAtSec = null;
@@ -539,11 +904,19 @@
     } catch (err) {
       console.warn('[Cue] wakeNow failed:', err);
       cueState.statusText = 'Cue paused — tap Steer Cue to retry.';
-      // Allow retry if user steers or on next track
     } finally {
       cueState.wakeInFlight = false;
       renderCueUI();
     }
+  }
+
+  function submitPrompt() {
+    const prompt = document.getElementById('cue-prompt-input')?.value || '';
+    const balance = Number(document.getElementById('cue-balance')?.value || 55);
+    if (cueState.active) {
+      return wakeNow(prompt || 'Pick a great next song that matches this vibe');
+    }
+    return startSession(prompt, balance);
   }
 
   function stopSession() {
@@ -583,7 +956,7 @@
     cueState.pendingNextWakeUpAtSec = null;
     if (matchedQueued) {
       cueState.nextTrack = null;
-      cueState.statusText = `Playing ${current.title || 'next track'} — Cue is listening for the next blend`;
+      cueState.statusText = `Playing ${current.title || 'next track'} — Cue is listening for what's next`;
     }
     renderCueUI();
   }
@@ -620,39 +993,15 @@
     const sheet = document.getElementById('cue-sheet');
     if (!sheet) return;
 
-    sheet.querySelectorAll('.cue-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const prompt = chip.getAttribute('data-cue-prompt') || '';
-        const input = document.getElementById('cue-prompt-input');
-        if (input) input.value = prompt;
-        if (cueState.active) {
-          wakeNow(prompt);
-        } else {
-          const balance = Number(document.getElementById('cue-balance')?.value || 55);
-          startSession(prompt, balance);
-        }
-      });
-    });
-
     const promptInput = document.getElementById('cue-prompt-input');
     if (promptInput) {
       promptInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          document.getElementById('cue-go-btn')?.click();
+          submitPrompt();
         }
       });
     }
-
-    document.getElementById('cue-go-btn')?.addEventListener('click', () => {
-      const prompt = document.getElementById('cue-prompt-input')?.value || '';
-      const balance = Number(document.getElementById('cue-balance')?.value || 55);
-      if (cueState.active) {
-        wakeNow(prompt || 'Pick a great next song that matches this energy');
-      } else {
-        startSession(prompt, balance);
-      }
-    });
 
     document.getElementById('cue-automix-btn')?.addEventListener('click', () => {
       if (window.automix && typeof window.automix.toggle === 'function') {
@@ -664,7 +1013,6 @@
     document.getElementById('cue-stop-btn')?.addEventListener('click', stopSession);
     document.getElementById('cue-close-btn')?.addEventListener('click', () => togglePanel(false));
 
-    // Close sheet when clicking outside
     document.addEventListener('click', (e) => {
       if (!cueState.panelOpen) return;
       const target = e.target;
@@ -674,7 +1022,6 @@
       togglePanel(false);
     });
 
-    // Track transitions & scheduled Cue wakeups without infinite re-firing
     const audioEl = document.getElementById('audio-el');
     if (audioEl) {
       audioEl.addEventListener('loadedmetadata', () => {
@@ -699,10 +1046,15 @@
       });
     }
 
+    renderPromptChips();
     renderCueUI();
   }
 
-  window.addEventListener('dverse:ready', () => { hydrateCloudSongStats(); });
+  window.addEventListener('dverse:ready', () => {
+    hydrateCloudSongStats();
+    cueState.promptsLoadedAt = 0;
+    if (cueState.panelOpen) refreshPrompts(false);
+  });
   setTimeout(() => { hydrateCloudSongStats(); }, 2500);
 
   window.__dtunesRecordUnifiedPlay = recordUnifiedPlay;
@@ -712,10 +1064,14 @@
   window.cueDJ = {
     state: cueState,
     togglePanel,
+    submitPrompt,
     startSession,
     wakeNow,
     stopSession,
+    refreshPrompts,
     syncAutomixButton,
+    buildCueTastePayload,
+    buildInstantLocalPrompts,
     getUnifiedSongDatapoints,
     getRecentAutoplayContext,
     recordUnifiedPlay,
