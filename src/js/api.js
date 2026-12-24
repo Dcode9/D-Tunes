@@ -289,18 +289,33 @@
                 const cacheKey = `trending:${limit}:${getQualityKey()}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
+                    // Tier 1: Server-side daily LLM-curated trending endpoint (cached once/day in IST)
                     try {
-                        const proxyTrending = await jiosaavnAPI.fetchCatalog(`/trending?limit=${encodeURIComponent(String(limit))}`, 1);
-                        const proxySongs = (proxyTrending?.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                        if (proxySongs.length > 0) {
-                            return utils.deduplicateSongs(proxySongs).slice(0, limit);
+                        const proxyTrending = await jiosaavnAPI.fetchWithRetry(
+                            `${getCatalogOrigin()}/api/catalog/trending?limit=${encodeURIComponent(String(limit))}`,
+                            1
+                        );
+                        const list = proxyTrending?.data?.songs || proxyTrending?.songs || [];
+                        if (Array.isArray(list) && list.length > 0) {
+                            const normalized = list.map((s) => {
+                                if (!s) return null;
+                                if (s.raw_metadata_json) {
+                                    const fromRaw = jiosaavnAPI.normalizeSong(s.raw_metadata_json);
+                                    if (fromRaw && fromRaw.id) return fromRaw;
+                                }
+                                return jiosaavnAPI.normalizeSong(s);
+                            }).filter(Boolean);
+                            if (normalized.length > 0) {
+                                return utils.deduplicateSongs(normalized).slice(0, limit);
+                            }
                         }
                     } catch (_) {}
 
-                    const primaryPlaylists = ['47599074', '1297282877'];
+                    // Tier 2: Live JioSaavn editorial charts fallback (proxy-first with direct fallback)
+                    const primaryPlaylists = ['1134548194', '47599074', '1261305331'];
                     const allSongs = [];
                     const results = await Promise.allSettled(
-                        primaryPlaylists.map((plId) => jiosaavnAPI.fetchCatalog(`/playlists?id=${encodeURIComponent(plId)}`))
+                        primaryPlaylists.map((plId) => jiosaavnAPI.fetchCatalog(`/playlists?id=${encodeURIComponent(plId)}&limit=30`))
                     );
                     for (const res of results) {
                         if (res.status === 'fulfilled' && res.value?.data?.songs) {
