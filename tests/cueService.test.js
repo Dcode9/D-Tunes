@@ -278,7 +278,7 @@ test('cue.js submitPrompt handles D-Tunes object-map state.playlists without thr
   const elements = {
     'cue-prompt-input': { value: 'chill indie night', addEventListener() {} },
     'cue-balance': { value: '60' },
-    'cue-sheet': { classList: { toggle() {} }, contains: () => false },
+    'cue-sheet': { classList: { toggle() {} }, contains: () => false, querySelectorAll: () => [] },
     'cue-chips': { innerHTML: '', appendChild() {} },
     'cue-go-btn': { disabled: false, textContent: 'Start Cue' },
     'cue-status-strip': { textContent: '' },
@@ -352,4 +352,57 @@ test('cue.js submitPrompt handles D-Tunes object-map state.playlists without thr
   assert.equal(fetchCalledWith.body.taste.playlists[0].name, 'Midnight Chill');
   assert.equal(fetchCalledWith.body.taste.artists[0].name, 'Arijit Singh');
   assert.ok(playedTrack && playedTrack.id === 'trk-1', 'returned track must be played via player.playDirect');
+});
+
+test('resolvePacingMode defaults to dj_cut and honors prompt overrides', () => {
+  const { resolvePacingMode, inferSteeringFallbackAction } = require('../lib/cueService');
+  assert.equal(resolvePacingMode('', 'late night drive'), 'dj_cut');
+  assert.equal(resolvePacingMode('dj_cut', 'play this full please'), 'full');
+  assert.equal(resolvePacingMode('dj_cut', 'give me rapid cuts'), 'rapid');
+  assert.equal(inferSteeringFallbackAction('bring in Hindi'), 'finish_phrase_transition');
+  assert.equal(inferSteeringFallbackAction('let this finish then play chill'), 'update_next_only');
+  assert.equal(inferSteeringFallbackAction('skip now'), 'immediate_transition');
+});
+
+test('wakeCueSession clamps finish_phrase_transition to 7-16s ahead and schedules next track wake separately', async () => {
+  const res = await wakeCueSession(
+    {
+      moodPrompt: 'late night drive',
+      pacingMode: 'dj_cut',
+      userRequest: 'bring in Hindi vibes',
+      currentTrack: { id: 'curr-1', title: 'Blinding Lights', artist: 'The Weeknd', duration: 204 },
+      currentTime: 50,
+      sessionHistory: [{ id: 'curr-1', title: 'Blinding Lights', artist: 'The Weeknd' }],
+    },
+    {
+      fetchLyrics: async () => null,
+      callAIWithMeta: async () => ({
+        ok: true,
+        model: 'openai/gpt-oss-20b',
+        data: {
+          action: 'finish_phrase_transition',
+          next_track_query: 'Arijit Singh - Kesariya',
+          backup_track_queries: ['Arijit Singh - Tum Hi Ho'],
+          exit_sec: 60,
+          entry_sec: 42,
+          entry_label: 'Chorus',
+          mix_style: 'beat_first',
+          overlap_bars: 8,
+          dj_line: 'Finishing this phrase, then sliding into Kesariya.',
+        },
+      }),
+      resolveTrack: async () => ({
+        id: 'kes-1',
+        title: 'Kesariya',
+        artist: 'Arijit Singh',
+        duration: 268,
+        url: 'https://cdn.example.com/kesariya.mp4',
+      }),
+    }
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.decision.action, 'finish_phrase_transition');
+  assert.ok(res.decision.exit_sec >= 57 && res.decision.exit_sec <= 66, `exit_sec should be ~57-66, got ${res.decision.exit_sec}`);
+  assert.equal(res.decision.entry_sec, 42);
+  assert.ok(res.decision.next_wake_up_at_sec > 42 && res.decision.next_wake_up_at_sec < 240);
 });

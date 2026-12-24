@@ -616,14 +616,46 @@
     // =========================================================================
     // 2. BIT-EXACT 44.1 kHz INTERMIX BRIDGE RENDERER
     // =========================================================================
-    async function renderIntermixBridge(bufA, a, bufB, b) {
+    function findNearestBarIndex(bars, targetSec, minIdx, maxIdx) {
+        if (!Array.isArray(bars) || !bars.length) return minIdx;
+        const lo = Math.max(0, minIdx);
+        const hi = Math.min(bars.length - 1, Math.max(lo, maxIdx));
+        let bestIdx = lo;
+        let bestDist = Infinity;
+        for (let i = lo; i <= hi; i++) {
+            const d = Math.abs((bars[i]?.startSec || 0) - targetSec);
+            if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    async function renderIntermixBridge(bufA, a, bufB, b, cueHint = null) {
         if (!a.bars.length || !b.bars.length) return null;
         const tempoMatch = computeBestTempoMatch(a.bpm, b.bpm);
 
         const provisionalExit = Math.max(1, Math.min(a.bars.length - 2, a.lastActiveBar - 3));
-        const entryBarIdx = Math.max(0, Math.min(b.bars.length - 1, b.smartEntryBar));
-        const overlapBars = chooseSmartOverlapBars(a, b, provisionalExit, entryBarIdx, tempoMatch);
-        const exitBarIdx = Math.max(1, Math.min(a.bars.length - 1, a.lastActiveBar - overlapBars + 1));
+        let entryBarIdx = Math.max(0, Math.min(b.bars.length - 1, b.smartEntryBar));
+        let overlapBars = chooseSmartOverlapBars(a, b, provisionalExit, entryBarIdx, tempoMatch);
+        let exitBarIdx = Math.max(1, Math.min(a.bars.length - 1, a.lastActiveBar - overlapBars + 1));
+
+        if (cueHint && typeof cueHint === 'object') {
+            if ([4, 8].includes(Number(cueHint.overlapBars))) {
+                overlapBars = Number(cueHint.overlapBars);
+            }
+            if (Number.isFinite(Number(cueHint.entrySec)) && Number(cueHint.entrySec) >= 0) {
+                const maxSafeEntrySec = Math.max(0, b.duration - (overlapBars * 4 * a.beatSec + 10));
+                const targetEntrySec = Math.min(maxSafeEntrySec, Math.max(0, Number(cueHint.entrySec)));
+                entryBarIdx = findNearestBarIndex(b.bars, targetEntrySec, 0, Math.max(0, b.bars.length - 2));
+            }
+            if (Number.isFinite(Number(cueHint.exitSec)) && Number(cueHint.exitSec) >= 8) {
+                const maxSafeExitSec = Math.max(12, a.duration - (overlapBars * 4 * a.beatSec + 2));
+                const targetExitSec = Math.min(maxSafeExitSec, Math.max(10, Number(cueHint.exitSec)));
+                exitBarIdx = findNearestBarIndex(a.bars, targetExitSec, 1, Math.max(1, a.bars.length - 2));
+            }
+        }
 
         const barA = a.bars[exitBarIdx] || { startSec: Math.max(0, a.duration - 8) };
         const barB = b.bars[entryBarIdx] || { startSec: 0 };
@@ -1118,6 +1150,7 @@
         enabled: readEnabledPref(),
         prepared: null,
         preparingKey: null,
+        cueHint: null,
         prepAbort: null,
         active: false,
         bridgePlaying: false,
@@ -1204,6 +1237,44 @@
             return this.pausedOffset;
         },
 
+        setCueTransitionHint(hint) {
+            if (!hint || !hint.fromTrackId || !hint.toTrackId) {
+                this.cueHint = null;
+                return;
+            }
+            this.cueHint = {
+                fromTrackId: String(hint.fromTrackId),
+                toTrackId: String(hint.toTrackId),
+                exitSec: Number.isFinite(Number(hint.exitSec)) ? Number(hint.exitSec) : null,
+                entrySec: Number.isFinite(Number(hint.entrySec)) ? Number(hint.entrySec) : 0,
+                overlapBars: [4, 8].includes(Number(hint.overlapBars)) ? Number(hint.overlapBars) : null,
+                entryLabel: String(hint.entryLabel || ''),
+            };
+            if (!this.active) {
+                this.clearPrepared();
+            }
+        },
+
+        clearCueTransitionHint() {
+            this.cueHint = null;
+            if (!this.active) {
+                this.clearPrepared();
+            }
+        },
+
+        getPreparedBridgeTiming() {
+            if (!this.prepared || !this.prepared.bridge) return null;
+            const b = this.prepared.bridge;
+            return {
+                trackAId: this.prepared.trackA?.id || null,
+                trackBId: this.prepared.trackB?.id || null,
+                handoffInSec: b.handoffInSec,
+                aCutIn: b.aCutIn,
+                bStart: b.bStart,
+                overlapDur: b.overlapDur,
+            };
+        },
+
         async prepareForCurrentAndNext() {
             if (!this.enabled) return;
             if (typeof state === 'undefined' || !state.currentTrack) return;
@@ -1217,7 +1288,15 @@
                 return;
             }
 
-            const pairKey = `${trackA.id}::${trackB.id}`;
+            const activeHint = (
+                this.cueHint &&
+                this.cueHint.fromTrackId === trackA.id &&
+                this.cueHint.toTrackId === trackB.id
+            ) ? this.cueHint : null;
+            const hintSig = activeHint
+                ? `::${Math.round(activeHint.exitSec || 0)}:${Math.round(activeHint.entrySec || 0)}`
+                : '';
+            const pairKey = `${trackA.id}::${trackB.id}${hintSig}`;
             if (this.prepared && this.prepared.pairKey === pairKey) return;
             if (this.preparingKey === pairKey) return;
 
@@ -1236,7 +1315,7 @@
                 if (abortCtrl.signal.aborted) return;
                 if (!dataA || !dataB) return;
 
-                const bridge = await renderIntermixBridge(dataA.buffer, dataA.analysis, dataB.buffer, dataB.analysis);
+                const bridge = await renderIntermixBridge(dataA.buffer, dataA.analysis, dataB.buffer, dataB.analysis, activeHint);
                 if (abortCtrl.signal.aborted || !bridge) return;
 
                 if (!state.currentTrack || state.currentTrack.id !== trackA.id) return;
@@ -1288,7 +1367,15 @@
             const cur = audio.currentTime;
             const remaining = audio.duration - cur;
 
-            if (remaining <= PREPARE_LEAD_SEC && !this.prepared && !this.preparingKey) {
+            const cueTargetExit = (
+                this.cueHint &&
+                state.currentTrack &&
+                this.cueHint.fromTrackId === state.currentTrack.id &&
+                Number.isFinite(this.cueHint.exitSec)
+            ) ? this.cueHint.exitSec : null;
+            const timeToExit = cueTargetExit !== null ? (cueTargetExit - cur) : remaining;
+
+            if (timeToExit <= PREPARE_LEAD_SEC && !this.prepared && !this.preparingKey) {
                 this.prepareForCurrentAndNext();
             }
 

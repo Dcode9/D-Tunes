@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.6.0-automix7" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.6.0-automix7" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.6.0-automix8" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.6.0-automix8" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.6.0-automix7">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.6.0-automix8">
     <script>
       (function () {
         try {
@@ -1996,16 +1996,25 @@
 
         <div id="cue-status-strip" class="cue-status-strip">Set a mood or vibe. Cue picks Track 1 and queues beat-matched blends through Automix.</div>
 
+        <div id="cue-setlist" class="cue-setlist hidden" aria-label="Live DJ Setlist"></div>
+
         <div id="cue-next-card" class="cue-next-card hidden">
             <img id="cue-next-img" src="" alt="" class="w-9 h-9 rounded-lg object-cover bg-white/5 flex-shrink-0">
             <div class="min-w-0 flex-1">
-                <div class="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Queued Next</div>
+                <div class="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Cued Next</div>
                 <div id="cue-next-title" class="text-xs font-semibold text-white truncate"></div>
                 <div id="cue-next-meta" class="text-[11px] text-zinc-400 truncate"></div>
             </div>
+            <button id="cue-veto-btn" type="button" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.vetoNextTrack();" class="cue-veto-btn" title="Swap next song">Swap</button>
         </div>
 
-        <input id="cue-prompt-input" type="text" class="cue-input" placeholder="Late-night drive, blend my favorites with hooks..." autocomplete="off" />
+        <div class="cue-pace-row" role="group" aria-label="DJ Pacing Mode">
+            <button type="button" class="cue-pace-btn is-active" data-cue-pace="dj_cut" aria-pressed="true" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.setPacingMode('dj_cut');">DJ Cuts</button>
+            <button type="button" class="cue-pace-btn" data-cue-pace="full" aria-pressed="false" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.setPacingMode('full');">Full</button>
+            <button type="button" class="cue-pace-btn" data-cue-pace="rapid" aria-pressed="false" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.setPacingMode('rapid');">Rapid</button>
+        </div>
+
+        <input id="cue-prompt-input" type="text" class="cue-input" placeholder="Set the vibe or steer live (e.g. bring in Hindi, play this full)..." autocomplete="off" />
 
         <div class="flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-400 font-semibold px-0.5">
             <span>Suggested for your taste</span>
@@ -2232,7 +2241,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.6.0-automix7"></script>
+    <script defer src="dist/app.min.js?v=1.6.0-automix8"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

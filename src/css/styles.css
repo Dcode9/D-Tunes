@@ -5924,3 +5924,75 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     background: rgba(255, 255, 255, 0.15);
     color: #ffffff;
 }
+
+.cue-pace-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 3px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.cue-pace-btn {
+    padding: 5px 8px;
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #a1a1aa;
+    background: transparent;
+    transition: background-color 0.16s ease, color 0.16s ease;
+    cursor: pointer;
+}
+.cue-pace-btn:hover {
+    color: #ffffff;
+}
+.cue-pace-btn.is-active {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+.cue-veto-btn {
+    padding: 5px 10px;
+    border-radius: 9999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #e4e4e7;
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+.cue-veto-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+}
+.cue-setlist {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 1px;
+}
+.cue-setlist::-webkit-scrollbar {
+    display: none;
+}
+.cue-setlist-pill {
+    font-size: 10px;
+    font-weight: 600;
+    color: #a1a1aa;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 9999px;
+    padding: 3px 9px;
+    white-space: nowrap;
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.cue-setlist-pill.is-current {
+    color: #ffffff;
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.32);
+}

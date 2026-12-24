@@ -1,10 +1,11 @@
 /**
  * Cue — Autonomous Groq-Powered Live DJ & Personalized Prompt Engine for D'Tunes (Automix Edition)
  *
- * - Uses the exact same library & taste datapoints as Daily Mix (playlists, artistPlayCounts, likedIds, libraryIds, playHistory, dislikedSongs, listening stats)
- * - Generates personalized prompt chips in the Cue sheet from the user's library & taste
- * - Vibe & song quality always come first (never skips great matching songs over beat similarity)
- * - Tracks per-track wake schedules cleanly across Automix transitions and manual skips without re-firing loops
+ * - Default DJ-cut pacing (65-120s cuts hitting verse & chorus), switchable to Full or Rapid, always overridable by prompt
+ * - Track 1 starts cleanly at 0:00; Track 2+ enters straight on Cue's chosen hook/chorus/drop via Automix
+ * - Auto-enables Automix on session start (restoring previous setting on exit) and passes exact exit_sec / entry_sec hints
+ * - Intent-aware live steering: finish_phrase_transition, update_next_only, or immediate_transition
+ * - Uses the exact same library & taste datapoints as Daily Mix for both song selection and personalized prompt chips
  */
 (function initDTunesCue() {
   if (typeof window === 'undefined' || window.__dtunesCueInitialized) return;
@@ -18,6 +19,17 @@
   const STATS_FETCH_TIMEOUT_MS = 900;
   const MAX_PAYLOAD_SONG_STATS = 60;
   const PROMPT_CACHE_TTL_MS = 10 * 60 * 1000;
+  // Tiny valid 1-sample silent PCM WAV to unlock <audio> synchronously on user click before async fetch
+  const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+  let audioElementUnlocked = false;
+
+  function formatMmSs(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+  }
 
   function readStatsMap() {
     try {
@@ -331,7 +343,6 @@
       .filter(Boolean)
       .slice(0, 50);
 
-    // Combine explicit artistPlayCounts with inferred artist frequency from liked/playlists/history
     const artistCounts = new Map();
     if (appState?.artistPlayCounts && typeof appState.artistPlayCounts === 'object') {
       for (const [name, count] of Object.entries(appState.artistPlayCounts)) {
@@ -478,10 +489,34 @@
     return { headers, userId };
   }
 
+  // Synchronously unlock both WebAudio and <audio id="audio-el"> during the click gesture
+  // so browsers never block audio.play() after the 1-2s async Groq fetch returns.
   function primeAudioForUserGesture() {
     try {
       if (typeof window.audioContext !== 'undefined' && window.audioContext && window.audioContext.state === 'suspended') {
         window.audioContext.resume().catch(() => {});
+      }
+    } catch (_) {}
+
+    try {
+      const audioEl = document.getElementById('audio-el');
+      if (audioEl && audioEl.paused && !audioElementUnlocked && (!audioEl.src || audioEl.readyState === 0)) {
+        const prevMuted = audioEl.muted;
+        audioEl.muted = true;
+        audioEl.src = SILENT_WAV_DATA_URI;
+        const p = audioEl.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            audioElementUnlocked = true;
+            audioEl.pause();
+            audioEl.muted = prevMuted;
+          }).catch(() => {
+            audioEl.muted = prevMuted;
+          });
+        } else {
+          audioElementUnlocked = true;
+          audioEl.muted = prevMuted;
+        }
       }
     } catch (_) {}
   }
@@ -504,19 +539,26 @@
     };
   }
 
-  function computeFallbackWakeSec(durationSec) {
-    const dur = Number(durationSec) || 0;
+  function computeFallbackWakeSec(durationSec, pacingMode) {
+    const dur = Number(durationSec) || 210;
+    if (pacingMode === 'rapid') return Math.max(18, Math.min(dur - 22, 36));
+    if (pacingMode === 'dj_cut') return Math.max(25, Math.min(dur - 28, 62));
     if (dur >= 90) return Math.max(45, Math.round(dur - 45));
-    if (dur >= 45) return Math.max(20, Math.round(dur * 0.55));
-    return 120;
+    return Math.max(20, Math.round(dur * 0.55));
   }
 
-  function computeSafeWakeSec(requestedWake, durationSec) {
+  function computeSafeWakeSec(requestedWake, durationSec, pacingMode) {
     const dur = Number(durationSec) || 0;
     if (!Number.isFinite(Number(requestedWake))) {
-      return computeFallbackWakeSec(dur);
+      return computeFallbackWakeSec(dur, pacingMode);
     }
     const raw = Math.round(Number(requestedWake));
+    if (pacingMode === 'rapid') {
+      return Math.max(15, Math.min(Math.max(25, dur - 20), raw));
+    }
+    if (pacingMode === 'dj_cut') {
+      return Math.max(20, Math.min(Math.max(35, dur - 24), raw));
+    }
     if (dur >= 90) {
       const minWake = Math.max(40, Math.round(dur * 0.45));
       const maxWake = Math.max(minWake, Math.round(dur - 30));
@@ -529,22 +571,33 @@
     active: false,
     panelOpen: false,
     moodPrompt: '',
+    pacingMode: 'dj_cut', // 'dj_cut' (default) | 'full' | 'rapid'
     tasteBalance: 55,
     statusText: 'Idle',
+    countdownText: '',
     source: null,
     nextDecision: null,
     nextTrack: null,
+    plannedExitSec: null,
     activeTrackId: null,
     wakeForTrackId: null,
     wokeForTrackId: null,
     wakeUpAtSec: null,
     pendingNextWakeUpAtSec: null,
     wakeInFlight: false,
+    prevAutomixEnabled: null,
     sessionHistory: [],
+    vetoedTracks: [],
     promptSuggestions: [],
     promptsLoadedAt: 0,
     promptsLoading: false,
   };
+
+  function setPacingMode(mode) {
+    if (!['dj_cut', 'full', 'rapid'].includes(mode)) return;
+    cueState.pacingMode = mode;
+    renderCueUI();
+  }
 
   function renderPromptChips() {
     const container = document.getElementById('cue-chips');
@@ -584,7 +637,6 @@
       return;
     }
 
-    // Show instant library-grounded chips immediately before Groq returns
     if (cueState.promptSuggestions.length === 0 || force) {
       cueState.promptSuggestions = buildInstantLocalPrompts(window.state);
       renderPromptChips();
@@ -641,6 +693,26 @@
     if (lbl) lbl.textContent = enabled ? 'Automix On' : 'Automix Off';
   }
 
+  function renderSetlistStrip() {
+    const el = document.getElementById('cue-setlist');
+    if (!el) return;
+    const recent = cueState.sessionHistory.slice(-4).reverse();
+    if (!cueState.active || recent.length === 0) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = '';
+    for (let i = 0; i < recent.length; i++) {
+      const trk = recent[i];
+      const pill = document.createElement('span');
+      pill.className = 'cue-setlist-pill' + (trk.id === cueState.activeTrackId ? ' is-current' : '');
+      pill.textContent = trk.title || 'Track';
+      pill.title = `${trk.title} — ${trk.artist}`;
+      el.appendChild(pill);
+    }
+  }
+
   function renderCueUI() {
     const headerBtn = document.getElementById('btn-cue-header');
     const playerBtn = document.getElementById('btn-cue-player');
@@ -662,19 +734,27 @@
     if (!sheet) return;
     sheet.classList.toggle('is-open', cueState.panelOpen);
 
+    // Sync pacing mode pills
+    sheet.querySelectorAll('.cue-pace-btn').forEach((btn) => {
+      const m = btn.getAttribute('data-cue-pace');
+      const active = m === cueState.pacingMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
     const badgeEl = document.getElementById('cue-engine-badge');
     if (badgeEl) {
       if (!cueState.active) {
         badgeEl.textContent = 'Live DJ';
         badgeEl.className = 'cue-badge';
       } else if (cueState.source === 'ai') {
-        badgeEl.textContent = 'Groq Live';
+        badgeEl.textContent = 'Live';
         badgeEl.className = 'cue-badge is-live';
       } else if (cueState.source === 'fallback') {
         badgeEl.textContent = 'Smart Mix';
         badgeEl.className = 'cue-badge is-fallback';
       } else {
-        badgeEl.textContent = 'Tuning...';
+        badgeEl.textContent = 'Cueing...';
         badgeEl.className = 'cue-badge';
       }
     }
@@ -684,9 +764,11 @@
       if (!cueState.active) {
         statusEl.textContent = cueState.statusText && cueState.statusText !== 'Idle'
           ? cueState.statusText
-          : 'Describe a vibe or tap a suggestion from your library. Cue plays matching songs nonstop.';
+          : 'Describe a vibe or tap a suggestion from your library. Cue plays tight DJ sets nonstop.';
       } else {
-        statusEl.textContent = cueState.statusText || 'Cue is live.';
+        statusEl.textContent = cueState.countdownText
+          ? `${cueState.statusText} • ${cueState.countdownText}`
+          : (cueState.statusText || 'Cue is live.');
       }
     }
 
@@ -699,8 +781,10 @@
         const meta = document.getElementById('cue-next-meta');
         if (img) img.src = cueState.nextTrack.img || '';
         if (title) title.textContent = cueState.nextTrack.title || '';
-        const entry = cueState.nextDecision?.entry_label || 'Up Next';
-        if (meta) meta.textContent = `${cueState.nextTrack.artist || ''} • ${entry}`;
+        const entryLabel = cueState.nextDecision?.entry_label || 'Hook';
+        const entrySec = Number(cueState.nextDecision?.entry_sec) || 0;
+        const entryText = entrySec > 0 ? `${entryLabel} (${formatMmSs(entrySec)})` : entryLabel;
+        if (meta) meta.textContent = `${cueState.nextTrack.artist || ''} • ${entryText}`;
       } else {
         nextCard.classList.add('hidden');
       }
@@ -710,7 +794,7 @@
     if (goBtn) {
       goBtn.disabled = cueState.wakeInFlight;
       if (cueState.wakeInFlight) {
-        goBtn.textContent = 'Tuning...';
+        goBtn.textContent = 'Cueing...';
       } else {
         goBtn.textContent = cueState.active ? 'Steer Cue' : 'Start Cue';
       }
@@ -721,10 +805,11 @@
       stopBtn.classList.toggle('hidden', !cueState.active);
     }
 
+    renderSetlistStrip();
     syncAutomixButton();
   }
 
-  function queueTrackForAutomix(track) {
+  function queueTrackForAutomix(track, transitionHint = null) {
     if (!track || typeof window.state === 'undefined') return;
     if (!Array.isArray(window.state.userQueue)) window.state.userQueue = [];
     window.state.userQueue = window.state.userQueue.filter((t) => t && t.id !== track.id);
@@ -732,18 +817,25 @@
     if (window.ui && typeof window.ui.renderQueue === 'function') {
       try { window.ui.renderQueue(); } catch (_) {}
     }
-    if (window.automix && typeof window.automix.prepareForCurrentAndNext === 'function') {
-      try { window.automix.prepareForCurrentAndNext(); } catch (_) {}
+    if (window.automix) {
+      if (transitionHint && typeof window.automix.setCueTransitionHint === 'function') {
+        try { window.automix.setCueTransitionHint(transitionHint); } catch (_) {}
+      }
+      if (typeof window.automix.prepareForCurrentAndNext === 'function') {
+        try { window.automix.prepareForCurrentAndNext(); } catch (_) {}
+      }
     }
   }
 
-  function armWakeForCurrentTrack(track, requestedWakeSec) {
+  function armWakeForCurrentTrack(track, requestedWakeSec, plannedExitSec = null) {
     if (!track || !track.id) return;
     cueState.activeTrackId = track.id;
     cueState.wakeForTrackId = track.id;
     cueState.wokeForTrackId = null;
-    cueState.wakeUpAtSec = computeSafeWakeSec(requestedWakeSec, track.duration);
+    cueState.wakeUpAtSec = computeSafeWakeSec(requestedWakeSec, track.duration, cueState.pacingMode);
+    cueState.plannedExitSec = Number.isFinite(Number(plannedExitSec)) ? Number(plannedExitSec) : null;
     cueState.pendingNextWakeUpAtSec = null;
+    cueState.countdownText = '';
   }
 
   async function postCueJson(endpoint, payload, headers) {
@@ -774,11 +866,23 @@
     cueState.wakeInFlight = true;
     cueState.moodPrompt = String(moodPrompt || '').trim();
     cueState.tasteBalance = Number.isFinite(tasteBalance) ? tasteBalance : cueState.tasteBalance;
-    cueState.statusText = 'Tuning your opening track...';
+    cueState.statusText = 'Reading your vibe and cueing Track 1...';
+    cueState.countdownText = '';
     cueState.active = true;
     cueState.source = null;
     cueState.nextTrack = null;
+    cueState.vetoedTracks = [];
     cueState.pendingNextWakeUpAtSec = null;
+
+    // Auto-enable Automix when Cue starts (restored when Cue stops)
+    if (window.automix && typeof window.automix.setEnabled === 'function') {
+      if (cueState.prevAutomixEnabled === null) {
+        cueState.prevAutomixEnabled = Boolean(window.automix.enabled);
+      }
+      if (!window.automix.enabled) {
+        try { window.automix.setEnabled(true, { silent: true }); } catch (_) {}
+      }
+    }
     renderCueUI();
 
     try {
@@ -790,6 +894,7 @@
       const data = await postCueJson('/api/cue/session', {
         userId,
         moodPrompt: cueState.moodPrompt,
+        pacingMode: cueState.pacingMode,
         tasteBalance: cueState.tasteBalance,
         currentTrack: current ? {
           id: current.id || current.saavn_id || '',
@@ -801,6 +906,7 @@
         songStats: getCompactSongStatsForApi(window.state),
       }, headers);
 
+      if (data.pacingMode) cueState.pacingMode = data.pacingMode;
       cueState.source = data.source || 'ai';
       cueState.nextDecision = data.decision || null;
       cueState.statusText = data.decision?.dj_line || 'Cue is live';
@@ -808,17 +914,22 @@
       const track = normalizeForPlayer(data.track);
       if (track && window.player && typeof window.player.playDirect === 'function') {
         cueState.sessionHistory = [track];
-        armWakeForCurrentTrack(track, data.decision?.wake_up_at_sec);
+        armWakeForCurrentTrack(track, data.decision?.wake_up_at_sec, data.decision?.exit_sec);
         recordNewRecommendation(track);
         await window.player.playDirect(track);
-        if (window.state && !window.state.playing) {
-          cueState.statusText = `Loaded ${track.title} — tap Play to start listening`;
+        // Ensure playback started (retry once if browser briefly paused during source swap)
+        const audioEl = document.getElementById('audio-el');
+        if (audioEl && audioEl.paused && window.state && !window.state.playing) {
+          try { await audioEl.play(); } catch (_) {}
+        }
+        if (window.state && !window.state.playing && audioEl && audioEl.paused) {
+          cueState.statusText = `Cued ${track.title} — tap Play to start audio`;
         }
         if (window.ui && typeof window.ui.showToast === 'function') {
           window.ui.showToast(`Cue Live: ${track.title}`, 'success');
         }
       } else {
-        cueState.statusText = 'Could not find a playable track right now. Try another mood.';
+        cueState.statusText = 'Could not find a playable track right now. Try another prompt.';
         cueState.active = false;
       }
     } catch (err) {
@@ -835,8 +946,9 @@
     if (!cueState.active || cueState.wakeInFlight) return;
     primeAudioForUserGesture();
     cueState.wakeInFlight = true;
-    const isInterrupt = Boolean(String(userRequest || '').trim());
-    cueState.statusText = isInterrupt ? 'Steering the set...' : 'Picking the next track...';
+    const trimmedReq = String(userRequest || '').trim();
+    const isInterrupt = Boolean(trimmedReq);
+    cueState.statusText = isInterrupt ? 'Reading your request and adjusting the set...' : 'Cueing the next blend...';
     renderCueUI();
 
     const audioEl = document.getElementById('audio-el');
@@ -856,7 +968,8 @@
       const data = await postCueJson('/api/cue/wake', {
         userId,
         moodPrompt: cueState.moodPrompt,
-        userRequest: String(userRequest || '').trim() || undefined,
+        pacingMode: cueState.pacingMode,
+        userRequest: trimmedReq || undefined,
         currentTrack: {
           id: currentId,
           title: current.title || current.name || '',
@@ -869,36 +982,79 @@
           title: s.title || s.name || '',
           artist: s.artist || s.primary_artists || '',
         })),
+        vetoedTracks: cueState.vetoedTracks.slice(-15),
         taste,
         songStats: getCompactSongStatsForApi(window.state),
       }, headers);
 
+      if (data.pacingMode) cueState.pacingMode = data.pacingMode;
       cueState.source = data.source || cueState.source;
       cueState.nextDecision = data.decision || null;
-      cueState.statusText = data.decision?.dj_line || 'Next track queued';
+      cueState.statusText = data.decision?.dj_line || 'Next track cued';
 
+      const action = data.decision?.action || (isInterrupt ? 'finish_phrase_transition' : 'schedule_transition');
       const nextTrack = normalizeForPlayer(data.nextTrack);
+
       if (nextTrack) {
         recordNewRecommendation(nextTrack);
-        cueState.sessionHistory.push(nextTrack);
-        if (cueState.sessionHistory.length > 30) cueState.sessionHistory.shift();
 
-        if (isInterrupt && window.player && typeof window.player.playDirect === 'function') {
+        if (action === 'immediate_transition' && window.player && typeof window.player.playDirect === 'function') {
           cueState.nextTrack = null;
-          armWakeForCurrentTrack(nextTrack, data.decision?.wake_up_at_sec);
+          cueState.sessionHistory.push(nextTrack);
+          if (cueState.sessionHistory.length > 30) cueState.sessionHistory.shift();
+          armWakeForCurrentTrack(
+            nextTrack,
+            data.decision?.next_wake_up_at_sec ?? data.decision?.wake_up_at_sec,
+            data.decision?.next_exit_sec
+          );
+          if (window.automix && typeof window.automix.clearCueTransitionHint === 'function') {
+            try { window.automix.clearCueTransitionHint(); } catch (_) {}
+          }
           await window.player.playDirect(nextTrack);
+          const entrySec = Number(data.decision?.entry_sec) || 0;
+          if (entrySec > 5 && audioEl && Number.isFinite(nextTrack.duration) && entrySec < nextTrack.duration - 35) {
+            const seekToHook = () => {
+              try {
+                if (window.state?.currentTrack?.id === nextTrack.id && audioEl.duration > entrySec + 20) {
+                  audioEl.currentTime = entrySec;
+                }
+              } catch (_) {}
+            };
+            if (audioEl.readyState >= 1) seekToHook();
+            else audioEl.addEventListener('loadedmetadata', seekToHook, { once: true });
+          }
           if (window.ui && typeof window.ui.showToast === 'function') {
-            window.ui.showToast(`Cue steered to ${nextTrack.title}`, 'success');
+            window.ui.showToast(`Cue dropped into ${nextTrack.title}`, 'success');
           }
         } else {
+          // schedule_transition, finish_phrase_transition, or update_next_only:
+          // Let Automix execute the exact exit_sec -> entry_sec blend smoothly!
           cueState.nextTrack = nextTrack;
           cueState.wokeForTrackId = currentId || cueState.activeTrackId;
           cueState.wakeUpAtSec = null;
+          cueState.plannedExitSec = Number.isFinite(Number(data.decision?.exit_sec))
+            ? Number(data.decision.exit_sec)
+            : null;
           cueState.pendingNextWakeUpAtSec = computeSafeWakeSec(
-            data.decision?.wake_up_at_sec,
-            nextTrack.duration
+            data.decision?.next_wake_up_at_sec ?? data.decision?.wake_up_at_sec,
+            nextTrack.duration,
+            cueState.pacingMode
           );
-          queueTrackForAutomix(nextTrack);
+          const transitionHint = currentId ? {
+            fromTrackId: currentId,
+            toTrackId: nextTrack.id,
+            exitSec: cueState.plannedExitSec,
+            entrySec: Number(data.decision?.entry_sec) || 0,
+            overlapBars: data.decision?.overlap_bars || 8,
+            entryLabel: data.decision?.entry_label || '',
+          } : null;
+          queueTrackForAutomix(nextTrack, transitionHint);
+          if (isInterrupt && window.ui && typeof window.ui.showToast === 'function') {
+            const msg = action === 'finish_phrase_transition'
+              ? `Blending into ${nextTrack.title} after this phrase`
+              : `Up next updated to ${nextTrack.title}`;
+            window.ui.showToast(msg, 'info');
+          }
         }
       }
     } catch (err) {
@@ -908,6 +1064,20 @@
       cueState.wakeInFlight = false;
       renderCueUI();
     }
+  }
+
+  function vetoNextTrack() {
+    if (!cueState.active || cueState.wakeInFlight || !cueState.nextTrack) return;
+    const rejected = cueState.nextTrack;
+    cueState.vetoedTracks.push({
+      id: rejected.id,
+      title: rejected.title,
+      artist: rejected.artist,
+    });
+    if (cueState.vetoedTracks.length > 20) cueState.vetoedTracks.shift();
+    cueState.nextTrack = null;
+    renderCueUI();
+    return wakeNow(`Swap the queued next track (skip ${rejected.title}) for a better match to this vibe — keep the current song playing`);
   }
 
   function submitPrompt() {
@@ -925,12 +1095,24 @@
     cueState.wakeForTrackId = null;
     cueState.wokeForTrackId = null;
     cueState.wakeUpAtSec = null;
+    cueState.plannedExitSec = null;
     cueState.pendingNextWakeUpAtSec = null;
     cueState.nextTrack = null;
     cueState.nextDecision = null;
     cueState.source = null;
+    cueState.countdownText = '';
     cueState.statusText = 'Idle';
     cueState.panelOpen = false;
+
+    if (window.automix) {
+      if (typeof window.automix.clearCueTransitionHint === 'function') {
+        try { window.automix.clearCueTransitionHint(); } catch (_) {}
+      }
+      if (cueState.prevAutomixEnabled !== null && typeof window.automix.setEnabled === 'function') {
+        try { window.automix.setEnabled(cueState.prevAutomixEnabled, { silent: true }); } catch (_) {}
+      }
+    }
+    cueState.prevAutomixEnabled = null;
     renderCueUI();
   }
 
@@ -947,18 +1129,43 @@
     const matchedQueued = cueState.nextTrack && cueState.nextTrack.id === currentId;
     const nextWake = matchedQueued && Number.isFinite(cueState.pendingNextWakeUpAtSec)
       ? cueState.pendingNextWakeUpAtSec
-      : computeFallbackWakeSec(realDur);
+      : computeFallbackWakeSec(realDur, cueState.pacingMode);
+
+    if (!cueState.sessionHistory.some((s) => s.id === currentId)) {
+      cueState.sessionHistory.push(normalizeForPlayer(current));
+      if (cueState.sessionHistory.length > 30) cueState.sessionHistory.shift();
+    }
 
     cueState.activeTrackId = currentId;
     cueState.wakeForTrackId = currentId;
     cueState.wokeForTrackId = null;
-    cueState.wakeUpAtSec = computeSafeWakeSec(nextWake, realDur);
+    cueState.wakeUpAtSec = computeSafeWakeSec(nextWake, realDur, cueState.pacingMode);
+    cueState.plannedExitSec = null;
     cueState.pendingNextWakeUpAtSec = null;
+    cueState.countdownText = '';
     if (matchedQueued) {
       cueState.nextTrack = null;
-      cueState.statusText = `Playing ${current.title || 'next track'} — Cue is listening for what's next`;
+      cueState.statusText = `Live: ${current.title || 'Next track'}`;
     }
     renderCueUI();
+  }
+
+  function updateLiveCountdown(audioEl) {
+    if (!cueState.active || !cueState.nextTrack || !audioEl) return;
+    const bridgeTiming = window.automix?.getPreparedBridgeTiming?.();
+    const targetSec = (bridgeTiming && bridgeTiming.trackAId === cueState.activeTrackId && Number.isFinite(bridgeTiming.aCutIn))
+      ? bridgeTiming.aCutIn
+      : cueState.plannedExitSec;
+    if (!Number.isFinite(targetSec)) return;
+    const secsLeft = Math.max(0, Math.round(targetSec - (audioEl.currentTime || 0)));
+    const nextText = secsLeft <= 0 ? 'Mixing now...' : `Mixing in ${secsLeft}s`;
+    if (nextText !== cueState.countdownText) {
+      cueState.countdownText = nextText;
+      const statusEl = document.getElementById('cue-status-strip');
+      if (statusEl) {
+        statusEl.textContent = `${cueState.statusText} • ${cueState.countdownText}`;
+      }
+    }
   }
 
   async function hydrateCloudSongStats() {
@@ -1027,12 +1234,13 @@
       audioEl.addEventListener('loadedmetadata', () => {
         syncTrackTransition(audioEl);
         if (cueState.active && Number.isFinite(audioEl.duration) && audioEl.duration > 30 && Number.isFinite(cueState.wakeUpAtSec)) {
-          cueState.wakeUpAtSec = computeSafeWakeSec(cueState.wakeUpAtSec, audioEl.duration);
+          cueState.wakeUpAtSec = computeSafeWakeSec(cueState.wakeUpAtSec, audioEl.duration, cueState.pacingMode);
         }
       });
       audioEl.addEventListener('timeupdate', () => {
         if (!cueState.active) return;
         syncTrackTransition(audioEl);
+        updateLiveCountdown(audioEl);
         if (cueState.wakeInFlight) return;
         const currentId = String(window.state?.currentTrack?.id || window.state?.currentTrack?.saavn_id || '').trim();
         if (!currentId) return;
@@ -1067,6 +1275,8 @@
     submitPrompt,
     startSession,
     wakeNow,
+    vetoNextTrack,
+    setPacingMode,
     stopSession,
     refreshPrompts,
     syncAutomixButton,
