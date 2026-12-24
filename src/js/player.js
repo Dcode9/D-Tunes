@@ -607,9 +607,9 @@
                 }
             },
             togglePlay: () => {
-                if(!state.loaded) return;
+                if (!state.loaded && !state.currentTrack) return;
                 if (typeof viz !== 'undefined') viz.start();
-                if(state.playing || !audio.paused) { requestPause(); } else { requestPlay(); }
+                if (state.playing || (!audio.paused && !String(audio.src || '').startsWith('data:audio/wav'))) { requestPause(); } else { requestPlay(); }
             },
             seek: (time) => {
                 if (!state.loaded || !Number.isFinite(time)) return;

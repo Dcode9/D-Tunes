@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.6.0-automix8" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.6.0-automix8" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.6.0-automix9" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.6.0-automix9" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.6.0-automix8">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.6.0-automix9">
     <script>
       (function () {
         try {
@@ -1686,7 +1686,7 @@
                 <!-- Active Area containing Now Playing and Up Next Morph Slot -->
                 <div id="player-active-area" class="order-1 w-full pointer-events-auto relative z-20">
                     <!-- 1. TOP ITEM: Current Song Info Island -->
-                    <div id="info-island" class="glass-panel rounded-full p-1.5 md:p-2 pr-4 flex flex-col shadow-2xl w-full border border-white/10 transition-all duration-400 group hover-pause" ondblclick="player.toggleLike()">
+                    <div id="info-island" class="glass-panel rounded-full p-1.5 md:p-2 pr-4 flex flex-col shadow-2xl w-full border border-white/10 transition-all duration-400 group hover-pause" ondblclick="if(!(window.deviceMode && deviceMode.isMobileUI()) && !event.target.closest('button')) player.toggleLike()">
                         
                         <!-- Compact Top Row -->
                         <div id="info-island-compact-row" class="flex items-center w-full">
@@ -1724,13 +1724,13 @@
                                     </div>
                                 </div>
                                 
-                                <button onclick="player.toggleLike(); event.stopPropagation();" id="p-like-btn" class="np-like w-9 h-9 rounded-full flex items-center justify-center active:scale-90 transition-transform text-gray-400 hover:text-white" disabled aria-label="Like song">
+                                <button type="button" onclick="player.toggleLike(); event.stopPropagation();" ondblclick="event.stopPropagation();" id="p-like-btn" class="np-like w-9 h-9 rounded-full flex items-center justify-center active:scale-90 transition-transform text-gray-400 hover:text-white" disabled aria-label="Like song">
                                     <svg class="heart-glyph w-[19px] h-[19px]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.65a1.5 1.5 0 01-.96-.35C6.15 16.22 3 13.18 3 9.2 3 6.27 5.27 4 8.15 4c1.66 0 3.22.79 3.85 2.02C12.63 4.79 14.19 4 15.85 4 18.73 4 21 6.27 21 9.2c0 3.98-3.15 7.02-8.04 11.1a1.5 1.5 0 01-.96.35z"/></svg>
                                 </button>
                             </div>
 
                             <!-- Mobile Specific Play Button in Pill -->
-                            <button onclick="player.togglePlay(); event.stopPropagation();" class="md:hidden w-9 h-9 rounded-full bg-white text-black shadow-lg active:scale-90 transition-transform flex items-center justify-center ml-2.5 flex-shrink-0 z-30 relative" aria-label="Toggle playback">
+                            <button id="m-btn-play" type="button" onclick="player.togglePlay(); event.stopPropagation();" ondblclick="event.stopPropagation();" class="md:hidden w-9 h-9 rounded-full bg-white text-black shadow-lg active:scale-90 transition-transform flex items-center justify-center ml-2.5 flex-shrink-0 z-30 relative" aria-label="Toggle playback">
                                 <span id="m-icon-play" class="flex items-center justify-center"><svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 4.82c0-1.45 1.58-2.34 2.82-1.6l10.18 6.18c1.19.72 1.19 2.48 0 3.2l-10.18 6.18c-1.24.75-2.82-.15-2.82-1.6V4.82z"/></svg></span>
                                 <span id="m-icon-pause" class="hidden items-center justify-center"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4.2" height="15" rx="1.6"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.6"/></svg></span>
                             </button>
@@ -2241,7 +2241,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.6.0-automix8"></script>
+    <script defer src="dist/app.min.js?v=1.6.0-automix9"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

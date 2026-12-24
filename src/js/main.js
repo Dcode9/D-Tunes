@@ -195,15 +195,19 @@
                 }
             };
             window.__dtunesStartPlayheadTick = startPlayheadTick;
+            const isCueSilentPrime = () => Boolean(window.__dtunesCuePrimingAudio || (audio && audio.src && String(audio.src).startsWith('data:audio/wav')));
             audio.addEventListener('play', () => {
+                if (isCueSilentPrime()) return;
                 startPlayheadTick();
                 if (!document.hidden && typeof viz !== 'undefined' && viz.start) viz.start();
             });
             audio.addEventListener('playing', () => {
+                if (isCueSilentPrime()) return;
                 startPlayheadTick();
                 if (!document.hidden && typeof viz !== 'undefined' && viz.start) viz.start();
             });
             audio.addEventListener('pause', () => {
+                if (isCueSilentPrime()) return;
                 const isBridging = Boolean(typeof window !== 'undefined' && window.automix && ((window.automix.isBridgeActive && window.automix.isBridgeActive()) || (window.automix.isSuppressingAudioEvents && window.automix.isSuppressingAudioEvents())));
                 if (isBridging) return;
                 stopPlayheadTick();
@@ -213,6 +217,7 @@
                 if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
             });
             audio.addEventListener('ended', () => {
+                if (isCueSilentPrime()) return;
                 const isBridging = Boolean(typeof window !== 'undefined' && window.automix && ((window.automix.isBridgeActive && window.automix.isBridgeActive()) || (window.automix.isSuppressingAudioEvents && window.automix.isSuppressingAudioEvents())));
                 if (isBridging) return;
                 stopPlayheadTick();
@@ -372,8 +377,9 @@
                 state.hoverProgress = -1; tooltip.classList.remove('visible');
             });
 
-            // Mobile compact player: drag horizontally to preview and slide into previous/next track.
+            // Mobile compact player: drag horizontally to preview and slide into previous/next track, tap to expand.
             let touchStartX = 0; let touchStartY = 0; let touchDeltaX = 0; let touchDeltaY = 0; let compactSwipeActive = false;
+            let lastMobileExpandAt = 0; let lastCompactSwipeAt = 0;
             const island = document.getElementById('info-island');
             const activeArea = document.getElementById('player-active-area');
             const resetCompactSwipe = () => {
@@ -406,19 +412,24 @@
                 }
             }, {passive: true});
             island.addEventListener('touchend', e => {
-                if (!deviceMode.isMobileUI() || !state.currentTrack || document.body.classList.contains('mobile-player-open')) return;
+                if (!compactSwipeActive || !deviceMode.isMobileUI() || !state.currentTrack || document.body.classList.contains('mobile-player-open')) {
+                    resetCompactSwipe();
+                    return;
+                }
                 if (e.target.closest('button')) { resetCompactSwipe(); return; }
                 const touchEndX = e.changedTouches[0].screenX; const touchEndY = e.changedTouches[0].screenY;
                 const deltaX = touchEndX - touchStartX; const deltaY = touchEndY - touchStartY;
 
                 if (Math.abs(deltaX) < 12 && Math.abs(deltaY) < 12) {
                     resetCompactSwipe();
+                    lastMobileExpandAt = Date.now();
                     haptics.pulse('medium');
                     ui.toggleMobilePlayer(true);
                     return;
                 }
 
                 if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 56) {
+                    lastCompactSwipeAt = Date.now();
                     haptics.pulse('soft');
                     const goNext = deltaX < 0;
                     activeArea?.classList.add(goNext ? 'commit-next' : 'commit-prev');
@@ -429,6 +440,7 @@
                     }, 170);
                 } else if (deltaY < -40) {
                     resetCompactSwipe();
+                    lastMobileExpandAt = Date.now();
                     haptics.pulse('medium');
                     ui.toggleMobilePlayer(true);
                 } else {
@@ -436,6 +448,15 @@
                 }
             }, {passive: true});
             island.addEventListener('touchcancel', resetCompactSwipe, {passive: true});
+            island.addEventListener('click', e => {
+                if (!deviceMode.isMobileUI() || !state.currentTrack || document.body.classList.contains('mobile-player-open')) return;
+                if (e.target.closest('button')) return;
+                const now = Date.now();
+                if (now - lastMobileExpandAt < 450 || now - lastCompactSwipeAt < 450) return;
+                lastMobileExpandAt = now;
+                haptics.pulse('medium');
+                ui.toggleMobilePlayer(true);
+            });
 
             const albumTrack = document.getElementById('album-carousel-track') || document.getElementById('album-art-wrapper');
             let albumSwipeStart = null;
@@ -902,6 +923,7 @@
             
             // Seamless Swap Out Track Animation
             audio.addEventListener('ended', () => {
+                if (isCueSilentPrime()) return;
                 if (typeof window !== 'undefined' && window.automix && (window.automix.isBridgeActive() || window.automix.isSuppressingAudioEvents())) return;
                 resetSeekbarAndTimes(null);
                 if (state.currentTrack && recommendationEvents.completedSongId !== state.currentTrack.id) {

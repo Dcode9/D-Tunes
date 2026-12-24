@@ -502,23 +502,35 @@
       const audioEl = document.getElementById('audio-el');
       if (audioEl && audioEl.paused && !audioElementUnlocked && (!audioEl.src || audioEl.readyState === 0)) {
         const prevMuted = audioEl.muted;
+        window.__dtunesCuePrimingAudio = true;
         audioEl.muted = true;
         audioEl.src = SILENT_WAV_DATA_URI;
+        const cleanupPrime = () => {
+          try {
+            if (String(audioEl.src || '').startsWith('data:audio/wav')) {
+              audioEl.pause();
+              audioEl.removeAttribute('src');
+            }
+          } catch (_) {}
+          audioEl.muted = prevMuted;
+          setTimeout(() => { window.__dtunesCuePrimingAudio = false; }, 120);
+        };
         const p = audioEl.play();
         if (p && typeof p.then === 'function') {
           p.then(() => {
             audioElementUnlocked = true;
-            audioEl.pause();
-            audioEl.muted = prevMuted;
+            cleanupPrime();
           }).catch(() => {
-            audioEl.muted = prevMuted;
+            cleanupPrime();
           });
         } else {
           audioElementUnlocked = true;
-          audioEl.muted = prevMuted;
+          cleanupPrime();
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      window.__dtunesCuePrimingAudio = false;
+    }
   }
 
   function normalizeForPlayer(track) {
@@ -914,6 +926,12 @@
       const track = normalizeForPlayer(data.track);
       if (track && window.player && typeof window.player.playDirect === 'function') {
         cueState.sessionHistory = [track];
+        // Replace any previously loaded Daily Mix / playlist queue so Cue owns the live set
+        if (window.state) {
+          window.state.queue = [track];
+          window.state.userQueue = [];
+          window.state.idx = 0;
+        }
         armWakeForCurrentTrack(track, data.decision?.wake_up_at_sec, data.decision?.exit_sec);
         recordNewRecommendation(track);
         await window.player.playDirect(track);

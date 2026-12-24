@@ -406,3 +406,48 @@ test('wakeCueSession clamps finish_phrase_transition to 7-16s ahead and schedule
   assert.equal(res.decision.entry_sec, 42);
   assert.ok(res.decision.next_wake_up_at_sec > 42 && res.decision.next_wake_up_at_sec < 240);
 });
+
+test('mobile compact bar prevents accidental dblclick likes, supports tap expand, and guards Cue silent WAV priming', () => {
+  const fs = require('node:fs');
+  const html = fs.readFileSync(require('node:path').join(__dirname, '../index.html'), 'utf8');
+  const mainJs = fs.readFileSync(require('node:path').join(__dirname, '../src/js/main.js'), 'utf8');
+  const playerJs = fs.readFileSync(require('node:path').join(__dirname, '../src/js/player.js'), 'utf8');
+  const cueJs = fs.readFileSync(require('node:path').join(__dirname, '../src/js/cue.js'), 'utf8');
+
+  assert.ok(html.includes('id="m-btn-play"'), 'Mobile play/pause button should have id="m-btn-play"');
+  assert.ok(html.includes('!deviceMode.isMobileUI()') || html.includes('!(window.deviceMode && deviceMode.isMobileUI())'), '#info-island dblclick must be disabled on mobile UI');
+  assert.ok(playerJs.includes('if (!state.loaded && !state.currentTrack) return;'), 'togglePlay should allow starting when currentTrack exists');
+  assert.ok(mainJs.includes('isCueSilentPrime'), 'main.js must ignore Cue silent WAV priming audio events');
+  assert.ok(mainJs.includes("island.addEventListener('click'"), 'main.js must include click fallback to expand compact mobile bar');
+  assert.ok(cueJs.includes('window.__dtunesCuePrimingAudio = true'), 'cue.js must flag silent WAV priming');
+  assert.ok(cueJs.includes('window.state.queue = [track]'), 'cue.js must replace old playlist queue on session start');
+});
+
+test('startCueSession fallback extracts clean genre keywords from sentence prompts before library fallback', async () => {
+  const seenQueries = [];
+  const res = await startCueSession(
+    {
+      moodPrompt: 'Play songs matching my "Bollywood Fusion" playlist vibe plus new gems',
+      taste: { liked: [{ title: 'Blinding Lights', artist: 'The Weeknd' }] },
+    },
+    {
+      callAIWithMeta: async () => ({ ok: false, reason: 'ai_unavailable' }),
+      resolveTrack: async (query) => {
+        seenQueries.push(query);
+        if (query === 'Bollywood Fusion') {
+          return {
+            id: 'bf-1',
+            title: 'Jai Ho',
+            artist: 'A.R. Rahman',
+            duration: 318,
+            url: 'https://cdn.example.com/jaiho.mp4',
+          };
+        }
+        return null;
+      },
+    }
+  );
+  assert.equal(res.ok, true);
+  assert.equal(seenQueries[0], 'Bollywood Fusion');
+  assert.equal(res.track.title, 'Jai Ho');
+});
