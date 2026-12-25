@@ -1,13 +1,36 @@
         // Custom Volume Slider Synchronization
         window.updateVolumeUI = function(val) {
-            const v = Math.max(0, Math.min(1, Number(val) || 0));
+            const parsed = Number(val);
+            const v = Math.max(0, Math.min(1, Number.isFinite(parsed) ? parsed : 0));
             const volSlider = document.getElementById('volume-slider');
             const volFill = document.getElementById('volume-fill');
             const volEdge = document.getElementById('volume-edge-marker');
+            const muteBtn = document.getElementById('btn-volume-mute');
             const pct = (v * 100) + '%';
             if (volFill) volFill.style.width = pct;
             if (volEdge) volEdge.style.left = pct;
             if (volSlider && document.activeElement !== volSlider) volSlider.value = String(v);
+            if (muteBtn) {
+                const isMuted = v <= 0.0001;
+                const stateName = isMuted ? 'muted' : (v < 0.5 ? 'low' : 'high');
+                muteBtn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+                muteBtn.setAttribute('aria-label', isMuted ? 'Unmute' : 'Mute');
+                muteBtn.title = isMuted ? 'Unmute (M)' : 'Mute (M)';
+                muteBtn.classList.toggle('is-muted', isMuted);
+                if (muteBtn.dataset.volumeState !== stateName) {
+                    muteBtn.dataset.volumeState = stateName;
+                    const speakerBase = '<path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>';
+                    let waves = '';
+                    if (stateName === 'muted') {
+                        waves = '<path d="M22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
+                    } else if (stateName === 'low') {
+                        waves = '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>';
+                    } else {
+                        waves = '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/><path d="M18.6 5.4a1 1 0 0 1 1.41 0 9.5 9.5 0 0 1 0 13.2 1 1 0 0 1-1.41-1.42 7.5 7.5 0 0 0 0-10.36 1 1 0 0 1 0-1.42z"/>';
+                    }
+                    muteBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" data-volume-state="${stateName}" aria-hidden="true">${speakerBase}${waves}</svg>`;
+                }
+            }
         };
 
         let _cachedSeekEdgeEl = null;
@@ -137,15 +160,38 @@
                 if (!dragging) persist.save();
             };
 
-                        const initVolSlider = document.getElementById('volume-slider');
+            const initVolSlider = document.getElementById('volume-slider');
             if (initVolSlider) {
                 initVolSlider.addEventListener('input', (e) => {
                     if (window.player && window.player.setVolume) {
                         player.setVolume(e.target.value);
                     }
                 });
-                window.updateVolumeUI(audio.volume || 1);
+                let initialVol = Number.isFinite(audio.volume) ? audio.volume : 1;
+                if (!Number.isFinite(window.dtunesVolume)) {
+                    try {
+                        const savedVolRaw = localStorage.getItem('dtunes_volume');
+                        if (savedVolRaw !== null && savedVolRaw !== '') {
+                            const parsedVol = Number(savedVolRaw);
+                            if (Number.isFinite(parsedVol) && parsedVol >= 0 && parsedVol <= 1) {
+                                initialVol = parsedVol;
+                            }
+                        }
+                    } catch (_) {}
+                    audio.volume = initialVol;
+                    if (initialVol > 0 && window.player) {
+                        window.player._lastNonZeroVolume = initialVol;
+                    }
+                } else {
+                    initialVol = window.dtunesVolume;
+                }
+                window.updateVolumeUI(initialVol);
             }
+            audio.addEventListener('volumechange', () => {
+                if (Number.isFinite(window.dtunesVolume)) return;
+                const nextVol = audio.muted ? 0 : (Number.isFinite(audio.volume) ? audio.volume : 1);
+                window.updateVolumeUI(nextVol);
+            });
 
             const nextBtn = document.getElementById('btn-next');
             if (nextBtn) {
@@ -269,12 +315,18 @@
                 volContainer?.classList.remove('is-pressed');
             }, { passive: true });
 
+            const currTimeEl = document.getElementById('seek-current-time');
+            const durTimeEl = document.getElementById('seek-duration-time');
+            const fsCurrEl = document.getElementById('fs-curr-time');
+            const fsDurEl = document.getElementById('fs-dur-time');
+
             seekBar.addEventListener('input', () => {
                 if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
                 paintPlayhead(nextTime / audio.duration);
                 audio.currentTime = nextTime;
+                if (currTimeEl) currTimeEl.textContent = utils.formatTime(Math.floor(nextTime));
                 updateMediaPosition();
                 if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
                     lyricsManager.syncTime(nextTime, true);
@@ -287,6 +339,7 @@
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
                 audio.currentTime = nextTime;
+                if (currTimeEl) currTimeEl.textContent = utils.formatTime(Math.floor(nextTime));
                 updateMediaPosition();
                 paintPlayhead(nextTime / audio.duration);
                 if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
@@ -296,10 +349,6 @@
                 setDragging(false);
             });
 
-            const currTimeEl = document.getElementById('seek-current-time');
-            const durTimeEl = document.getElementById('seek-duration-time');
-            const fsCurrEl = document.getElementById('fs-curr-time');
-            const fsDurEl = document.getElementById('fs-dur-time');
             const fsSeekBar = document.getElementById('fs-seek-bar');
             const fsSeekEdgeEl = document.getElementById('fs-seek-edge-marker');
             const fsVisualizerEl = document.getElementById('fs-visualizer-canvas');
@@ -997,7 +1046,7 @@
                         }
                         break;
                     case 'm':
-                        player.setVolume((Number.isFinite(window.dtunesVolume) ? window.dtunesVolume : audio.volume) > 0 ? 0 : 0.8);
+                        player.toggleMute();
                         break;
                     case 'escape':
                         ui.toggleLyricsModal(false);

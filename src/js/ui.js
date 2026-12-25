@@ -2817,25 +2817,62 @@
                             <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(item.name)}</h3></div>
                             <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${utils.escapeHtml(item.artist)}</p></div>
                         </div>
+                        ${!isContext ? ui.renderTrackLikeButton(item, 'sc-like-btn') : ''}
                         ${bottomMenuBtn}
                     </div>
                 </div>`;
             },
             heartMarkup: () => `<svg class="heart-glyph" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`,
+            renderTrackLikeButton: (song, extraClass = '') => {
+                if (!song || song.id === undefined || song.id === null || song.id === '') return '';
+                const rawId = String(song.id);
+                const escapedId = utils.escapeHtml(rawId);
+                const songName = utils.escapeHtml(song.name || song.title || 'song');
+                const isLiked = (typeof player !== 'undefined' && typeof player.isLiked === 'function')
+                    ? player.isLiked(song.id)
+                    : (Array.isArray(state.likedIds) && state.likedIds.some(item => String(typeof item === 'object' && item !== null ? item.id : item) === rawId));
+                const ariaLabel = isLiked ? `Unlike ${songName}` : `Like ${songName}`;
+                const title = isLiked ? 'Remove from Liked Songs' : 'Like song';
+                return `<button type="button" class="track-like-btn${isLiked ? ' is-liked' : ''}${extraClass ? ' ' + extraClass : ''}" data-like-song-id="${escapedId}" data-song-name="${songName}" data-action="player.likeSong" data-arg="${escapedId}" data-stop="1" aria-pressed="${isLiked ? 'true' : 'false'}" aria-label="${ariaLabel}" title="${title}"><svg class="heart-glyph w-4 h-4" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></button>`;
+            },
+            syncTrackLikeButtons: (songId, isLiked) => {
+                if (songId === undefined || songId === null || songId === '') return;
+                if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+                const targetId = String(songId);
+                const liked = !!isLiked;
+                document.querySelectorAll('[data-like-song-id]').forEach((btn) => {
+                    if (String(btn.getAttribute('data-like-song-id')) !== targetId) return;
+                    btn.classList.toggle('is-liked', liked);
+                    if (btn.classList.contains('np-heart')) {
+                        btn.classList.toggle('text-red-500', liked);
+                    }
+                    btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+                    const songName = btn.getAttribute('data-song-name');
+                    const ariaLabel = songName ? (liked ? `Unlike ${songName}` : `Like ${songName}`) : (liked ? 'Unlike' : 'Like');
+                    btn.setAttribute('aria-label', ariaLabel);
+                    btn.title = liked ? 'Remove from Liked Songs' : 'Like song';
+                    const svg = btn.querySelector('svg');
+                    if (svg && svg.hasAttribute('stroke')) {
+                        svg.setAttribute('fill', liked ? 'currentColor' : 'none');
+                    }
+                });
+            },
             createNowPlayingInner: (song, artistSuffix = '', storeId = null, context = 'island', primaryAttrs = '') => {
                 const title = utils.escapeHtml(song.name || song.title || 'Unknown');
                 const artist = utils.escapeHtml(song.artist || 'Unknown');
                 const img = song.img || FALLBACK_ART;
                 const liked = typeof player !== 'undefined' && player.isLiked && player.isLiked(song.id);
-                const safeId = utils.escapeJs(song.id);
+                const offlineBlocked = typeof ui.isOfflineUnavailable === 'function' && ui.isOfflineUnavailable(song);
 
                 let rightControls = '';
                 if (context === 'island') {
-                    rightControls = `<button type="button" class="np-heart ${liked ? 'is-liked text-red-500' : ''}" aria-label="${liked ? 'Unlike' : 'Like'}" data-action="player.likeSong" data-arg="${utils.escapeHtml(song.id)}" data-stop="1">${ui.heartMarkup()}</button>`;
+                    rightControls = `<button type="button" class="np-heart ${liked ? 'is-liked text-red-500' : ''}" data-like-song-id="${utils.escapeHtml(String(song.id || ''))}" data-song-name="${title}" aria-pressed="${liked ? 'true' : 'false'}" aria-label="${liked ? 'Unlike' : 'Like'} ${title}" title="${liked ? 'Remove from Liked Songs' : 'Like song'}" data-action="player.likeSong" data-arg="${utils.escapeHtml(String(song.id || ''))}" data-stop="1">${ui.heartMarkup()}</button>`;
                 } else {
                     const sid = storeId || songStore.add(song);
+                    const likeBtn = offlineBlocked ? '' : ui.renderTrackLikeButton(song, 'np-action-btn');
                     rightControls = `
                         <div class="np-actions flex items-center gap-0.5 ml-2 mr-0.5 flex-shrink-0">
+                            ${likeBtn}
                             <button type="button" class="np-action-btn" title="Play Next" aria-label="Play Next" data-action="player.addNext" data-arg="${sid}" data-stop="1">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                             </button>
@@ -2986,6 +3023,7 @@
 
                         <!-- Inline Move Up / Move Down controls (WCAG 2.2 SC 2.5.7) -->
                         <div class="flex items-center gap-0.5 flex-shrink-0 ml-1">
+                            ${typeof ui.renderTrackLikeButton === 'function' ? ui.renderTrackLikeButton(song, 'np-action-btn') : ''}
                             <button type="button" class="queue-move-btn" data-queue-move="up" data-action="ui.moveQueueItem" data-arg="${safeSection}" data-arg2="${safeIndex}" data-arg3="-1" data-stop="1" title="Move up" aria-label="Move ${title} up in queue"${canMoveUp ? '' : ' disabled'}>
                                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
                             </button>
@@ -3025,8 +3063,10 @@
                             </div>
                         </button>
 
+                        ${typeof ui.renderTrackLikeButton === 'function' ? ui.renderTrackLikeButton(song, 'np-action-btn ml-auto') : ''}
+
                         <!-- Add to explicit queue button -->
-                        <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0 ml-auto" title="Add to queue" aria-label="Add ${title} to queue" data-action="player.promoteAutoplayToQueue" data-arg="${safeIndex}" data-stop="1">
+                        <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0" title="Add to queue" aria-label="Add ${title} to queue" data-action="player.promoteAutoplayToQueue" data-arg="${safeIndex}" data-stop="1">
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                 <path d="M12 5v14M5 12h14"/>
                             </svg>
@@ -3079,6 +3119,7 @@
                         </button>
                         ${timeBadge}
                         <div class="flex items-center gap-0.5 ml-auto mr-1 flex-shrink-0">
+                            ${ui.renderTrackLikeButton(song, 'np-action-btn')}
                             <button type="button" class="np-action-btn" title="Play Next" aria-label="Play Next" data-action="player.addNext" data-arg="${storeId}" data-stop="1">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                             </button>
@@ -3142,6 +3183,7 @@
                                 <div class="marquee-container w-full mt-0.5"><p class="text-gray-400 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                             </div>
                         </button>
+                        ${ui.renderTrackLikeButton(song, 'list-row-like-btn')}
                         <div class="flex items-center gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition mr-2">
                             <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Play Next" aria-label="Play Next" data-action="player.addNext" data-arg="${storeId}" data-stop="1"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
                             <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Add to Queue" aria-label="Add to Queue" data-action="player.addToQueue" data-arg="${storeId}" data-stop="1"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
@@ -3302,7 +3344,7 @@
                 updateMarquees();
             },
             enableControls: () => {
-                ['seek-bar-container', 'seek-bar', 'fs-seek-bar', 'btn-play', 'btn-prev', 'btn-next', 'p-like-btn', 'btn-shuffle', 'btn-repeat'].forEach(id => {
+                ['seek-bar-container', 'seek-bar', 'fs-seek-bar', 'btn-play', 'btn-prev', 'btn-next', 'p-like-btn', 'fs-like-btn', 'btn-shuffle', 'btn-repeat'].forEach(id => {
                     const el = document.getElementById(id); if(el) { el.classList.remove('disabled'); el.disabled = false; }
                 });
             },
@@ -3384,8 +3426,26 @@
                 ui.setPlayerLoading(!!options.loading);
                 if (ui.updateFullscreenPlayer) ui.updateFullscreenPlayer();
                 const likeBtn = document.getElementById('p-like-btn');
-                const isLiked = state.likedIds.some(item => (typeof item === 'string' ? item === track.id : item.id === track.id));
-                likeBtn.className = isLiked ? 'np-like is-liked text-red-500' : 'np-like text-gray-400 hover:text-white';
+                const trackIdStr = String(track.id);
+                const isLiked = state.likedIds.some(item => String(typeof item === 'object' && item !== null ? item.id : item) === trackIdStr);
+                if (likeBtn) {
+                    likeBtn.className = isLiked ? 'np-like is-liked text-red-500' : 'np-like text-gray-400 hover:text-white';
+                    likeBtn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+                    likeBtn.setAttribute('aria-label', isLiked ? 'Unlike song' : 'Like song');
+                    likeBtn.title = isLiked ? 'Remove from Liked Songs' : 'Like song';
+                }
+                const fsLikeBtn = document.getElementById('fs-like-btn');
+                if (fsLikeBtn) {
+                    fsLikeBtn.disabled = false;
+                    fsLikeBtn.classList.remove('disabled');
+                    fsLikeBtn.classList.toggle('is-liked', isLiked);
+                    fsLikeBtn.classList.toggle('text-red-500', isLiked);
+                    fsLikeBtn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+                    fsLikeBtn.setAttribute('aria-label', isLiked ? 'Unlike song' : 'Like song');
+                    fsLikeBtn.title = isLiked ? 'Remove from Liked Songs' : 'Like song';
+                    const fsSvg = fsLikeBtn.querySelector('svg');
+                    if (fsSvg) fsSvg.setAttribute('fill', isLiked ? 'currentColor' : 'none');
+                }
 
                 if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
                     try {
@@ -4525,6 +4585,23 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 document.getElementById('fs-btn-shuffle')?.classList.toggle('active-state', !!state.shuffle);
                 document.getElementById('fs-btn-repeat')?.classList.toggle('active-state', !!state.repeat);
+
+                const fsLikeBtn = document.getElementById('fs-like-btn');
+                if (fsLikeBtn) {
+                    const trackIdStr = String(track.id);
+                    const isLiked = (typeof player !== 'undefined' && typeof player.isLiked === 'function')
+                        ? player.isLiked(track.id)
+                        : (Array.isArray(state.likedIds) && state.likedIds.some(item => String(typeof item === 'object' && item !== null ? item.id : item) === trackIdStr));
+                    fsLikeBtn.disabled = false;
+                    fsLikeBtn.classList.remove('disabled');
+                    fsLikeBtn.classList.toggle('is-liked', isLiked);
+                    fsLikeBtn.classList.toggle('text-red-500', isLiked);
+                    fsLikeBtn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+                    fsLikeBtn.setAttribute('aria-label', isLiked ? 'Unlike song' : 'Like song');
+                    fsLikeBtn.title = isLiked ? 'Remove from Liked Songs' : 'Like song';
+                    const fsSvg = fsLikeBtn.querySelector('svg');
+                    if (fsSvg) fsSvg.setAttribute('fill', isLiked ? 'currentColor' : 'none');
+                }
             },
             updateFullscreenQueue: () => {
                 const queueCont = document.getElementById('fullscreen-queue-list');
@@ -4549,20 +4626,23 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 }
 
                 const renderFsRow = (s, displayIdx, section, sectionIdx) => {
-                    const isLiked = (typeof player !== 'undefined' && player.isLiked) ? player.isLiked(s.id) : (Array.isArray(state.likedIds) ? state.likedIds.includes(String(s.id)) : false);
+                    const rawId = String(s.id || '');
+                    const escapedId = utils.escapeHtml(rawId);
+                    const escapedName = utils.escapeHtml(s.name || s.title || '');
+                    const isLiked = (typeof player !== 'undefined' && player.isLiked) ? player.isLiked(s.id) : (Array.isArray(state.likedIds) ? state.likedIds.some(item => String(typeof item === 'object' && item !== null ? item.id : item) === rawId) : false);
                     return `
                     <div class="swipe-song np-row flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all group" data-queue-section="${section}" data-queue-index="${sectionIdx}">
-                        <button type="button" class="dt-row-trigger gap-3" data-action="player.playFromQueue" data-arg="${section}" data-arg2="${sectionIdx}" aria-label="Play ${utils.escapeHtml(s.name || s.title || '')} by ${utils.escapeHtml(s.artist || '')}">
+                        <button type="button" class="dt-row-trigger gap-3" data-action="player.playFromQueue" data-arg="${section}" data-arg2="${sectionIdx}" aria-label="Play ${escapedName} by ${utils.escapeHtml(s.artist || '')}">
                             <span class="text-[11px] font-mono text-zinc-500 w-5 text-center group-hover:text-white transition-colors">${displayIdx}</span>
                             <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
                             <div class="min-w-0">
-                                <div class="text-xs font-semibold text-white truncate group-hover:text-white transition-colors">${utils.escapeHtml(s.name || s.title || '')}</div>
+                                <div class="text-xs font-semibold text-white truncate group-hover:text-white transition-colors">${escapedName}</div>
                                 <div class="text-[11px] text-zinc-400 truncate mt-0.5">${utils.escapeHtml(s.artist || '')}</div>
                             </div>
                         </button>
                         <div class="flex items-center gap-3 flex-shrink-0">
-                            <button type="button" data-action="player.toggleLike" data-arg="${utils.escapeHtml(s.id)}" data-stop="1" class="dtunes-target-min text-zinc-500 hover:text-white p-1 rounded-full transition active:scale-90 ${isLiked ? 'text-white' : ''}" title="Like" aria-label="${isLiked ? 'Unlike' : 'Like'} ${utils.escapeHtml(s.name || s.title || '')}">
-                                <svg class="heart-glyph" width="15" height="15" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                            <button type="button" data-like-song-id="${escapedId}" data-song-name="${escapedName}" data-action="player.toggleLike" data-arg="${escapedId}" data-stop="1" aria-pressed="${isLiked ? 'true' : 'false'}" class="track-like-btn dtunes-target-min text-zinc-500 hover:text-white p-1 rounded-full transition active:scale-90${isLiked ? ' is-liked' : ''}" title="${isLiked ? 'Remove from Liked Songs' : 'Like song'}" aria-label="${isLiked ? 'Unlike' : 'Like'} ${escapedName}">
+                                <svg class="heart-glyph" width="15" height="15" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             </button>
                             <span class="text-[11px] font-mono text-zinc-500">${utils.formatTime(s.duration || 0)}</span>
                         </div>

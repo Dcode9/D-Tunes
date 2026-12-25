@@ -41,12 +41,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.f739a4b7.min.css" as="style">
-    <link rel="preload" href="dist/app.c5c9b0d6.min.js" as="script">
+    <link rel="preload" href="dist/app.a71d1485.min.css" as="style">
+    <link rel="preload" href="dist/app.770a8686.min.js" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.f739a4b7.min.css">
+    <link rel="stylesheet" href="dist/app.a71d1485.min.css">
     <link rel="stylesheet" href="dist/glass-ios.7a1ce7bf.min.css">
 
 </head>
@@ -2062,6 +2062,8 @@
                     </svg>
                 </button>
 
+                <span id="seek-current-time" class="text-[11px] font-mono text-zinc-400 tabular-nums w-9 text-right flex-shrink-0 select-none">0:00</span>
+
                 <!-- Custom Waveform Seekbar Slider -->
                 <div id="seek-bar-container" class="custom-slider-container flex-1 h-[42px] disabled relative flex items-center cursor-pointer group">
                     <div id="seek-tooltip">0:00</div>
@@ -2070,6 +2072,8 @@
                     <div id="seek-edge-marker" class="slider-rounded-edge"></div>
                     <input type="range" id="seek-bar" value="0" step="any" disabled class="custom-slider-input" aria-label="Seek track">
                 </div>
+
+                <span id="seek-duration-time" class="text-[11px] font-mono text-zinc-400 tabular-nums w-9 text-left flex-shrink-0 select-none">0:00</span>
 
                 <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" data-action="player.triggerUpNextHandoff" id="btn-next" disabled title="Next Track (L)" aria-label="Next">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
@@ -2111,10 +2115,11 @@
 
                 <!-- Custom Volume Rocker Slider (Identical shape/materials to seekbar) -->
                 <div class="hidden md:flex items-center gap-1.5 ml-1" id="volume-control-wrapper">
-                    <button class="control-icon-btn p-1.5 text-gray-400 hover:text-white" data-action="player.toggleMute" aria-label="Volume Mute Toggle" title="Volume">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                    <button id="btn-volume-mute" type="button" class="control-icon-btn p-1.5 text-gray-400 hover:text-white" data-action="player.toggleMute" aria-pressed="false" aria-label="Mute" title="Mute (M)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" data-volume-state="high" aria-hidden="true">
                             <path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>
                             <path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>
+                            <path d="M18.6 5.4a1 1 0 0 1 1.41 0 9.5 9.5 0 0 1 0 13.2 1 1 0 0 1-1.41-1.42 7.5 7.5 0 0 0 0-10.36 1 1 0 0 1 0-1.42z"/>
                         </svg>
                     </button>
                     <div id="volume-slider-container" class="custom-slider-container w-20 relative flex items-center h-[32px] cursor-pointer group">
@@ -2344,7 +2349,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.c5c9b0d6.min.js"></script>
+    <script defer src="dist/app.770a8686.min.js"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>
@@ -2468,6 +2473,11 @@
                             <path d="M3.5 11.5V9a4.5 4.5 0 0 1 4.5-4.5H20"/>
                             <path d="M7 22l-3.5-3.5L7 15"/>
                             <path d="M20.5 12.5V15a4.5 4.5 0 0 1-4.5 4.5H4"/>
+                        </svg>
+                    </button>
+                    <button type="button" data-action="player.toggleLike" data-stop="1" id="fs-like-btn" class="control-icon-btn p-2.5 text-zinc-400 hover:text-white" disabled aria-pressed="false" title="Like song" aria-label="Like song">
+                        <svg class="heart-glyph" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
                         </svg>
                     </button>
                 </div>
