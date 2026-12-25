@@ -641,8 +641,105 @@
     }
 
     const HOME_FILTER_STORAGE_KEY = 'dtunes_home_filter_v1';
+    const HOME_IMPORT_DISMISSED_KEY = 'dtunes_home_import_dismissed_v1';
     const VALID_HOME_FILTERS = new Set(['all', 'music', 'mixes', 'playlists']);
     const quickAccessTrackMap = new Map();
+
+    function getCustomPlaylistNames() {
+        const playlistMap = (state && state.playlists && typeof state.playlists === 'object') ? state.playlists : {};
+        return Object.keys(playlistMap).filter((name) => Boolean(name && name !== 'Liked Songs'));
+    }
+
+    function renderEqIconHtml() {
+        return '<span class="playing-eq-icon qa-eq shrink-0" aria-hidden="true"><span class="playing-eq-bar"></span><span class="playing-eq-bar"></span><span class="playing-eq-bar"></span></span>';
+    }
+
+    function renderTilePlayBtnHtml({ action, extraAttrs = '', title = '' }) {
+        const escapeHtml = (s) => (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function') ? utils.escapeHtml(s) : String(s ?? '');
+        const safeTitle = escapeHtml(title || 'collection');
+        return `
+            <button type="button" data-action="${action}" ${extraAttrs} data-qa-title="${safeTitle}" aria-label="Play ${safeTitle}" class="qa-play-btn w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 shrink-0 cursor-pointer">
+                <svg aria-hidden="true" class="w-4 h-4 translate-x-0.5 qa-play-icon" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4 qa-pause-icon hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+            </button>
+        `;
+    }
+
+    function isTileCurrentlyActive(kind, value) {
+        if (!state || !state.currentTrack) return false;
+        const ctxName = String(state.queueContextName || '').trim();
+        if (kind === 'liked') return ctxName === 'Liked Songs';
+        if (kind === 'playlist') return Boolean(value && ctxName === value);
+        if (kind === 'trending') return ctxName === 'Trending Right Now';
+        if (kind === 'track') {
+            const curId = String(state.currentTrack.id || state.currentTrack.saavn_id || '');
+            return Boolean(curId && value && curId === String(value));
+        }
+        return false;
+    }
+
+    function syncQuickAccessPlayState() {
+        if (typeof document === 'undefined') return;
+        const containers = [
+            document.getElementById('home-quick-access-grid'),
+            document.getElementById('home-playlists-grid')
+        ].filter((el) => el && typeof el.querySelectorAll === 'function');
+
+        const isPlayingGlobal = Boolean(state && state.playing);
+        containers.forEach((container) => {
+            container.querySelectorAll('.qa-tile[data-qa-kind]').forEach((tile) => {
+                const kind = tile.getAttribute?.('data-qa-kind') || '';
+                const value = tile.getAttribute?.('data-qa-value') || '';
+                const isCur = isTileCurrentlyActive(kind, value);
+                const isPlaying = isCur && isPlayingGlobal;
+                if (tile.classList) {
+                    tile.classList.toggle('is-current', isCur);
+                    tile.classList.toggle('is-playing', isPlaying);
+                }
+                const eq = typeof tile.querySelector === 'function' ? tile.querySelector('.qa-eq') : null;
+                if (eq && eq.classList) {
+                    eq.classList.toggle('paused', !isPlaying);
+                }
+                const playBtn = typeof tile.querySelector === 'function' ? tile.querySelector('.qa-play-btn') : null;
+                if (playBtn) {
+                    const title = playBtn.getAttribute?.('data-qa-title') || 'collection';
+                    if (typeof playBtn.setAttribute === 'function') {
+                        playBtn.setAttribute('aria-label', `${isPlaying ? 'Pause' : 'Play'} ${title}`);
+                    }
+                    const playIcon = typeof playBtn.querySelector === 'function' ? playBtn.querySelector('.qa-play-icon') : null;
+                    const pauseIcon = typeof playBtn.querySelector === 'function' ? playBtn.querySelector('.qa-pause-icon') : null;
+                    if (playIcon && playIcon.classList) playIcon.classList.toggle('hidden', isPlaying);
+                    if (pauseIcon && pauseIcon.classList) pauseIcon.classList.toggle('hidden', !isPlaying);
+                }
+            });
+        });
+    }
+
+    function updateHomeImportStrip(activeFilter = getHomeFilter()) {
+        const strip = document.getElementById('home-import-strip');
+        if (!strip || !strip.classList) return;
+        if (isOfflineMode()) {
+            strip.classList.add('hidden');
+            return;
+        }
+        let dismissed = false;
+        try {
+            dismissed = localStorage.getItem(HOME_IMPORT_DISMISSED_KEY) === '1';
+        } catch (_) {}
+        const hasHistory = Boolean(state && Array.isArray(state.playHistory) && state.playHistory.length > 0);
+        const hasCustomPlaylists = getCustomPlaylistNames().length > 0;
+        const filterAllows = activeFilter === 'all' || activeFilter === 'music';
+        const shouldShow = filterAllows && !dismissed && !hasHistory && !hasCustomPlaylists;
+        strip.classList.toggle('hidden', !shouldShow);
+    }
+
+    function dismissHomeImportStrip() {
+        try {
+            localStorage.setItem(HOME_IMPORT_DISMISSED_KEY, '1');
+        } catch (_) {}
+        const strip = document.getElementById('home-import-strip');
+        strip?.classList?.add('hidden');
+    }
 
     function supportsOfflineDownloads() {
         if (typeof window !== 'undefined' && typeof window.__dtunesSupportsOffline === 'boolean') {
@@ -687,15 +784,21 @@
 
         const likedCount = Array.isArray(state?.likedIds) ? state.likedIds.length : 0;
         cards.push(`
-            <button type="button" data-action="qa-liked" class="group flex items-center gap-3.5 h-16 pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
-                <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-indigo-600 via-purple-500 to-teal-300 flex items-center justify-center">
-                    <svg aria-hidden="true" class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-                </div>
-                <div class="min-w-0">
-                    <p class="text-sm font-bold text-white truncate">Liked Songs</p>
-                    <p class="text-[11px] font-medium text-zinc-400 truncate">${likedCount} ${likedCount === 1 ? 'track' : 'tracks'}</p>
-                </div>
-            </button>
+            <div class="qa-tile group relative flex items-center justify-between h-16 pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="liked" data-qa-value="Liked Songs">
+                <button type="button" data-action="qa-liked" class="flex items-center gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                    <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-indigo-600 via-purple-500 to-teal-300 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <p class="text-sm font-bold text-white truncate">Liked Songs</p>
+                            ${renderEqIconHtml()}
+                        </div>
+                        <p class="text-[11px] font-medium text-zinc-400 truncate">${likedCount} ${likedCount === 1 ? 'track' : 'tracks'}</p>
+                    </div>
+                </button>
+                ${renderTilePlayBtnHtml({ action: 'qa-play-liked', title: 'Liked Songs' })}
+            </div>
         `);
 
         const playlistMap = (state && state.playlists && typeof state.playlists === 'object') ? state.playlists : {};
@@ -703,36 +806,47 @@
             if (!name || name === 'Liked Songs') return;
             const songs = Array.isArray(playlistMap[name]) ? playlistMap[name] : [];
             const thumb = safeThumbArt(songs[0]?.img, fallbackArt);
+            const escapedName = escapeHtml(name);
             cards.push(`
-                <button type="button" data-action="qa-playlist" data-playlist-name="${escapeHtml(name)}" class="group flex items-center gap-3.5 h-16 pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
-                    <img src="${escapeHtml(thumb)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-16 h-16 shrink-0 object-cover bg-[#18181b]" />
-                    <div class="min-w-0">
-                        <p class="text-sm font-bold text-white truncate">${escapeHtml(name)}</p>
-                        <p class="text-[11px] font-medium text-zinc-400 truncate">${songs.length} ${songs.length === 1 ? 'track' : 'tracks'}</p>
-                    </div>
-                </button>
+                <div class="qa-tile group relative flex items-center justify-between h-16 pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="playlist" data-qa-value="${escapedName}">
+                    <button type="button" data-action="qa-playlist" data-playlist-name="${escapedName}" class="flex items-center gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                        <img src="${escapeHtml(thumb)}" alt="${escapedName}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-16 h-16 shrink-0 object-cover bg-[#18181b]" />
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <p class="text-sm font-bold text-white truncate">${escapedName}</p>
+                                ${renderEqIconHtml()}
+                            </div>
+                            <p class="text-[11px] font-medium text-zinc-400 truncate">${songs.length} ${songs.length === 1 ? 'track' : 'tracks'}</p>
+                        </div>
+                    </button>
+                    ${renderTilePlayBtnHtml({ action: 'qa-play-playlist', extraAttrs: `data-playlist-name="${escapedName}"`, title: name })}
+                </div>
             `);
         });
 
         cards.push(`
-            <button type="button" data-action="qa-vibe-mix" class="group flex items-center gap-3.5 h-16 pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
-                <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-amber-500/30 to-lime-400/20 flex items-center justify-center">
-                    <svg aria-hidden="true" class="w-6 h-6 text-lime-300" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
-                </div>
-                <div class="min-w-0">
-                    <p class="text-sm font-bold text-white truncate">Vibe Mix Curator</p>
-                    <p class="text-[11px] font-medium text-zinc-400 truncate">Create an AI playlist</p>
-                </div>
-            </button>
+            <div class="qa-tile group relative flex items-center justify-between h-16 pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full">
+                <button type="button" data-action="qa-vibe-mix" class="flex items-center gap-3.5 h-full flex-1 min-w-0 text-left cursor-pointer">
+                    <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-amber-500/30 to-lime-400/20 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-6 h-6 text-lime-300" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-sm font-bold text-white truncate">Vibe Mix Curator</p>
+                        <p class="text-[11px] font-medium text-zinc-400 truncate">Create an AI playlist</p>
+                    </div>
+                </button>
+            </div>
         `);
 
         grid.innerHTML = cards.join('');
+        syncQuickAccessPlayState();
     }
 
     function applyHomeFilter(filter = getHomeFilter()) {
         const active = VALID_HOME_FILTERS.has(filter) ? filter : 'all';
         const filterBar = document.getElementById('home-filter-bar');
         const quickAccessSection = document.getElementById('section-quick-access');
+        const importStrip = document.getElementById('home-import-strip');
         const trendingSection = document.getElementById('section-trending');
         const aiHubSection = document.getElementById('section-ai-hub');
         const recentSection = document.getElementById('section-recent');
@@ -758,6 +872,7 @@
         if (isOfflineMode()) {
             filterBar?.classList?.add('hidden');
             quickAccessSection?.classList?.add('hidden');
+            importStrip?.classList?.add('hidden');
             trendingSection?.classList?.add('hidden');
             recentSection?.classList?.add('hidden');
             playlistsSection?.classList?.add('hidden');
@@ -768,7 +883,7 @@
         filterBar?.classList?.remove('hidden');
         const hasHistory = Boolean(state && Array.isArray(state.playHistory) && state.playHistory.length > 0);
 
-        const showQuickAccess = active === 'all' || active === 'music' || active === 'playlists';
+        const showQuickAccess = active === 'all' || active === 'music';
         const showTrending = active === 'all' || active === 'music';
         const showAiHub = active === 'all' || active === 'mixes';
         const showRecent = (active === 'all' || active === 'music') && hasHistory;
@@ -779,6 +894,7 @@
         aiHubSection?.classList?.toggle('hidden', !showAiHub);
         recentSection?.classList?.toggle('hidden', !showRecent);
         playlistsSection?.classList?.toggle('hidden', !showPlaylists);
+        updateHomeImportStrip(active);
 
         if (showPlaylists) {
             renderHomePlaylistsShelf();
@@ -803,47 +919,77 @@
         const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
         const tiles = [];
 
-        // Tile 1: Liked Songs
+        // Tile 1: Liked Songs (playable)
         tiles.push(`
-            <button type="button" data-action="qa-liked" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
-                <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-indigo-600 via-purple-500 to-teal-300 flex items-center justify-center">
-                    <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-                </div>
-                <span class="text-xs sm:text-sm font-bold text-white truncate">Liked Songs</span>
-            </button>
-        `);
-
-        // Tile 2: Vibe Mix Curator
-        tiles.push(`
-            <button type="button" data-action="qa-vibe-mix" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
-                <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-amber-500/30 to-lime-400/20 flex items-center justify-center">
-                    <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-lime-300" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
-                </div>
-                <div class="min-w-0">
-                    <p class="text-xs sm:text-sm font-bold text-white truncate">Vibe Mix Curator</p>
-                    <p class="text-[10px] sm:text-[11px] font-medium text-zinc-400 truncate">AI Studio</p>
-                </div>
-            </button>
-        `);
-
-        // Tile 3: Offline Downloads (Windows native wrapper + iOS only)
-        if (supportsOfflineDownloads()) {
-            tiles.push(`
-                <button type="button" data-action="qa-downloads" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-[#1e293b] flex items-center justify-center">
-                        <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-sky-400" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+            <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="liked" data-qa-value="Liked Songs">
+                <button type="button" data-action="qa-liked" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-indigo-600 via-purple-500 to-teal-300 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                     </div>
-                    <span class="text-xs sm:text-sm font-bold text-white truncate">Offline Downloads</span>
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-xs sm:text-sm font-bold text-white truncate">Liked Songs</span>
+                        ${renderEqIconHtml()}
+                    </div>
                 </button>
-            `);
-        }
+                ${renderTilePlayBtnHtml({ action: 'qa-play-liked', title: 'Liked Songs' })}
+            </div>
+        `);
 
-        const remainingSlots = Math.max(0, 6 - tiles.length);
+        // Tile 2: Vibe Mix Curator (navigation only)
+        tiles.push(`
+            <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full">
+                <button type="button" data-action="qa-vibe-mix" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 text-left cursor-pointer">
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-amber-500/30 to-lime-400/20 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-lime-300" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs sm:text-sm font-bold text-white truncate">Vibe Mix Curator</p>
+                        <p class="text-[10px] sm:text-[11px] font-medium text-zinc-400 truncate">AI Studio</p>
+                    </div>
+                </button>
+            </div>
+        `);
+
         const recentHistory = Array.isArray(state?.playHistory)
             ? (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function'
                 ? utils.deduplicateSongs(state.playHistory)
                 : state.playHistory)
             : [];
+        const customPlaylistNames = getCustomPlaylistNames();
+
+        // Tile 3: Offline Downloads (Windows native wrapper + iOS only), OR Trending Hits on first-run desktop web
+        if (supportsOfflineDownloads()) {
+            tiles.push(`
+                <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full">
+                    <button type="button" data-action="qa-downloads" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 text-left cursor-pointer">
+                        <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-[#1e293b] flex items-center justify-center">
+                            <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-sky-400" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+                        </div>
+                        <span class="text-xs sm:text-sm font-bold text-white truncate">Offline Downloads</span>
+                    </button>
+                </div>
+            `);
+        } else if (recentHistory.length === 0 && customPlaylistNames.length === 0) {
+            tiles.push(`
+                <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="trending" data-qa-value="Trending Right Now">
+                    <button type="button" data-action="qa-trending" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                        <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-rose-500 via-orange-500 to-amber-500 flex items-center justify-center">
+                            <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8m0 0h-5m5 0v5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <p class="text-xs sm:text-sm font-bold text-white truncate">Trending Hits</p>
+                                ${renderEqIconHtml()}
+                            </div>
+                            <p class="text-[10px] sm:text-[11px] font-medium text-zinc-400 truncate">Top India Charts</p>
+                        </div>
+                    </button>
+                    ${renderTilePlayBtnHtml({ action: 'qa-play-trending', title: 'Trending Hits' })}
+                </div>
+            `);
+        }
+
+        const remainingSlots = Math.max(0, 6 - tiles.length);
 
         // Fill remaining slots (up to 6 tiles total) with recent tracks first, then user playlists
         let added = 0;
@@ -857,32 +1003,48 @@
             }
             const thumb = safeThumbArt(song.img, fallbackArt);
             const title = song.name || song.title || 'Recent Track';
+            const escapedKey = escapeHtml(songKey);
+            const escapedTitle = escapeHtml(title);
             tiles.push(`
-                <button type="button" data-action="qa-track" data-song-id="${escapeHtml(songKey)}" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
-                    <img src="${escapeHtml(thumb)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 object-cover bg-[#18181b]" />
-                    <span class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(title)}</span>
-                </button>
+                <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="track" data-qa-value="${escapedKey}">
+                    <button type="button" data-action="qa-track" data-song-id="${escapedKey}" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                        <img src="${escapeHtml(thumb)}" alt="${escapedTitle}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 object-cover bg-[#18181b]" />
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-xs sm:text-sm font-bold text-white truncate">${escapedTitle}</span>
+                            ${renderEqIconHtml()}
+                        </div>
+                    </button>
+                    ${renderTilePlayBtnHtml({ action: 'qa-play-track', extraAttrs: `data-song-id="${escapedKey}"`, title })}
+                </div>
             `);
             added++;
         }
 
-        if (added < remainingSlots && state && state.playlists && typeof state.playlists === 'object') {
-            for (const name of Object.keys(state.playlists)) {
+        if (added < remainingSlots && customPlaylistNames.length > 0) {
+            for (const name of customPlaylistNames) {
                 if (added >= remainingSlots) break;
-                if (!name || name === 'Liked Songs') continue;
                 const songs = Array.isArray(state.playlists[name]) ? state.playlists[name] : [];
                 const thumb = safeThumbArt(songs[0]?.img, fallbackArt);
+                const escapedName = escapeHtml(name);
                 tiles.push(`
-                    <button type="button" data-action="qa-playlist" data-playlist-name="${escapeHtml(name)}" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
-                        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 object-cover bg-[#18181b]" />
-                        <span class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(name)}</span>
-                    </button>
+                    <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="playlist" data-qa-value="${escapedName}">
+                        <button type="button" data-action="qa-playlist" data-playlist-name="${escapedName}" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                            <img src="${escapeHtml(thumb)}" alt="${escapedName}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 object-cover bg-[#18181b]" />
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="text-xs sm:text-sm font-bold text-white truncate">${escapedName}</span>
+                                ${renderEqIconHtml()}
+                            </div>
+                        </button>
+                        ${renderTilePlayBtnHtml({ action: 'qa-play-playlist', extraAttrs: `data-playlist-name="${escapedName}"`, title: name })}
+                    </div>
                 `);
                 added++;
             }
         }
 
         grid.innerHTML = tiles.join('');
+        syncQuickAccessPlayState();
+        updateHomeImportStrip();
     }
 
     function syncHomeLayoutForAuth(isSignedIn) {
@@ -921,6 +1083,97 @@
         }
     }
 
+    async function resolveTrendingSongs() {
+        const registered = window.ui && typeof window.ui.getCollectionContext === 'function'
+            ? window.ui.getCollectionContext('home:trending')
+            : null;
+        if (registered && Array.isArray(registered.songs) && registered.songs.length > 0) {
+            return registered.songs;
+        }
+        const cached = readTrendingCache();
+        if (cached && Array.isArray(cached.songs) && cached.songs.length > 0) {
+            return cached.songs;
+        }
+        if (window.jiosaavnAPI && typeof window.jiosaavnAPI.getTrending === 'function') {
+            try {
+                const fetched = await window.jiosaavnAPI.getTrending(20);
+                if (Array.isArray(fetched) && fetched.length > 0) {
+                    writeTrendingCache(fetched);
+                    if (window.ui && typeof window.ui.registerCollectionContext === 'function') {
+                        window.ui.registerCollectionContext('home:trending', fetched, 'Trending Right Now');
+                    }
+                    return fetched;
+                }
+            } catch (_) {}
+        }
+        return [];
+    }
+
+    function resolveRecentSongs() {
+        const registered = window.ui && typeof window.ui.getCollectionContext === 'function'
+            ? window.ui.getCollectionContext('home:recent')
+            : null;
+        if (registered && Array.isArray(registered.songs) && registered.songs.length > 0) {
+            return registered.songs;
+        }
+        const raw = Array.isArray(state?.playHistory) ? state.playHistory : [];
+        const deduped = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+            ? utils.deduplicateSongs(raw)
+            : raw;
+        return deduped.slice(0, 16);
+    }
+
+    async function playHomeShelfAll(shelf) {
+        if (shelf === 'trending') {
+            const registered = window.ui && typeof window.ui.getCollectionContext === 'function'
+                ? window.ui.getCollectionContext('home:trending')
+                : null;
+            if (registered && Array.isArray(registered.songs) && registered.songs.length > 0 && window.player && typeof window.player.playFromCollection === 'function') {
+                window.player.playFromCollection('home:trending', 0);
+                syncQuickAccessPlayState();
+                return;
+            }
+            const songs = await resolveTrendingSongs();
+            if (songs.length > 0 && window.player && typeof window.player.playCollection === 'function') {
+                window.player.playCollection(songs, 0, 'Trending Right Now', { clearUserQueue: true });
+                syncQuickAccessPlayState();
+            }
+            return;
+        }
+        if (shelf === 'recent') {
+            const registered = window.ui && typeof window.ui.getCollectionContext === 'function'
+                ? window.ui.getCollectionContext('home:recent')
+                : null;
+            if (registered && Array.isArray(registered.songs) && registered.songs.length > 0 && window.player && typeof window.player.playFromCollection === 'function') {
+                window.player.playFromCollection('home:recent', 0);
+                syncQuickAccessPlayState();
+                return;
+            }
+            const songs = resolveRecentSongs();
+            if (songs.length > 0 && window.player && typeof window.player.playCollection === 'function') {
+                window.player.playCollection(songs, 0, 'Recently Played', { clearUserQueue: true });
+                syncQuickAccessPlayState();
+            }
+        }
+    }
+
+    async function openHomeShelfAll(shelf) {
+        if (!window.ui || typeof window.ui.openGeneratedPlaylist !== 'function') return;
+        if (shelf === 'trending') {
+            const songs = await resolveTrendingSongs();
+            if (!songs.length) return;
+            const coverHtml = '<div class="w-full h-full bg-gradient-to-br from-rose-500 via-orange-500 to-amber-500 flex items-center justify-center"><svg class="w-20 h-20 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8m0 0h-5m5 0v5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>';
+            window.ui.openGeneratedPlaylist('Trending Right Now', songs, coverHtml, { isAi: false });
+            return;
+        }
+        if (shelf === 'recent') {
+            const songs = resolveRecentSongs();
+            if (!songs.length) return;
+            const coverHtml = '<div class="w-full h-full bg-gradient-to-br from-sky-600 via-indigo-600 to-zinc-900 flex items-center justify-center"><svg class="w-20 h-20 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></div>';
+            window.ui.openGeneratedPlaylist('Recently Played', songs, coverHtml, { isAi: false });
+        }
+    }
+
     function bindHomeDelegatedEvents() {
         const viewHome = document.getElementById('view-home');
         if (!viewHome || typeof viewHome.addEventListener !== 'function') return;
@@ -940,10 +1193,27 @@
                 if (window.dverse && typeof window.dverse.signInWithGoogle === 'function') {
                     window.dverse.signInWithGoogle();
                 }
+            } else if (action === 'home-dismiss-import') {
+                dismissHomeImportStrip();
+            } else if (action === 'home-shelf-play-all') {
+                playHomeShelfAll(actionEl.getAttribute('data-shelf'));
+            } else if (action === 'home-shelf-show-all') {
+                openHomeShelfAll(actionEl.getAttribute('data-shelf'));
             } else if (action === 'qa-liked') {
                 if (window.ui && typeof window.ui.openPlaylist === 'function') {
                     window.ui.openPlaylist('Liked Songs');
                 }
+            } else if (action === 'qa-play-liked') {
+                if (isTileCurrentlyActive('liked', 'Liked Songs') && window.player && typeof window.player.togglePlay === 'function') {
+                    window.player.togglePlay();
+                } else if (window.ui && typeof window.ui.playPlaylist === 'function') {
+                    if (Array.isArray(state?.likedIds) && state.likedIds.length > 0) {
+                        window.ui.playPlaylist('Liked Songs');
+                    } else if (typeof window.ui.openPlaylist === 'function') {
+                        window.ui.openPlaylist('Liked Songs');
+                    }
+                }
+                syncQuickAccessPlayState();
             } else if (action === 'qa-vibe-mix') {
                 if (window.ui && typeof window.ui.toggleVibeMixModal === 'function') {
                     window.ui.toggleVibeMixModal(true);
@@ -955,17 +1225,46 @@
                 if (window.ui && typeof window.ui.switchLibraryTab === 'function') {
                     window.ui.switchLibraryTab('downloads');
                 }
+            } else if (action === 'qa-trending') {
+                openHomeShelfAll('trending');
+            } else if (action === 'qa-play-trending') {
+                if (isTileCurrentlyActive('trending', 'Trending Right Now') && window.player && typeof window.player.togglePlay === 'function') {
+                    window.player.togglePlay();
+                    syncQuickAccessPlayState();
+                } else {
+                    playHomeShelfAll('trending');
+                }
             } else if (action === 'qa-track') {
                 const songId = actionEl.getAttribute('data-song-id');
                 const song = quickAccessTrackMap.get(songId);
                 if (song && window.player && typeof window.player.playDirect === 'function') {
                     window.player.playDirect(song);
                 }
+            } else if (action === 'qa-play-track') {
+                const songId = actionEl.getAttribute('data-song-id');
+                if (isTileCurrentlyActive('track', songId) && window.player && typeof window.player.togglePlay === 'function') {
+                    window.player.togglePlay();
+                } else {
+                    const song = quickAccessTrackMap.get(songId);
+                    if (song && window.player && typeof window.player.playDirect === 'function') {
+                        window.player.playDirect(song);
+                    }
+                }
+                syncQuickAccessPlayState();
             } else if (action === 'qa-playlist') {
                 const playlistName = actionEl.getAttribute('data-playlist-name');
                 if (playlistName && window.ui && typeof window.ui.openPlaylist === 'function') {
                     window.ui.openPlaylist(playlistName);
                 }
+            } else if (action === 'qa-play-playlist') {
+                const playlistName = actionEl.getAttribute('data-playlist-name');
+                if (!playlistName) return;
+                if (isTileCurrentlyActive('playlist', playlistName) && window.player && typeof window.player.togglePlay === 'function') {
+                    window.player.togglePlay();
+                } else if (window.ui && typeof window.ui.playPlaylist === 'function') {
+                    window.ui.playPlaylist(playlistName);
+                }
+                syncQuickAccessPlayState();
             }
         });
     }
@@ -1590,7 +1889,11 @@ async function renderOfflineHome(container) {
         if (!grid) return;
 
         const paint = (songs) => {
-            grid.innerHTML = songs.map(s => ui.createCard(s)).join('');
+            const list = Array.isArray(songs) ? songs : [];
+            const collectionKey = (typeof ui !== 'undefined' && typeof ui.registerCollectionContext === 'function')
+                ? ui.registerCollectionContext('home:trending', list, 'Trending Right Now')
+                : 'home:trending';
+            grid.innerHTML = list.map((s, index) => ui.createCard(s, { key: collectionKey, index })).join('');
             const activeFilter = getHomeFilter();
             if (section && (activeFilter === 'all' || activeFilter === 'music')) {
                 section.classList.remove('hidden');
@@ -1665,8 +1968,11 @@ async function renderOfflineHome(container) {
             return;
         }
 
-        const deduped = utils.deduplicateSongs(state.playHistory);
-        grid.innerHTML = deduped.slice(0, 16).map(s => ui.createCard(s)).join('');
+        const deduped = utils.deduplicateSongs(state.playHistory).slice(0, 16);
+        const collectionKey = (typeof ui !== 'undefined' && typeof ui.registerCollectionContext === 'function')
+            ? ui.registerCollectionContext('home:recent', deduped, 'Recently Played')
+            : 'home:recent';
+        grid.innerHTML = deduped.map((s, index) => ui.createCard(s, { key: collectionKey, index })).join('');
         const activeFilter = getHomeFilter();
         if (activeFilter === 'all' || activeFilter === 'music') {
             section.classList.remove('hidden');
@@ -1691,6 +1997,11 @@ async function renderOfflineHome(container) {
         loadTrendingHits,
         loadRecentlyPlayed,
         renderQuickAccessGrid,
+        syncQuickAccessPlayState,
+        updateHomeImportStrip,
+        dismissHomeImportStrip,
+        playHomeShelfAll,
+        openHomeShelfAll,
         setHomeFilter,
         getHomeFilter,
         applyHomeFilter,

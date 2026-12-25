@@ -1034,7 +1034,17 @@
             addSongToPlaylist: (playlistName) => {
                 const song = songStore.get(ctxMenu.activeStoreId);
                 if (song && state.playlists[playlistName]) {
-                    if (!state.playlists[playlistName].some(s => s.id === song.id)) { state.playlists[playlistName].push(song); recommendationEvents.record('playlist_add', song, { context: { source: 'playlist' } }); localStorage.setItem('playlists', JSON.stringify(state.playlists)); cloudLibrary.savePlaylist(playlistName); ui.renderPlaylists(); }
+                    if (!state.playlists[playlistName].some(s => s.id === song.id)) {
+                        state.playlists[playlistName].push(song);
+                        recommendationEvents.record('playlist_add', song, { context: { source: 'playlist' } });
+                        localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                        cloudLibrary.savePlaylist(playlistName);
+                        ui.renderPlaylists();
+                        const col = ui._getCollectionOffline();
+                        if (col && typeof col.syncPinnedPlaylist === 'function') {
+                            col.syncPinnedPlaylist(playlistName, state.playlists[playlistName]).catch(() => {});
+                        }
+                    }
                 }
                 document.getElementById('playlist-selector-modal').classList.add('hidden');
             },
@@ -1044,11 +1054,20 @@
                     state.likedIds = state.likedIds.filter(item => (typeof item === 'string' ? item : item.id) !== songId); 
                     localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); 
                     cloudLibrary.setLiked(typeof song === 'object' ? song : { id: songId }, false);
+                    const col = ui._getCollectionOffline();
+                    if (col && typeof col.syncPinnedPlaylist === 'function') {
+                        const likedSongs = state.likedIds.filter((item) => item && typeof item === 'object');
+                        col.syncPinnedPlaylist('Liked Songs', likedSongs).catch(() => {});
+                    }
                 } 
                 else if (state.playlists[playlistName]) { 
                     state.playlists[playlistName] = state.playlists[playlistName].filter(s => s.id !== songId); 
                     localStorage.setItem('playlists', JSON.stringify(state.playlists)); 
                     cloudLibrary.savePlaylist(playlistName);
+                    const col = ui._getCollectionOffline();
+                    if (col && typeof col.syncPinnedPlaylist === 'function') {
+                        col.syncPinnedPlaylist(playlistName, state.playlists[playlistName]).catch(() => {});
+                    }
                 }
                 ui.renderPlaylists(); ui.openPlaylist(playlistName);
                 if(state.currentTrack && state.currentTrack.id === songId) ui.updateMetadata(state.currentTrack);
@@ -1060,6 +1079,10 @@
                 localStorage.setItem('playlists', JSON.stringify(state.playlists));
                 localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
                 cloudLibrary.deletePlaylist(name);
+                const col = ui._getCollectionOffline();
+                if (col && typeof col.handlePlaylistDeleted === 'function') {
+                    col.handlePlaylistDeleted(name).catch(() => {});
+                }
                 ui.renderPlaylists(); ui.switchView('home');
             },
             playPlaylist: async (name) => {
@@ -1324,6 +1347,10 @@
                     delete state.playlists[oldName];
                     delete state.playlistStyles[oldName];
                     cloudLibrary.deletePlaylist(oldName);
+                    const col = ui._getCollectionOffline();
+                    if (col && typeof col.renamePinnedPlaylist === 'function') {
+                        col.renamePinnedPlaylist(oldName, newName);
+                    }
                 }
 
                 state.playlists[newName] = [...ui.editingPlaylistSongs];
@@ -1332,6 +1359,10 @@
                 localStorage.setItem('playlists', JSON.stringify(state.playlists));
                 localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
                 cloudLibrary.savePlaylist(newName);
+                const colAfterSave = ui._getCollectionOffline();
+                if (colAfterSave && typeof colAfterSave.syncPinnedPlaylist === 'function') {
+                    colAfterSave.syncPinnedPlaylist(newName, state.playlists[newName]).catch(() => {});
+                }
 
                 ui.togglePlaylistEditorModal(false);
                 ui.renderPlaylists();
@@ -1404,9 +1435,11 @@
                 }
 
                 const listEl = document.getElementById('playlist-songs-list');
+                ui._activePlaylistSongs = [...songs];
                 const collectionKey = ui.registerCollectionContext(`playlist:${name}`, songs, name);
                 if (songs.length === 0) { listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>'; } 
                 else { listEl.innerHTML = songs.map((song, index) => ui.createListRow(song, name, { key: collectionKey, index })).join(''); }
+                ui.updatePlaylistDownloadUI();
                 
                 document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name);
                 const plPlayNext = document.getElementById('playlist-play-next');
@@ -1863,6 +1896,8 @@
                     }
 
                     const collectionKey = ui.registerCollectionContext(`album:${albumRecord.id || albumId}`, songs, title);
+                    ui._activeAlbumRecord = albumRecord;
+                    ui._activeAlbumSongs = [...songs];
                     if (songs.length === 0) {
                         if (listEl) listEl.innerHTML = '<p class="text-gray-400 py-4">No songs found in this album.</p>';
                     } else {
@@ -1870,6 +1905,7 @@
                             listEl.innerHTML = songs.map((song, index) => ui.createListRow(song, null, { key: collectionKey, index })).join('');
                         }
                     }
+                    ui.updateAlbumDownloadUI();
 
                     const albumPlayAll = document.getElementById('album-play-all');
                     if (albumPlayAll) {
@@ -2315,6 +2351,223 @@
                 }
                 return false;
             },
+            _getCollectionOffline: () => {
+                const facade = ui._getOfflineFacade();
+                if (facade && facade.collectionOffline) return facade.collectionOffline;
+                if (typeof window !== 'undefined' && window.collectionOffline) return window.collectionOffline;
+                return null;
+            },
+            _renderCollectionOfflineControls: (prefix, collectionKey, songs, labelNoun = 'collection') => {
+                if (typeof document === 'undefined') return;
+                const wrap = document.getElementById(`${prefix}-offline-controls`);
+                if (!wrap) return;
+                const supported = ui.isOfflinePlatformSupported();
+                if (!supported || !collectionKey) {
+                    wrap.classList.add('hidden');
+                    return;
+                }
+                wrap.classList.remove('hidden');
+                const btn = document.getElementById(`${prefix}-download-btn`);
+                const iconEl = document.getElementById(`${prefix}-download-icon`);
+                const textEl = document.getElementById(`${prefix}-download-text`);
+                const cancelBtn = document.getElementById(`${prefix}-download-cancel-btn`);
+                const retryBtn = document.getElementById(`${prefix}-download-retry-btn`);
+                const progressWrap = document.getElementById(`${prefix}-download-progress-wrap`);
+                const progressBar = document.getElementById(`${prefix}-download-progress-bar`);
+                const statusEl = document.getElementById(`${prefix}-download-status`);
+
+                const col = ui._getCollectionOffline();
+                const st = (col && typeof col.getState === 'function')
+                    ? col.getState(collectionKey, Array.isArray(songs) ? songs : [])
+                    : { pinned: false, status: 'idle', total: Array.isArray(songs) ? songs.length : 0, completed: 0, failed: 0, canRetry: false };
+
+                const pct = st.total > 0 ? Math.min(100, Math.round((st.completed / st.total) * 100)) : 0;
+                const isDownloading = st.status === 'downloading';
+                const isDownloaded = st.status === 'downloaded' && st.pinned;
+
+                if (iconEl) {
+                    if (isDownloaded) {
+                        iconEl.innerHTML = '<svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
+                    } else if (isDownloading) {
+                        iconEl.innerHTML = '<svg class="w-4 h-4 text-emerald-400 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"/></svg>';
+                    } else {
+                        iconEl.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>';
+                    }
+                }
+                if (textEl) {
+                    if (isDownloading) {
+                        textEl.textContent = `Downloading ${st.completed}/${st.total}`;
+                    } else if (isDownloaded) {
+                        textEl.textContent = 'Downloaded';
+                    } else if (st.pinned && st.status === 'cancelled') {
+                        textEl.textContent = `Paused ${st.completed}/${st.total}`;
+                    } else if (st.pinned && st.status === 'partial') {
+                        textEl.textContent = `Downloaded ${st.completed}/${st.total}`;
+                    } else {
+                        textEl.textContent = 'Download';
+                    }
+                }
+                if (btn) {
+                    btn.classList.toggle('bg-emerald-500/20', isDownloaded);
+                    btn.classList.toggle('text-emerald-300', isDownloaded);
+                    btn.classList.toggle('bg-white/10', !isDownloaded);
+                    btn.classList.toggle('text-white', !isDownloaded);
+                    btn.setAttribute('aria-label', isDownloaded ? `Remove offline ${labelNoun}` : `Download ${labelNoun} for offline`);
+                }
+                if (cancelBtn) cancelBtn.classList.toggle('hidden', !isDownloading);
+                if (retryBtn) retryBtn.classList.toggle('hidden', !(!isDownloading && st.canRetry));
+                if (progressWrap) progressWrap.classList.toggle('hidden', !isDownloading);
+                if (progressBar) progressBar.style.width = `${pct}%`;
+                if (statusEl) {
+                    const parts = [];
+                    if (st.pinned && prefix === 'playlist') parts.push('Auto-sync on');
+                    if (isDownloading) parts.push(`${st.completed}/${st.total} saved`);
+                    if (st.failed > 0) parts.push(`${st.failed} failed`);
+                    else if (isDownloaded && st.total > 0) parts.push(`${st.total} tracks ready offline`);
+                    const msg = parts.join(' • ');
+                    statusEl.textContent = msg;
+                    statusEl.classList.toggle('hidden', !msg);
+                }
+            },
+            updatePlaylistDownloadUI: () => {
+                const name = ui._activePlaylistName;
+                const key = name ? `playlist:${name}` : null;
+                ui._renderCollectionOfflineControls('playlist', key, ui._activePlaylistSongs || [], 'playlist');
+            },
+            updateAlbumDownloadUI: () => {
+                const albumId = ui._activeAlbumId;
+                const key = albumId ? `album:${albumId}` : null;
+                ui._renderCollectionOfflineControls('album', key, ui._activeAlbumSongs || [], 'album');
+            },
+            togglePlaylistDownload: async (name) => {
+                if (!name || !ui.isOfflinePlatformSupported()) return;
+                const col = ui._getCollectionOffline();
+                if (!col) return;
+                const key = `playlist:${name}`;
+                let songs = [];
+                if (name === 'Liked Songs') {
+                    songs = (state.likedIds || []).filter((s) => s && typeof s === 'object');
+                } else {
+                    songs = Array.isArray(state.playlists?.[name]) ? state.playlists[name] : [];
+                }
+                const st = col.getState(key, songs);
+                if (st.status === 'downloading') {
+                    col.cancel(key);
+                    ui.showToast(`Cancelled download for "${name}"`);
+                    ui.updatePlaylistDownloadUI();
+                    return;
+                }
+                if (st.pinned) {
+                    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+                        const ok = window.confirm(`Remove offline download for "${name}"? Tracks used by other downloaded collections will be kept.`);
+                        if (!ok) return;
+                    }
+                    const res = await col.unpin(key, { removeUnreferenced: true });
+                    ui.showToast(`Removed offline download for "${name}" (${res.removedCount} track${res.removedCount === 1 ? '' : 's'} freed)`);
+                    ui.updatePlaylistDownloadUI();
+                    return;
+                }
+                if (!songs.length) {
+                    ui.showToast('No tracks to download in this playlist');
+                    return;
+                }
+                ui.showToast(`Downloading "${name}" (0/${songs.length})...`);
+                const res = await col.pinAndDownload(key, { type: 'playlist', name, songs });
+                if (res.cancelled) {
+                    ui.showToast(`Cancelled "${name}" (${res.completed}/${res.total} saved)`);
+                } else if (res.failed > 0) {
+                    ui.showToast(`Downloaded ${res.completed}/${res.total} in "${name}" (${res.failed} failed)`, 'error');
+                } else {
+                    ui.showToast(`Saved "${name}" for offline (${res.completed}/${res.total})`, 'success');
+                }
+                ui.updatePlaylistDownloadUI();
+            },
+            toggleActivePlaylistDownload: () => {
+                if (ui._activePlaylistName) return ui.togglePlaylistDownload(ui._activePlaylistName);
+            },
+            cancelActivePlaylistDownload: () => {
+                const col = ui._getCollectionOffline();
+                if (!col || !ui._activePlaylistName) return;
+                if (col.cancel(`playlist:${ui._activePlaylistName}`)) {
+                    ui.showToast(`Cancelled download for "${ui._activePlaylistName}"`);
+                    ui.updatePlaylistDownloadUI();
+                }
+            },
+            retryActivePlaylistDownload: async () => {
+                const col = ui._getCollectionOffline();
+                if (!col || !ui._activePlaylistName) return;
+                const name = ui._activePlaylistName;
+                const songs = ui._activePlaylistSongs || [];
+                ui.showToast(`Retrying failed downloads for "${name}"...`);
+                const res = await col.retryFailed(`playlist:${name}`, songs);
+                if (res.failed > 0) {
+                    ui.showToast(`Downloaded ${res.completed}/${res.total} in "${name}" (${res.failed} failed)`, 'error');
+                } else if (!res.cancelled) {
+                    ui.showToast(`Saved "${name}" for offline (${res.completed}/${res.total})`, 'success');
+                }
+                ui.updatePlaylistDownloadUI();
+            },
+            toggleActiveAlbumDownload: async () => {
+                if (!ui._activeAlbumId || !ui.isOfflinePlatformSupported()) return;
+                const col = ui._getCollectionOffline();
+                if (!col) return;
+                const key = `album:${ui._activeAlbumId}`;
+                const title = ui._activeAlbumRecord?.title || 'Album';
+                const songs = ui._activeAlbumSongs || [];
+                const st = col.getState(key, songs);
+                if (st.status === 'downloading') {
+                    col.cancel(key);
+                    ui.showToast(`Cancelled download for "${title}"`);
+                    ui.updateAlbumDownloadUI();
+                    return;
+                }
+                if (st.pinned) {
+                    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+                        const ok = window.confirm(`Remove offline download for "${title}"? Tracks used by other downloaded collections will be kept.`);
+                        if (!ok) return;
+                    }
+                    const res = await col.unpin(key, { removeUnreferenced: true });
+                    ui.showToast(`Removed offline download for "${title}" (${res.removedCount} track${res.removedCount === 1 ? '' : 's'} freed)`);
+                    ui.updateAlbumDownloadUI();
+                    return;
+                }
+                if (!songs.length) {
+                    ui.showToast('No tracks to download in this album');
+                    return;
+                }
+                ui.showToast(`Downloading "${title}" (0/${songs.length})...`);
+                const res = await col.pinAndDownload(key, { type: 'album', name: title, songs });
+                if (res.cancelled) {
+                    ui.showToast(`Cancelled "${title}" (${res.completed}/${res.total} saved)`);
+                } else if (res.failed > 0) {
+                    ui.showToast(`Downloaded ${res.completed}/${res.total} in "${title}" (${res.failed} failed)`, 'error');
+                } else {
+                    ui.showToast(`Saved "${title}" for offline (${res.completed}/${res.total})`, 'success');
+                }
+                ui.updateAlbumDownloadUI();
+            },
+            cancelActiveAlbumDownload: () => {
+                const col = ui._getCollectionOffline();
+                if (!col || !ui._activeAlbumId) return;
+                if (col.cancel(`album:${ui._activeAlbumId}`)) {
+                    ui.showToast(`Cancelled download for "${ui._activeAlbumRecord?.title || 'Album'}"`);
+                    ui.updateAlbumDownloadUI();
+                }
+            },
+            retryActiveAlbumDownload: async () => {
+                const col = ui._getCollectionOffline();
+                if (!col || !ui._activeAlbumId) return;
+                const title = ui._activeAlbumRecord?.title || 'Album';
+                const songs = ui._activeAlbumSongs || [];
+                ui.showToast(`Retrying failed downloads for "${title}"...`);
+                const res = await col.retryFailed(`album:${ui._activeAlbumId}`, songs);
+                if (res.failed > 0) {
+                    ui.showToast(`Downloaded ${res.completed}/${res.total} in "${title}" (${res.failed} failed)`, 'error');
+                } else if (!res.cancelled) {
+                    ui.showToast(`Saved "${title}" for offline (${res.completed}/${res.total})`, 'success');
+                }
+                ui.updateAlbumDownloadUI();
+            },
             applyOfflinePlatformVisibility: () => {
                 const supported = ui.isOfflinePlatformSupported();
                 if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
@@ -2329,6 +2582,9 @@
                         const allPanel = document.getElementById('library-tab-content-all');
                         if (allPanel) allPanel.classList.remove('hidden');
                     }
+                } else {
+                    ui.updatePlaylistDownloadUI();
+                    ui.updateAlbumDownloadUI();
                 }
             },
             updateIosA2hsPrompt: () => {
@@ -2748,7 +3004,7 @@
                     <span>Not downloaded</span>
                 </span>`,
 
-            createCard: (item) => {
+            createCard: (item, collectionOpts = null) => {
                 const storeId = songStore.add(item);
                 const isContext = item.type === 'album' || item.type === 'artist';
                 const offlineBlocked = !isContext && ui.isOfflineUnavailable(item);
@@ -2779,7 +3035,14 @@
                         </div>
                     </div>`;
                 }
-                const clickAttrs = item.type === 'album' ? `data-action="ui.openAlbum" data-arg="${utils.escapeHtml(item.id)}"` : (isContext ? `data-action="playContext" data-arg="${utils.escapeHtml(item.type)}" data-arg2="${utils.escapeHtml(item.id)}"` : `data-action="playSongById" data-arg="${storeId}"`);
+                const hasCollectionOpts = !isContext && collectionOpts && collectionOpts.key !== undefined && Number.isInteger(Number(collectionOpts.index));
+                const clickAttrs = item.type === 'album'
+                    ? `data-action="ui.openAlbum" data-arg="${utils.escapeHtml(item.id)}"`
+                    : (isContext
+                        ? `data-action="playContext" data-arg="${utils.escapeHtml(item.type)}" data-arg2="${utils.escapeHtml(item.id)}"`
+                        : (hasCollectionOpts
+                            ? `data-action="player.playFromCollection" data-arg="${utils.escapeHtml(String(collectionOpts.key))}" data-arg2="${Number(collectionOpts.index)}"`
+                            : `data-action="playSongById" data-arg="${storeId}"`));
                 const dblClickHandler = isContext ? "" : `data-dblclick-action="player.likeSong" data-dblclick-arg="${utils.escapeHtml(item.id)}"`;
                 const artistLiked = item.type === 'artist' && ui.isArtistFollowed(item.id, item.name);
                 const albumSaved = item.type === 'album' && ui.isAlbumSaved(item.id);
@@ -3138,7 +3401,10 @@
                                 <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
                             </div>
                             <div class="flex-1 min-w-0 flex flex-col justify-center">
-                                <div class="marquee-container w-full"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <div class="marquee-container flex-1 min-w-0"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
+                                    ${(ui.isOfflinePlatformSupported() && ui._isTrackDownloadedOffline(song)) ? '<span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-400 shrink-0" title="Downloaded for offline" aria-label="Downloaded for offline"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></span>' : ''}
+                                </div>
                                 <div class="marquee-container w-full mt-0.5"><p class="text-gray-400 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
                             </div>
                         </button>
@@ -3253,8 +3519,13 @@
                     </div>
                 </div>`;
             },
-            openGeneratedPlaylist: (title, songs, coverHtml = null) => {
+            openGeneratedPlaylist: (title, songs, coverHtml = null, options = {}) => {
+                const isAi = options && typeof options.isAi === 'boolean' ? options.isAi : true;
                 ui.switchView('playlist');
+                ui._activePlaylistName = null;
+                ui._activePlaylistSongs = [];
+                ui._activeSharedCollection = null;
+                document.getElementById('playlist-offline-controls')?.classList?.add('hidden');
                 document.getElementById('playlist-view-title').textContent = title;
                 ui.updateViewTitle('playlist', title);
                 document.getElementById('playlist-view-count').textContent = `${songs.length} tracks`;
@@ -3271,27 +3542,33 @@
 
                 const aiReportBtn = document.getElementById('playlist-ai-report-btn');
                 if (aiReportBtn) {
-                    aiReportBtn.classList.remove('hidden');
-                    aiReportBtn.classList.add('flex');
-                    aiReportBtn.onclick = () => {
-                        if (window.aiReportManager) {
-                            window.aiReportManager.openReportModal({
-                                feature: 'AI Generated Mix / Playlist',
-                                contentSummary: `Playlist: "${title}" (${songs.length} tracks)`,
-                                context: {
-                                    title,
-                                    trackCount: songs.length,
-                                    sampleTracks: songs.slice(0, 5).map(s => `${s.name || s.title} - ${s.artist || ''}`)
-                                }
-                            });
-                        }
-                    };
+                    if (isAi) {
+                        aiReportBtn.classList.remove('hidden');
+                        aiReportBtn.classList.add('flex');
+                        aiReportBtn.onclick = () => {
+                            if (window.aiReportManager) {
+                                window.aiReportManager.openReportModal({
+                                    feature: 'AI Generated Mix / Playlist',
+                                    contentSummary: `Playlist: "${title}" (${songs.length} tracks)`,
+                                    context: {
+                                        title,
+                                        trackCount: songs.length,
+                                        sampleTracks: songs.slice(0, 5).map(s => `${s.name || s.title} - ${s.artist || ''}`)
+                                    }
+                                });
+                            }
+                        };
+                    } else {
+                        aiReportBtn.classList.add('hidden');
+                        aiReportBtn.classList.remove('flex');
+                        aiReportBtn.onclick = null;
+                    }
                 }
 
                 const genListEl = document.getElementById('playlist-songs-list');
                 const collectionKey = ui.registerCollectionContext(`generated:${title}`, songs, title);
                 if (genListEl) {
-                    genListEl.setAttribute('data-ai-mix', 'true');
+                    genListEl.setAttribute('data-ai-mix', isAi ? 'true' : 'false');
                     genListEl.innerHTML = songs.map((song, index) => ui.createListRow(song, null, { key: collectionKey, index })).join('');
                 }
                 document.getElementById('playlist-play-all').onclick = () => {
@@ -5224,6 +5501,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 try { ui.renderDownloads(); } catch (_) {}
                 try { ui.renderLibraryLists(); } catch (_) {}
                 try { if (typeof ui.renderQueue === 'function') ui.renderQueue(); } catch (_) {}
+                try { if (typeof ui.updatePlaylistDownloadUI === 'function') ui.updatePlaylistDownloadUI(); } catch (_) {}
+                try { if (typeof ui.updateAlbumDownloadUI === 'function') ui.updateAlbumDownloadUI(); } catch (_) {}
             };
             window.addEventListener('online', refreshOfflineStates);
             window.addEventListener('offline', refreshOfflineStates);
@@ -5233,6 +5512,13 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 facade.onChange(refreshOfflineStates);
             } else if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.onChange === 'function') {
                 offlineStore.onChange(refreshOfflineStates);
+            }
+            const colOffline = ui._getCollectionOffline();
+            if (colOffline && typeof colOffline.onChange === 'function') {
+                colOffline.onChange(() => {
+                    try { ui.updatePlaylistDownloadUI(); } catch (_) {}
+                    try { ui.updateAlbumDownloadUI(); } catch (_) {}
+                });
             }
         }
 

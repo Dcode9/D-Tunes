@@ -331,7 +331,7 @@
                 return { count, bytes };
             };
 
-            const download = async (track) => {
+            const download = async (track, options = {}) => {
                 if (!track) throw new Error('Track is required for offline download.');
                 if (!isPlatformSupported()) {
                     throw new Error('Offline downloads are supported on Windows desktop and iOS only.');
@@ -347,6 +347,10 @@
                     try {
                         const result = await provider.download(track);
                         if (result !== false) {
+                            if (!options || !options._fromCollection) {
+                                const id = normalizeId(track);
+                                if (id && typeof markExplicitTrack === 'function') markExplicitTrack(id);
+                            }
                             notifyChange();
                             return result;
                         }
@@ -361,9 +365,12 @@
                 throw new Error('Offline downloads are not supported in this environment.');
             };
 
-            const remove = async (trackOrId) => {
+            const remove = async (trackOrId, options = {}) => {
                 const id = normalizeId(trackOrId);
                 if (!id) return false;
+                if (!options || !options._fromCollection) {
+                    if (typeof unmarkExplicitTrack === 'function') unmarkExplicitTrack(id);
+                }
                 suppressNotifyDepth += 1;
                 let removedAny = false;
                 try {
@@ -428,6 +435,450 @@
                 return () => listeners.delete(listener);
             };
 
+            // ============================================
+            // COLLECTION OFFLINE REGISTRY & BATCH QUEUE
+            // ============================================
+            const COLLECTION_STORAGE_KEY = 'dtunes_offline_collections_v1';
+            const collectionListeners = new Set();
+            const activeJobs = new Map();
+            const collectionSongsCache = new Map();
+            let nextRunId = 1;
+
+            const readRegistry = () => {
+                const empty = { pins: {}, explicitTracks: {} };
+                try {
+                    if (typeof localStorage === 'undefined' || !localStorage) return empty;
+                    const raw = localStorage.getItem(COLLECTION_STORAGE_KEY);
+                    if (!raw) return empty;
+                    const parsed = JSON.parse(raw);
+                    return {
+                        pins: (parsed && parsed.pins && typeof parsed.pins === 'object') ? parsed.pins : {},
+                        explicitTracks: (parsed && parsed.explicitTracks && typeof parsed.explicitTracks === 'object') ? parsed.explicitTracks : {}
+                    };
+                } catch (_) {
+                    return empty;
+                }
+            };
+
+            let registry = readRegistry();
+
+            const saveRegistry = () => {
+                try {
+                    if (typeof localStorage !== 'undefined' && localStorage) {
+                        localStorage.setItem(COLLECTION_STORAGE_KEY, JSON.stringify(registry));
+                    }
+                } catch (_) {}
+            };
+
+            const notifyCollectionChange = (key = null) => {
+                collectionListeners.forEach((fn) => {
+                    try { fn(key, collectionOffline); } catch (_) {}
+                });
+            };
+
+            const markExplicitTrack = (id) => {
+                const norm = normalizeId(id);
+                if (!norm) return;
+                registry.explicitTracks[norm] = true;
+                saveRegistry();
+            };
+
+            const unmarkExplicitTrack = (id) => {
+                const norm = normalizeId(id);
+                if (!norm) return;
+                if (registry.explicitTracks[norm]) {
+                    delete registry.explicitTracks[norm];
+                    saveRegistry();
+                }
+            };
+
+            const getTrackRefCount = (trackOrId, excludeKey = null) => {
+                const id = normalizeId(trackOrId);
+                if (!id) return 0;
+                let count = registry.explicitTracks[id] ? 1 : 0;
+                Object.keys(registry.pins).forEach((k) => {
+                    if (excludeKey && k === excludeKey) return;
+                    const pin = registry.pins[k];
+                    if (pin && Array.isArray(pin.trackIds) && pin.trackIds.includes(id)) {
+                        count += 1;
+                    }
+                });
+                return count;
+            };
+
+            const isTrackReferenced = (trackOrId, excludeKey = null) => getTrackRefCount(trackOrId, excludeKey) > 0;
+
+            const dedupeSongs = (songs) => {
+                const seen = new Set();
+                const out = [];
+                (Array.isArray(songs) ? songs : []).forEach((song) => {
+                    const id = normalizeId(song);
+                    if (!id || seen.has(id)) return;
+                    seen.add(id);
+                    out.push(song);
+                });
+                return out;
+            };
+
+            const getBatchConcurrency = () => {
+                if (isIOSPlatform()) return 1;
+                if (isDesktopPlatform()) return 2;
+                return 1;
+            };
+
+            const isOnlineNow = () => {
+                if (typeof window !== 'undefined' && typeof window.__dtunesIsOnline === 'function') {
+                    try { return Boolean(window.__dtunesIsOnline()); } catch (_) {}
+                }
+                if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
+                    return navigator.onLine;
+                }
+                return true;
+            };
+
+            const runBatchJob = async (key, { type = 'playlist', name = '', songs = [] } = {}) => {
+                const uniqueSongs = dedupeSongs(songs);
+                collectionSongsCache.set(key, uniqueSongs);
+
+                if (isIOSPlatform()) {
+                    await requestPersistentStorage().catch(() => false);
+                }
+
+                const pending = [];
+                let alreadyDone = 0;
+                uniqueSongs.forEach((song) => {
+                    if (isAvailable(song)) alreadyDone += 1;
+                    else pending.push(song);
+                });
+
+                const runId = nextRunId++;
+                const job = {
+                    key,
+                    type,
+                    name,
+                    runId,
+                    total: uniqueSongs.length,
+                    completed: alreadyDone,
+                    failed: 0,
+                    failedTracks: [],
+                    status: pending.length > 0 ? 'downloading' : 'downloaded',
+                    cancelled: false
+                };
+                activeJobs.set(key, job);
+                notifyCollectionChange(key);
+
+                if (pending.length === 0) {
+                    return {
+                        key,
+                        status: job.status,
+                        total: job.total,
+                        completed: job.completed,
+                        failed: 0,
+                        cancelled: false
+                    };
+                }
+
+                const concurrency = Math.max(1, getBatchConcurrency());
+                let cursor = 0;
+
+                const worker = async () => {
+                    while (cursor < pending.length) {
+                        if (job.cancelled || activeJobs.get(key) !== job) return;
+                        const song = pending[cursor++];
+                        if (!song) continue;
+                        if (isAvailable(song)) {
+                            job.completed += 1;
+                            notifyCollectionChange(key);
+                            continue;
+                        }
+                        try {
+                            await download(song, { _fromCollection: true });
+                            if (activeJobs.get(key) === job) {
+                                job.completed += 1;
+                                notifyCollectionChange(key);
+                            }
+                        } catch (_) {
+                            if (activeJobs.get(key) === job) {
+                                job.failed += 1;
+                                job.failedTracks.push(song);
+                                notifyCollectionChange(key);
+                            }
+                        }
+                    }
+                };
+
+                const workers = [];
+                const workerCount = Math.min(concurrency, pending.length);
+                for (let i = 0; i < workerCount; i += 1) {
+                    workers.push(worker());
+                }
+                await Promise.all(workers);
+
+                if (activeJobs.get(key) === job) {
+                    if (job.cancelled) {
+                        job.status = 'cancelled';
+                    } else if (job.failed > 0) {
+                        job.status = 'partial';
+                    } else {
+                        job.status = 'downloaded';
+                    }
+                    notifyCollectionChange(key);
+                }
+
+                return {
+                    key,
+                    status: job.status,
+                    total: job.total,
+                    completed: job.completed,
+                    failed: job.failed,
+                    cancelled: job.cancelled
+                };
+            };
+
+            const pinAndDownload = async (key, { type = 'playlist', name = '', songs = [] } = {}) => {
+                const safeKey = String(key || '').trim();
+                if (!safeKey) return { error: 'Invalid collection key' };
+                if (!isPlatformSupported()) {
+                    return { unsupported: true, key: safeKey };
+                }
+                const uniqueSongs = dedupeSongs(songs);
+                const trackIds = uniqueSongs.map((s) => normalizeId(s)).filter(Boolean);
+
+                // Preserve tracks already downloaded individually before this pin
+                trackIds.forEach((id) => {
+                    if (isAvailable(id) && getTrackRefCount(id, safeKey) === 0) {
+                        registry.explicitTracks[id] = true;
+                    }
+                });
+
+                registry.pins[safeKey] = {
+                    key: safeKey,
+                    type,
+                    name: String(name || safeKey),
+                    trackIds,
+                    pinnedAt: Date.now()
+                };
+                saveRegistry();
+                notifyCollectionChange(safeKey);
+
+                return runBatchJob(safeKey, { type, name: String(name || safeKey), songs: uniqueSongs });
+            };
+
+            const cancel = (key) => {
+                const safeKey = String(key || '').trim();
+                const job = activeJobs.get(safeKey);
+                if (!job || job.status !== 'downloading') return false;
+                job.cancelled = true;
+                job.status = 'cancelled';
+                notifyCollectionChange(safeKey);
+                return true;
+            };
+
+            const retryFailed = async (key, fallbackSongs = null) => {
+                const safeKey = String(key || '').trim();
+                if (!safeKey || !isPlatformSupported()) return { unsupported: true, key: safeKey };
+                const pin = registry.pins[safeKey];
+                const prevJob = activeJobs.get(safeKey);
+                const fullSongs = Array.isArray(fallbackSongs) && fallbackSongs.length > 0
+                    ? fallbackSongs
+                    : (collectionSongsCache.get(safeKey) || (prevJob && prevJob.failedTracks) || []);
+                if (!fullSongs.length) return { key: safeKey, status: 'idle', total: 0, completed: 0, failed: 0 };
+                return runBatchJob(safeKey, {
+                    type: pin?.type || prevJob?.type || 'playlist',
+                    name: pin?.name || prevJob?.name || safeKey,
+                    songs: fullSongs
+                });
+            };
+
+            const unpin = async (key, { removeUnreferenced = true } = {}) => {
+                const safeKey = String(key || '').trim();
+                if (!safeKey) return { removedCount: 0, preservedCount: 0 };
+                cancel(safeKey);
+                activeJobs.delete(safeKey);
+                collectionSongsCache.delete(safeKey);
+
+                const existing = registry.pins[safeKey];
+                const trackIds = existing && Array.isArray(existing.trackIds) ? [...existing.trackIds] : [];
+                delete registry.pins[safeKey];
+                saveRegistry();
+
+                let removedCount = 0;
+                let preservedCount = 0;
+                if (removeUnreferenced && trackIds.length > 0) {
+                    for (const id of trackIds) {
+                        if (getTrackRefCount(id) === 0) {
+                            try {
+                                const removed = await remove(id, { _fromCollection: true });
+                                if (removed) removedCount += 1;
+                            } catch (_) {}
+                        } else {
+                            preservedCount += 1;
+                        }
+                    }
+                }
+                notifyCollectionChange(safeKey);
+                return { removedCount, preservedCount };
+            };
+
+            const syncPinnedPlaylist = async (playlistName, songs = []) => {
+                const safeName = String(playlistName || '').trim();
+                if (!safeName) return { synced: false, pinned: false };
+                const key = `playlist:${safeName}`;
+                const pin = registry.pins[key];
+                if (!pin) return { synced: false, pinned: false };
+
+                const uniqueSongs = dedupeSongs(songs);
+                const newIds = uniqueSongs.map((s) => normalizeId(s)).filter(Boolean);
+                const oldIds = Array.isArray(pin.trackIds) ? [...pin.trackIds] : [];
+                const newIdSet = new Set(newIds);
+
+                pin.trackIds = newIds;
+                collectionSongsCache.set(key, uniqueSongs);
+                saveRegistry();
+
+                // Clean up orphaned tracks removed from this pinned playlist
+                let removedOrphans = 0;
+                for (const oldId of oldIds) {
+                    if (!newIdSet.has(oldId) && getTrackRefCount(oldId) === 0) {
+                        try {
+                            const removed = await remove(oldId, { _fromCollection: true });
+                            if (removed) removedOrphans += 1;
+                        } catch (_) {}
+                    }
+                }
+
+                // Auto-download newly added missing tracks while online
+                let queuedNew = 0;
+                if (isPlatformSupported() && isOnlineNow()) {
+                    const missing = uniqueSongs.filter((s) => !isAvailable(s));
+                    queuedNew = missing.length;
+                    if (missing.length > 0) {
+                        await runBatchJob(key, { type: 'playlist', name: safeName, songs: uniqueSongs });
+                    }
+                }
+
+                notifyCollectionChange(key);
+                return { synced: true, pinned: true, removedOrphans, queuedNew };
+            };
+
+            const renamePinnedPlaylist = (oldName, newName) => {
+                const oldKey = `playlist:${String(oldName || '').trim()}`;
+                const newKey = `playlist:${String(newName || '').trim()}`;
+                if (!oldName || !newName || oldKey === newKey) return false;
+                const pin = registry.pins[oldKey];
+                if (!pin) return false;
+
+                registry.pins[newKey] = {
+                    ...pin,
+                    key: newKey,
+                    name: String(newName).trim()
+                };
+                delete registry.pins[oldKey];
+                saveRegistry();
+
+                if (activeJobs.has(oldKey)) {
+                    const job = activeJobs.get(oldKey);
+                    job.key = newKey;
+                    job.name = String(newName).trim();
+                    activeJobs.set(newKey, job);
+                    activeJobs.delete(oldKey);
+                }
+                if (collectionSongsCache.has(oldKey)) {
+                    collectionSongsCache.set(newKey, collectionSongsCache.get(oldKey));
+                    collectionSongsCache.delete(oldKey);
+                }
+                notifyCollectionChange(oldKey);
+                notifyCollectionChange(newKey);
+                return true;
+            };
+
+            const handlePlaylistDeleted = async (playlistName) => {
+                const safeName = String(playlistName || '').trim();
+                if (!safeName) return { removedCount: 0, preservedCount: 0 };
+                const key = `playlist:${safeName}`;
+                if (!registry.pins[key]) return { removedCount: 0, preservedCount: 0 };
+                return unpin(key, { removeUnreferenced: true });
+            };
+
+            const isPinned = (key) => Boolean(registry.pins[String(key || '').trim()]);
+
+            const getPinnedKeys = () => Object.keys(registry.pins);
+
+            const getState = (key, songs = null) => {
+                const safeKey = String(key || '').trim();
+                const pin = registry.pins[safeKey] || null;
+                const job = activeJobs.get(safeKey) || null;
+                const pinned = Boolean(pin);
+
+                if (job && job.status === 'downloading') {
+                    return {
+                        key: safeKey,
+                        pinned,
+                        status: 'downloading',
+                        total: job.total,
+                        completed: job.completed,
+                        failed: job.failed,
+                        failedTracks: [...job.failedTracks],
+                        canRetry: false
+                    };
+                }
+
+                const trackIds = Array.isArray(songs)
+                    ? dedupeSongs(songs).map((s) => normalizeId(s)).filter(Boolean)
+                    : (pin && Array.isArray(pin.trackIds) ? pin.trackIds : []);
+                const total = trackIds.length;
+                let completed = 0;
+                trackIds.forEach((id) => {
+                    if (isAvailable(id)) completed += 1;
+                });
+
+                const failed = job ? job.failed : 0;
+                const failedTracks = job ? [...job.failedTracks] : [];
+
+                let status = 'idle';
+                if (job && job.status === 'cancelled' && pinned) {
+                    status = completed >= total && total > 0 ? 'downloaded' : 'cancelled';
+                } else if (pinned) {
+                    if (total === 0 || completed >= total) status = 'downloaded';
+                    else status = 'partial';
+                }
+
+                return {
+                    key: safeKey,
+                    pinned,
+                    status,
+                    total,
+                    completed,
+                    failed,
+                    failedTracks,
+                    canRetry: pinned && (failed > 0 || (status !== 'downloaded' && completed < total))
+                };
+            };
+
+            const onCollectionChange = (listener) => {
+                if (typeof listener !== 'function') return () => {};
+                collectionListeners.add(listener);
+                return () => collectionListeners.delete(listener);
+            };
+
+            const collectionOffline = {
+                pinAndDownload,
+                unpin,
+                cancel,
+                retryFailed,
+                syncPinnedPlaylist,
+                renamePinnedPlaylist,
+                handlePlaylistDeleted,
+                isPinned,
+                getPinnedKeys,
+                getState,
+                getTrackRefCount,
+                isTrackReferenced,
+                markExplicitTrack,
+                unmarkExplicitTrack,
+                onChange: onCollectionChange
+            };
+
             return {
                 normalizeId,
                 registerProvider,
@@ -449,10 +900,12 @@
                 requestPersistentStorage,
                 isPlatformSupported,
                 onChange,
-                notifyChange
+                notifyChange,
+                collectionOffline
             };
         })();
 
         if (typeof window !== 'undefined') {
             window.offlineMedia = offlineMedia;
+            window.collectionOffline = offlineMedia.collectionOffline;
         }

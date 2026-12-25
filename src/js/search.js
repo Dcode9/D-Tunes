@@ -784,7 +784,11 @@
                     trendingGrid.innerHTML = Array(16).fill('<div class="scroll-card h-[200px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
                     jiosaavnAPI.getTrending().then(trendingSongs => {
                         if (trendingSongs && trendingSongs.length) {
-                            trendingGrid.innerHTML = trendingSongs.slice(0, 16).map(song => ui.createCard(song)).join('');
+                            const list = trendingSongs.slice(0, 16);
+                            const collectionKey = (typeof ui !== 'undefined' && typeof ui.registerCollectionContext === 'function')
+                                ? ui.registerCollectionContext('home:trending', list, 'Trending Right Now')
+                                : 'home:trending';
+                            trendingGrid.innerHTML = list.map((song, index) => ui.createCard(song, { key: collectionKey, index })).join('');
                             if (window.aiHome && window.aiHome.writeTrendingCache) window.aiHome.writeTrendingCache(trendingSongs);
                             updateMarquees();
                             if (window.setupShelfNavButtons) setupShelfNavButtons();
@@ -952,8 +956,11 @@
                     return;
                 }
                 section?.classList.remove('hidden');
-                const dedupedHistory = utils.deduplicateSongs(state.playHistory);
-                grid.innerHTML = dedupedHistory.slice(0, 16).map(song => ui.createCard(song)).join('');
+                const dedupedHistory = utils.deduplicateSongs(state.playHistory).slice(0, 16);
+                const collectionKey = (typeof ui !== 'undefined' && typeof ui.registerCollectionContext === 'function')
+                    ? ui.registerCollectionContext('home:recent', dedupedHistory, 'Recently Played')
+                    : 'home:recent';
+                grid.innerHTML = dedupedHistory.map((song, index) => ui.createCard(song, { key: collectionKey, index })).join('');
                 if (typeof updateMarquees === 'function') updateMarquees();
             },
             generateQuickPicks: async () => {

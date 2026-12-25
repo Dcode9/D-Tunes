@@ -242,6 +242,24 @@
       case 'ui.openPlaylist':
         ui.openPlaylist(arg);
         return;
+      case 'ui.toggleActivePlaylistDownload':
+        if (typeof ui.toggleActivePlaylistDownload === 'function') ui.toggleActivePlaylistDownload();
+        return;
+      case 'ui.cancelActivePlaylistDownload':
+        if (typeof ui.cancelActivePlaylistDownload === 'function') ui.cancelActivePlaylistDownload();
+        return;
+      case 'ui.retryActivePlaylistDownload':
+        if (typeof ui.retryActivePlaylistDownload === 'function') ui.retryActivePlaylistDownload();
+        return;
+      case 'ui.toggleActiveAlbumDownload':
+        if (typeof ui.toggleActiveAlbumDownload === 'function') ui.toggleActiveAlbumDownload();
+        return;
+      case 'ui.cancelActiveAlbumDownload':
+        if (typeof ui.cancelActiveAlbumDownload === 'function') ui.cancelActiveAlbumDownload();
+        return;
+      case 'ui.retryActiveAlbumDownload':
+        if (typeof ui.retryActiveAlbumDownload === 'function') ui.retryActiveAlbumDownload();
+        return;
       case 'ui.saveSharedCollectionToLibrary':
         if (typeof ui.saveSharedCollectionToLibrary === 'function') ui.saveSharedCollectionToLibrary();
         return;
