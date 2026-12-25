@@ -324,7 +324,6 @@
         return;
       case 'player.toggleMute':
         if (player.toggleMute) player.toggleMute();
-        else player.setVolume((typeof audio !== 'undefined' && audio.volume > 0) ? 0 : 0.8);
         return;
       case 'player.clearHistory':
         player.clearHistory();

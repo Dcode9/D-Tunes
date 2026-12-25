@@ -648,6 +648,12 @@
     } else if (el) {
       el.volume = v;
     }
+    if (v > 0 && window.player) {
+      window.player._lastNonZeroVolume = v;
+    }
+    if (typeof window.updateVolumeUI === 'function') {
+      window.updateVolumeUI(v);
+    }
   }
   window.dtunesApplyVolume = applyVolume;
 
