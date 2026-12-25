@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.2-beta11-be653ef0';
+const VERSION = 'dtunes-shell-v1.5.2-beta11-bf086ed4';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -21,9 +21,9 @@ const SHELL = [
   '/assets/favicon.png',
   '/assets/apple-touch-icon.png',
   '/assets/mezzotint-grain.png',
-  '/dist/app.a71d1485.min.css',
+  '/dist/app.3bba28c3.min.css',
   '/dist/glass-ios.7a1ce7bf.min.css',
-  '/dist/app.770a8686.min.js',
+  '/dist/app.176f13d3.min.js',
   '/src/js/boot.js',
   '/wrapped/index.html',
   '/dist/wrapped.31c4b9f8.min.css',

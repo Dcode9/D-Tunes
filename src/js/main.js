@@ -1285,6 +1285,9 @@
                     card.classList.toggle('is-current', isCur);
                     card.classList.toggle('is-playing', isCur && !!state.playing);
                 });
+                if (window.aiHome && typeof window.aiHome.syncQuickAccessPlayState === 'function') {
+                    window.aiHome.syncQuickAccessPlayState();
+                }
             };
             const cardAudio = document.getElementById('audio-el');
             if (cardAudio) {

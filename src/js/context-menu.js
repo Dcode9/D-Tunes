@@ -118,6 +118,20 @@
                 if (cmPlNext) cmPlNext.onclick = () => { player.addPlaylistNext(ctxMenu.activePlaylistName); };
                 const cmPlQueue = document.getElementById('cm-pl-add-queue');
                 if (cmPlQueue) cmPlQueue.onclick = () => { player.addPlaylistToQueue(ctxMenu.activePlaylistName); };
+                const cmPlDownload = document.getElementById('cm-pl-download');
+                if (cmPlDownload) {
+                    cmPlDownload.onclick = () => {
+                        const plName = ctxMenu.activePlaylistName;
+                        closeMenu();
+                        if (!plName) return;
+                        const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
+                        const canOffline = Boolean(facade && typeof facade.isPlatformSupported === 'function' && facade.isPlatformSupported());
+                        if (!canOffline) return;
+                        if (typeof ui !== 'undefined' && typeof ui.togglePlaylistDownload === 'function') {
+                            ui.togglePlaylistDownload(plName);
+                        }
+                    };
+                }
                 const cmPlCopyLink = document.getElementById('cm-pl-copy-link');
                 if (cmPlCopyLink) {
                     cmPlCopyLink.onclick = () => {
@@ -207,6 +221,30 @@
             },
             showPlaylist: (event, playlistName) => {
                 ctxMenu.activePlaylistName = playlistName; const menu = document.getElementById('context-menu');
+                const cmPlDownload = document.getElementById('cm-pl-download');
+                if (cmPlDownload) {
+                    const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
+                    const canOffline = Boolean(facade && typeof facade.isPlatformSupported === 'function' && facade.isPlatformSupported());
+                    cmPlDownload.classList.toggle('hidden', !canOffline);
+                    cmPlDownload.style.display = canOffline ? '' : 'none';
+                    if (canOffline && playlistName) {
+                        const label = document.getElementById('cm-pl-download-label');
+                        const col = facade?.collectionOffline || window.collectionOffline || null;
+                        if (label && col && typeof col.getState === 'function') {
+                            const songs = playlistName === 'Liked Songs'
+                                ? (Array.isArray(state?.likedIds) ? state.likedIds.filter((s) => s && typeof s === 'object') : [])
+                                : (Array.isArray(state?.playlists?.[playlistName]) ? state.playlists[playlistName] : []);
+                            const st = col.getState(`playlist:${playlistName}`, songs);
+                            if (st.status === 'downloading') {
+                                label.textContent = `Downloading ${st.completed}/${st.total}...`;
+                            } else if (st.pinned) {
+                                label.textContent = 'Remove offline download';
+                            } else {
+                                label.textContent = 'Download for offline';
+                            }
+                        }
+                    }
+                }
                 document.getElementById('cm-song-options').classList.add('hidden'); document.getElementById('cm-playlist-options').classList.remove('hidden');
                 menu.classList.remove('hidden');
                 if (typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI()) {
