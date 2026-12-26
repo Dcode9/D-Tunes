@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional release tag (e.g. v1.5.0) to validate version parity'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  release-windows:
+    name: Version Parity & Windows Desktop Packaging
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Check version parity
+        shell: pwsh
+        run: |
+          $tag = "${{ inputs.tag }}"
+          if (-not $tag -and "${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          }
+          if ($tag) {
+            node scripts/check-version-parity.js --tag $tag
+          } else {
+            node scripts/check-version-parity.js
+          }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run syntax checks (lint)
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build web bundles
+        run: npm run build:web
+
+      - name: Verify web bundle freshness
+        shell: pwsh
+        run: |
+          git diff --exit-code -- dist/app.min.js dist/app.min.css dist/glass-ios.min.css dist/wrapped.min.css
+          if ($LASTEXITCODE -ne 0) {
+            Write-Error "Committed dist/ web bundles are out of date. Run 'npm run build:web' and commit updated files."
+            exit 1
+          }
+
+      - name: Install Electron packaging tools (ephemeral)
+        run: npm install --no-save @electron/packager electron
+
+      - name: Package Windows desktop executable
+        run: node build_exe.js
+
+      - name: Verify packaged executable and intact web assets
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist_desktop/D-Tunes-win32-x64/D-Tunes.exe")) {
+            Write-Error "Expected packaged executable dist_desktop/D-Tunes-win32-x64/D-Tunes.exe was not produced."
+            exit 1
+          }
+          if (-not (Test-Path "dist/app.min.js")) {
+            Write-Error "Web asset dist/app.min.js was unexpectedly removed by desktop packaging."
+            exit 1
+          }
+          Write-Host "Verified dist_desktop/D-Tunes-win32-x64/D-Tunes.exe and intact dist/ web assets."
