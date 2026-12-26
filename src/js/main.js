@@ -88,13 +88,13 @@
 
             // Keep haptics user-driven by triggering only on direct pointer interactions.
             document.addEventListener('pointerdown', (e) => {
-                const control = e.target.closest('button, [onclick], #mobile-nav [data-nav], #app-logo');
+                const control = e.target.closest('button, [onclick], [data-action], #mobile-nav [data-nav], #app-logo');
                 if (!control) return;
                 if (control.tagName === 'BUTTON' && (control.disabled || control.classList.contains('disabled'))) return;
 
                 const id = (control.id || '').toLowerCase();
                 const nav = (control.dataset?.nav || '').toLowerCase();
-                const clickExpr = (control.getAttribute('onclick') || '').toLowerCase();
+                const clickExpr = (control.getAttribute('onclick') || control.dataset?.action || '').toLowerCase();
                 const semantic = `${id} ${nav} ${clickExpr}`;
 
                 if (/delete|remove|error|danger/.test(semantic)) {
