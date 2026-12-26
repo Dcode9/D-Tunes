@@ -16,6 +16,7 @@
             --album-art-gradient: conic-gradient(from 0deg, #434343, #000000, #434343);
             --mobile-keyboard-offset: 0px;
             --mobile-keyboard-lift: 0px;
+            --min-target-size: 24px;
         }
 
         html {
@@ -43,6 +44,14 @@
         :focus-visible {
             outline: 2px solid rgba(34, 211, 238, 0.55);
             outline-offset: 2px;
+        }
+        /* --- Shared Minimum Target Size (WCAG 2.2 SC 2.5.8 / C42) --- */
+        .dt-target-min {
+            min-width: var(--min-target-size);
+            min-height: var(--min-target-size);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
         }
 
         /* --- Minimal Scrollbars --- */
@@ -75,7 +84,7 @@
         .beta-label {
             display: inline-flex;
             align-items: center;
-            height: 22px;
+            min-height: var(--min-target-size);
             padding: 0 8px;
             border-radius: 9999px;
             border: 1px solid rgba(255, 255, 255, 0.16);
@@ -632,6 +641,12 @@
         .marquee-text {
             display: inline-block;
             white-space: nowrap;
+        }
+        #p-title.dt-target-min,
+        #p-artist.dt-target-min {
+            display: inline-flex;
+            align-items: center;
+            justify-content: flex-start;
         }
         .marquee-text.is-overflowing.is-in-view {
             transform: translateZ(0);
@@ -4167,7 +4182,8 @@ html[data-ui-mode="mobile"] #app-logo-img {
     height: 28px !important;
 }
 
-html[data-ui-mode="mobile"] #app-logo > span {
+html[data-ui-mode="mobile"] #app-logo > span,
+html[data-ui-mode="mobile"] #app-logo-home > span {
     font-size: 1rem !important;
 }
 
