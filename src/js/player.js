@@ -849,9 +849,11 @@
 
                 if (idx === -1) {
                     state.dislikedSongs.push({ id: sId, name: sName, artist: sArtist });
+                    recommendationEvents.record('dislike', song, { context: { source: 'manual' } });
                     if (ui.showToast) ui.showToast(`We won't recommend "${sName}" anymore`);
                 } else {
                     state.dislikedSongs.splice(idx, 1);
+                    recommendationEvents.record('undislike', song, { context: { source: 'manual' } });
                     if (ui.showToast) ui.showToast(`Removed "${sName}" from hidden songs`);
                 }
 
