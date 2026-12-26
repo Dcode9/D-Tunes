@@ -906,6 +906,10 @@
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
                 <span id="cm-add-library-label">Add to Library</span>
             </button>
+            <button id="cm-save-album" class="group hidden">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>
+                <span id="cm-save-album-label">Save Album</span>
+            </button>
             <button id="cm-download" class="group">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
                 <span id="cm-download-label">Download for offline</span>
@@ -1271,6 +1275,10 @@
                             <span>Playlists</span>
                             <span id="lib-count-playlists" class="lib-tab-badge">0</span>
                         </button>
+                        <button onclick="ui.switchLibraryTab('albums')" class="library-filter-tab" data-tab="albums">
+                            <span>Albums</span>
+                            <span id="lib-count-albums" class="lib-tab-badge">0</span>
+                        </button>
                         <button onclick="ui.switchLibraryTab('liked')" class="library-filter-tab" data-tab="liked">
                             <span>Liked Songs</span>
                             <span id="lib-count-liked" class="lib-tab-badge">0</span>
@@ -1355,6 +1363,18 @@
                     <div id="playlists-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"></div>
                 </section>
 
+                <!-- Saved Albums Preview -->
+                <section>
+                    <div class="flex items-center justify-between mb-4">
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-lg font-bold text-white tracking-tight">Saved Albums</h2>
+                            <span class="text-xs font-mono text-zinc-400" id="section-albums-count"></span>
+                        </div>
+                        <button onclick="ui.switchLibraryTab('albums')" class="text-xs font-semibold text-zinc-400 hover:text-white transition">View all</button>
+                    </div>
+                    <div id="library-saved-albums" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"></div>
+                </section>
+
                 <!-- Liked Songs Preview -->
                 <section>
                     <div class="flex items-center justify-between mb-4">
@@ -1387,6 +1407,14 @@
                     <button onclick="ui.toggleModal(true)" class="text-xs font-bold px-3 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition">+ New Playlist</button>
                 </div>
                 <div id="full-playlists-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"></div>
+            </div>
+
+            <div id="library-tab-content-albums" class="library-tab-panel hidden flex flex-col gap-6">
+                <div class="flex items-center justify-between gap-4">
+                    <h2 class="text-xl font-bold text-white tracking-tight">Saved Albums</h2>
+                    <span id="library-albums-sync-status" class="text-xs font-medium text-zinc-400">Saved locally</span>
+                </div>
+                <div id="full-albums-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"></div>
             </div>
 
             <div id="library-tab-content-liked" class="library-tab-panel hidden flex flex-col gap-6">
@@ -1569,6 +1597,10 @@
                                 <button id="album-play-all" class="w-full bg-white text-black py-3 rounded-full font-bold text-sm hover:bg-white/90 active:scale-[0.98] transition shadow-xl shadow-black/50 flex items-center justify-center gap-2 cursor-pointer">
                                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                                     <span>Play Album</span>
+                                </button>
+                                <button id="album-save-btn" type="button" class="w-full py-2.5 px-4 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs font-semibold active:scale-[0.98] transition flex items-center justify-center gap-2 cursor-pointer">
+                                    <svg id="album-save-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                                    <span id="album-save-text">Save Album</span>
                                 </button>
                                 <div class="grid grid-cols-2 gap-2">
                                     <button id="album-play-next" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
