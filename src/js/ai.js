@@ -526,6 +526,7 @@ Requirements:
         if (options.language) payload.language = options.language;
         if (options.type) payload.type = options.type;
         if (options.taste && typeof options.taste === 'object') payload.taste = options.taste;
+        if (options.forceRefresh) payload.forceRefresh = true;
         const data = await postMusicApi('/api/music/mixes', payload);
         if (!data || !Array.isArray(data.mixes) || data.mixes.length === 0) return null;
         return data.mixes.map((mix, i) => ({

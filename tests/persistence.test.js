@@ -87,7 +87,7 @@ test('remote history, likes, and library hydrate into engine events', async () =
 
   const events = await store.hydrateUserEvents(USER_ID, { enabled: true, fetch: fakeFetch });
   assert.equal(events.length, 3);
-  assert.equal(fakeFetch.calls.length, 3);
+  assert.equal(fakeFetch.calls.length, 4);
 
   const play = events.find((event) => event.event_type === 'play_complete');
   assert.ok(play, 'a >90% play should map to play_complete');
@@ -177,4 +177,127 @@ test('remote reads stay disabled unless the flag is on', async () => {
   assert.deepEqual(profile, { ...store.getTasteProfile(USER_ID), user_id: USER_ID });
   assert.equal(store.isRemoteTasteEnabled({ enabled: false }), false);
   assert.equal(store.isRemoteTasteEnabled({ enabled: true }), true);
+});
+
+test('playlist-only user gets non-empty artist/language scores and structured playlists from getRecommendationTasteData', async () => {
+  const PLAYLIST_ROW = {
+    id: 'pl-spotify-1',
+    user_id: USER_ID,
+    name: 'Spotify Indie Roadtrip',
+    created_at: '2026-11-18T10:00:00.000Z',
+    updated_at: '2026-11-19T12:00:00.000Z',
+    dtunes_playlist_items: [
+      {
+        position: 1,
+        track_id: 'track-p2',
+        dtunes_tracks: {
+          id: 'track-p2',
+          title: 'Kho Gaye Hum Kahan',
+          artist: 'Jasleen Royal, Prateek Kuhad',
+          album: 'Baar Baar Dekho',
+          duration_ms: 215000,
+          metadata: { language: 'Hindi', year: 2016 },
+        },
+      },
+      {
+        position: 0,
+        track_id: 'track-p1',
+        dtunes_tracks: {
+          id: 'track-p1',
+          title: 'Cold/Mess',
+          artist: 'Prateek Kuhad',
+          album: 'Cold/Mess',
+          duration_ms: 282000,
+          metadata: { language: 'English', year: 2018 },
+        },
+      },
+    ],
+  };
+
+  const fakeFetch = createFakeFetch({
+    dtunes_history: [],
+    dtunes_likes: [],
+    dtunes_library: [],
+    dtunes_playlists: [PLAYLIST_ROW],
+  });
+
+  const snapshot = await store.getRecommendationTasteData(
+    USER_ID,
+    { hours: 24 * 365 },
+    { enabled: true, fetch: fakeFetch }
+  );
+
+  assert.ok(snapshot.profile.artist_scores_json['Prateek Kuhad'] > 0);
+  assert.ok(snapshot.profile.artist_scores_json['Jasleen Royal'] > 0);
+  assert.ok(snapshot.profile.language_scores_json.Hindi > 0);
+  assert.ok(snapshot.profile.language_scores_json.English > 0);
+  assert.equal(snapshot.userSongScores.length, 2);
+
+  assert.equal(snapshot.playlists.length, 1);
+  assert.equal(snapshot.playlists[0].id, 'pl-spotify-1');
+  assert.equal(snapshot.playlists[0].name, 'Spotify Indie Roadtrip');
+  assert.equal(snapshot.playlists[0].count, 2);
+  // Sorted by position (0 before 1)
+  assert.equal(snapshot.playlists[0].songs[0].title, 'Cold/Mess');
+  assert.equal(snapshot.playlists[0].songs[1].title, 'Kho Gaye Hum Kahan');
+
+  const events = await store.fetchRemoteTasteEvents(USER_ID, { enabled: true, fetch: fakeFetch });
+  assert.equal(events.length, 2);
+  assert.equal(events[0].event_type, 'playlist_add');
+  assert.equal(events[0].created_at, '2026-11-19T12:00:00.000Z');
+  assert.equal(events[0].context.playlist_id, 'pl-spotify-1');
+  assert.equal(events[0].context.playlist_name, 'Spotify Indie Roadtrip');
+  assert.equal(events[0].context.source, 'playlist');
+});
+
+test('per-playlist track cap prevents one large Spotify import from overwhelming taste events', async () => {
+  const largeItems = Array.from({ length: 60 }, (_, index) => ({
+    position: index,
+    track_id: `sp-track-${index}`,
+    dtunes_tracks: {
+      id: `sp-track-${index}`,
+      title: `Spotify Track ${index}`,
+      artist: 'Bulk Artist',
+      album: 'Bulk Album',
+      duration_ms: 180000,
+      metadata: { language: 'English', year: 2023 },
+    },
+  }));
+
+  const fakeFetch = createFakeFetch({
+    dtunes_history: [HISTORY_ROW],
+    dtunes_likes: [],
+    dtunes_library: [],
+    dtunes_playlists: [{
+      id: 'pl-huge',
+      user_id: USER_ID,
+      name: 'Massive Spotify Export',
+      updated_at: '2026-11-19T08:00:00.000Z',
+      dtunes_playlist_items: largeItems,
+    }],
+  });
+
+  const events = await store.fetchRemoteTasteEvents(USER_ID, { enabled: true, fetch: fakeFetch });
+  const playlistEvents = events.filter((e) => e.context?.source === 'playlist');
+  assert.equal(playlistEvents.length, store.MAX_EVENTS_PER_PLAYLIST);
+  assert.equal(events.length, 1 + store.MAX_EVENTS_PER_PLAYLIST);
+
+  // Structured playlist summary still preserves the true track count.
+  const snapshot = await store.getRecommendationTasteData(USER_ID, { hours: 24 }, { enabled: true, fetch: fakeFetch });
+  assert.equal(snapshot.playlists[0].count, 60);
+});
+
+test('dtunes_playlists query failure never discards dtunes_history events', async () => {
+  const fakeFetch = createFakeFetch({
+    dtunes_history: [HISTORY_ROW],
+    dtunes_likes: [],
+    dtunes_library: [],
+    dtunes_playlists: () => jsonResponse({ message: 'RLS denied' }, 403),
+  });
+
+  const snapshot = await store.getRecommendationTasteData(USER_ID, { hours: 24 }, { enabled: true, fetch: fakeFetch });
+  assert.equal(snapshot.userSongScores.length, 1);
+  assert.equal(snapshot.userSongScores[0].saavn_id, 'track-1');
+  assert.ok(snapshot.profile.artist_scores_json['Artist One'] > 0);
+  assert.deepEqual(snapshot.playlists, []);
 });

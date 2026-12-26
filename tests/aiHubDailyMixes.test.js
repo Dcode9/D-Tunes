@@ -162,3 +162,171 @@ test('Made For You: renderAIHome renders hydrated shelves end-to-end', async () 
     assert.ok(container.innerHTML.includes('Song One'), 'Valid songs must render as cards');
     assert.ok(songStore.songs.size >= 2, 'Every hydrated song must be registered in songStore');
 });
+
+test('Made For You: invalidateDailyMixCache clears local caches, in-memory state, and debounces Supabase delete', async () => {
+    const env = createTestEnvironment();
+    const state = { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [] };
+    let searchCount = 0;
+    let generateCalls = 0;
+    const deleteCalls = [];
+
+    const supabaseStub = {
+        from: (table) => ({
+            select: () => ({
+                eq: () => ({
+                    maybeSingle: async () => ({ data: null, error: null })
+                })
+            }),
+            upsert: async () => ({ error: null }),
+            delete: () => ({
+                eq: (col1, val1) => ({
+                    eq: async (col2, val2) => {
+                        deleteCalls.push({ table, [col1]: val1, [col2]: val2 });
+                        return { error: null };
+                    }
+                })
+            })
+        })
+    };
+
+    const { context } = loadAiHub(env, {
+        jiosaavnAPI: {
+            searchSongs: async (query) => [makeSong(query, ++searchCount)]
+        },
+        state,
+        ui: {
+            createCard: (song) => `<div class="scroll-card">${song.name}</div>`
+        },
+        ai: {
+            generateCustomPlaylists: async () => {
+                generateCalls += 1;
+                return [{
+                    categoryTitle: `Fresh Mix ${generateCalls}`,
+                    title: `Fresh Mix ${generateCalls}`,
+                    description: 'Personalized from playlists',
+                    styleIndex: 0,
+                    songs: [
+                        { title: `Track A ${generateCalls}`, artist: 'Artist A' },
+                        { title: `Track B ${generateCalls}`, artist: 'Artist B' }
+                    ]
+                }];
+            }
+        }
+    });
+
+    context.window.dverse.supabase = supabaseStub;
+    context.cloudLibrary = { session: { user: { id: 'test-user' } } };
+    context.window.cloudLibrary = context.cloudLibrary;
+
+    // Initial render populates localStorage and in-memory caches.
+    await context.window.aiHome.renderAIHome(true);
+    assert.equal(generateCalls, 1);
+    env.localStorage.setItem('dtunes_made_for_you_cache', JSON.stringify({ playlists: [{ title: 'Stale' }] }));
+    assert.ok(env.localStorage.getItem('dtunes_daily_mixes_cache_v1'));
+    assert.ok(env.localStorage.getItem('dtunes_made_for_you_cache'));
+
+    // Rapid invalidations should clear local caches immediately and debounce the cloud delete to 1 call.
+    context.window.aiHome.invalidateDailyMixCache({ debounceMs: 30 });
+    context.window.aiHome.invalidateDailyMixCache({ debounceMs: 30 });
+    const pending = context.window.aiHome.invalidateDailyMixCache({ debounceMs: 30 });
+
+    assert.equal(env.localStorage.getItem('dtunes_daily_mixes_cache_v1'), null);
+    assert.equal(env.localStorage.getItem('dtunes_made_for_you_cache'), null);
+    assert.equal(deleteCalls.length, 0, 'Cloud delete must be debounced');
+
+    await pending;
+    assert.equal(deleteCalls.length, 1, 'Debounced invalidation must issue only one Supabase delete');
+    assert.equal(deleteCalls[0].table, 'dtunes_daily_mixes');
+    assert.equal(deleteCalls[0].user_id, 'test-user');
+    assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(deleteCalls[0].date_key));
+
+    // Next Home visit (without forceRefresh) regenerates mixes instead of serving stale cache.
+    await context.window.aiHome.renderAIHome(false);
+    assert.equal(generateCalls, 2);
+    const container = env.document.getElementById('ai-hub-container');
+    assert.ok(container.innerHTML.includes('Fresh Mix 2'));
+});
+
+test('Made For You: Home visit before debounce timer fires still regenerates fresh mixes without serving stale cloud row', async () => {
+    const env = createTestEnvironment();
+    const state = { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [] };
+    let searchCount = 0;
+    let generateCalls = 0;
+    const deleteCalls = [];
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    const supabaseStub = {
+        from: (table) => ({
+            select: () => ({
+                eq: () => ({
+                    maybeSingle: async () => ({
+                        data: {
+                            date_key: todayKey,
+                            playlists: [{ categoryTitle: 'Stale Cloud Mix', title: 'Stale Cloud Mix', songs: [makeSong('Stale 1', 1), makeSong('Stale 2', 2)] }]
+                        },
+                        error: null
+                    })
+                })
+            }),
+            upsert: async () => ({ error: null }),
+            delete: () => ({
+                eq: () => ({
+                    eq: async () => {
+                        deleteCalls.push(table);
+                        return { error: null };
+                    }
+                })
+            })
+        })
+    };
+
+    const { context } = loadAiHub(env, {
+        jiosaavnAPI: { searchSongs: async (query) => [makeSong(query, ++searchCount)] },
+        state,
+        ui: { createCard: (song) => `<div class="scroll-card">${song.name}</div>` },
+        ai: {
+            generateCustomPlaylists: async () => {
+                generateCalls += 1;
+                return [{
+                    categoryTitle: 'Regenerated Mix',
+                    title: 'Regenerated Mix',
+                    description: 'Fresh',
+                    styleIndex: 0,
+                    songs: [
+                        { title: 'New Song 1', artist: 'Artist 1' },
+                        { title: 'New Song 2', artist: 'Artist 2' }
+                    ]
+                }];
+            }
+        }
+    });
+
+    context.window.dverse.supabase = supabaseStub;
+    context.cloudLibrary = { session: { user: { id: 'test-user' } } };
+    context.window.cloudLibrary = context.cloudLibrary;
+
+    // Trigger debounced invalidation with a long timer, then immediately visit Home.
+    context.window.aiHome.invalidateDailyMixCache({ debounceMs: 5000 });
+    await context.window.aiHome.renderAIHome(false);
+
+    assert.equal(generateCalls, 1, 'Pending invalidation must bypass stale Supabase row');
+    const container = env.document.getElementById('ai-hub-container');
+    assert.ok(container.innerHTML.includes('Regenerated Mix'));
+    assert.equal(container.innerHTML.includes('Stale Cloud Mix'), false);
+    assert.equal(deleteCalls.length, 0, 'Pending delete timer should be cancelled once fresh mixes are generated');
+});
+
+test('cloudLibrary.savePlaylist and deletePlaylist invoke window.aiHome.invalidateDailyMixCache without writing to dtunes_library', () => {
+    const stateSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'state.js'), 'utf8');
+    const saveIdx = stateSource.indexOf('savePlaylist: (name) =>');
+    const deleteIdx = stateSource.indexOf('deletePlaylist: (name) =>');
+    assert.ok(saveIdx !== -1 && deleteIdx !== -1);
+
+    const saveBlock = stateSource.slice(saveIdx, deleteIdx);
+    const deleteBlock = stateSource.slice(deleteIdx, deleteIdx + 500);
+
+    assert.ok(saveBlock.includes('window.aiHome.invalidateDailyMixCache({ includeCloud: true })'), 'savePlaylist must invalidate local and cloud daily mix cache');
+    assert.ok(deleteBlock.includes('window.aiHome.invalidateDailyMixCache({ includeCloud: true })'), 'deletePlaylist must invalidate local and cloud daily mix cache');
+    assert.equal(saveBlock.includes('dtunes_library') || saveBlock.includes('setLibrary'), false, 'savePlaylist must not write to dtunes_library');
+});
