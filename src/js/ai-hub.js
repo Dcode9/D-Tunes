@@ -196,17 +196,34 @@
         );
     };
 
+    const isIOSDevice = () => {
+        if (typeof window !== "undefined" && typeof window.__dtunesIsIOS === "function") {
+            return Boolean(window.__dtunesIsIOS());
+        }
+        if (typeof navigator === "undefined" || !navigator) return false;
+        const ua = navigator.userAgent || "";
+        const platform = navigator.platform || "";
+        const maxTouch = Number(navigator.maxTouchPoints) || 0;
+        return (/iPad|iPhone|iPod/i.test(ua) && !(typeof window !== "undefined" && window.MSStream)) ||
+            (platform === "MacIntel" && maxTouch > 1);
+    };
+
     const isOfflineMode = () => {
         try {
-            if (typeof window !== "undefined" && typeof window.__dtunesIsOffline === "function") {
-                return window.__dtunesIsOffline();
-            }
-            // Strict constraint: offline features are ONLY for Windows desktop version, never web
+            // Offline mode is active ONLY on Windows native wrapper and iOS (or explicit test hooks)
             const isDesktop = isDesktopApp();
+            const isIOS = isIOSDevice();
             if (isDesktop) {
                 // desktop offline mode active
-            } else {
+            } else if (isIOS) {
+                // iOS offline mode active
+            } else if (typeof window !== "undefined" && typeof window.__dtunesSupportsOffline === "function" && !window.__dtunesSupportsOffline()) {
                 return false;
+            } else if (typeof window === "undefined" || typeof window.__dtunesIsOffline !== "function") {
+                return false;
+            }
+            if (typeof window !== "undefined" && typeof window.__dtunesIsOffline === "function") {
+                return window.__dtunesIsOffline();
             }
             return typeof navigator !== "undefined" && navigator.onLine === false;
         } catch (_) {

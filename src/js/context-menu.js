@@ -27,10 +27,18 @@
                         const s = songStore.get(ctxMenu.activeStoreId);
                         menu.classList.add('hidden');
                         if (!s) return;
-                        if (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.id)) {
-                            if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(s.id);
+                        const id = s.saavn_id || s.id;
+                        const isSaved = Boolean(
+                            (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(id)) ||
+                            (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(id))
+                        );
+                        if (isSaved) {
+                            if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(id);
+                            else if (typeof offlineStore !== 'undefined' && offlineStore.remove) offlineStore.remove(id);
                         } else if (window.dtunesDownloadTrack) {
                             window.dtunesDownloadTrack(s);
+                        } else if (typeof ui !== 'undefined' && ui.toggleOfflineDownload) {
+                            ui.toggleOfflineDownload(s);
                         }
                     };
                 }
@@ -74,14 +82,42 @@
                 if (libraryLabel && song) libraryLabel.textContent = player.isInLibrary(song.id) ? 'Remove from Library' : 'Add to Library';
                 const downloadBtn = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (downloadBtn) {
-                    const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                    downloadBtn.classList.toggle('hidden', !isDesktop);
-                    downloadBtn.style.display = isDesktop ? '' : 'none';
+                    const isDesktop = Boolean(
+                        (typeof window.__dtunesIsWindowsWrapper === 'function' && window.__dtunesIsWindowsWrapper()) ||
+                        (window.electronAPI && window.electronAPI.isDesktopApp) ||
+                        window.isDTunesDesktop
+                    );
+                    const isIOS = Boolean(
+                        (typeof window.__dtunesIsIOS === 'function' && window.__dtunesIsIOS()) ||
+                        (typeof navigator !== 'undefined' && (
+                            (/iPad|iPhone|iPod/i.test(navigator.userAgent || '') && !window.MSStream) ||
+                            (navigator.platform === 'MacIntel' && (Number(navigator.maxTouchPoints) || 0) > 1)
+                        ))
+                    );
+                    const canOffline = isDesktop || isIOS;
+                    downloadBtn.classList.toggle('hidden', !canOffline);
+                    downloadBtn.style.display = canOffline ? '' : 'none';
                     const label = document.getElementById('cm-download-label') || document.getElementById('cm-download-song-label');
-                    if (label && song) {
-                        label.textContent = (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.id))
-                            ? 'Remove offline download'
-                            : 'Download for offline';
+                    const progressEl = document.getElementById('cm-download-progress');
+                    if (label && song && canOffline) {
+                        const id = song.saavn_id || song.id;
+                        const isSaved = Boolean(
+                            (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(id)) ||
+                            (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(id))
+                        );
+                        const job = (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.getProgress)
+                            ? offlineStore.getProgress(id)
+                            : null;
+                        if (isSaved) {
+                            label.textContent = 'Remove offline download';
+                            if (progressEl) progressEl.textContent = 'Saved';
+                        } else if (job && (job.status === 'downloading' || job.status === 'encrypting')) {
+                            label.textContent = 'Downloading…';
+                            if (progressEl) progressEl.textContent = offlineStore.formatProgress ? offlineStore.formatProgress(job) : '';
+                        } else {
+                            label.textContent = 'Download for offline';
+                            if (progressEl) progressEl.textContent = '';
+                        }
                     }
                 }
                 const triggerEl = event && (event.currentTarget || event.target);
