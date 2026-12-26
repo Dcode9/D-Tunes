@@ -5680,3 +5680,11 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
         transform: none !important;
     }
 }
+.playlist-sort-select {
+    color-scheme: dark;
+}
+
+.playlist-sort-select option {
+    background-color: #121216;
+    color: #f4f4f5;
+}
