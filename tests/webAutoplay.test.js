@@ -22,7 +22,7 @@ function makeSong(index) {
   };
 }
 
-const LIBRARY = Array.from({ length: 60 }, (_, index) => makeSong(index + 1));
+const LIBRARY = Array.from({ length: 120 }, (_, index) => makeSong(index + 1));
 
 function createFakeSaavn() {
   return {
@@ -141,41 +141,76 @@ test('buildRecommendations suppresses dislikes and meets the 15-song minimum', a
   result.songs.forEach(assertDualAliases);
 });
 
-test('buildMixes falls back to the legacy daily mixes when AI returns null', async () => {
+test('buildMixes routes default mixes through the unified engine pipeline when AI returns null', async () => {
+  let engineCalls = 0;
+  let aiOptions = 'unset';
   const result = await buildMixes(
-    { limit: 15, currentQueueIds: ['s1'], negativeTitles: ['Track 2'] },
+    {
+      limit: 15,
+      dislikedSongIds: ['s1'],
+      currentQueueIds: ['s2'],
+      excludedSongIds: ['s3'],
+      negativeTitles: ['Track 4'],
+    },
     {
       saavn: createFakeSaavn(),
-      callAI: async () => null,
-      getRecommendations: async (_userId, options) => LIBRARY.slice(0, options.limit),
+      callAI: async (_prompt, _system, options) => {
+        aiOptions = options;
+        return null;
+      },
+      getRecommendations: async (_userId, options) => {
+        engineCalls += 1;
+        return LIBRARY.slice(0, options.limit);
+      },
       store: {},
     }
   );
 
-  assert.equal(result.mixes.length, 4);
-  assert.deepEqual(result.mixes.map((mix) => mix.key), ['daily-mix-1', 'daily-mix-2', 'daily-mix-3', 'daily-mix-4']);
+  assert.equal(aiOptions?.model, undefined, 'buildMixes must not override model with LEGACY_MODEL');
+  assert.equal(engineCalls, 5, 'getRecommendations must run for each default mix');
+  assert.equal(result.mixes.length, 5);
+  assert.deepEqual(
+    result.mixes.map((mix) => mix.key),
+    ['daily-mix-1', 'daily-mix-2', 'discover-weekly', 'chill-vibes', 'mood']
+  );
+
+  const seenIds = new Set();
   for (const mix of result.mixes) {
-    assert.equal(mix.songs.length, 5);
+    assert.equal(mix.songs.length, 15);
     assert.ok(!/diwali|festival|festive|holiday|seasonal/i.test(`${mix.title} ${mix.description}`));
-    mix.songs.forEach(assertDualAliases);
+    for (const song of mix.songs) {
+      assertDualAliases(song);
+      assert.ok(!['s1', 's2', 's3', 's4'].includes(song.id), `Excluded song ${song.id} leaked`);
+      assert.ok(!seenIds.has(song.id), `Duplicate song ${song.id} appeared across mixes`);
+      seenIds.add(song.id);
+    }
   }
 });
 
-test('buildMixes drops festive AI mixes and hydrates the legacy fallbacks instead', async () => {
+test('buildMixes drops festive AI mixes and fills from engine and backfill instead', async () => {
   const result = await buildMixes(
     { limit: 15 },
     {
       saavn: createFakeSaavn(),
       callAI: async () => ({
-        playlists: [{ categoryTitle: 'Diwali Special', title: 'Festive Lights', description: 'Celebration', styleIndex: 0, songs: [] }],
+        playlists: [{
+          categoryTitle: 'Diwali Special',
+          title: 'Festive Lights',
+          description: 'Celebration',
+          styleIndex: 0,
+          songs: [{ title: 'Festive Song', artist: 'Festive Artist' }],
+        }],
       }),
       getRecommendations: async (_userId, options) => LIBRARY.slice(0, options.limit),
       store: {},
     }
   );
 
-  assert.deepEqual(result.mixes.map((mix) => mix.key), ['daily-mix-1', 'daily-mix-2', 'daily-mix-3', 'daily-mix-4']);
-  assert.ok(result.mixes.every((mix) => mix.songs.length === 5));
+  assert.deepEqual(
+    result.mixes.map((mix) => mix.key),
+    ['daily-mix-1', 'daily-mix-2', 'discover-weekly', 'chill-vibes', 'mood']
+  );
+  assert.ok(result.mixes.every((mix) => mix.songs.length === 15));
   assert.ok(result.mixes.every((mix) => !/diwali|festive|festival/i.test(`${mix.categoryTitle} ${mix.title} ${mix.description}`)));
 });
 
