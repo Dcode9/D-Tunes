@@ -162,3 +162,78 @@ test('Made For You: renderAIHome renders hydrated shelves end-to-end', async () 
     assert.ok(container.innerHTML.includes('Song One'), 'Valid songs must render as cards');
     assert.ok(songStore.songs.size >= 2, 'Every hydrated song must be registered in songStore');
 });
+
+test('Made For You: loadYourMix forwards client taste payload with exclusions and tolerates a null taste payload', async () => {
+    const env = createTestEnvironment();
+    const likedSong = makeSong('Kesariya', 1);
+    likedSong.artist = 'Arijit Singh';
+    const state = {
+        playHistory: [{ id: 'hist_1', name: 'Tum Hi Ho', artist: 'Arijit Singh', duration: 240 }],
+        likedIds: [likedSong],
+        libraryIds: [],
+        dislikedSongs: [{ id: 'dis_1', name: 'Skip Me', artist: 'Skip Artist' }],
+        artistPlayCounts: { 'Arijit Singh': 14, 'Pritam': 7 },
+        playlists: { 'Late Night': [{ name: 'Channa Mereya', artist: 'Arijit Singh', duration: 290 }] },
+        queue: ['q_1']
+    };
+    const fetchCalls = [];
+    let searchCount = 0;
+
+    const { context } = loadAiHub(env, {
+        jiosaavnAPI: {
+            searchSongs: async (query) => [makeSong(query, ++searchCount)]
+        },
+        state,
+        ui: {
+            createCard: (song) => `<div class="scroll-card">${song.name}</div>`
+        },
+        ai: {
+            fetchServerMixes: async (options) => {
+                fetchCalls.push(options);
+                if (options.type === 'your-mix') {
+                    return [{
+                        key: 'your-mix',
+                        title: 'Your Mix',
+                        description: 'Personalized picks',
+                        songs: [makeSong('Mix One', 1), makeSong('Mix Two', 2)]
+                    }];
+                }
+                return [{
+                    key: 'daily-mix-1',
+                    categoryTitle: 'Daily Vibes',
+                    title: 'Daily Vibes',
+                    description: 'Daily picks',
+                    songs: [makeSong('Daily One', 3), makeSong('Daily Two', 4)]
+                }];
+            }
+        }
+    });
+
+    await context.window.aiHome.renderAIHome(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const yourMixCall = fetchCalls.find((c) => c.type === 'your-mix');
+    assert.ok(yourMixCall, 'Your Mix request must be sent via fetchServerMixes');
+    assert.deepEqual(Array.from(yourMixCall.dislikedSongIds), ['dis_1']);
+    assert.deepEqual(Array.from(yourMixCall.negativeTitles), ['Skip Me']);
+    assert.ok(yourMixCall.taste && typeof yourMixCall.taste === 'object', 'Your Mix request must include taste payload');
+    assert.equal(yourMixCall.taste.artists[0].name, 'Arijit Singh');
+    assert.equal(yourMixCall.taste.liked[0].title, 'Kesariya');
+    assert.equal(yourMixCall.taste.history[0].title, 'Tum Hi Ho');
+    assert.equal(yourMixCall.taste.disliked[0].title, 'Skip Me');
+
+    // Simulate buildDailyMixTastePayload() returning null (throwing while reading state.artistPlayCounts)
+    fetchCalls.length = 0;
+    Object.defineProperty(state, 'artistPlayCounts', {
+        configurable: true,
+        get() { throw new Error('corrupt artistPlayCounts'); }
+    });
+
+    await context.window.aiHome.renderAIHome(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const nullTasteCall = fetchCalls.find((c) => c.type === 'your-mix');
+    assert.ok(nullTasteCall, 'Your Mix request must still succeed when taste payload is null');
+    assert.equal(nullTasteCall.taste, undefined, 'Null taste payload must be forwarded as undefined');
+    assert.deepEqual(Array.from(nullTasteCall.negativeTitles), ['Skip Me']);
+});
