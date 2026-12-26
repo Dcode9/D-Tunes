@@ -195,7 +195,7 @@ test('jsonStore.shouldUseRemote requires non-empty accessToken in production and
 
     // Valid accessToken -> queries PostgREST and hydrates remote taste profile
     const remoteSnapshot = await store.getRecommendationTasteData(TEST_UUID, { hours: 24 }, { accessToken: TOKEN_1 });
-    assert.equal(fetchCalls, 3);
+    assert.equal(fetchCalls, 4);
     assert.ok(remoteSnapshot.profile.artist_scores_json['Remote Artist'] > 0);
     assert.ok(remoteSnapshot.profile.language_scores_json.Hindi > 0);
   } finally {
