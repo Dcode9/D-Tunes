@@ -66,6 +66,19 @@
         };
 
         const getQualityKey = () => (typeof state !== 'undefined' && state && state.quality) ? state.quality : 'high';
+        const VALID_QUALITY_TIERS = ['low', 'medium', 'high'];
+        const TIER_FALLBACK_ORDER = {
+            high: ['high', 'medium', 'low'],
+            medium: ['medium', 'low', 'high'],
+            low: ['low', 'medium', 'high']
+        };
+        const normalizeQualityTier = (tier) => VALID_QUALITY_TIERS.includes(tier) ? tier : getQualityKey();
+        const getLowerQualityTier = (tier) => {
+            const current = normalizeQualityTier(tier);
+            if (current === 'high') return 'medium';
+            if (current === 'medium') return 'low';
+            return null;
+        };
 
         const jiosaavnAPI = {
             fetchWithRetry: async (url, retries = 3) => {
@@ -112,7 +125,7 @@
                 if (isNetworkOffline()) return [];
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return [];
-                const cacheKey = `searchSongs:${normalizedQ}:${limit}:${getQualityKey()}`;
+                const cacheKey = `searchSongs:${normalizedQ}:${limit}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
@@ -150,7 +163,7 @@
                 if (isNetworkOffline()) return { top: null, songs: [], albums: [], artists: [] };
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return { top: null, songs: [], albums: [], artists: [] };
-                const cacheKey = `searchAll:${normalizedQ}:${getQualityKey()}`;
+                const cacheKey = `searchAll:${normalizedQ}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
@@ -177,7 +190,7 @@
             getTrending: async (limit = 25) => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) return [];
                 if (isNetworkOffline()) return [];
-                const cacheKey = `trending:${limit}:${getQualityKey()}`;
+                const cacheKey = `trending:${limit}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
                     // Tier 1: Server-side daily LLM-curated trending endpoint (cached once/day in IST)
@@ -191,12 +204,17 @@
                                     if (!s) return null;
                                     const base = s.raw_metadata_json ? jiosaavnAPI.normalizeSong(s.raw_metadata_json) : null;
                                     if (base && base.id) return base;
+                                    const fallbackUrl = jiosaavnAPI.isStreamingUrl(s.url || s.play_url) ? (s.url || s.play_url) : null;
+                                    const streamUrls = (s.streamUrls && typeof s.streamUrls === 'object')
+                                        ? s.streamUrls
+                                        : (fallbackUrl ? jiosaavnAPI.extractStreamUrls(null, fallbackUrl) : null);
                                     return {
                                         id: s.id || s.saavn_id,
                                         name: utils.decodeHtml(s.name || s.title || 'Unknown'),
                                         artist: utils.decodeHtml(s.artist || s.primaryArtists || 'Unknown Artist'),
                                         img: sanitizeImageUrl(s.img || s.image_url || FALLBACK_ART),
-                                        url: jiosaavnAPI.isStreamingUrl(s.url || s.play_url) ? (s.url || s.play_url) : null,
+                                        url: jiosaavnAPI.resolveStreamUrl(streamUrls, getQualityKey()) || fallbackUrl,
+                                        streamUrls,
                                         duration: s.duration || s.duration_seconds || 0,
                                         source: 'jiosaavn'
                                     };
@@ -235,7 +253,7 @@
             getSongSuggestions: async (id, limit = 20) => {
                 if (isNetworkOffline()) return [];
                 if (!id) return [];
-                const cacheKey = `suggestions:${id}:${limit}:${getQualityKey()}`;
+                const cacheKey = `suggestions:${id}:${limit}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
@@ -252,7 +270,7 @@
             getSong: async (id) => {
                 if (isNetworkOffline()) return null;
                 if (!id) return null;
-                const cacheKey = `song:${id}:${getQualityKey()}`;
+                const cacheKey = `song:${id}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
@@ -268,7 +286,7 @@
             getAlbum: async (id) => {
                 if (isNetworkOffline()) return null;
                 if (!id) return null;
-                const cacheKey = `album:${id}:${getQualityKey()}`;
+                const cacheKey = `album:${id}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
@@ -287,21 +305,60 @@
                     shouldCache: (res) => Boolean(res && res.id)
                 });
             },
-            normalizeSong: (song) => {
-                if (!song) return null; let bestUrl = null; const dUrls = song.downloadUrl || [];
-                
-                if(dUrls.length > 0) {
-                    if (state.quality === 'low') bestUrl = dUrls[0].url; 
-                    else if (state.quality === 'medium') bestUrl = dUrls[Math.floor(dUrls.length/2)].url; 
-                    else bestUrl = dUrls[dUrls.length - 1].url; 
+            extractStreamUrls: (downloadUrl = [], fallbackUrl = null) => {
+                const valid = (Array.isArray(downloadUrl) ? downloadUrl : [])
+                    .map((entry) => {
+                        const url = typeof entry === 'string' ? entry : (entry?.url || entry?.link || '');
+                        const kbpsMatch = typeof entry === 'object' && entry?.quality ? String(entry.quality).match(/\d+/) : null;
+                        const kbps = kbpsMatch ? parseInt(kbpsMatch[0], 10) : null;
+                        return { url, kbps };
+                    })
+                    .filter((item) => jiosaavnAPI.isStreamingUrl(item.url));
+
+                if (valid.length === 0) {
+                    if (jiosaavnAPI.isStreamingUrl(fallbackUrl)) {
+                        return { low: fallbackUrl, medium: fallbackUrl, high: fallbackUrl };
+                    }
+                    return null;
                 }
-                
+
+                const findByKbps = (target) => valid.find((item) => item.kbps === target)?.url || null;
+                return {
+                    low: findByKbps(96) || valid[0].url,
+                    medium: findByKbps(160) || valid[Math.floor(valid.length / 2)].url,
+                    high: findByKbps(320) || valid[valid.length - 1].url
+                };
+            },
+            resolveStreamUrl: (trackOrMap, preferredTier = null) => {
+                if (!trackOrMap || typeof trackOrMap !== 'object') return null;
+                const tier = normalizeQualityTier(preferredTier);
+                const map = (trackOrMap.streamUrls && typeof trackOrMap.streamUrls === 'object')
+                    ? trackOrMap.streamUrls
+                    : trackOrMap;
+                const order = TIER_FALLBACK_ORDER[tier] || TIER_FALLBACK_ORDER.high;
+                for (const key of order) {
+                    if (jiosaavnAPI.isStreamingUrl(map?.[key])) {
+                        return map[key];
+                    }
+                }
+                const directUrl = trackOrMap.url || trackOrMap.play_url || null;
+                return jiosaavnAPI.isStreamingUrl(directUrl) ? directUrl : null;
+            },
+            getLowerQualityTier,
+            normalizeSong: (song) => {
+                if (!song) return null;
+                const fallbackUrl = song.url || song.play_url || null;
+                const streamUrls = (song.streamUrls && typeof song.streamUrls === 'object')
+                    ? song.streamUrls
+                    : jiosaavnAPI.extractStreamUrls(song.downloadUrl || [], fallbackUrl);
+                const bestUrl = jiosaavnAPI.resolveStreamUrl(streamUrls || { url: fallbackUrl }, getQualityKey());
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
+                    streamUrls,
                     duration: song.duration || 0,
                     source: 'jiosaavn'
                 };
@@ -311,3 +368,4 @@
 
 
 window.jiosaavnAPI = jiosaavnAPI;
+window.resolveStreamUrl = jiosaavnAPI.resolveStreamUrl;
