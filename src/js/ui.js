@@ -2456,7 +2456,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     tabSwitch.style.setProperty('--seg-index', String(tabIndex));
                 }
                 document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
-                    const isCurrent = btn.id === `m-tab-${tab}`;
+                    const isCurrent = btn.id === `m-tab-${resolvedTab}`;
                     btn.classList.toggle('is-active', isCurrent);
                     btn.setAttribute('aria-selected', String(isCurrent));
                 });
@@ -2637,8 +2637,10 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const mPlayBtn = document.getElementById('m-icon-play');
                 const mPauseBtn = document.getElementById('m-icon-pause');
                 if (mPlayBtn && mPauseBtn) {
-                    mPlayBtn.className = playing ? 'hidden' : 'flex';
-                    mPauseBtn.className = playing ? 'flex' : 'hidden';
+                    mPlayBtn.classList.toggle('hidden', playing);
+                    mPlayBtn.classList.toggle('flex', !playing);
+                    mPauseBtn.classList.toggle('hidden', !playing);
+                    mPauseBtn.classList.toggle('flex', playing);
                 }
                 const fsPlayIcon = document.getElementById('fs-icon-play');
                 const fsPauseIcon = document.getElementById('fs-icon-pause');

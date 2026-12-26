@@ -444,11 +444,14 @@ html[data-os="ios"] .glass-surface__face {
    PART 3: iOS 26 LIQUID GLASS REDESIGN (UiUi + React Bits)
    ============================================================ */
 html[data-os="ios"] {
-    --lg-fill: rgba(24, 24, 32, 0.54);
-    --lg-sheet: rgba(16, 16, 22, 0.72);
-    --lg-clear: rgba(255, 255, 255, 0.08);
+    --lg-fill: rgba(24, 24, 32, 0.56);
+    --lg-sheet: rgba(18, 18, 24, 0.74);
+    --lg-platter: rgba(255, 255, 255, 0.055);
+    --lg-clear: rgba(255, 255, 255, 0.09);
     --lg-rim: rgba(255, 255, 255, 0.24);
-    --lg-rim-soft: rgba(255, 255, 255, 0.12);
+    --lg-rim-soft: rgba(255, 255, 255, 0.13);
+    --lg-hairline: rgba(255, 255, 255, 0.09);
+    --lg-destructive: #ff453a;
     --lg-specular:
         inset 0 1px 0 rgba(255, 255, 255, 0.34),
         inset 0 -1px 0 rgba(255, 255, 255, 0.08);
@@ -457,10 +460,13 @@ html[data-os="ios"] {
         0 3px 12px rgba(0, 0, 0, 0.28);
     --lg-fx: blur(28px) saturate(190%);
     --lg-spring: cubic-bezier(0.22, 1.32, 0.36, 1);
+    --lg-ease-out: cubic-bezier(0.2, 0.85, 0.25, 1);
 }
 
+/* Keep root ground at #050507 (never pure #000000) so WebGL2 SEEN shader stays active */
 html[data-os="ios"] body {
-    background: #050507;
+    background: #050507 !important;
+    color: #f5f5f7;
 }
 
 /* Base CSS Liquid Glass for panels without a dedicated WebGL canvas */
@@ -480,6 +486,8 @@ html[data-os="ios"] [data-liquid-glass-mounted="1"] {
     border-color: transparent !important;
     box-shadow: none !important;
     overflow: visible !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
 }
 
 html[data-os="ios"] [data-liquid-glass-mounted="1"]::before,
@@ -487,15 +495,41 @@ html[data-os="ios"] [data-liquid-glass-mounted="1"]::after {
     display: none !important;
 }
 
-/* ---- Floating Liquid Glass Header ---- */
+/* ---- UiUi ScrollEdgeEffectView (top soft gradient blur when scrolled) ---- */
+html[data-os="ios"] #ios-scroll-edge-top {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(74px + env(safe-area-inset-top));
+    pointer-events: none;
+    z-index: 44;
+    opacity: 0;
+    background: linear-gradient(180deg, rgba(5, 5, 7, 0.72) 0%, rgba(5, 5, 7, 0.32) 58%, rgba(5, 5, 7, 0) 100%);
+    backdrop-filter: blur(16px) saturate(125%);
+    -webkit-backdrop-filter: blur(16px) saturate(125%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 45%, transparent 100%);
+    transition: opacity 0.24s ease;
+}
+
+html[data-os="ios"].ios-scrolled #ios-scroll-edge-top {
+    opacity: 1;
+}
+
+/* ---- Floating Liquid Glass Header (NavigationBar) ---- */
 html[data-os="ios"] header.glass-panel {
     top: calc(8px + env(safe-area-inset-top)) !important;
     left: 12px !important;
     right: 12px !important;
-    width: auto !important;
-    height: 52px !important;
-    border-radius: 26px !important;
+    width: calc(100% - 24px) !important;
+    max-width: calc(100% - 24px) !important;
+    box-sizing: border-box !important;
+    height: 50px !important;
+    border-radius: 25px !important;
     padding: 0 10px 0 14px !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
 }
 
 html[data-os="ios"] header.glass-panel .ios-lg-header-content {
@@ -503,16 +537,62 @@ html[data-os="ios"] header.glass-panel .ios-lg-header-content {
     gap: 10px;
 }
 
-/* ---- Floating iOS 26 Liquid Glass TabBar (#mobile-nav) ---- */
-html[data-os="ios"] #mobile-nav {
-    left: 14px !important;
-    right: 14px !important;
-    width: auto !important;
-    height: 66px !important;
+/* ---- Unified 44x44 Circular Liquid Glass Back Buttons (UiUi BarButtonItem) ---- */
+html[data-os="ios"] .ios-lg-back-btn {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    border-radius: 9999px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    background: rgba(24, 24, 34, 0.62) !important;
+    backdrop-filter: blur(24px) saturate(185%) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(185%) !important;
+    border: 1px solid var(--lg-rim) !important;
+    box-shadow: var(--lg-specular), 0 8px 22px rgba(0, 0, 0, 0.36) !important;
+    color: #ffffff !important;
+    transition: transform 0.22s var(--lg-spring), background 0.18s ease !important;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html[data-os="ios"] .ios-lg-back-btn svg {
+    width: 20px !important;
+    height: 20px !important;
+    transform: translateX(-1px);
+}
+
+html[data-os="ios"] .ios-lg-back-btn:active {
+    transform: scale(0.88) !important;
+    background: rgba(255, 255, 255, 0.18) !important;
+}
+
+html[data-os="ios"] .ios-lg-artist-back-btn {
+    position: sticky;
+    top: calc(10px + env(safe-area-inset-top));
+    left: 12px;
+    z-index: 30;
+    margin: 8px 0 -44px 4px;
+}
+
+/* ---- Floating iOS 26 Liquid Glass TabBar (#mobile-nav) — Exact UiUi Phone Geometry ---- */
+html[data-os="ios"] #mobile-nav,
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
+    display: flex !important;
+    grid-template-columns: none !important;
+    left: 21px !important;
+    right: 21px !important;
+    width: calc(100% - 42px) !important;
+    max-width: calc(100% - 42px) !important;
+    box-sizing: border-box !important;
+    height: 62px !important;
     bottom: calc(10px + env(safe-area-inset-bottom)) !important;
-    border-radius: 33px !important;
-    padding: 5px 6px !important;
+    border-radius: 31px !important;
+    padding: 4px !important;
     isolation: isolate;
+    touch-action: none !important;
     transition: transform 0.36s var(--lg-spring), opacity 0.25s ease;
 }
 
@@ -524,13 +604,18 @@ html[data-os="ios"] #mobile-nav:not([data-liquid-glass-mounted="1"]) {
     box-shadow: var(--lg-specular), var(--lg-drop) !important;
 }
 
-html[data-os="ios"] #mobile-nav .ios-lg-tabbar-content {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    align-items: center;
-    width: 100%;
-    height: 100%;
-    gap: 2px;
+html[data-os="ios"] #mobile-nav > .ios-lg-tabbar-content {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    align-items: center !important;
+    width: 100% !important;
+    height: 100% !important;
+    gap: 2px !important;
+    touch-action: none !important;
+}
+
+html[data-os="ios"] #mobile-nav .dverse-haptic-cover {
+    touch-action: none !important;
 }
 
 html[data-os="ios"] #mobile-nav[data-liquid-glass-mounted="1"] #mobile-nav-indicator {
@@ -540,11 +625,12 @@ html[data-os="ios"] #mobile-nav[data-liquid-glass-mounted="1"] #mobile-nav-indic
 html[data-os="ios"] #mobile-nav button[data-nav] {
     position: relative;
     z-index: 2;
-    height: 100%;
-    border-radius: 28px;
+    height: 54px !important;
+    border-radius: 27px !important;
     padding: 4px 2px !important;
-    color: rgba(255, 255, 255, 0.68);
-    transition: transform 0.22s var(--lg-spring), color 0.18s ease;
+    opacity: 1 !important;
+    color: rgba(255, 255, 255, 0.68) !important;
+    transition: transform 0.22s var(--lg-spring), color 0.18s ease !important;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -557,25 +643,37 @@ html[data-os="ios"] #mobile-nav button[data-nav]:active {
 }
 
 html[data-os="ios"] #mobile-nav button[data-nav] svg {
-    width: 22px;
-    height: 22px;
+    width: 22px !important;
+    height: 22px !important;
 }
 
+html[data-os="ios"] #mobile-nav button[data-nav] span,
 html[data-os="ios"] #mobile-nav button[data-nav] .mobile-nav-label {
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+    font-size: 10px !important;
+    font-weight: 500 !important;
+    letter-spacing: -0.01em !important;
+    text-transform: none !important;
+    line-height: 1.15 !important;
+}
+
+html[data-os="ios"] #mobile-nav button[data-nav].active span,
+html[data-os="ios"] #mobile-nav button[data-nav].active .mobile-nav-label {
+    font-weight: 600 !important;
 }
 
 html[data-os="ios"] body.mobile-player-open #mobile-nav {
-    transform: translateY(calc(100% + 28px)) !important;
+    transform: translateY(calc(100% + 28px + env(safe-area-inset-bottom))) !important;
     pointer-events: none !important;
 }
 
-/* ---- Floating Liquid Glass Mini-Player (#info-island) ---- */
+/* ---- Floating Liquid Glass Mini-Player (#info-island) & Queue Pill ---- */
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
-    bottom: calc(88px + env(safe-area-inset-bottom)) !important;
+    bottom: calc(84px + env(safe-area-inset-bottom)) !important;
     will-change: auto !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-footer:not(.opacity-0) {
+    transform: none !important;
 }
 
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island {
@@ -583,10 +681,15 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player
     will-change: auto !important;
 }
 
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area.swiping #info-island > .glass-surface__content {
+    transform: none !important;
+}
+
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
     position: relative;
-    border-radius: 26px !important;
-    padding: 6px 10px 6px 8px !important;
+    min-height: 58px !important;
+    border-radius: 9999px !important;
+    padding: 6px 10px 6px 10px !important;
 }
 
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island:not([data-liquid-glass-mounted="1"]) {
@@ -603,14 +706,19 @@ html[data-os="ios"] #info-island .ios-lg-island-content {
     justify-content: center;
 }
 
+html[data-os="ios"] body.mobile-player-open #info-island > .glass-surface__content {
+    transform: none !important;
+    isolation: auto !important;
+}
+
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
     width: 38px !important;
     height: 38px !important;
     margin-left: 6px !important;
     border-radius: 9999px !important;
-    background: rgba(255, 255, 255, 0.94) !important;
+    background: rgba(255, 255, 255, 0.95) !important;
     color: #050507 !important;
-    border: 1px solid rgba(255, 255, 255, 0.95) !important;
+    border: 1px solid rgba(255, 255, 255, 0.96) !important;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 1) !important;
     display: inline-flex !important;
     align-items: center !important;
@@ -628,6 +736,15 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-i
     height: 17px !important;
 }
 
+html[data-os="ios"][data-ui-mode="mobile"] .mobile-swipe-preview-card {
+    border-radius: 9999px !important;
+    background: rgba(20, 20, 28, 0.78) !important;
+    backdrop-filter: blur(26px) saturate(190%) !important;
+    -webkit-backdrop-filter: blur(26px) saturate(190%) !important;
+    border: 1px solid var(--lg-rim) !important;
+    box-shadow: var(--lg-specular), var(--lg-drop) !important;
+}
+
 /* Suspend mini-player WebGL stage when expanded player is open */
 html[data-os="ios"] body.mobile-player-open #info-island > .glass-surface__stage {
     display: none !important;
@@ -635,6 +752,10 @@ html[data-os="ios"] body.mobile-player-open #info-island > .glass-surface__stage
 
 html[data-os="ios"] #queue-preview-pill {
     position: relative;
+    border-radius: 9999px !important;
+}
+
+html[data-os="ios"] #queue-preview-pill:not([data-liquid-glass-mounted="1"]) {
     background: var(--lg-fill);
     backdrop-filter: var(--lg-fx);
     -webkit-backdrop-filter: var(--lg-fx);
@@ -642,8 +763,12 @@ html[data-os="ios"] #queue-preview-pill {
     box-shadow: var(--lg-specular), 0 10px 26px rgba(0, 0, 0, 0.38);
 }
 
-/* ---- Fullscreen Mobile Player: iOS 26 Liquid Glass Sheet ---- */
+/* ---- Fullscreen Mobile Player: iOS 26 Liquid Glass Sheet & Grabber ---- */
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
+    display: none !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) .ios-lg-sheet-grabber {
     display: none !important;
 }
 
@@ -662,6 +787,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card:
 }
 
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer {
+    contain: layout style !important;
     background:
         radial-gradient(circle at 50% 10%, color-mix(in srgb, var(--accent-color, #7cc0ff) 28%, transparent), transparent 60%),
         radial-gradient(circle at 82% 86%, color-mix(in srgb, var(--accent-color, #7cc0ff) 14%, transparent), transparent 55%),
@@ -680,6 +806,44 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-foote
     z-index: 1;
 }
 
+/* Dedicated UiUi SheetPresentationController Grabber (36x5px pill, 44x44px hit target) */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .ios-lg-sheet-grabber {
+    position: fixed;
+    top: calc(2px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    min-width: 64px;
+    min-height: 28px;
+    padding: 6px 14px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    z-index: 40 !important;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .ios-lg-sheet-grabber-pill {
+    display: block;
+    width: 36px;
+    height: 5px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.38);
+    transition: transform 0.2s var(--lg-spring), background 0.2s ease;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .ios-lg-sheet-grabber:active .ios-lg-sheet-grabber-pill {
+    transform: scaleX(1.14);
+    background: rgba(255, 255, 255, 0.62);
+}
+
+/* Hide legacy ::before grabber on .mobile-player-header so GlassGroup canvas stays unobstructed */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .mobile-player-header::before {
+    display: none !important;
+}
+
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper img,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
@@ -694,28 +858,36 @@ html[data-os="ios"] .mobile-player-header {
     gap: 10px;
 }
 
-html[data-os="ios"] .mobile-player-header > button {
-    width: 40px;
-    height: 40px;
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .mobile-player-header > button {
+    width: 40px !important;
+    height: 40px !important;
     padding: 0 !important;
     border-radius: 9999px !important;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: rgba(255, 255, 255, 0.92);
-    transition: transform 0.22s var(--lg-spring);
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    color: rgba(255, 255, 255, 0.94) !important;
+    transition: transform 0.22s var(--lg-spring) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .mobile-player-header > button[data-liquid-glass-mounted="1"] {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
 }
 
 html[data-os="ios"] .mobile-player-header > button:not([data-liquid-glass-mounted="1"]) {
-    background: var(--lg-fill);
-    border: 1px solid var(--lg-rim-soft);
-    backdrop-filter: var(--lg-fx);
-    -webkit-backdrop-filter: var(--lg-fx);
-    box-shadow: var(--lg-specular);
+    background: var(--lg-fill) !important;
+    border: 1px solid var(--lg-rim-soft) !important;
+    backdrop-filter: var(--lg-fx) !important;
+    -webkit-backdrop-filter: var(--lg-fx) !important;
+    box-shadow: var(--lg-specular) !important;
 }
 
 html[data-os="ios"] .mobile-player-header > button:active {
-    transform: scale(0.9);
+    transform: scale(0.9) !important;
 }
 
 html[data-os="ios"] .ios-lg-circle-btn-content {
@@ -728,16 +900,18 @@ html[data-os="ios"] .ios-lg-circle-btn-content {
 
 html[data-os="ios"] .mobile-player-tabs {
     border-radius: 9999px !important;
-    padding: 3px !important;
-    min-height: 38px;
+    padding: 2px !important;
+    margin: 0 !important;
+    height: 40px !important;
+    min-height: 40px !important;
 }
 
 html[data-os="ios"] .mobile-player-tabs:not([data-liquid-glass-mounted="1"]) {
-    background: var(--lg-fill);
+    background: var(--lg-fill) !important;
     border: 1px solid var(--lg-rim-soft) !important;
-    backdrop-filter: var(--lg-fx);
-    -webkit-backdrop-filter: var(--lg-fx);
-    box-shadow: var(--lg-specular);
+    backdrop-filter: var(--lg-fx) !important;
+    -webkit-backdrop-filter: var(--lg-fx) !important;
+    box-shadow: var(--lg-specular) !important;
 }
 
 /* Suppress legacy pseudo-pill indicator when WebGL2 GlassLens owns segments */
@@ -758,15 +932,18 @@ html[data-os="ios"] .mobile-player-tabs .mobile-tab-btn {
     position: relative;
     z-index: 2;
     flex: 1 1 0%;
-    padding: 6px 12px;
-    border-radius: 9999px;
-    font-size: 12px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.72);
+    height: 100%;
+    padding: 0 10px !important;
+    border-radius: 9999px !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em !important;
+    text-transform: none !important;
+    color: rgba(255, 255, 255, 0.72) !important;
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    transition: color 0.18s ease, transform 0.2s var(--lg-spring);
+    transition: color 0.18s ease, transform 0.2s var(--lg-spring) !important;
 }
 
 html[data-os="ios"] .mobile-player-tabs .mobile-tab-btn.is-active,
@@ -778,7 +955,7 @@ html[data-os="ios"] .mobile-player-tabs .mobile-tab-btn.lyrics-unavailable {
     display: none !important;
 }
 
-/* ---- Expanded Player Seekbar: Liquid Glass Slider Lens ---- */
+/* ---- Sliders & ProgressView (UiUi SliderGlassVisualElement 37x24px) ---- */
 html[data-os="ios"] #seek-bar-container .ios-lg-slider-overlay {
     position: absolute;
     inset: 0;
@@ -793,12 +970,91 @@ html[data-os="ios"] #seek-bar-container.disabled .ios-lg-slider-overlay {
     opacity: 0.35;
 }
 
+html[data-os="ios"] #seek-bar-container #seek-edge-marker {
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+/* Preserve translateY(-50%) during scrub so track never jumps vertically */
 html[data-os="ios"] #seek-bar-container.ios-lg-scrubbing #seek-bar-track {
-    transform: scaleY(1.35);
+    transform: translateY(-50%) scaleY(1.35) !important;
     transition: transform 0.2s var(--lg-spring);
 }
 
-/* ---- Expanded Player Transport Controls: UiUi Liquid Glass Buttons ---- */
+/* Playlist Editor Sliders (#pl-corner-radius, #pl-star-sides) */
+html[data-os="ios"] input[type="range"].ios-lg-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 9999px;
+    background: linear-gradient(
+        to right,
+        rgba(255, 255, 255, 0.92) 0%,
+        rgba(255, 255, 255, 0.92) var(--slider-pct, 50%),
+        rgba(255, 255, 255, 0.18) var(--slider-pct, 50%),
+        rgba(255, 255, 255, 0.18) 100%
+    ) !important;
+    outline: none;
+}
+
+html[data-os="ios"] input[type="range"].ios-lg-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 34px;
+    height: 22px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 1);
+    cursor: pointer;
+    transition: transform 0.2s var(--lg-spring);
+}
+
+html[data-os="ios"] input[type="range"].ios-lg-range:active::-webkit-slider-thumb {
+    transform: scale(1.24);
+    background: rgba(255, 255, 255, 0.26);
+    backdrop-filter: blur(8px) saturate(180%);
+    -webkit-backdrop-filter: blur(8px) saturate(180%);
+    border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* Vertical Equalizer Sliders */
+html[data-os="ios"] .eq-slider-container .eq-rounded-edge {
+    width: 24px !important;
+    height: 16px !important;
+    border-radius: 9999px !important;
+    background: rgba(255, 255, 255, 0.96) !important;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+    transition: transform 0.2s var(--lg-spring), background 0.18s ease !important;
+}
+
+html[data-os="ios"] .eq-slider-container.is-pressed .eq-rounded-edge {
+    transform: translate(-50%, -50%) scale(1.42) !important;
+    background: rgba(255, 255, 255, 0.28) !important;
+    backdrop-filter: blur(10px) saturate(190%) !important;
+    -webkit-backdrop-filter: blur(10px) saturate(190%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.55) !important;
+}
+
+/* UiUi ProgressView pill */
+html[data-os="ios"] .ios-lg-progress-pill {
+    height: 4px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+}
+
+html[data-os="ios"] .ios-lg-progress-pill > span {
+    display: block;
+    height: 100%;
+    min-width: 8px;
+    border-radius: 9999px;
+    background: #ffffff;
+    transition: width 0.24s var(--lg-ease-out);
+}
+
+/* ---- Expanded Player Transport Controls & Action Pills (UiUi Button) ---- */
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play {
     background: rgba(255, 255, 255, 0.96) !important;
     color: #050507 !important;
@@ -821,9 +1077,15 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-prev,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-next,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-shuffle,
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-repeat,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-lyrics {
-    background: rgba(255, 255, 255, 0.08) !important;
-    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-lyrics,
+html[data-os="ios"] #btn-equalizer,
+html[data-os="ios"] #btn-queue-desktop,
+html[data-os="ios"] #fs-btn-prev,
+html[data-os="ios"] #fs-btn-next,
+html[data-os="ios"] #fs-btn-shuffle,
+html[data-os="ios"] #fs-btn-repeat {
+    background: rgba(255, 255, 255, 0.09) !important;
+    border: 1px solid rgba(255, 255, 255, 0.17) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 8px 20px rgba(0, 0, 0, 0.28) !important;
     border-radius: 9999px !important;
     transition: transform 0.22s var(--lg-spring), background 0.18s ease !important;
@@ -838,11 +1100,64 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-lyrics:a
     background: rgba(255, 255, 255, 0.18) !important;
 }
 
-/* ---- Liquid Glass Switch Track (UiUi Switch + GlassLens 'switch') ---- */
+/* UiUi Filled Primary Action Pills */
+html[data-os="ios"] #playlist-play-all,
+html[data-os="ios"] #album-play-all,
+html[data-os="ios"] #artist-play-all,
+html[data-os="ios"] #dverse-header-auth-button {
+    border-radius: 9999px !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.65) !important;
+    transition: transform 0.22s var(--lg-spring), opacity 0.16s ease !important;
+}
+
+html[data-os="ios"] #playlist-play-all:active,
+html[data-os="ios"] #album-play-all:active,
+html[data-os="ios"] #artist-play-all:active,
+html[data-os="ios"] #dverse-header-auth-button:active {
+    transform: scale(0.94) !important;
+}
+
+/* UiUi Gray / Tinted Filter Chips & EQ Preset Pills */
+html[data-os="ios"] .vibe-chip,
+html[data-os="ios"] .library-filter-tab,
+html[data-os="ios"] .search-filter-pill,
+html[data-os="ios"] .eq-preset-chip,
+html[data-os="ios"] #clear-queue-btn,
+html[data-os="ios"] #queue-expandable-area button[onclick*="clearQueue"] {
+    border-radius: 9999px !important;
+    background: rgba(255, 255, 255, 0.09) !important;
+    color: rgba(255, 255, 255, 0.90) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20) !important;
+    transition: transform 0.2s var(--lg-spring), background 0.18s ease, color 0.18s ease !important;
+}
+
+html[data-os="ios"] .vibe-chip.active,
+html[data-os="ios"] .library-filter-tab.active,
+html[data-os="ios"] .library-filter-tab.bg-white,
+html[data-os="ios"] .library-filter-tab[aria-pressed="true"],
+html[data-os="ios"] .library-filter-tab[aria-selected="true"],
+html[data-os="ios"] .search-filter-pill.active,
+html[data-os="ios"] .search-filter-pill.bg-white,
+html[data-os="ios"] .eq-preset-chip.active,
+html[data-os="ios"] .eq-preset-chip.bg-white {
+    background: rgba(255, 255, 255, 0.95) !important;
+    color: #050507 !important;
+    border-color: rgba(255, 255, 255, 0.96) !important;
+}
+
+html[data-os="ios"] .vibe-chip:active,
+html[data-os="ios"] .library-filter-tab:active,
+html[data-os="ios"] .search-filter-pill:active,
+html[data-os="ios"] .eq-preset-chip:active {
+    transform: scale(0.94) !important;
+}
+
+/* ---- Liquid Glass Switch Track (Exact UiUi Switch: 63x28px) ---- */
 html[data-os="ios"] .ios-lg-switch-track {
     position: relative;
-    width: 52px !important;
-    height: 30px !important;
+    width: 63px !important;
+    height: 28px !important;
     border-radius: 9999px !important;
     overflow: visible !important;
 }
@@ -851,38 +1166,329 @@ html[data-os="ios"] .ios-lg-switch-track::after {
     display: none !important;
 }
 
-/* ---- Liquid Glass Menus, Sheets & Modals (UiUi VisualEffectView) ---- */
-html[data-os="ios"] #profile-dropdown,
-html[data-os="ios"] #context-menu {
-    background: var(--lg-sheet);
-    backdrop-filter: blur(32px) saturate(200%);
-    -webkit-backdrop-filter: blur(32px) saturate(200%);
-    border: 1px solid var(--lg-rim);
-    border-radius: 24px;
-    box-shadow: var(--lg-specular), 0 22px 54px rgba(0, 0, 0, 0.56);
+/* ---- UiUi Stepper (94x32px Capsule with 1px Center Divider) ---- */
+html[data-os="ios"] .ios-lg-stepper {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 94px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 16px rgba(0, 0, 0, 0.28);
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
+html[data-os="ios"] .ios-lg-stepper-btn {
+    flex: 1 1 50%;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1;
+    color: #ffffff;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: background 0.14s ease, opacity 0.14s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+html[data-os="ios"] .ios-lg-stepper-btn.is-pressed,
+html[data-os="ios"] .ios-lg-stepper-btn:active {
+    background: rgba(255, 255, 255, 0.20);
+}
+
+html[data-os="ios"] .ios-lg-stepper-btn:disabled {
+    opacity: 0.32;
+    cursor: default;
+}
+
+html[data-os="ios"] .ios-lg-stepper-divider {
+    width: 1px;
+    height: 18px;
+    background: rgba(255, 255, 255, 0.18);
+    flex-shrink: 0;
+}
+
+/* ---- Circular 22x22 Liquid Glass Checkboxes ---- */
+html[data-os="ios"] #ytm-check-liked,
+html[data-os="ios"] #ytm-include-nonmusic,
+html[data-os="ios"] #ytm-check-subs,
+html[data-os="ios"] .ytm-playlist-checkbox {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 22px !important;
+    height: 22px !important;
+    min-width: 22px;
+    border-radius: 9999px !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.34) !important;
+    display: inline-grid;
+    place-content: center;
+    cursor: pointer;
+    transition: background 0.18s ease, border-color 0.18s ease, transform 0.2s var(--lg-spring);
+}
+
+html[data-os="ios"] #ytm-check-liked:checked,
+html[data-os="ios"] #ytm-include-nonmusic:checked,
+html[data-os="ios"] #ytm-check-subs:checked,
+html[data-os="ios"] .ytm-playlist-checkbox:checked {
+    background: #ffffff !important;
+    border-color: #ffffff !important;
+    box-shadow: 0 2px 10px rgba(255, 255, 255, 0.28);
+}
+
+html[data-os="ios"] #ytm-check-liked:checked::after,
+html[data-os="ios"] #ytm-include-nonmusic:checked::after,
+html[data-os="ios"] #ytm-check-subs:checked::after,
+html[data-os="ios"] .ytm-playlist-checkbox:checked::after {
+    content: "";
+    width: 6px;
+    height: 10px;
+    border: solid #050507;
+    border-width: 0 2.2px 2.2px 0;
+    transform: rotate(42deg) translate(-0.5px, -1px);
+}
+
+/* ---- Liquid Glass Menus, ContextMenu, Sheets & Modals (UiUi) ---- */
+@keyframes ios-lg-alert-in {
+    0% { opacity: 0; transform: scale(0.92) translateY(10px); }
+    100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+html[data-os="ios"] #profile-dropdown {
+    background: var(--lg-sheet) !important;
+    backdrop-filter: blur(32px) saturate(200%) !important;
+    -webkit-backdrop-filter: blur(32px) saturate(200%) !important;
+    border: 1px solid var(--lg-rim) !important;
+    border-radius: 26px !important;
+    box-shadow: var(--lg-specular), 0 22px 54px rgba(0, 0, 0, 0.56) !important;
+}
+
+/* ContextMenu: beat styles.css:4796 !important & hide legacy grain ::before */
+html[data-os="ios"] #context-menu {
+    background: var(--lg-sheet) !important;
+    backdrop-filter: blur(34px) saturate(205%) !important;
+    -webkit-backdrop-filter: blur(34px) saturate(205%) !important;
+    border: 1px solid var(--lg-rim) !important;
+    border-radius: 32px !important;
+    box-shadow: var(--lg-specular), 0 26px 64px rgba(0, 0, 0, 0.62) !important;
+    padding-top: 20px !important;
+}
+
+html[data-os="ios"] #context-menu::before {
+    display: none !important;
+}
+
+html[data-os="ios"] #context-menu::after {
+    content: "" !important;
+    position: absolute !important;
+    top: 8px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: 36px !important;
+    height: 5px !important;
+    border-radius: 9999px !important;
+    background: rgba(255, 255, 255, 0.36) !important;
+    z-index: 4 !important;
+}
+
+html[data-os="ios"] #context-menu button {
+    border-radius: 22px !important;
+    min-height: 46px;
+    position: relative;
+}
+
+html[data-os="ios"] #context-menu button + button::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 24px;
+    right: 24px;
+    height: 0.5px;
+    background: var(--lg-hairline);
+    pointer-events: none;
+}
+
+html[data-os="ios"] #context-menu #cm-pl-delete,
+html[data-os="ios"] #context-menu #cm-dislike-song {
+    color: var(--lg-destructive) !important;
+}
+
+/* ALL Modal Backdrops: unified scrim */
+html[data-os="ios"] #profile-modal,
+html[data-os="ios"] #playlist-modal,
+html[data-os="ios"] #playlist-editor-modal,
+html[data-os="ios"] #playlist-selector-modal,
+html[data-os="ios"] #equalizer-modal,
+html[data-os="ios"] #changelog-modal,
+html[data-os="ios"] #spotify-modal,
+html[data-os="ios"] #vibe-mix-modal,
+html[data-os="ios"] #ytmusic-modal,
+html[data-os="ios"] #sleep-timer-modal,
+html[data-os="ios"] #ai-report-modal,
+html[data-os="ios"] #review-submit-modal {
+    background: rgba(0, 0, 0, 0.48) !important;
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+}
+
+/* ALL Modal Cards (.glass-panel, .mezzotint-modal-card, .changelog-glass-card) */
 html[data-os="ios"] #profile-modal .glass-panel,
 html[data-os="ios"] #playlist-modal .glass-panel,
+html[data-os="ios"] #playlist-modal .mezzotint-modal-card,
+html[data-os="ios"] #playlist-editor-modal .glass-panel,
+html[data-os="ios"] #playlist-editor-modal .mezzotint-modal-card,
 html[data-os="ios"] #playlist-selector-modal .glass-panel,
 html[data-os="ios"] #equalizer-modal .glass-panel,
-html[data-os="ios"] #spotify-modal .glass-panel {
+html[data-os="ios"] #equalizer-modal .changelog-glass-card,
+html[data-os="ios"] #changelog-modal .glass-panel,
+html[data-os="ios"] #changelog-modal .changelog-glass-card,
+html[data-os="ios"] #spotify-modal .glass-panel,
+html[data-os="ios"] #vibe-mix-modal .glass-panel,
+html[data-os="ios"] #ytmusic-modal .glass-panel,
+html[data-os="ios"] #sleep-timer-modal .glass-panel,
+html[data-os="ios"] #ai-report-modal .glass-panel,
+html[data-os="ios"] #review-submit-modal .glass-panel {
+    background: var(--lg-sheet) !important;
+    backdrop-filter: blur(34px) saturate(200%) !important;
+    -webkit-backdrop-filter: blur(34px) saturate(200%) !important;
+    border: 1px solid var(--lg-rim) !important;
+    border-radius: 34px !important;
+    box-shadow: var(--lg-specular), 0 28px 68px rgba(0, 0, 0, 0.62) !important;
+    animation: ios-lg-alert-in 0.404s var(--lg-spring) both;
+}
+
+/* Avoid nested backdrop-filter inside playlist selector rows */
+html[data-os="ios"] #playlist-selector-list button.glass-panel {
+    background: rgba(255, 255, 255, 0.06) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    border-radius: 18px !important;
+    box-shadow: none !important;
+}
+
+/* Capsule Liquid Glass Toasts */
+html[data-os="ios"] #toast-container > div {
+    border-radius: 9999px !important;
+    background: rgba(22, 22, 30, 0.78) !important;
+    backdrop-filter: blur(26px) saturate(195%) !important;
+    -webkit-backdrop-filter: blur(26px) saturate(195%) !important;
+    border: 1px solid var(--lg-rim) !important;
+    box-shadow: var(--lg-specular), 0 14px 36px rgba(0, 0, 0, 0.48) !important;
+}
+
+/* UiUi AlertController Modal (320px, 34px radius, 48px capsule buttons) */
+html[data-os="ios"] .ios-lg-alert-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 420;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: opacity 0.18s ease;
+}
+
+html[data-os="ios"] .ios-lg-alert-backdrop.is-closing {
+    opacity: 0;
+}
+
+html[data-os="ios"] .ios-lg-alert-card {
+    width: min(320px, 100%);
+    padding: 22px 20px 18px;
+    border-radius: 34px;
     background: var(--lg-sheet);
-    backdrop-filter: blur(34px) saturate(200%);
-    -webkit-backdrop-filter: blur(34px) saturate(200%);
+    backdrop-filter: blur(36px) saturate(210%);
+    -webkit-backdrop-filter: blur(36px) saturate(210%);
     border: 1px solid var(--lg-rim);
-    border-radius: 30px;
-    box-shadow: var(--lg-specular), 0 28px 68px rgba(0, 0, 0, 0.62);
+    box-shadow: var(--lg-specular), 0 28px 68px rgba(0, 0, 0, 0.64);
+    text-align: center;
+    animation: ios-lg-alert-in 0.404s var(--lg-spring) both;
+}
+
+html[data-os="ios"] .ios-lg-alert-title {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: 700;
+    color: #ffffff;
+    letter-spacing: -0.015em;
+}
+
+html[data-os="ios"] .ios-lg-alert-message {
+    margin: 0 0 18px;
+    font-size: 14px;
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.78);
+}
+
+html[data-os="ios"] .ios-lg-alert-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+html[data-os="ios"] .ios-lg-alert-btn {
+    height: 48px;
+    border-radius: 9999px;
+    font-size: 15px;
+    font-weight: 600;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    cursor: pointer;
+    transition: transform 0.2s var(--lg-spring), opacity 0.16s ease;
+}
+
+html[data-os="ios"] .ios-lg-alert-btn:active {
+    transform: scale(0.95);
+}
+
+html[data-os="ios"] .ios-lg-alert-btn--primary {
+    background: rgba(255, 255, 255, 0.96);
+    color: #050507;
+    border-color: rgba(255, 255, 255, 0.96);
+}
+
+html[data-os="ios"] .ios-lg-alert-btn--secondary {
+    background: rgba(255, 255, 255, 0.10);
+    color: #ffffff;
+}
+
+html[data-os="ios"] .ios-lg-alert-btn--destructive {
+    background: rgba(255, 69, 58, 0.22);
+    color: var(--lg-destructive);
+    border-color: rgba(255, 69, 58, 0.36);
 }
 
 /* ---- Mobile Search Liquid Glass ---- */
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
-    background: var(--lg-fill);
-    backdrop-filter: var(--lg-fx);
-    -webkit-backdrop-filter: var(--lg-fx);
-    border: 1px solid var(--lg-rim);
-    border-radius: 9999px;
-    box-shadow: var(--lg-specular), var(--lg-drop);
+    background: var(--lg-fill) !important;
+    backdrop-filter: var(--lg-fx) !important;
+    -webkit-backdrop-filter: var(--lg-fx) !important;
+    border: 1px solid var(--lg-rim) !important;
+    border-radius: 9999px !important;
+    box-shadow: var(--lg-specular), var(--lg-drop) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open .mobile-search-cancel {
+    min-width: 44px !important;
+    height: 44px !important;
+    border-radius: 9999px !important;
+    background: var(--lg-fill) !important;
+    backdrop-filter: var(--lg-fx) !important;
+    -webkit-backdrop-filter: var(--lg-fx) !important;
+    border: 1px solid var(--lg-rim) !important;
+    box-shadow: var(--lg-specular) !important;
 }
 
 html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
@@ -903,6 +1509,15 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-cont
     overflow-x: hidden !important;
 }
 
+/* Disable stacked per-row backdrop-filter on recent search pills */
+html[data-os="ios"] .recent-search-pill {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 9999px !important;
+}
+
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer {
     bottom: calc(8px + var(--mobile-keyboard-offset, 0px)) !important;
     will-change: auto !important;
@@ -911,6 +1526,120 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile
 
 html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0) {
     transform: none !important;
+}
+
+/* ---- Main Content Views, Cards, InsetGrouped Lists & PageControl ---- */
+html[data-os="ios"][data-ui-mode="mobile"] #main-container {
+    padding-top: calc(74px + env(safe-area-inset-top)) !important;
+    padding-bottom: calc(196px + env(safe-area-inset-bottom)) !important;
+}
+
+html[data-os="ios"] .row-blur-left,
+html[data-os="ios"] .row-blur-right {
+    display: none !important;
+}
+
+html[data-os="ios"] #wrapped-2026-banner,
+html[data-os="ios"] #offline-mode-banner,
+html[data-os="ios"] #view-library .library-hero,
+html[data-os="ios"] #view-album .album-hero-card,
+html[data-os="ios"] #view-settings .changelog-glass-card {
+    border-radius: 26px !important;
+    border: 1px solid var(--lg-rim-soft) !important;
+    box-shadow: var(--lg-specular), 0 14px 36px rgba(0, 0, 0, 0.36) !important;
+}
+
+html[data-os="ios"] .scroll-card.sc-card,
+html[data-os="ios"] #ai-hub-container .scroll-card,
+html[data-os="ios"] .pl-card {
+    border-radius: 22px !important;
+    background: rgba(255, 255, 255, 0.045) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+    transition: transform 0.22s var(--lg-spring), background 0.18s ease !important;
+}
+
+html[data-os="ios"] .scroll-card.sc-card:active,
+html[data-os="ios"] .pl-card:active {
+    transform: scale(0.96) !important;
+}
+
+/* UiUi InsetGrouped List Platters */
+html[data-os="ios"] #playlist-songs-list,
+html[data-os="ios"] #album-songs-list,
+html[data-os="ios"] #artist-top-songs-list,
+html[data-os="ios"] #library-songs,
+html[data-os="ios"] #full-liked-list,
+html[data-os="ios"] #library-downloads,
+html[data-os="ios"] #library-history,
+html[data-os="ios"] #search-songs-list {
+    border-radius: 22px !important;
+    background: var(--lg-platter) !important;
+    border: 1px solid rgba(255, 255, 255, 0.09) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+    overflow: hidden;
+}
+
+html[data-os="ios"] #playlist-songs-list > *,
+html[data-os="ios"] #album-songs-list > *,
+html[data-os="ios"] #artist-top-songs-list > *,
+html[data-os="ios"] #library-songs > *,
+html[data-os="ios"] #full-liked-list > *,
+html[data-os="ios"] #library-downloads > *,
+html[data-os="ios"] #library-history > *,
+html[data-os="ios"] #search-songs-list > * {
+    position: relative;
+}
+
+html[data-os="ios"] #playlist-songs-list > * + *::before,
+html[data-os="ios"] #album-songs-list > * + *::before,
+html[data-os="ios"] #artist-top-songs-list > * + *::before,
+html[data-os="ios"] #library-songs > * + *::before,
+html[data-os="ios"] #full-liked-list > * + *::before,
+html[data-os="ios"] #library-downloads > * + *::before,
+html[data-os="ios"] #library-history > * + *::before,
+html[data-os="ios"] #search-songs-list > * + *::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 64px;
+    right: 16px;
+    height: 0.5px;
+    background: var(--lg-hairline);
+    pointer-events: none;
+}
+
+/* UiUi PageControl Capsule Platter */
+html[data-os="ios"] .ios-lg-page-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.10);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    transition: transform 0.22s var(--lg-spring);
+}
+
+html[data-os="ios"] .ios-lg-page-control:active {
+    transform: scale(1.05);
+}
+
+html[data-os="ios"] .ios-lg-page-dot {
+    width: 7.5px;
+    height: 7.5px;
+    padding: 0;
+    border: none;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.34);
+    cursor: pointer;
+    transition: transform 0.2s var(--lg-spring), background 0.18s ease;
+}
+
+html[data-os="ios"] .ios-lg-page-dot.is-active {
+    background: #ffffff;
+    transform: scale(1.18);
 }
 
 /* ---- Mobile Queue & History Liquid Glass Container ---- */
@@ -961,4 +1690,13 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list
         -webkit-backdrop-filter: none !important;
         background: rgba(18, 18, 22, 0.96) !important;
     }
+}
+
+html[data-os="ios"].ios-liquid-glass-fallback .glass-panel,
+html[data-os="ios"].ios-liquid-glass-fallback header.glass-panel,
+html[data-os="ios"].ios-liquid-glass-fallback #mobile-nav,
+html[data-os="ios"].ios-liquid-glass-fallback body:not(.mobile-player-open) #info-island {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(18, 18, 22, 0.96) !important;
 }

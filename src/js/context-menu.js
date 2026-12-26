@@ -18,14 +18,14 @@
                 });
                 document.getElementById('cm-play-next').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addNext(s); };
                 document.getElementById('cm-add-queue').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToQueue(s); };
-                document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
-                document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); menu.classList.add('hidden'); };
+                document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); closeMenu(); ctxMenu.showPlaylistSelector(); };
+                document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); closeMenu(); };
                 document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); menu.classList.add('hidden'); };
                 const cmDownload = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (cmDownload) {
                     cmDownload.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
-                        menu.classList.add('hidden');
+                        closeMenu();
                         if (!s) return;
                         if (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.id)) {
                             if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(s.id);
@@ -39,14 +39,14 @@
                     cmDislike.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
                         if (s && player.dislikeSong) player.dislikeSong(s.id);
-                        menu.classList.add('hidden');
+                        closeMenu();
                     };
                 }
                 const cmReportAi = document.getElementById('cm-report-ai');
                 if (cmReportAi) {
                     cmReportAi.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
-                        menu.classList.add('hidden');
+                        closeMenu();
                         if (window.aiReportManager) {
                             window.aiReportManager.openReportModal({
                                 feature: 'Song Recommendation / Track Output',

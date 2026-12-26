@@ -4,8 +4,11 @@
  *   1. React Bits GlassSurface / GlassGroup / GlassLens WebGL2 optical engine
  *      (https://reactbits.dev/components/glass-surface)
  *   2. ktiays/UiUi Liquid Glass control architecture & spring physics
- *      (https://github.com/ktiays/UiUi — TabBar, SegmentedControl, Slider,
- *      Switch, LiquidLens, GlassContainerEffect, VisualEffectView)
+ *      (https://github.com/ktiays/UiUi — TabBar, LiquidLensView, NavigationBar,
+ *      BarButtonItem, GlassGroupView, GlassEffect, SegmentedControl,
+ *      SheetPresentationController, HomeGrabber, Slider, ProgressView, Switch,
+ *      Stepper, Button, AlertController, ContextMenu, CollectionViewListCell,
+ *      PageControl, ScrollEdgeEffectView)
  *
  * Scoped strictly to html[data-os="ios"] (iPhone/iPad & ?ios-glass preview).
  * Desktop and Android mobile browsers are completely unaffected.
@@ -20,18 +23,34 @@
   if (!docEl || docEl.getAttribute('data-os') !== 'ios') return;
 
   var reducedTransparency = false;
+  var rtQuery = null;
   try {
-    reducedTransparency = window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
+    rtQuery = window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)');
+    reducedTransparency = Boolean(rtQuery && rtQuery.matches);
   } catch (_) {}
 
   var Engine = global.LiquidGlassEngine;
 
+  /* ---- Haptics bridge (compatible with callable window.haptic() & window.haptics.pulse()) ---- */
   function fireHaptic(kind) {
     try {
-      if (global.haptic && typeof global.haptic[kind] === 'function') {
+      var map = {
+        selection: 'select',
+        light: 'tap',
+        medium: 'select',
+        heavy: 'success',
+        soft: 'tap',
+        success: 'success',
+        warning: 'warn',
+        error: 'error'
+      };
+      var mapped = map[kind] || 'tap';
+      if (typeof global.haptic === 'function') {
+        global.haptic(mapped);
+      } else if (global.haptic && typeof global.haptic[kind] === 'function') {
         global.haptic[kind]();
-      } else if (global.haptic && typeof global.haptic.light === 'function') {
-        global.haptic.light();
+      } else if (global.haptics && typeof global.haptics.pulse === 'function') {
+        global.haptics.pulse(kind === 'selection' ? 'soft' : kind);
       }
     } catch (_) {}
   }
@@ -58,7 +77,7 @@
     var nodes = Array.prototype.slice.call(host.childNodes);
     for (var i = 0; i < nodes.length; i++) {
       var node = nodes[i];
-      if (node.nodeType === 1 && node.hasAttribute('data-glass-stage')) continue;
+      if (node.nodeType === 1 && (node.hasAttribute('data-glass-stage') || node.hasAttribute('data-haptic-cover'))) continue;
       content.appendChild(node);
     }
     host.appendChild(content);
@@ -85,8 +104,8 @@
 
     var pieceSettings = {
       borderRadius: opts.borderRadius != null ? opts.borderRadius : 28,
-      tint: opts.tint != null ? opts.tint : 'rgba(20, 20, 28, 1)',
-      tintOpacity: opts.tintOpacity != null ? opts.tintOpacity : 0.44,
+      tint: opts.tint != null ? opts.tint : 'auto',
+      tintOpacity: opts.tintOpacity != null ? opts.tintOpacity : 0.60,
       elasticity: opts.elasticity != null ? opts.elasticity : 0.9,
       interactive: opts.interactive !== false,
       bare: Boolean(opts.bare),
@@ -94,16 +113,16 @@
     };
 
     var look = {
-      refraction: opts.refraction != null ? opts.refraction : 1,
+      refraction: opts.refraction != null ? opts.refraction : 1.0,
       depth: opts.depth != null ? opts.depth : 20,
       zoom: opts.zoom != null ? opts.zoom : 1,
-      dispersion: opts.dispersion != null ? opts.dispersion : 0.12,
-      frost: opts.frost != null ? opts.frost : 10,
-      saturation: opts.saturation != null ? opts.saturation : 1.18,
-      brightness: opts.brightness != null ? opts.brightness : 1.04,
-      shine: opts.shine != null ? opts.shine : 1.15,
+      dispersion: opts.dispersion != null ? opts.dispersion : 0.15,
+      frost: opts.frost != null ? opts.frost : 8.5,
+      saturation: opts.saturation != null ? opts.saturation : 1.15,
+      brightness: opts.brightness != null ? opts.brightness : 1.06,
+      shine: opts.shine != null ? opts.shine : 1.18,
       lightAngle: opts.lightAngle != null ? opts.lightAngle : -25,
-      shadow: opts.shadow != null ? opts.shadow : 0.45,
+      shadow: opts.shadow != null ? opts.shadow : 0.55,
       followPointer: Boolean(opts.followPointer),
       merge: 0,
       cutout: Boolean(opts.cutout)
@@ -208,18 +227,18 @@
     var pieces = new Set();
 
     var look = {
-      refraction: opts.refraction != null ? opts.refraction : 1,
+      refraction: opts.refraction != null ? opts.refraction : 0.95,
       depth: opts.depth != null ? opts.depth : 18,
       zoom: opts.zoom != null ? opts.zoom : 1,
-      dispersion: opts.dispersion != null ? opts.dispersion : 0.14,
-      frost: opts.frost != null ? opts.frost : 10,
-      saturation: opts.saturation != null ? opts.saturation : 1.2,
-      brightness: opts.brightness != null ? opts.brightness : 1.05,
+      dispersion: opts.dispersion != null ? opts.dispersion : 0.12,
+      frost: opts.frost != null ? opts.frost : 8.0,
+      saturation: opts.saturation != null ? opts.saturation : 1.15,
+      brightness: opts.brightness != null ? opts.brightness : 1.06,
       shine: opts.shine != null ? opts.shine : 1.18,
       lightAngle: opts.lightAngle != null ? opts.lightAngle : -25,
-      shadow: opts.shadow != null ? opts.shadow : 0.45,
+      shadow: opts.shadow != null ? opts.shadow : 0.50,
       followPointer: Boolean(opts.followPointer),
-      merge: opts.merge != null ? opts.merge : 14,
+      merge: opts.merge != null ? opts.merge : 12,
       cutout: false
     };
 
@@ -334,7 +353,7 @@
 
   /* ========================================================================
    * 1. Floating iOS 26 Liquid Glass TabBar (#mobile-nav)
-   *    UiUi TabBar + React Bits GlassSurface + GlassLens(control: 'tabs')
+   *    UiUi Phone TabBar (62px height, r=31, 4px inset) + GlassLens('tabs')
    * ======================================================================== */
   function initMobileTabBar() {
     var nav = document.getElementById('mobile-nav');
@@ -348,14 +367,17 @@
 
     var surface = mountGlassSurface(nav, {
       contentClass: 'ios-lg-tabbar-content',
-      borderRadius: 32,
-      refraction: 1.05,
-      depth: 22,
-      frost: 10,
-      dispersion: 0.14,
-      shine: 1.2,
-      tint: 'rgba(18, 18, 26, 1)',
-      tintOpacity: 0.42,
+      borderRadius: 31,
+      refraction: 1.0,
+      depth: 20,
+      frost: 8.5,
+      dispersion: 0.15,
+      saturation: 1.15,
+      brightness: 1.06,
+      shine: 1.18,
+      shadow: 0.55,
+      tint: 'auto',
+      tintOpacity: 0.60,
       elasticity: 1,
       interactive: true
     });
@@ -377,6 +399,7 @@
     var lensHandle = surface.addLens({
       control: 'tabs',
       value: getActiveIndex(),
+      inset: 4,
       tint: 'rgba(255, 255, 255, 0.22)',
       vibrant: true,
       onChange: function (index) {
@@ -390,7 +413,6 @@
       }
     });
 
-    // Keep GlassLens synchronized whenever D-Tunes updates nav state programmatically
     var syncNav = function () {
       if (lensHandle) lensHandle.setValue(getActiveIndex());
     };
@@ -401,8 +423,8 @@
   }
 
   /* ========================================================================
-   * 2. Floating Liquid Glass Header (header.glass-panel) & Mini-Player (#info-island)
-   *    UiUi VisualEffectView(GlassEffect::Regular) + React Bits GlassSurface
+   * 2. Floating Liquid Glass Header, Mini-Player (#info-island), Queue Pill,
+   *    ScrollEdgeEffectView & Unified Circular Sub-View Back Buttons
    * ======================================================================== */
   function initHeaderAndMiniPlayer() {
     var header = document.querySelector('header.glass-panel');
@@ -410,14 +432,17 @@
     if (header) {
       headerSurface = mountGlassSurface(header, {
         contentClass: 'ios-lg-header-content',
-        borderRadius: 26,
-        refraction: 0.9,
+        borderRadius: 25,
+        refraction: 0.95,
         depth: 18,
-        frost: 11,
-        dispersion: 0.1,
-        shine: 1.12,
-        tint: 'rgba(18, 18, 26, 1)',
-        tintOpacity: 0.44,
+        frost: 8.5,
+        dispersion: 0.12,
+        saturation: 1.15,
+        brightness: 1.06,
+        shine: 1.15,
+        shadow: 0.55,
+        tint: 'auto',
+        tintOpacity: 0.60,
         elasticity: 0.5,
         interactive: false
       });
@@ -428,40 +453,146 @@
     if (island) {
       islandSurface = mountGlassSurface(island, {
         contentClass: 'ios-lg-island-content',
-        borderRadius: 26,
-        refraction: 0.98,
-        depth: 20,
-        frost: 11,
-        dispersion: 0.12,
-        shine: 1.15,
-        tint: 'rgba(18, 18, 26, 1)',
-        tintOpacity: 0.46,
+        borderRadius: 999,
+        refraction: 1.1,
+        depth: 22,
+        frost: 8.5,
+        dispersion: 0.18,
+        saturation: 1.2,
+        brightness: 1.08,
+        shine: 1.25,
+        shadow: 0.55,
+        tint: 'auto',
+        tintOpacity: 0.58,
         elasticity: 0.85,
         interactive: true,
         shouldIgnoreEvent: function (ev) {
-          return document.body.classList.contains('mobile-player-open') || Boolean(ev.target && ev.target.closest('button'));
+          if (document.body.classList.contains('mobile-player-open')) return true;
+          if (island.closest('.swiping')) return true;
+          return Boolean(ev.target && ev.target.closest('button'));
         }
       });
     }
 
-    return { headerSurface: headerSurface, islandSurface: islandSurface };
+    var queuePill = document.getElementById('queue-preview-pill');
+    var queuePillSurface = null;
+    if (queuePill) {
+      queuePillSurface = mountGlassSurface(queuePill, {
+        contentClass: 'ios-lg-queue-pill-content',
+        borderRadius: 999,
+        refraction: 1.0,
+        depth: 18,
+        frost: 8.5,
+        dispersion: 0.14,
+        saturation: 1.18,
+        brightness: 1.06,
+        shine: 1.2,
+        shadow: 0.45,
+        tint: 'auto',
+        tintOpacity: 0.58,
+        elasticity: 0.7,
+        interactive: true
+      });
+    }
+
+    return {
+      headerSurface: headerSurface,
+      islandSurface: islandSurface,
+      queuePillSurface: queuePillSurface
+    };
+  }
+
+  /* ---- UiUi ScrollEdgeEffectView (top soft gradient blur when scrolled) ---- */
+  function initScrollEdgeEffect() {
+    if (document.getElementById('ios-scroll-edge-top')) return;
+    var edge = document.createElement('div');
+    edge.id = 'ios-scroll-edge-top';
+    edge.className = 'ios-lg-scroll-edge-top';
+    edge.setAttribute('aria-hidden', 'true');
+    edge.setAttribute('data-haptic', 'none');
+    document.body.appendChild(edge);
+
+    var mainEl = document.getElementById('main-container');
+    if (mainEl) {
+      var updateEdge = function () {
+        docEl.classList.toggle('ios-scrolled', mainEl.scrollTop > 12);
+      };
+      mainEl.addEventListener('scroll', updateEdge, { passive: true });
+      updateEdge();
+    }
+  }
+
+  /* ---- Unified 44x44 Circular Liquid Glass Back Buttons (Playlist, Album, Artist) ---- */
+  function initSubViewBackButtons() {
+    var chevronSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+
+    var existingBackBtns = document.querySelectorAll(
+      '#view-playlist button[aria-label="Back to Library"], #view-album button[aria-label="Go back"]'
+    );
+    for (var i = 0; i < existingBackBtns.length; i++) {
+      var btn = existingBackBtns[i];
+      btn.classList.add('ios-lg-back-btn');
+      if (!btn.dataset.iosBackChevron) {
+        btn.dataset.iosBackChevron = '1';
+        btn.innerHTML = chevronSvg;
+      }
+    }
+
+    // Artist view lacked a mobile back button — inject one matching UiUi BarButtonItem
+    var artistView = document.getElementById('view-artist');
+    if (artistView && !artistView.querySelector('.ios-lg-artist-back-btn')) {
+      var backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'ios-lg-back-btn ios-lg-artist-back-btn';
+      backBtn.setAttribute('aria-label', 'Go back');
+      backBtn.innerHTML = chevronSvg;
+      backBtn.addEventListener('click', function () {
+        fireHaptic('light');
+        if (global.ui && typeof global.ui.goBack === 'function') {
+          global.ui.goBack();
+        } else if (global.ui && typeof global.ui.switchView === 'function') {
+          global.ui.switchView('home');
+        }
+      });
+      artistView.insertBefore(backBtn, artistView.firstChild);
+    }
   }
 
   /* ========================================================================
-   * 3. Expanded Player Top Chrome: GlassGroup (Collapse + SegmentedControl + EQ)
-   *    UiUi GlassContainerEffect + SegmentedControl + LiquidLens + Button
+   * 3. Expanded Player SheetGrabber + Top Chrome GlassGroup
+   *    UiUi SheetPresentationController grabber (36x5px) +
+   *    GlassGroupView (merge: 12) + SegmentedControl + LiquidLens
    * ======================================================================== */
   function initExpandedPlayerHeader() {
+    var footer = document.getElementById('player-footer');
+    if (footer && !footer.querySelector('.ios-lg-sheet-grabber')) {
+      var grabber = document.createElement('button');
+      grabber.type = 'button';
+      grabber.className = 'ios-lg-sheet-grabber';
+      grabber.setAttribute('aria-label', 'Collapse player');
+      grabber.innerHTML = '<span class="ios-lg-sheet-grabber-pill" aria-hidden="true"></span>';
+      grabber.addEventListener('click', function () {
+        fireHaptic('light');
+        if (global.ui && typeof global.ui.toggleMobilePlayer === 'function') {
+          global.ui.toggleMobilePlayer(false);
+        }
+      });
+      footer.insertBefore(grabber, footer.firstChild);
+    }
+
     var header = document.querySelector('.mobile-player-header');
     if (!header) return null;
 
     var group = mountGlassGroup(header, {
-      merge: 14,
-      refraction: 1.0,
+      merge: 12,
+      refraction: 0.95,
       depth: 18,
-      frost: 10,
-      dispersion: 0.14,
-      shine: 1.18
+      frost: 8.0,
+      dispersion: 0.12,
+      saturation: 1.15,
+      brightness: 1.06,
+      shine: 1.18,
+      shadow: 0.50
     });
     if (!group) return null;
 
@@ -473,8 +604,8 @@
       group.addPiece(collapseBtn, {
         contentClass: 'ios-lg-circle-btn-content',
         borderRadius: 999,
-        tint: 'rgba(24, 24, 34, 1)',
-        tintOpacity: 0.44,
+        tint: 'auto',
+        tintOpacity: 0.56,
         elasticity: 1,
         interactive: true
       });
@@ -486,8 +617,8 @@
       segSurface = group.addPiece(tabsEl, {
         contentClass: 'ios-lg-segments-content',
         borderRadius: 999,
-        tint: 'rgba(20, 20, 28, 1)',
-        tintOpacity: 0.48,
+        tint: 'auto',
+        tintOpacity: 0.58,
         elasticity: 0.85,
         interactive: true
       });
@@ -498,6 +629,8 @@
         for (var i = 0; i < all.length; i++) {
           var isHidden = all[i].classList.contains('lyrics-unavailable') || all[i].classList.contains('hidden');
           all[i].inert = isHidden;
+          if (isHidden) all[i].setAttribute('data-glass-stage', '');
+          else all[i].removeAttribute('data-glass-stage');
           if (!isHidden) visible.push(all[i]);
         }
         return visible;
@@ -514,6 +647,7 @@
       segLens = segSurface.addLens({
         control: 'segments',
         value: getActiveTabIndex(),
+        inset: 2,
         tint: 'rgba(255, 255, 255, 0.24)',
         vibrant: true,
         onChange: function (idx) {
@@ -541,8 +675,8 @@
       group.addPiece(eqBtn, {
         contentClass: 'ios-lg-circle-btn-content',
         borderRadius: 999,
-        tint: 'rgba(24, 24, 34, 1)',
-        tintOpacity: 0.44,
+        tint: 'auto',
+        tintOpacity: 0.56,
         elasticity: 1,
         interactive: true
       });
@@ -552,8 +686,8 @@
   }
 
   /* ========================================================================
-   * 4. Expanded Player Seekbar: Liquid Glass Slider Lens (#seek-bar-container)
-   *    UiUi SliderGlassVisualElement + React Bits GlassLens(control: 'slider')
+   * 4. Sliders (Seekbar Lens 37x24, Playlist Editor Sliders, EQ Sliders)
+   *    UiUi SliderGlassVisualElement (37x24 -> 57.35x37.2 on press)
    * ======================================================================== */
   function initSeekbarLiquidSlider() {
     var container = document.getElementById('seek-bar-container');
@@ -571,9 +705,11 @@
       borderRadius: 999,
       refraction: 1.15,
       depth: 16,
-      frost: 4,
+      frost: 2,
       dispersion: 0.2,
-      shine: 1.35,
+      saturation: 1.12,
+      brightness: 1.05,
+      shine: 1.32,
       shadow: 0.4
     });
     if (!surface) {
@@ -593,10 +729,10 @@
     var lensHandle = surface.addLens({
       control: 'slider',
       value: readRatio(),
-      width: 34,
-      height: 22,
+      width: 37,
+      height: 24,
       inset: 0,
-      tint: 'rgba(255, 255, 255, 0.94)',
+      tint: 'rgba(255, 255, 255, 0.96)',
       onChange: function (ratio) {
         if (input.disabled) return;
         isScrubbing = true;
@@ -620,6 +756,7 @@
       if (!isScrubbing) return;
       isScrubbing = false;
       container.classList.remove('ios-lg-scrubbing');
+      container.classList.remove('is-pressed');
       if (!input.disabled) {
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }
@@ -627,10 +764,9 @@
     window.addEventListener('pointerup', endScrub);
     window.addEventListener('pointercancel', endScrub);
 
-    // Sync slider lens with audio playback progress when player is open
     var lastSynced = -1;
     var syncSlider = function () {
-      if (isScrubbing || !document.body.classList.contains('mobile-player-open')) return;
+      if (document.hidden || isScrubbing || !document.body.classList.contains('mobile-player-open')) return;
       var ratio = readRatio();
       if (Math.abs(ratio - lastSynced) > 0.002) {
         lastSynced = ratio;
@@ -646,13 +782,65 @@
       audio.addEventListener('timeupdate', syncSlider);
       audio.addEventListener('loadedmetadata', syncSlider);
     }
-    setInterval(syncSlider, 250);
 
-    return { surface: surface, lens: lensHandle, sync: syncSlider };
+    var syncInterval = setInterval(syncSlider, 250);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) syncSlider();
+    });
+
+    return {
+      surface: surface,
+      lens: lensHandle,
+      sync: syncSlider,
+      stop: function () { clearInterval(syncInterval); }
+    };
+  }
+
+  /* ---- Auxiliary Sliders (Playlist Editor + Equalizer Vertical Bands) ---- */
+  function initAuxiliarySliders() {
+    var rangeIds = ['pl-corner-radius', 'pl-star-sides'];
+    for (var i = 0; i < rangeIds.length; i++) {
+      var el = document.getElementById(rangeIds[i]);
+      if (!el || el.dataset.iosRangeEnhanced === '1') continue;
+      el.dataset.iosRangeEnhanced = '1';
+      el.classList.add('ios-lg-range');
+      (function (rangeEl) {
+        var updatePct = function () {
+          var min = parseFloat(rangeEl.min || '0');
+          var max = parseFloat(rangeEl.max || '100');
+          var val = parseFloat(rangeEl.value || '0');
+          var pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+          rangeEl.style.setProperty('--slider-pct', Math.max(0, Math.min(100, pct)).toFixed(2) + '%');
+        };
+        rangeEl.addEventListener('input', updatePct);
+        rangeEl.addEventListener('change', updatePct);
+        updatePct();
+      })(el);
+    }
+
+    // Equalizer vertical sliders: add .is-pressed feedback for lifted glass thumb
+    var eqContainers = document.querySelectorAll('.eq-slider-container');
+    for (var j = 0; j < eqContainers.length; j++) {
+      var eqBox = eqContainers[j];
+      if (eqBox.dataset.iosEqBound === '1') continue;
+      eqBox.dataset.iosEqBound = '1';
+      (function (box) {
+        var onDown = function () {
+          box.classList.add('is-pressed');
+          fireHaptic('light');
+        };
+        var onUp = function () {
+          box.classList.remove('is-pressed');
+        };
+        box.addEventListener('pointerdown', onDown, { passive: true });
+        window.addEventListener('pointerup', onUp, { passive: true });
+        window.addEventListener('pointercancel', onUp, { passive: true });
+      })(eqBox);
+    }
   }
 
   /* ========================================================================
-   * 5. Liquid Glass Switches (UiUi SwitchModernVisualElement + GlassLens 'switch')
+   * 5. Liquid Glass Switches (UiUi Switch: 63x28px track, 37x24px lens)
    * ======================================================================== */
   function enhanceToggleSwitch(checkbox) {
     if (!checkbox || checkbox.dataset.iosGlassSwitch === '1') return;
@@ -669,11 +857,14 @@
       borderRadius: 999,
       refraction: 1.0,
       depth: 14,
-      frost: 6,
+      frost: 5,
       dispersion: 0.16,
-      shine: 1.25,
+      saturation: 1.2,
+      brightness: 1.06,
+      shine: 1.28,
+      shadow: 0.4,
       tint: checkbox.checked ? 'rgba(52, 199, 89, 1)' : 'rgba(120, 120, 128, 1)',
-      tintOpacity: checkbox.checked ? 0.72 : 0.36,
+      tintOpacity: checkbox.checked ? 0.65 : 0.38,
       elasticity: 0.8,
       interactive: true
     });
@@ -682,8 +873,8 @@
     var lensHandle = surface.addLens({
       control: 'switch',
       value: checkbox.checked ? 1 : 0,
-      width: 30,
-      height: 22,
+      width: 37,
+      height: 24,
       inset: 2,
       tint: 'rgba(255, 255, 255, 0.96)',
       onChange: function (val) {
@@ -695,7 +886,7 @@
         }
         surface.setSettings({
           tint: next ? 'rgba(52, 199, 89, 1)' : 'rgba(120, 120, 128, 1)',
-          tintOpacity: next ? 0.72 : 0.36
+          tintOpacity: next ? 0.65 : 0.38
         });
       }
     });
@@ -705,16 +896,222 @@
       if (lensHandle) lensHandle.setValue(on ? 1 : 0);
       surface.setSettings({
         tint: on ? 'rgba(52, 199, 89, 1)' : 'rgba(120, 120, 128, 1)',
-        tintOpacity: on ? 0.72 : 0.36
+        tintOpacity: on ? 0.65 : 0.38
       });
     });
   }
 
   /* ========================================================================
-   * 6. Boot & Lifecycle Coordination
+   * 6. UiUi Stepper (94x32px capsule, 3-tier autorepeat) in Sleep Timer Modal
+   * ======================================================================== */
+  function initSleepTimerStepper() {
+    var input = document.getElementById('custom-timer-input');
+    if (!input || input.dataset.iosStepperMounted === '1') return;
+    var parent = input.parentElement;
+    if (!parent) return;
+
+    input.dataset.iosStepperMounted = '1';
+
+    var stepper = document.createElement('div');
+    stepper.className = 'ios-lg-stepper';
+    stepper.setAttribute('role', 'group');
+    stepper.setAttribute('aria-label', 'Adjust sleep timer minutes');
+
+    var decBtn = document.createElement('button');
+    decBtn.type = 'button';
+    decBtn.className = 'ios-lg-stepper-btn';
+    decBtn.setAttribute('aria-label', 'Decrease minutes');
+    decBtn.textContent = '\u2212';
+
+    var divider = document.createElement('span');
+    divider.className = 'ios-lg-stepper-divider';
+    divider.setAttribute('aria-hidden', 'true');
+
+    var incBtn = document.createElement('button');
+    incBtn.type = 'button';
+    incBtn.className = 'ios-lg-stepper-btn';
+    incBtn.setAttribute('aria-label', 'Increase minutes');
+    incBtn.textContent = '+';
+
+    stepper.appendChild(decBtn);
+    stepper.appendChild(divider);
+    stepper.appendChild(incBtn);
+
+    // Insert right after the custom timer input
+    parent.insertBefore(stepper, input.nextSibling);
+
+    var minVal = parseInt(input.min || '1', 10) || 1;
+    var maxVal = parseInt(input.max || '1440', 10) || 1440;
+    var step = 5;
+
+    var adjust = function (delta) {
+      var cur = parseInt(input.value || '15', 10);
+      if (!Number.isFinite(cur)) cur = 15;
+      var next = Math.max(minVal, Math.min(maxVal, cur + delta));
+      if (next !== cur || !input.value) {
+        input.value = String(next);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        fireHaptic('selection');
+      }
+      decBtn.disabled = next <= minVal;
+      incBtn.disabled = next >= maxVal;
+    };
+
+    // UiUi Stepper 3-tier autorepeat (500ms initial -> 100ms -> 50ms)
+    var bindRepeat = function (btn, delta) {
+      var timer = null;
+      var count = 0;
+      var clear = function () {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        count = 0;
+        btn.classList.remove('is-pressed');
+      };
+      var tick = function () {
+        adjust(delta);
+        count++;
+        var delay = count < 4 ? 100 : 50;
+        timer = setTimeout(tick, delay);
+      };
+      btn.addEventListener('pointerdown', function (e) {
+        if (e.button && e.button !== 0) return;
+        e.preventDefault();
+        btn.classList.add('is-pressed');
+        adjust(delta);
+        count = 0;
+        timer = setTimeout(tick, 500);
+      });
+      btn.addEventListener('pointerup', clear);
+      btn.addEventListener('pointerleave', clear);
+      btn.addEventListener('pointercancel', clear);
+    };
+
+    bindRepeat(decBtn, -step);
+    bindRepeat(incBtn, step);
+  }
+
+  /* ========================================================================
+   * 7. UiUi AlertController & PageControl Helpers
+   * ======================================================================== */
+  function showAlert(opts) {
+    opts = opts || {};
+    var existing = document.getElementById('ios-lg-alert-modal');
+    if (existing) existing.remove();
+
+    return new Promise(function (resolve) {
+      var backdrop = document.createElement('div');
+      backdrop.id = 'ios-lg-alert-modal';
+      backdrop.className = 'ios-lg-alert-backdrop';
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+
+      var card = document.createElement('div');
+      card.className = 'ios-lg-alert-card';
+
+      if (opts.title) {
+        var h = document.createElement('h3');
+        h.className = 'ios-lg-alert-title';
+        h.textContent = String(opts.title);
+        card.appendChild(h);
+      }
+      if (opts.message) {
+        var p = document.createElement('p');
+        p.className = 'ios-lg-alert-message';
+        p.textContent = String(opts.message);
+        card.appendChild(p);
+      }
+
+      var actionsWrap = document.createElement('div');
+      actionsWrap.className = 'ios-lg-alert-actions';
+      var actions = Array.isArray(opts.actions) && opts.actions.length
+        ? opts.actions
+        : [{ label: 'OK', style: 'primary', value: true }];
+
+      var closeWith = function (val) {
+        backdrop.classList.add('is-closing');
+        setTimeout(function () {
+          backdrop.remove();
+          resolve(val);
+        }, 180);
+      };
+
+      for (var i = 0; i < actions.length; i++) {
+        (function (act) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'ios-lg-alert-btn ios-lg-alert-btn--' + (act.style || 'secondary');
+          b.textContent = String(act.label || 'OK');
+          b.addEventListener('click', function () {
+            fireHaptic(act.style === 'destructive' ? 'warning' : 'light');
+            closeWith(act.value !== undefined ? act.value : act.label);
+          });
+          actionsWrap.appendChild(b);
+        })(actions[i]);
+      }
+
+      card.appendChild(actionsWrap);
+      backdrop.appendChild(card);
+      backdrop.addEventListener('click', function (e) {
+        if (e.target === backdrop && opts.dismissible !== false) {
+          closeWith(null);
+        }
+      });
+
+      document.body.appendChild(backdrop);
+    });
+  }
+
+  function createPageControl(count, activeIndex, onChange) {
+    var total = Math.max(1, Number(count) || 1);
+    var current = Math.max(0, Math.min(total - 1, Number(activeIndex) || 0));
+    var wrap = document.createElement('div');
+    wrap.className = 'ios-lg-page-control';
+    wrap.setAttribute('role', 'tablist');
+
+    var dots = [];
+    for (var i = 0; i < total; i++) {
+      (function (idx) {
+        var dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'ios-lg-page-dot' + (idx === current ? ' is-active' : '');
+        dot.setAttribute('aria-label', 'Page ' + (idx + 1));
+        dot.addEventListener('click', function () {
+          if (idx === current) return;
+          dots[current].classList.remove('is-active');
+          current = idx;
+          dots[current].classList.add('is-active');
+          fireHaptic('selection');
+          if (typeof onChange === 'function') onChange(idx);
+        });
+        dots.push(dot);
+        wrap.appendChild(dot);
+      })(i);
+    }
+
+    return {
+      el: wrap,
+      setIndex: function (idx) {
+        var next = Math.max(0, Math.min(total - 1, Number(idx) || 0));
+        if (next === current) return;
+        dots[current].classList.remove('is-active');
+        current = next;
+        dots[current].classList.add('is-active');
+      }
+    };
+  }
+
+  /* ========================================================================
+   * 8. Boot & Lifecycle Coordination
    * ======================================================================== */
   function boot() {
     docEl.classList.add('ios-liquid-glass-ready');
+    initScrollEdgeEffect();
+    initSubViewBackButtons();
+    initAuxiliarySliders();
+    initSleepTimerStepper();
+
     if (reducedTransparency || !Engine) {
       docEl.classList.add('ios-liquid-glass-fallback');
       return;
@@ -725,11 +1122,11 @@
     var playerHeader = initExpandedPlayerHeader();
     var seekSlider = initSeekbarLiquidSlider();
 
-    // Enhance known iOS switches
+    // Enhance known iOS toggle switches
     var vibeSwitch = document.getElementById('vibe-infuse-taste');
     if (vibeSwitch) enhanceToggleSwitch(vibeSwitch);
 
-    // Watch body state transitions (expanded player, search, keyboard) to wake/settle glass cleanly
+    // Watch body state transitions (expanded player, search, keyboard, context menu)
     var bodyObserver = new MutationObserver(function () {
       if (Engine) Engine.wake(450);
       if (nav && nav.sync) nav.sync();
@@ -746,11 +1143,20 @@
       }, { passive: true });
     }
 
+    // React to dynamic reduced-transparency preference changes
+    if (rtQuery && typeof rtQuery.addEventListener === 'function') {
+      rtQuery.addEventListener('change', function (e) {
+        docEl.classList.toggle('ios-liquid-glass-fallback', Boolean(e.matches));
+      });
+    }
+
     global.DTunesIOSLiquidGlass = {
       mountGlassSurface: mountGlassSurface,
       mountGlassGroup: mountGlassGroup,
       mountGlassLens: mountGlassLens,
       enhanceToggleSwitch: enhanceToggleSwitch,
+      showAlert: showAlert,
+      createPageControl: createPageControl,
       wake: function (ms) { if (Engine) Engine.wake(ms); },
       surfaces: {
         nav: nav,

@@ -127,7 +127,7 @@
             if (vizTrackEl) {
                 vizTrackEl.style.clipPath = 'inset(0 0 0 0%)';
             }
-            const vizCanvasEl = document.getElementById('viz-canvas');
+            const vizCanvasEl = document.getElementById('visualizer-canvas');
             if (vizCanvasEl) {
                 const dpr = Math.min(window.devicePixelRatio || 1, 2);
                 const canvasW = (vizCanvasEl.width || 0) / dpr;

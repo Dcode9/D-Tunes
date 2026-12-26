@@ -34,7 +34,7 @@
             if (!wrap || !pill || !nextTrack || state.queueExpanded) return false;
             if (pill.dataset.trackId !== String(nextTrack.id)) {
                 pill.dataset.trackId = String(nextTrack.id);
-                pill.className = 'np-pill';
+                pill.classList.add('np-pill');
                 pill.innerHTML = ui.createNowPlayingInner(nextTrack);
                 if (typeof updateMarquees === 'function') updateMarquees();
             }
