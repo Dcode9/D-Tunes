@@ -101,6 +101,25 @@ const appJsRes = esbuild.transformSync(combinedJs, {
 });
 fs.writeFileSync(path.join(DIST, 'app.min.js'), appJsRes.code, 'utf8');
 
+// 5. Concatenate & minify iOS-only Liquid Glass runtime -> dist/glass-ios.min.js
+const iosGlassJsOrder = [
+  'src/js/liquid-glass-engine.js',
+  'src/js/liquid-glass-ios.js',
+];
+const combinedIosGlassJs = iosGlassJsOrder
+  .map((rel) => {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    return `/* === ${rel} === */\n${content}\n;`;
+  })
+  .join('\n');
+const iosGlassJsRes = esbuild.transformSync(combinedIosGlassJs, {
+  loader: 'js',
+  minify: true,
+  target: 'es2020',
+  legalComments: 'none',
+});
+fs.writeFileSync(path.join(DIST, 'glass-ios.min.js'), iosGlassJsRes.code, 'utf8');
+
 // Report exact build sizes (raw, gzip, brotli)
 function report(name) {
   const buf = fs.readFileSync(path.join(DIST, name));
@@ -114,3 +133,4 @@ report('app.min.css');
 report('glass-ios.min.css');
 report('wrapped.min.css');
 report('app.min.js');
+report('glass-ios.min.js');
