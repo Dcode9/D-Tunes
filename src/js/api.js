@@ -37,10 +37,12 @@
         };
 
         const runCachedCoalesced = (cacheKey, fetcher, options = {}) => {
-            const { ttlMs = API_TTL_DEFAULT_MS, shouldCache = (v) => Boolean(v) } = options;
-            const cached = apiCache.get(cacheKey);
-            if (cached !== undefined) return Promise.resolve(cached);
-            if (apiInFlightRequests.has(cacheKey)) return apiInFlightRequests.get(cacheKey);
+            const { ttlMs = API_TTL_DEFAULT_MS, shouldCache = (v) => Boolean(v), bypassCache = false } = options;
+            if (!bypassCache) {
+                const cached = apiCache.get(cacheKey);
+                if (cached !== undefined) return Promise.resolve(cached);
+                if (apiInFlightRequests.has(cacheKey)) return apiInFlightRequests.get(cacheKey);
+            }
 
             const promise = (async () => {
                 try {
@@ -50,7 +52,9 @@
                     }
                     return result;
                 } finally {
-                    apiInFlightRequests.delete(cacheKey);
+                    if (apiInFlightRequests.get(cacheKey) === promise) {
+                        apiInFlightRequests.delete(cacheKey);
+                    }
                 }
             })();
 
@@ -249,7 +253,7 @@
                     shouldCache: (res) => Array.isArray(res) && res.length > 0
                 });
             },
-            getSong: async (id) => {
+            getSong: async (id, options = {}) => {
                 if (isNetworkOffline()) return null;
                 if (!id) return null;
                 const cacheKey = `song:${id}:${getQualityKey()}`;
@@ -262,7 +266,8 @@
                     } catch (e) { return null; }
                 }, {
                     ttlMs: API_TTL_LONG_MS,
-                    shouldCache: (res) => Boolean(res && res.id)
+                    shouldCache: (res) => Boolean(res && res.id),
+                    bypassCache: Boolean(options && options.bypassCache)
                 });
             },
             getAlbum: async (id) => {
