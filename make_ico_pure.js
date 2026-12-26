@@ -31,8 +31,21 @@ const pngPath = path.join(__dirname, 'assets', 'DTunes_logo.png');
 const icoPath = path.join(__dirname, 'assets', 'icon.ico');
 const iconPngPath = path.join(__dirname, 'assets', 'icon.png');
 
-if (fs.existsSync(pngPath)) {
+function generateIcons() {
+  if (!fs.existsSync(pngPath)) {
+    throw new Error(`Source icon not found at ${pngPath}`);
+  }
   makeIcoFromPng(pngPath, icoPath);
   fs.copyFileSync(pngPath, iconPngPath);
   console.log(`Saved transparent icon.png at ${iconPngPath}`);
+  return { icoPath, iconPngPath };
 }
+
+if (require.main === module) {
+  generateIcons();
+}
+
+module.exports = {
+  makeIcoFromPng,
+  generateIcons
+};

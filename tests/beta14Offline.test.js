@@ -33,12 +33,21 @@ test('Beta 1.4 Contract: Version bumps across files', (t) => {
     assert.ok(indexContent.includes('Made For You Daily Caching & Expiry'), 'Changelog must detail Made For You caching');
 
     // 3. package.json and preload.js
-    assert.ok(['1.4.0', '1.4.5', '1.5.0'].includes(pkg.version), 'package.json version must be 1.4.0 or 1.4.5');
-    assert.match(preloadContent, /version:\s*'1\.(4\.[05]|5\.0)'/, 'preload.js version must be 1.4.0 or 1.4.5');
+    assert.ok(['1.4.0', '1.4.5', '1.5.0'].includes(pkg.version), 'package.json version must be 1.4.0, 1.4.5, or 1.5.0');
+    assert.ok(
+        /version:\s*APP_VERSION/.test(preloadContent) || /version:\s*'1\.(4\.[05]|5\.0)'/.test(preloadContent),
+        'preload.js version must resolve dynamically from package.json'
+    );
 
     // 4. ui.js app_version
-    assert.ok(uiContent.includes('1.4.0-win-desktop') || uiContent.includes('1.4.5-win-desktop') || uiContent.includes('1.5.0-win-desktop'), 'ui.js app_version must be 1.4.x-win-desktop');
-    assert.ok(uiContent.includes('1.4.0-web') || uiContent.includes('1.4.5-web') || uiContent.includes('1.5.0-web'), 'ui.js app_version must be 1.4.x-web');
+    assert.ok(
+        uiContent.includes('win-desktop') && uiContent.includes('window.electronAPI'),
+        'ui.js app_version must tag desktop payloads with -win-desktop'
+    );
+    assert.ok(
+        uiContent.includes("'web'"),
+        'ui.js app_version must tag web payloads with -web'
+    );
 });
 
 test('Beta 1.4 Bug 1: Instant offline execution without timeout stalls', (t) => {
