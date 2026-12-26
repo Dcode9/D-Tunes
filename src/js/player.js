@@ -526,6 +526,14 @@
                     if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId)) {
                         const offlineUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
                         if (offlineUrl) {
+                            const offlineArt = typeof offlineStore.getArtworkUrl === 'function'
+                                ? await offlineStore.getArtworkUrl(offlineId).catch(() => null)
+                                : null;
+                            if (currentRequestId !== playRequestId) return;
+                            if (offlineArt) {
+                                track = { ...track, img: offlineArt };
+                                state.currentTrack = { ...state.currentTrack, img: offlineArt };
+                            }
                             await setupAndStartPlayback(offlineUrl);
                             return;
                         }
