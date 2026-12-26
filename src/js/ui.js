@@ -366,12 +366,32 @@
                 }
                 const dd = document.getElementById('profile-dropdown');
                 if (!dd) return;
+                const trigger = document.getElementById('btn-header-avatar');
                 const isClosed = dd.classList.contains('hidden');
-                dd.classList.toggle('hidden', !isClosed);
+                if (isClosed) {
+                    dd.classList.remove('hidden');
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openMenu(dd, {
+                            triggerEl: trigger,
+                            onClose: (opts) => ui.closeProfileDropdown(opts)
+                        });
+                    } else if (trigger) {
+                        trigger.setAttribute('aria-expanded', 'true');
+                    }
+                } else {
+                    ui.closeProfileDropdown({ restoreFocus: true });
+                }
             },
 
-            closeProfileDropdown: () => {
-                document.getElementById('profile-dropdown')?.classList.add('hidden');
+            closeProfileDropdown: (options = {}) => {
+                const dd = document.getElementById('profile-dropdown');
+                const trigger = document.getElementById('btn-header-avatar');
+                if (dd) dd.classList.add('hidden');
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.closeMenu(dd, { triggerEl: trigger, restoreFocus: options.restoreFocus !== false });
+                } else if (trigger) {
+                    trigger.setAttribute('aria-expanded', 'false');
+                }
             },
 
             toggleChangelogAccordion: (id) => {
@@ -383,11 +403,15 @@
 
             toggleModal: (show) => {
                 const modal = document.getElementById('playlist-modal');
+                if (!modal) return;
                 if(show) { 
                     modal.classList.remove('hidden'); 
-                    document.getElementById('new-playlist-name').value = '';
-                    document.getElementById('pl-song-search').value = '';
-                    document.getElementById('pl-search-results').innerHTML = '';
+                    const nameInput = document.getElementById('new-playlist-name');
+                    if (nameInput) nameInput.value = '';
+                    const searchInput = document.getElementById('pl-song-search');
+                    if (searchInput) searchInput.value = '';
+                    const resultsEl = document.getElementById('pl-search-results');
+                    if (resultsEl) resultsEl.innerHTML = '';
                     stagedPlaylistSongs = [];
                     Object.assign(playlistCoverDraft, {
                         color: '#0ea5e9',
@@ -402,9 +426,19 @@
                     });
                     ui.initPlaylistCoverControls();
                     ui.renderStagedSongs();
-                    document.getElementById('new-playlist-name').focus(); 
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            initialFocus: nameInput,
+                            onClose: () => ui.toggleModal(false)
+                        });
+                    } else if (nameInput) {
+                        nameInput.focus();
+                    }
                 }
-                else { modal.classList.add('hidden'); }
+                else {
+                    modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
+                }
             },
             toggleVibeMixModal: (show) => {
                 const modal = document.getElementById('vibe-mix-modal');
@@ -415,7 +449,6 @@
                     const input = document.getElementById('vibe-input');
                     if (input) {
                         input.value = '';
-                        setTimeout(() => input.focus(), 100);
                     }
                     const status = document.getElementById('vibe-loading-status');
                     if (status) status.classList.add('hidden');
@@ -424,8 +457,17 @@
                         btn.disabled = false;
                         btn.classList.remove('opacity-50', 'pointer-events-none');
                     }
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            initialFocus: input,
+                            onClose: () => ui.toggleVibeMixModal(false)
+                        });
+                    } else if (input) {
+                        setTimeout(() => input.focus(), 100);
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
                 }
             },
             selectVibeChip: (text, isTimeCapsule = false) => {
@@ -641,17 +683,26 @@
             },
             toggleSpotifyModal: (show) => {
                 const modal = document.getElementById('spotify-modal');
+                if (!modal) return;
                 if (show) {
                     modal.classList.remove('hidden');
                     const input = document.getElementById('sp-link-input');
                     if (input) {
                         input.value = '';
-                        setTimeout(() => input.focus(), 100);
                     }
                     document.getElementById('sp-match-section')?.classList.add('hidden');
                     document.getElementById('sp-actions-bar')?.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            initialFocus: input,
+                            onClose: () => ui.toggleSpotifyModal(false)
+                        });
+                    } else if (input) {
+                        setTimeout(() => input.focus(), 100);
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
                 }
             },
             toggleYtMusicModal: (show) => {
@@ -662,24 +713,50 @@
                     if (typeof window !== 'undefined' && window.ytMusicImporter && typeof window.ytMusicImporter.onModalOpen === 'function') {
                         window.ytMusicImporter.onModalOpen();
                     }
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            onClose: () => ui.toggleYtMusicModal(false)
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
                 }
             },
             toggleChangelogModal: (show) => {
                 const modal = document.getElementById('changelog-modal');
-                if (show) modal.classList.remove('hidden');
-                else modal.classList.add('hidden');
+                if (!modal) return;
+                if (show) {
+                    modal.classList.remove('hidden');
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            onClose: () => ui.toggleChangelogModal(false)
+                        });
+                    }
+                } else {
+                    modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
+                }
             },
             toggleProfileModal: (show) => {
                 const modal = document.getElementById('profile-modal');
-                document.getElementById('profile-dropdown').classList.add('hidden');
+                if (!modal) return;
+                ui.closeProfileDropdown({ restoreFocus: false });
                 if(show) {
                     modal.classList.remove('hidden');
-                    document.getElementById('edit-username-input').value = state.username;
-                    document.getElementById('edit-username-input').focus();
+                    const input = document.getElementById('edit-username-input');
+                    if (input) input.value = state.username;
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            initialFocus: input,
+                            onClose: () => ui.toggleProfileModal(false)
+                        });
+                    } else if (input) {
+                        input.focus();
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
                 }
             },
             saveProfile: () => {
@@ -827,8 +904,14 @@
                 if (show) {
                     ui.renderEqualizerSettings();
                     modal.classList.remove('hidden');
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            onClose: () => ui.toggleEqualizerModal(false)
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
                 }
             },
             clearAllData: () => {
@@ -872,6 +955,11 @@
                 const rExpand = document.getElementById('queue-expandable-area');
                 if (rExpand) rExpand.style.maxHeight = '0px';
                 document.getElementById('info-island')?.classList.remove('details-expanded');
+                const pTitleBtn = document.getElementById('p-title');
+                if (pTitleBtn) pTitleBtn.setAttribute('aria-expanded', 'false');
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.closeDisclosure(document.getElementById('song-details-drawer'), { triggerEl: pTitleBtn, restoreFocus: false });
+                }
                 document.body.classList.remove('queue-sidebar-active');
                 document.getElementById('player-footer').classList.add('translate-y-[150%]', 'opacity-0');
                 document.body.classList.remove('mobile-player-open');
@@ -929,7 +1017,13 @@
                 if (song && state.playlists[playlistName]) {
                     if (!state.playlists[playlistName].some(s => s.id === song.id)) { state.playlists[playlistName].push(song); recommendationEvents.record('playlist_add', song, { context: { source: 'playlist' } }); localStorage.setItem('playlists', JSON.stringify(state.playlists)); cloudLibrary.savePlaylist(playlistName); ui.renderPlaylists(); }
                 }
-                document.getElementById('playlist-selector-modal').classList.add('hidden');
+                if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.closePlaylistSelector === 'function') {
+                    ctxMenu.closePlaylistSelector();
+                } else {
+                    const modal = document.getElementById('playlist-selector-modal');
+                    if (modal) modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
+                }
             },
             removeSongFromPlaylist: (playlistName, songId) => {
                 if(playlistName === 'Liked Songs') { 
@@ -1021,8 +1115,14 @@
                 if (show) {
                     sleepTimer.updateUI();
                     modal.classList.remove('hidden');
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            onClose: () => ui.toggleSleepTimerModal(false)
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
                 }
             },
             togglePlaylistEditorModal: (show) => {
@@ -1030,8 +1130,15 @@
                 if (!modal) return;
                 if (show) {
                     modal.classList.remove('hidden');
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.openDialog(modal, {
+                            initialFocus: '#edit-pl-name-input',
+                            onClose: () => ui.togglePlaylistEditorModal(false)
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
                 }
             },
             openPlaylistEditor: (name) => {
@@ -2760,6 +2867,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 const willOpen = !state.songDetailsExpanded;
                 state.songDetailsExpanded = willOpen;
+                const pTitleBtn = document.getElementById('p-title');
+                const drawer = document.getElementById('song-details-drawer');
+                if (pTitleBtn) pTitleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
 
                 if (!willOpen) {
                     infoIsland.classList.remove('details-expanded');
@@ -2770,6 +2880,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                             document.body.classList.remove('queue-sidebar-active');
                         }
                     }
+                    if (typeof overlayA11y !== 'undefined') {
+                        overlayA11y.closeDisclosure(drawer, { triggerEl: pTitleBtn, restoreFocus: true });
+                    }
                     return;
                 }
 
@@ -2777,6 +2890,15 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (!isMobile) {
                     queueWrap?.classList.add('has-song-details');
                     document.body.classList.add('queue-sidebar-active');
+                }
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.openDisclosure(drawer, {
+                        triggerEl: pTitleBtn,
+                        returnFocusTo: pTitleBtn,
+                        onClose: () => {
+                            if (state.songDetailsExpanded) ui.toggleSongDetails();
+                        }
+                    });
                 }
                 await ui.loadSongDetails(state.currentTrack);
             },
@@ -3376,6 +3498,13 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 }
 
                 modal.classList.remove('hidden');
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.openDialog(modal, {
+                        initialFocus: detailsInput,
+                        onClose: () => this.closeReportModal()
+                    });
+                    return;
+                }
                 if (detailsInput) detailsInput.focus();
             },
 
@@ -3383,6 +3512,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (typeof document === 'undefined') return;
                 const modal = document.getElementById('ai-report-modal');
                 if (modal) modal.classList.add('hidden');
+                if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
                 this.currentContext = null;
             },
 
@@ -3491,13 +3621,16 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 const overlay = document.createElement('div');
                 overlay.id = this.MODAL_ID;
+                overlay.setAttribute('role', 'dialog');
+                overlay.setAttribute('aria-modal', 'true');
+                overlay.setAttribute('aria-labelledby', 'mix-feedback-modal-title');
                 overlay.className = 'fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4';
                 overlay.innerHTML = `
                     <div class="w-full max-w-md rounded-2xl glass-panel border border-white/10 shadow-2xl overflow-hidden animate-fade-in">
                         <div class="px-5 pt-5 pb-4 border-b border-white/10">
                             <div class="flex items-start justify-between gap-3">
                                 <div class="min-w-0">
-                                    <h3 class="text-lg font-bold text-white tracking-tight">Help us improve this mix</h3>
+                                    <h3 id="mix-feedback-modal-title" class="text-lg font-bold text-white tracking-tight">Help us improve this mix</h3>
                                     <p class="text-xs text-neutral-400 mt-1">Tell us what didn't work for <span class="text-white/80">${this.escapeHtml(options.mixTitle || 'this mix')}</span>.</p>
                                 </div>
                                 <button type="button" data-mix-feedback-close class="p-1 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition flex-shrink-0" aria-label="Close feedback">
@@ -3558,14 +3691,20 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     if (event && event.target === overlay) this.closeFeedbackModal();
                 });
 
-                this._escapeHandler = (event) => {
-                    if (event && event.key === 'Escape') this.closeFeedbackModal();
-                };
-                if (typeof document.addEventListener === 'function') document.addEventListener('keydown', this._escapeHandler);
-
                 const review = overlay.querySelector('#mix-feedback-review');
-                if (review && typeof review.focus === 'function' && typeof setTimeout === 'function') {
-                    setTimeout(() => { if (review.focus) review.focus(); }, 60);
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.openDialog(overlay, {
+                        initialFocus: review,
+                        onClose: () => this.closeFeedbackModal()
+                    });
+                } else {
+                    this._escapeHandler = (event) => {
+                        if (event && event.key === 'Escape') this.closeFeedbackModal();
+                    };
+                    if (typeof document.addEventListener === 'function') document.addEventListener('keydown', this._escapeHandler);
+                    if (review && typeof review.focus === 'function' && typeof setTimeout === 'function') {
+                        setTimeout(() => { if (review.focus) review.focus(); }, 60);
+                    }
                 }
             },
 
@@ -3582,8 +3721,12 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     document.removeEventListener('keydown', this._escapeHandler);
                 }
                 this._escapeHandler = null;
-                if (this._overlay && typeof this._overlay.remove === 'function') this._overlay.remove();
+                const overlayToClose = this._overlay;
+                if (overlayToClose && typeof overlayToClose.remove === 'function') overlayToClose.remove();
                 this._overlay = null;
+                if (overlayToClose && typeof overlayA11y !== 'undefined') {
+                    overlayA11y.closeDialog(overlayToClose);
+                }
                 this._selectedReason = -1;
                 this.currentContext = null;
             },
@@ -3784,12 +3927,18 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (errorBanner) errorBanner.classList.add('hidden');
                 this.setSubmitRating(5);
                 modal.classList.remove('hidden');
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.openDialog(modal, {
+                        onClose: () => this.closeSubmitModal()
+                    });
+                }
             },
 
             closeSubmitModal: function() {
                 if (typeof document === 'undefined') return;
                 const modal = document.getElementById('review-submit-modal');
                 if (modal) modal.classList.add('hidden');
+                if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
             },
 
             selectedRating: 5,

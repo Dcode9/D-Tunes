@@ -5,27 +5,36 @@
             activeStoreId: null, activePlaylistName: null,
             init: () => {
                 const menu = document.getElementById('context-menu');
-                const closeMenu = () => {
+                const closeMenu = (options = {}) => {
+                    if (!menu) return;
+                    const wasOpen = !menu.classList.contains('hidden');
                     menu.classList.add('hidden');
                     document.body.classList.remove('mobile-context-open');
+                    if (wasOpen && typeof overlayA11y !== 'undefined') {
+                        overlayA11y.closeMenu(menu, { restoreFocus: options.restoreFocus !== false });
+                    }
                 };
                 ctxMenu.close = closeMenu;
                 document.addEventListener('click', (e) => {
-                    closeMenu();
-                    if (!e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[onclick*="toggleProfileDropdown"]')) {
-                        document.getElementById('profile-dropdown')?.classList.add('hidden');
+                    closeMenu({ restoreFocus: false });
+                    if (e.target && typeof e.target.closest === 'function' && !e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[onclick*="toggleProfileDropdown"]')) {
+                        if (typeof ui !== 'undefined' && ui.closeProfileDropdown) {
+                            ui.closeProfileDropdown({ restoreFocus: false });
+                        } else {
+                            document.getElementById('profile-dropdown')?.classList.add('hidden');
+                        }
                     }
                 });
-                document.getElementById('cm-play-next').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addNext(s); };
-                document.getElementById('cm-add-queue').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToQueue(s); };
-                document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
-                document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); menu.classList.add('hidden'); };
-                document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); menu.classList.add('hidden'); };
+                document.getElementById('cm-play-next').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addNext(s); closeMenu({ restoreFocus: true }); };
+                document.getElementById('cm-add-queue').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToQueue(s); closeMenu({ restoreFocus: true }); };
+                document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); closeMenu({ restoreFocus: true }); ctxMenu.showPlaylistSelector(); };
+                document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); closeMenu({ restoreFocus: true }); };
+                document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); closeMenu({ restoreFocus: true }); };
                 const cmDownload = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (cmDownload) {
                     cmDownload.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
-                        menu.classList.add('hidden');
+                        closeMenu({ restoreFocus: true });
                         if (!s) return;
                         if (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.id)) {
                             if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(s.id);
@@ -39,14 +48,14 @@
                     cmDislike.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
                         if (s && player.dislikeSong) player.dislikeSong(s.id);
-                        menu.classList.add('hidden');
+                        closeMenu({ restoreFocus: true });
                     };
                 }
                 const cmReportAi = document.getElementById('cm-report-ai');
                 if (cmReportAi) {
                     cmReportAi.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
-                        menu.classList.add('hidden');
+                        closeMenu({ restoreFocus: true });
                         if (window.aiReportManager) {
                             window.aiReportManager.openReportModal({
                                 feature: 'Song Recommendation / Track Output',
@@ -56,14 +65,14 @@
                         }
                     };
                 }
-                document.getElementById('cm-pl-play').onclick = () => { ui.playPlaylist(ctxMenu.activePlaylistName); };
+                document.getElementById('cm-pl-play').onclick = () => { closeMenu({ restoreFocus: true }); ui.playPlaylist(ctxMenu.activePlaylistName); };
                 const cmPlNext = document.getElementById('cm-pl-play-next');
-                if (cmPlNext) cmPlNext.onclick = () => { player.addPlaylistNext(ctxMenu.activePlaylistName); };
+                if (cmPlNext) cmPlNext.onclick = () => { closeMenu({ restoreFocus: true }); player.addPlaylistNext(ctxMenu.activePlaylistName); };
                 const cmPlQueue = document.getElementById('cm-pl-add-queue');
-                if (cmPlQueue) cmPlQueue.onclick = () => { player.addPlaylistToQueue(ctxMenu.activePlaylistName); };
+                if (cmPlQueue) cmPlQueue.onclick = () => { closeMenu({ restoreFocus: true }); player.addPlaylistToQueue(ctxMenu.activePlaylistName); };
                 const cmPlEdit = document.getElementById('cm-pl-edit');
-                if (cmPlEdit) cmPlEdit.onclick = () => { ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
-                document.getElementById('cm-pl-delete').onclick = () => { ui.deletePlaylist(ctxMenu.activePlaylistName); };
+                if (cmPlEdit) cmPlEdit.onclick = () => { closeMenu({ restoreFocus: true }); ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
+                document.getElementById('cm-pl-delete').onclick = () => { closeMenu({ restoreFocus: true }); ui.deletePlaylist(ctxMenu.activePlaylistName); };
             },
             showSong: (event, storeId) => {
                 ctxMenu.activeStoreId = storeId; const menu = document.getElementById('context-menu');
@@ -115,9 +124,16 @@
                     menu.style.left = `${x}px`;
                     menu.style.top = `${y}px`;
                 }
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.openMenu(menu, {
+                        triggerEl: triggerEl || null,
+                        onClose: (opts) => ctxMenu.close && ctxMenu.close(opts)
+                    });
+                }
             },
             showPlaylist: (event, playlistName) => {
                 ctxMenu.activePlaylistName = playlistName; const menu = document.getElementById('context-menu');
+                const triggerEl = event && (event.currentTarget || event.target);
                 document.getElementById('cm-song-options').classList.add('hidden'); document.getElementById('cm-playlist-options').classList.remove('hidden');
                 menu.classList.remove('hidden');
                 if (typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI()) {
@@ -134,6 +150,12 @@
                     menu.style.left = `${x}px`;
                     menu.style.top = `${y}px`;
                 }
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.openMenu(menu, {
+                        triggerEl: triggerEl || null,
+                        onClose: (opts) => ctxMenu.close && ctxMenu.close(opts)
+                    });
+                }
             },
             showPlaylistSelector: () => {
                 const song = songStore.get(ctxMenu.activeStoreId); if(!song) return;
@@ -144,6 +166,16 @@
                 });
                 if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet.</p>';
                 list.innerHTML = html; modal.classList.remove('hidden');
+                if (typeof overlayA11y !== 'undefined') {
+                    overlayA11y.openDialog(modal, {
+                        onClose: () => ctxMenu.closePlaylistSelector()
+                    });
+                }
+            },
+            closePlaylistSelector: () => {
+                const modal = document.getElementById('playlist-selector-modal');
+                if (modal) modal.classList.add('hidden');
+                if (typeof overlayA11y !== 'undefined') overlayA11y.closeDialog(modal);
             }
         };
 

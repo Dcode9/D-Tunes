@@ -901,8 +901,16 @@
 
             // Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)
             document.addEventListener('keydown', (e) => {
-                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
-                const key = e.key.toLowerCase();
+                if (e.defaultPrevented) return;
+                const key = (e.key || '').toLowerCase();
+                if (key === 'escape') {
+                    if (typeof overlayA11y !== 'undefined' && overlayA11y.closeTopOverlay && overlayA11y.closeTopOverlay({ restoreFocus: true })) {
+                        e.preventDefault();
+                        return;
+                    }
+                }
+                if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+                if (key !== 'escape' && typeof overlayA11y !== 'undefined' && overlayA11y.hasBlockingOverlay && overlayA11y.hasBlockingOverlay()) return;
                 switch(key) {
                     case ' ':
                         e.preventDefault();
@@ -942,11 +950,6 @@
                     case 'f':
                         ui.toggleFullscreenPlayer();
                         break;
-                    case 'escape':
-                        if (state.fullscreenMode) {
-                            ui.toggleFullscreenPlayer(false);
-                        }
-                        break;
                     case 'q':
                         ui.toggleQueueBarButton();
                         break;
@@ -965,10 +968,16 @@
                         player.setVolume((Number.isFinite(window.dtunesVolume) ? window.dtunesVolume : audio.volume) > 0 ? 0 : 0.8);
                         break;
                     case 'escape':
-                        ui.toggleLyricsModal(false);
-                        ui.toggleEqualizerModal(false);
+                        if (state.fullscreenMode) {
+                            ui.toggleFullscreenPlayer(false);
+                            break;
+                        }
+                        if (state.songDetailsExpanded) {
+                            ui.toggleSongDetails();
+                            break;
+                        }
+                        if (typeof ui.toggleLyricsModal === 'function') ui.toggleLyricsModal(false);
                         if (document.body.classList.contains('mobile-player-open')) ui.toggleMobilePlayer(false);
-                        if (state.songDetailsExpanded) { ui.toggleSongDetails(); return; }
                         if (state.queueExpanded && !deviceMode.isMobileUI()) ui.toggleQueue(false);
                         break;
                     case 'mediaplaypause':

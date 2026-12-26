@@ -63,6 +63,7 @@ for (const [srcRel, dstName] of [
 // 4. Concatenate & minify all local JS files in exact index.html execution order
 const jsOrder = [
   'src/js/preload.js',
+  'src/js/overlay-a11y.js',
   'src/js/dverseClient.js',
   'src/js/ai.js',
   'src/js/recommendationClient.js',
