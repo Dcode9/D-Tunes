@@ -622,48 +622,345 @@
         `;
     }
 
-    const SIGNIN_MARQUEE_COVERS = [
-        { src: 'https://c.saavncdn.com/077/After-Hours-English-2020-20260804045014-150x150.jpg', alt: 'After Hours' },
-        { src: 'https://c.saavncdn.com/087/Random-Access-Memories-English-2013-20221004051235-150x150.jpg', alt: 'Random Access Memories' },
-        { src: 'https://c.saavncdn.com/871/Brahmastra-Original-Motion-Picture-Soundtrack-Hindi-2022-20221006155213-150x150.jpg', alt: 'Kesariya' },
-        { src: 'https://c.saavncdn.com/795/AM-English-2013-20240402165515-150x150.jpg', alt: 'AM' },
-        { src: 'https://c.saavncdn.com/739/Midnights-3am-Edition-English-2022-20221021123048-150x150.jpg', alt: 'Midnights' },
-        { src: 'https://c.saavncdn.com/430/Aashiqui-2-Hindi-2013-150x150.jpg', alt: 'Tum Hi Ho' },
-        { src: 'https://c.saavncdn.com/254/Parachutes-English-2000-20240529104717-150x150.jpg', alt: 'Parachutes' },
-        { src: 'https://c.saavncdn.com/396/The-Highlights-English-2021-20240207045714-150x150.jpg', alt: 'Blinding Lights' }
-    ];
+    const HOME_FILTER_STORAGE_KEY = 'dtunes_home_filter_v1';
+    const VALID_HOME_FILTERS = new Set(['all', 'music', 'mixes', 'playlists']);
+    const quickAccessTrackMap = new Map();
 
-    // Render clean prompt when user is not signed in
-    function renderSignedOutState(container) {
+    function supportsOfflineDownloads() {
+        if (typeof window !== 'undefined' && typeof window.__dtunesSupportsOffline === 'boolean') {
+            return window.__dtunesSupportsOffline;
+        }
+        if (typeof window !== 'undefined' && typeof window.__dtunesSupportsOffline === 'function') {
+            return Boolean(window.__dtunesSupportsOffline());
+        }
+        if (isDesktopApp()) return true;
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+        const platform = (typeof navigator !== 'undefined' && navigator.platform) ? navigator.platform : '';
+        const maxTouch = (typeof navigator !== 'undefined' && navigator.maxTouchPoints) ? navigator.maxTouchPoints : 0;
+        const isIOS = /iPad|iPhone|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouch > 1) ||
+            (typeof document !== 'undefined' && document.documentElement?.getAttribute?.('data-os') === 'ios');
+        return Boolean(isIOS);
+    }
+
+    function getHomeFilter() {
+        try {
+            const stored = localStorage.getItem(HOME_FILTER_STORAGE_KEY);
+            if (stored && VALID_HOME_FILTERS.has(stored)) return stored;
+        } catch (_) {}
+        return 'all';
+    }
+
+    function renderHomePlaylistsShelf() {
+        const grid = document.getElementById('home-playlists-grid');
+        if (!grid) return;
+        const escapeHtml = (s) => (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function') ? utils.escapeHtml(s) : String(s ?? '');
         const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
-        const marqueeTilesHtml = [...SIGNIN_MARQUEE_COVERS, ...SIGNIN_MARQUEE_COVERS].map((cover, idx) => `
-            <div class="signin-art-tile w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 shadow-md bg-white/5" ${idx >= SIGNIN_MARQUEE_COVERS.length ? 'aria-hidden="true"' : ''}>
-                <img src="${cover.src}" alt="${utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'" class="w-full h-full object-cover" />
-            </div>
-        `).join('');
+        const cards = [];
+
+        const likedCount = Array.isArray(state?.likedIds) ? state.likedIds.length : 0;
+        cards.push(`
+            <button type="button" data-action="qa-liked" class="group flex items-center gap-3.5 h-16 pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
+                <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-indigo-600 via-purple-500 to-teal-300 flex items-center justify-center">
+                    <svg aria-hidden="true" class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-sm font-bold text-white truncate">Liked Songs</p>
+                    <p class="text-[11px] font-medium text-zinc-400 truncate">${likedCount} ${likedCount === 1 ? 'track' : 'tracks'}</p>
+                </div>
+            </button>
+        `);
+
+        const playlistMap = (state && state.playlists && typeof state.playlists === 'object') ? state.playlists : {};
+        Object.keys(playlistMap).forEach((name) => {
+            if (!name || name === 'Liked Songs') return;
+            const songs = Array.isArray(playlistMap[name]) ? playlistMap[name] : [];
+            const firstImg = songs[0]?.img && String(songs[0].img).startsWith('http') ? songs[0].img : fallbackArt;
+            const thumb = (typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(firstImg) : firstImg;
+            cards.push(`
+                <button type="button" data-action="qa-playlist" data-playlist-name="${escapeHtml(name)}" class="group flex items-center gap-3.5 h-16 pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
+                    <img src="${escapeHtml(thumb)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" class="w-16 h-16 shrink-0 object-cover bg-[#18181b]" />
+                    <div class="min-w-0">
+                        <p class="text-sm font-bold text-white truncate">${escapeHtml(name)}</p>
+                        <p class="text-[11px] font-medium text-zinc-400 truncate">${songs.length} ${songs.length === 1 ? 'track' : 'tracks'}</p>
+                    </div>
+                </button>
+            `);
+        });
+
+        cards.push(`
+            <button type="button" data-action="qa-vibe-mix" class="group flex items-center gap-3.5 h-16 pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
+                <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-amber-500/30 to-lime-400/20 flex items-center justify-center">
+                    <svg aria-hidden="true" class="w-6 h-6 text-lime-300" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-sm font-bold text-white truncate">Vibe Mix Curator</p>
+                    <p class="text-[11px] font-medium text-zinc-400 truncate">Create an AI playlist</p>
+                </div>
+            </button>
+        `);
+
+        grid.innerHTML = cards.join('');
+    }
+
+    function applyHomeFilter(filter = getHomeFilter()) {
+        const active = VALID_HOME_FILTERS.has(filter) ? filter : 'all';
+        const filterBar = document.getElementById('home-filter-bar');
+        const quickAccessSection = document.getElementById('section-quick-access');
+        const trendingSection = document.getElementById('section-trending');
+        const aiHubSection = document.getElementById('section-ai-hub');
+        const recentSection = document.getElementById('section-recent');
+        const playlistsSection = document.getElementById('section-home-playlists');
+
+        if (filterBar && typeof filterBar.querySelectorAll === 'function') {
+            filterBar.querySelectorAll('[data-action="home-filter"]').forEach((btn) => {
+                const isSelected = btn.getAttribute?.('data-filter') === active;
+                if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+                if (btn.classList) {
+                    btn.classList.toggle('is-active', isSelected);
+                    btn.classList.toggle('bg-white', isSelected);
+                    btn.classList.toggle('text-black', isSelected);
+                    btn.classList.toggle('font-semibold', isSelected);
+                    btn.classList.toggle('bg-[#18181b]', !isSelected);
+                    btn.classList.toggle('text-zinc-200', !isSelected);
+                    btn.classList.toggle('hover:bg-[#27272a]', !isSelected);
+                    btn.classList.toggle('font-medium', !isSelected);
+                }
+            });
+        }
+
+        if (isOfflineMode()) {
+            filterBar?.classList?.add('hidden');
+            quickAccessSection?.classList?.add('hidden');
+            trendingSection?.classList?.add('hidden');
+            recentSection?.classList?.add('hidden');
+            playlistsSection?.classList?.add('hidden');
+            aiHubSection?.classList?.remove('hidden');
+            return active;
+        }
+
+        filterBar?.classList?.remove('hidden');
+        const hasHistory = Boolean(state && Array.isArray(state.playHistory) && state.playHistory.length > 0);
+
+        const showQuickAccess = active === 'all' || active === 'music' || active === 'playlists';
+        const showTrending = active === 'all' || active === 'music';
+        const showAiHub = active === 'all' || active === 'mixes';
+        const showRecent = (active === 'all' || active === 'music') && hasHistory;
+        const showPlaylists = active === 'playlists';
+
+        quickAccessSection?.classList?.toggle('hidden', !showQuickAccess);
+        trendingSection?.classList?.toggle('hidden', !showTrending);
+        aiHubSection?.classList?.toggle('hidden', !showAiHub);
+        recentSection?.classList?.toggle('hidden', !showRecent);
+        playlistsSection?.classList?.toggle('hidden', !showPlaylists);
+
+        if (showPlaylists) {
+            renderHomePlaylistsShelf();
+        }
+        return active;
+    }
+
+    function setHomeFilter(filter) {
+        const normalized = VALID_HOME_FILTERS.has(filter) ? filter : 'all';
+        try {
+            localStorage.setItem(HOME_FILTER_STORAGE_KEY, normalized);
+        } catch (_) {}
+        return applyHomeFilter(normalized);
+    }
+
+    function renderQuickAccessGrid() {
+        const grid = document.getElementById('home-quick-access-grid');
+        if (!grid) return;
+
+        quickAccessTrackMap.clear();
+        const escapeHtml = (s) => (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function') ? utils.escapeHtml(s) : String(s ?? '');
+        const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
+        const tiles = [];
+
+        // Tile 1: Liked Songs
+        tiles.push(`
+            <button type="button" data-action="qa-liked" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
+                <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-indigo-600 via-purple-500 to-teal-300 flex items-center justify-center">
+                    <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                </div>
+                <span class="text-xs sm:text-sm font-bold text-white truncate">Liked Songs</span>
+            </button>
+        `);
+
+        // Tile 2: Vibe Mix Curator
+        tiles.push(`
+            <button type="button" data-action="qa-vibe-mix" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
+                <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-amber-500/30 to-lime-400/20 flex items-center justify-center">
+                    <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-lime-300" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <p class="text-xs sm:text-sm font-bold text-white truncate">Vibe Mix Curator</p>
+                    <p class="text-[10px] sm:text-[11px] font-medium text-zinc-400 truncate">AI Studio</p>
+                </div>
+            </button>
+        `);
+
+        // Tile 3: Offline Downloads (Windows native wrapper + iOS only)
+        if (supportsOfflineDownloads()) {
+            tiles.push(`
+                <button type="button" data-action="qa-downloads" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-[#1e293b] flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-sky-400" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+                    </div>
+                    <span class="text-xs sm:text-sm font-bold text-white truncate">Offline Downloads</span>
+                </button>
+            `);
+        }
+
+        const remainingSlots = Math.max(0, 6 - tiles.length);
+        const recentHistory = Array.isArray(state?.playHistory)
+            ? (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function'
+                ? utils.deduplicateSongs(state.playHistory)
+                : state.playHistory)
+            : [];
+
+        // Fill remaining slots (up to 6 tiles total) with recent tracks first, then user playlists
+        let added = 0;
+        for (const song of recentHistory) {
+            if (added >= remainingSlots) break;
+            if (!song || (!song.id && !song.saavn_id && !song.name)) continue;
+            const songKey = String(song.id || song.saavn_id || `recent_${added}`);
+            quickAccessTrackMap.set(songKey, song);
+            if (window.songStore && typeof window.songStore.add === 'function') {
+                window.songStore.add(song);
+            }
+            const rawImg = song.img && String(song.img).startsWith('http') ? song.img : fallbackArt;
+            const thumb = (typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(rawImg) : rawImg;
+            const title = song.name || song.title || 'Recent Track';
+            tiles.push(`
+                <button type="button" data-action="qa-track" data-song-id="${escapeHtml(songKey)}" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
+                    <img src="${escapeHtml(thumb)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 object-cover bg-[#18181b]" />
+                    <span class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(title)}</span>
+                </button>
+            `);
+            added++;
+        }
+
+        if (added < remainingSlots && state && state.playlists && typeof state.playlists === 'object') {
+            for (const name of Object.keys(state.playlists)) {
+                if (added >= remainingSlots) break;
+                if (!name || name === 'Liked Songs') continue;
+                const songs = Array.isArray(state.playlists[name]) ? state.playlists[name] : [];
+                const rawImg = songs[0]?.img && String(songs[0].img).startsWith('http') ? songs[0].img : fallbackArt;
+                const thumb = (typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function') ? utils.getThumbArtUrl(rawImg) : rawImg;
+                tiles.push(`
+                    <button type="button" data-action="qa-playlist" data-playlist-name="${escapeHtml(name)}" class="group flex items-center gap-2.5 sm:gap-3.5 h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden text-left w-full cursor-pointer">
+                        <img src="${escapeHtml(thumb)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 object-cover bg-[#18181b]" />
+                        <span class="text-xs sm:text-sm font-bold text-white truncate">${escapeHtml(name)}</span>
+                    </button>
+                `);
+                added++;
+            }
+        }
+
+        grid.innerHTML = tiles.join('');
+    }
+
+    function syncHomeLayoutForAuth(isSignedIn) {
+        const banner = document.getElementById('wrapped-2026-banner');
+        if (banner) {
+            let forceShow = false;
+            let dismissed = false;
+            try {
+                const search = (typeof window !== 'undefined' && window.location && window.location.search) ? window.location.search : '';
+                const params = typeof URLSearchParams !== 'undefined' ? new URLSearchParams(search) : null;
+                forceShow = Boolean((params && params.get('wrapped') === '1') || localStorage.getItem('dtunes_force_wrapped') === 'true');
+                dismissed = localStorage.getItem('dtunes_wrapped_2026_dismissed') === 'true';
+            } catch (_) {}
+            const now = new Date();
+            const inSeason = now >= new Date('2026-12-01T00:00:00+05:30') && now < new Date('2027-01-16T00:00:00+05:30');
+            if (isOfflineMode() || (!isSignedIn && !forceShow)) {
+                banner.classList.add('hidden');
+            } else if ((isSignedIn && inSeason && !dismissed) || forceShow) {
+                banner.classList.remove('hidden');
+            } else {
+                banner.classList.add('hidden');
+            }
+        }
+
+        if (isOfflineMode()) return;
+
+        const trendingSection = document.getElementById('section-trending');
+        const aiSection = document.getElementById('section-ai-hub');
+        const parent = trendingSection?.parentElement || aiSection?.parentElement || document.getElementById('view-home');
+        if (parent && trendingSection && aiSection && typeof parent.insertBefore === 'function') {
+            if (!isSignedIn) {
+                parent.insertBefore(trendingSection, aiSection);
+            } else {
+                parent.insertBefore(aiSection, trendingSection);
+            }
+        }
+    }
+
+    function bindHomeDelegatedEvents() {
+        const viewHome = document.getElementById('view-home');
+        if (!viewHome || typeof viewHome.addEventListener !== 'function') return;
+        if (viewHome.dataset && viewHome.dataset.homeDelegated === '1') return;
+        if (viewHome.dataset) viewHome.dataset.homeDelegated = '1';
+
+        viewHome.addEventListener('click', (event) => {
+            const target = event?.target;
+            const actionEl = typeof target?.closest === 'function' ? target.closest('[data-action]') : null;
+            if (!actionEl) return;
+            const action = actionEl.getAttribute?.('data-action');
+            if (!action) return;
+
+            if (action === 'home-filter') {
+                setHomeFilter(actionEl.getAttribute('data-filter'));
+            } else if (action === 'home-signin') {
+                if (window.dverse && typeof window.dverse.signInWithGoogle === 'function') {
+                    window.dverse.signInWithGoogle();
+                }
+            } else if (action === 'qa-liked') {
+                if (window.ui && typeof window.ui.openPlaylist === 'function') {
+                    window.ui.openPlaylist('Liked Songs');
+                }
+            } else if (action === 'qa-vibe-mix') {
+                if (window.ui && typeof window.ui.toggleVibeMixModal === 'function') {
+                    window.ui.toggleVibeMixModal(true);
+                }
+            } else if (action === 'qa-downloads') {
+                if (window.ui && typeof window.ui.switchView === 'function') {
+                    window.ui.switchView('library');
+                }
+                if (window.ui && typeof window.ui.switchLibraryTab === 'function') {
+                    window.ui.switchLibraryTab('downloads');
+                }
+            } else if (action === 'qa-track') {
+                const songId = actionEl.getAttribute('data-song-id');
+                const song = quickAccessTrackMap.get(songId);
+                if (song && window.player && typeof window.player.playDirect === 'function') {
+                    window.player.playDirect(song);
+                }
+            } else if (action === 'qa-playlist') {
+                const playlistName = actionEl.getAttribute('data-playlist-name');
+                if (playlistName && window.ui && typeof window.ui.openPlaylist === 'function') {
+                    window.ui.openPlaylist(playlistName);
+                }
+            }
+        });
+    }
+
+    // Render compact borderless tonal Daily Mixes sign-in strip when user is not signed in
+    function renderSignedOutState(container) {
+        syncHomeLayoutForAuth(false);
+        bindHomeDelegatedEvents();
 
         renderPlaylistView(container, [], {
             prependHtml: `
-                <div class="pt-2 animate-fade-in mx-3.5 md:mx-8 mb-6">
-                    <div class="mezzotint-surface glass-panel relative overflow-hidden p-5 md:p-7 rounded-[1.5rem] md:rounded-[1.75rem] border border-white/15 bg-[#0a0a0e]/90 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)] flex flex-col gap-5">
-                        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
-                            <div class="max-w-xl min-w-0">
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/10 text-zinc-200 text-[10px] font-bold uppercase tracking-[0.14em] mb-2.5">
-                                    <span>Daily Mixes</span>
-                                </span>
-                                <h2 class="text-xl sm:text-2xl md:text-3xl font-bold font-display text-white tracking-tight leading-snug">Your Music, Tailored For You</h2>
-                                <p class="text-xs sm:text-sm text-zinc-400 mt-1.5 leading-relaxed">Sign in to unlock personalized daily mixes tuned to your listening history, liked tracks, and custom playlists.</p>
-                            </div>
-                            <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="w-full md:w-auto justify-center px-5 py-3 rounded-full bg-white text-black font-bold text-xs sm:text-sm hover:bg-zinc-100 active:scale-[0.97] transition shadow-lg shadow-black/40 flex-shrink-0 cursor-pointer inline-flex items-center gap-2">
-                                <span>Sign In to D'Tunes</span>
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/></svg>
-                            </button>
+                <div class="mx-4 md:mx-8 animate-fade-in">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 px-5 py-3.5 rounded-xl bg-[#121214]">
+                        <div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-3 min-w-0">
+                            <h2 class="text-sm font-bold text-white shrink-0">Daily Mixes</h2>
+                            <p class="text-xs text-zinc-400">Sign in to unlock personalized daily mixes.</p>
                         </div>
-                        <div class="signin-art-marquee relative z-10 w-full overflow-hidden rounded-2xl" aria-label="Featured album artwork">
-                            <div class="signin-art-track flex items-center gap-3 w-max">
-                                ${marqueeTilesHtml}
-                            </div>
-                        </div>
+                        <button type="button" data-action="home-signin" class="self-start sm:self-auto px-4 py-1.5 text-xs font-semibold text-black bg-white rounded-full hover:bg-zinc-200 active:scale-95 transition-colors shrink-0 cursor-pointer">
+                            Sign In to D'Tunes
+                        </button>
                     </div>
                 </div>
             `,
@@ -1007,8 +1304,10 @@ async function renderOfflineHome(container) {
 
         document.getElementById("section-trending")?.classList.add("hidden");
         document.getElementById("section-recent")?.classList.add("hidden");
-        document.getElementById("section-quick-picks")?.classList.add("hidden");
-        document.getElementById("section-for-you")?.classList.add("hidden");
+        document.getElementById("home-filter-bar")?.classList.add("hidden");
+        document.getElementById("section-quick-access")?.classList.add("hidden");
+        document.getElementById("section-home-playlists")?.classList.add("hidden");
+        document.getElementById("wrapped-2026-banner")?.classList.add("hidden");
         document.getElementById("section-downloaded-songs")?.classList.add("hidden");
 
         const cached = readDailyMixCache();
@@ -1058,6 +1357,9 @@ async function renderOfflineHome(container) {
             renderSignedOutState(container);
             return;
         }
+
+        syncHomeLayoutForAuth(true);
+        bindHomeDelegatedEvents();
 
         const userId = session.user.id;
         const todayKey = localDateKey();
@@ -1239,7 +1541,10 @@ async function renderOfflineHome(container) {
 
         const paint = (songs) => {
             grid.innerHTML = songs.map(s => ui.createCard(s)).join('');
-            if (section) section.classList.remove('hidden');
+            const activeFilter = getHomeFilter();
+            if (section && (activeFilter === 'all' || activeFilter === 'music')) {
+                section.classList.remove('hidden');
+            }
             if (window.updateMarquees) updateMarquees();
             if (window.setupShelfNavButtons) setupShelfNavButtons();
         };
@@ -1266,7 +1571,7 @@ async function renderOfflineHome(container) {
             }
             if (!songs || songs.length === 0) {
                 if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
-                    songs = await jiosaavnAPI.searchSongs('Top Bollywood Hits 2026', 16);
+                    songs = await jiosaavnAPI.searchSongs('Top Global Hits', 16);
                 }
             }
             if (songs && songs.length > 0) {
@@ -1305,12 +1610,20 @@ async function renderOfflineHome(container) {
 
         if (!state.playHistory || state.playHistory.length === 0) {
             section.classList.add('hidden');
+            grid.innerHTML = '';
+            renderQuickAccessGrid();
             return;
         }
 
-        section.classList.remove('hidden');
         const deduped = utils.deduplicateSongs(state.playHistory);
         grid.innerHTML = deduped.slice(0, 16).map(s => ui.createCard(s)).join('');
+        const activeFilter = getHomeFilter();
+        if (activeFilter === 'all' || activeFilter === 'music') {
+            section.classList.remove('hidden');
+        } else {
+            section.classList.add('hidden');
+        }
+        renderQuickAccessGrid();
         if (window.updateMarquees) updateMarquees();
         if (window.setupShelfNavButtons) setupShelfNavButtons();
     }
@@ -1325,6 +1638,13 @@ async function renderOfflineHome(container) {
         savePlaylistToLibrary,
         loadTrendingHits,
         loadRecentlyPlayed,
+        renderQuickAccessGrid,
+        setHomeFilter,
+        getHomeFilter,
+        applyHomeFilter,
+        syncHomeLayoutForAuth,
+        supportsOfflineDownloads,
+        bindHomeDelegatedEvents,
         searchTrackData,
         rateMix,
         openMixFeedback,
@@ -1335,18 +1655,24 @@ async function renderOfflineHome(container) {
 
     // Override homeView cleanly
     if (typeof homeView !== 'undefined') {
+        homeView.renderRecentlyPlayed = () => {
+            loadRecentlyPlayed();
+        };
+
         homeView.init = async () => {
             if (typeof stripTouchHoverClasses === 'function') stripTouchHoverClasses();
             if (ui.updateProfileUI) ui.updateProfileUI();
 
-            const preferredLanguageSelect = document.getElementById('preferred-language-select');
-            if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
             const audioQualitySelect = document.getElementById('setting-audio-quality');
             if (audioQualitySelect) audioQualitySelect.value = state.quality || 'high';
 
             if (ui.renderEqualizerSettings) ui.renderEqualizerSettings();
             if (ui.renderPlaylists) ui.renderPlaylists();
             if (ui.renderLibraryLists) ui.renderLibraryLists();
+
+            bindHomeDelegatedEvents();
+            renderQuickAccessGrid();
+            applyHomeFilter();
 
             // 1. Render Daily Mixes
             renderAIHome();
@@ -1430,6 +1756,8 @@ async function renderOfflineHome(container) {
                 try { await window.cloudLibrary.init(); } catch (_) {}
             }
             await renderAIHome();
+            renderQuickAccessGrid();
+            applyHomeFilter();
             loadTrendingHits();
             loadRecentlyPlayed();
         };
