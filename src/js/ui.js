@@ -989,11 +989,17 @@
                 const index = name.length % themes.length;
                 return { bg: themes[index], icon: `<span class="text-gray-300 drop-shadow-md uppercase">${name.substring(0, 2)}</span>`, customHtml: null };
             },
-            showToast: (message, type = 'info', duration = 3000) => {
+            showToast: (message, type = 'info', duration = 3000, options = null) => {
                 const container = document.getElementById('toast-container');
                 if (!container) return;
                 const toast = document.createElement('div');
-                const borderClass = type === 'error' ? 'border-red-500/40 bg-red-950/90 text-red-200' : (type === 'success' ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200' : 'border-white/15 bg-zinc-900/90 text-white');
+                const borderClass = type === 'error'
+                    ? 'border-red-500/40 bg-red-950/90 text-red-200'
+                    : (type === 'success'
+                        ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
+                        : (type === 'warning'
+                            ? 'border-amber-500/40 bg-amber-950/90 text-amber-200'
+                            : 'border-white/15 bg-zinc-900/90 text-white'));
                 const iconHtml = type === 'error'
                     ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>'
                     : (type === 'success'
@@ -1002,6 +1008,28 @@
 
                 toast.className = `flex items-center gap-2 px-4 py-2.5 rounded-2xl glass-panel shadow-2xl border text-xs font-bold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0 ${borderClass}`;
                 toast.innerHTML = `<span>${iconHtml}</span><span>${utils.escapeHtml(message)}</span>`;
+
+                let dismissTimer = null;
+                const dismiss = () => {
+                    if (dismissTimer) clearTimeout(dismissTimer);
+                    toast.classList.remove('translate-y-0', 'opacity-100');
+                    toast.classList.add('translate-y-2', 'opacity-0');
+                    setTimeout(() => toast.remove(), 300);
+                };
+
+                if (options && options.actionLabel && typeof options.onAction === 'function') {
+                    const actionBtn = document.createElement('button');
+                    actionBtn.type = 'button';
+                    actionBtn.className = 'ml-2 px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition cursor-pointer shrink-0';
+                    actionBtn.textContent = String(options.actionLabel);
+                    actionBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        dismiss();
+                        try { options.onAction(); } catch (_) {}
+                    };
+                    toast.appendChild(actionBtn);
+                }
+
                 container.appendChild(toast);
 
                 requestAnimationFrame(() => {
@@ -1009,11 +1037,7 @@
                     toast.classList.add('translate-y-0', 'opacity-100');
                 });
 
-                setTimeout(() => {
-                    toast.classList.remove('translate-y-0', 'opacity-100');
-                    toast.classList.add('translate-y-2', 'opacity-0');
-                    setTimeout(() => toast.remove(), 300);
-                }, duration);
+                dismissTimer = setTimeout(dismiss, duration);
             },
             toggleSleepTimerModal: (show) => {
                 const modal = document.getElementById('sleep-timer-modal');
@@ -1221,6 +1245,12 @@
                 if (plBtnEdit) plBtnEdit.onclick = () => ui.openPlaylistEditor(name);
                 const plBtnDelete = document.getElementById('playlist-btn-delete');
                 if (plBtnDelete) plBtnDelete.onclick = () => ui.deletePlaylist(name);
+                ui._activePlaylistDownload = {
+                    collectionId: name === 'Liked Songs' ? 'liked' : `playlist:${name}`,
+                    label: name,
+                    tracks: songs
+                };
+                ui.renderCollectionDownloadControl(document.getElementById('playlist-download-slot'), ui._activePlaylistDownload);
                 const aiReportBtn = document.getElementById('playlist-ai-report-btn');
                 const isAiPlaylist = /vibe|capsule|daily|mix|ai|generated/i.test(name) || (state.playlistStyles && (state.playlistStyles[name]?.icon === 'sparkles' || state.playlistStyles[name]?.icon === 'history'));
                 if (listEl) listEl.setAttribute('data-ai-mix', isAiPlaylist ? 'true' : 'false');
@@ -1310,6 +1340,12 @@
                     const albumAddQueue = document.getElementById('album-add-queue');
                     if (albumAddQueue) albumAddQueue.onclick = () => player.addAlbumToQueue(albumId);
 
+                    ui._activeAlbumDownload = {
+                        collectionId: `album:${albumId}`,
+                        label: title,
+                        tracks: songs
+                    };
+                    ui.renderCollectionDownloadControl(document.getElementById('album-download-slot'), ui._activeAlbumDownload);
                     updateMarquees();
                 } catch (e) {
                     if (titleEl) titleEl.textContent = 'Failed to load album';
@@ -1620,6 +1656,12 @@
                     });
                     if (librarySongs) librarySongs.innerHTML = songsHtml;
                     if (fullLikedList) fullLikedList.innerHTML = songsHtml;
+                    ui._activeLikedDownload = {
+                        collectionId: 'liked',
+                        label: 'Liked Songs',
+                        tracks: liked.songs
+                    };
+                    ui.renderLikedDownloadControls(ui._activeLikedDownload);
                 }
                 if (likedArtists) {
                     const artistsHtml = state.likedArtists.length
@@ -1818,6 +1860,151 @@
                 else state.likedArtists.splice(idx, 1);
                 localStorage.setItem('likedArtists', JSON.stringify(state.likedArtists));
                 ui.renderLibraryLists();
+            },
+            getTrackDownloadBadgeHtml: (songOrId) => {
+                const mgr = typeof window !== 'undefined' ? window.batchDownloadManager : null;
+                let status = 'idle';
+                if (mgr && typeof mgr.getTrackStatus === 'function') {
+                    status = mgr.getTrackStatus(songOrId);
+                } else {
+                    const id = typeof songOrId === 'object' && songOrId ? (songOrId.saavn_id || songOrId.id) : songOrId;
+                    if (id && ((typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(id)) || (typeof window !== 'undefined' && window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(id)))) {
+                        status = 'downloaded';
+                    }
+                }
+                if (status === 'downloaded') {
+                    return `<span class="w-6 h-6 flex items-center justify-center text-emerald-400" data-track-dl-status="downloaded" title="Downloaded" aria-label="Downloaded"><svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span>`;
+                }
+                if (status === 'downloading') {
+                    return `<span class="w-6 h-6 flex items-center justify-center" data-track-dl-status="downloading" title="Downloading" aria-label="Downloading"><svg aria-hidden="true" class="w-4 h-4 -rotate-90 animate-spin" viewBox="0 0 24 24"><circle cx="12" cy="12" fill="none" r="9" stroke="rgba(255,255,255,0.15)" stroke-width="2.5"/><circle cx="12" cy="12" fill="none" r="9" stroke="#67e8f9" stroke-dasharray="56.55" stroke-dashoffset="24" stroke-linecap="round" stroke-width="2.5"/></svg></span>`;
+                }
+                if (status === 'queued') {
+                    return `<span class="w-6 h-6 flex items-center justify-center text-zinc-500" data-track-dl-status="queued" title="Queued for download" aria-label="Queued"><svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 7v5l3 2"/></svg></span>`;
+                }
+                return '';
+            },
+            syncTrackDownloadBadges: () => {
+                if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+                document.querySelectorAll('[data-track-dl-badge]').forEach((el) => {
+                    const id = el.getAttribute('data-track-dl-badge');
+                    if (!id) return;
+                    el.innerHTML = ui.getTrackDownloadBadgeHtml(id);
+                });
+            },
+            renderCollectionDownloadControl: (containerEl, cfg) => {
+                if (!containerEl) return;
+                const mgr = typeof window !== 'undefined' ? window.batchDownloadManager : null;
+                if (!mgr || !mgr.isSupported || !mgr.isSupported() || !cfg || !Array.isArray(cfg.tracks) || cfg.tracks.length === 0) {
+                    containerEl.innerHTML = '';
+                    return;
+                }
+                const st = mgr.getCollectionStatus(cfg.collectionId, cfg.tracks);
+                const pct = st.total > 0 ? Math.min(100, Math.round((st.completed / st.total) * 100)) : 0;
+
+                if (st.status === 'downloading') {
+                    const inFlightText = st.inFlight > 1
+                        ? `${st.inFlight} tracks downloading at once`
+                        : (st.inFlight === 1 ? '1 track downloading' : 'Preparing downloads…');
+                    containerEl.innerHTML = `
+                        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 space-y-2.5 text-left" data-purpose="batch-download-card" data-collection-id="${utils.escapeHtml(cfg.collectionId)}">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <svg aria-hidden="true" class="w-4 h-4 text-cyan-300 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                                    <span class="text-xs font-semibold text-white truncate">Downloading ${st.completed} / ${st.total}</span>
+                                </div>
+                                <button type="button" data-action="cancel-batch" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/15 text-[11px] font-medium text-zinc-300 hover:text-white transition-colors shrink-0 cursor-pointer">Cancel</button>
+                            </div>
+                            <div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                                <div class="h-full rounded-full bg-gradient-to-r from-cyan-400 to-white transition-all duration-300" style="width:${pct}%"></div>
+                            </div>
+                            <p class="text-[11px] text-zinc-400">${inFlightText}</p>
+                        </div>`;
+                    const cancelBtn = containerEl.querySelector('[data-action="cancel-batch"]');
+                    if (cancelBtn) cancelBtn.onclick = () => mgr.cancelCollection(cfg.collectionId);
+                    return;
+                }
+
+                if (st.status === 'downloaded') {
+                    containerEl.innerHTML = `
+                        <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-2.5 flex items-center justify-between gap-2" data-purpose="batch-download-done" data-collection-id="${utils.escapeHtml(cfg.collectionId)}">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <svg aria-hidden="true" class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                                <span class="text-xs font-semibold text-emerald-300 truncate">Downloaded (${st.completed} / ${st.total})</span>
+                            </div>
+                            <button type="button" data-action="remove-batch" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-red-500/20 text-[11px] font-medium text-zinc-300 hover:text-red-300 transition-colors shrink-0 cursor-pointer">Remove</button>
+                        </div>`;
+                    const removeBtn = containerEl.querySelector('[data-action="remove-batch"]');
+                    if (removeBtn) removeBtn.onclick = () => mgr.removeCollection(cfg.collectionId, cfg.tracks);
+                    return;
+                }
+
+                const btnLabel = st.completed > 0
+                    ? `Download Offline (${st.completed}/${st.total})`
+                    : 'Download Offline';
+                containerEl.innerHTML = `
+                    <button type="button" data-action="start-batch" class="w-full py-2.5 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-semibold transition flex items-center justify-center gap-2 cursor-pointer" data-collection-id="${utils.escapeHtml(cfg.collectionId)}">
+                        <svg aria-hidden="true" class="w-4 h-4 text-cyan-300 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                        <span>${btnLabel}</span>
+                    </button>`;
+                const startBtn = containerEl.querySelector('[data-action="start-batch"]');
+                if (startBtn) startBtn.onclick = () => mgr.startCollection(cfg.collectionId, cfg.tracks, { label: cfg.label });
+            },
+            renderLikedDownloadControls: (cfg) => {
+                const slot = document.getElementById('liked-download-slot');
+                const panel = document.getElementById('liked-download-progress-panel');
+                if (!slot) return;
+                const mgr = typeof window !== 'undefined' ? window.batchDownloadManager : null;
+                if (!mgr || !mgr.isSupported || !mgr.isSupported() || !cfg || !Array.isArray(cfg.tracks) || cfg.tracks.length === 0) {
+                    slot.innerHTML = '';
+                    if (panel) { panel.innerHTML = ''; panel.classList.add('hidden'); }
+                    return;
+                }
+                const st = mgr.getCollectionStatus(cfg.collectionId, cfg.tracks);
+                if (st.status === 'downloading') {
+                    slot.innerHTML = `
+                        <button type="button" data-action="cancel-liked-batch" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-cyan-300 transition flex items-center gap-1.5 cursor-pointer">
+                            <span>Downloading ${st.completed} / ${st.total}</span>
+                            <span class="text-zinc-300">· Cancel</span>
+                        </button>`;
+                    const btn = slot.querySelector('[data-action="cancel-liked-batch"]');
+                    if (btn) btn.onclick = () => mgr.cancelCollection(cfg.collectionId);
+                    if (panel) {
+                        panel.classList.remove('hidden');
+                        ui.renderCollectionDownloadControl(panel, cfg);
+                    }
+                    return;
+                }
+                if (panel) { panel.innerHTML = ''; panel.classList.add('hidden'); }
+                if (st.status === 'downloaded') {
+                    slot.innerHTML = `
+                        <button type="button" data-action="remove-liked-batch" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-emerald-500/15 hover:bg-red-500/20 border border-emerald-500/30 hover:border-red-500/30 text-emerald-300 hover:text-red-300 transition flex items-center gap-1.5 cursor-pointer" title="Remove all Liked Songs offline downloads">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                            <span>Downloaded · Remove</span>
+                        </button>`;
+                    const btn = slot.querySelector('[data-action="remove-liked-batch"]');
+                    if (btn) btn.onclick = () => mgr.removeCollection(cfg.collectionId, cfg.tracks);
+                    return;
+                }
+                const label = st.completed > 0 ? `Download Offline (${st.completed}/${st.total})` : 'Download Offline';
+                slot.innerHTML = `
+                    <button type="button" data-action="start-liked-batch" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-white transition flex items-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 text-cyan-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline stroke-linecap="round" stroke-linejoin="round" points="7 10 12 15 17 10"/><line stroke-linecap="round" x1="12" x2="12" y1="15" y2="3"/></svg>
+                        <span>${label}</span>
+                    </button>`;
+                const btn = slot.querySelector('[data-action="start-liked-batch"]');
+                if (btn) btn.onclick = () => mgr.startCollection(cfg.collectionId, cfg.tracks, { label: cfg.label });
+            },
+            syncActiveDownloadViews: () => {
+                if (ui._activePlaylistDownload) {
+                    ui.renderCollectionDownloadControl(document.getElementById('playlist-download-slot'), ui._activePlaylistDownload);
+                }
+                if (ui._activeAlbumDownload) {
+                    ui.renderCollectionDownloadControl(document.getElementById('album-download-slot'), ui._activeAlbumDownload);
+                }
+                if (ui._activeLikedDownload) {
+                    ui.renderLikedDownloadControls(ui._activeLikedDownload);
+                }
+                ui.syncTrackDownloadBadges();
             },
             isOfflineUnavailable: (song) => {
                 if (!song) return false;
@@ -2141,6 +2328,10 @@
                             <button class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Play Next" onclick="event.stopPropagation(); player.addNext(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
                             <button class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Add to Queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${storeId}'))"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
                             ${removeBtnHtml}
+                        </div>
+                        <div class="flex items-center gap-3 mr-2 shrink-0">
+                            ${Number(song.duration) > 0 ? `<span class="text-xs text-zinc-400 tabular-nums hidden sm:inline">${Math.floor(Number(song.duration) / 60)}:${String(Math.floor(Number(song.duration) % 60)).padStart(2, '0')}</span>` : ''}
+                            <span class="track-dl-badge w-6 h-6 flex items-center justify-center shrink-0" data-track-dl-badge="${utils.escapeHtml(String(song.saavn_id || song.id || ''))}">${ui.getTrackDownloadBadgeHtml(song)}</span>
                         </div>
                     </div>
                 </div>`;
@@ -3902,14 +4093,30 @@ const mPlayBtn = document.getElementById('m-icon-play');
             window.ui = ui;
         }
 
-        // Re-evaluate offline gating for song lists when connectivity changes.
+        // Re-evaluate offline gating for song lists when connectivity or downloads change.
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
             const refreshOfflineStates = () => {
                 try { ui.renderLibraryLists(); } catch (_) {}
                 try { if (typeof ui.renderQueue === 'function') ui.renderQueue(); } catch (_) {}
+                try { if (typeof ui.syncActiveDownloadViews === 'function') ui.syncActiveDownloadViews(); } catch (_) {}
             };
             window.addEventListener('online', refreshOfflineStates);
             window.addEventListener('offline', refreshOfflineStates);
+            window.addEventListener('dtunes:batch-download-changed', () => {
+                try { ui.syncActiveDownloadViews(); } catch (_) {}
+                try { ui.renderDownloads(); } catch (_) {}
+                try { ui.updateLibraryStats(); } catch (_) {}
+            });
+            window.addEventListener('dtunes:offline-changed', () => {
+                try { ui.syncActiveDownloadViews(); } catch (_) {}
+                try { ui.renderDownloads(); } catch (_) {}
+                try { ui.updateLibraryStats(); } catch (_) {}
+            });
+        }
+        if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.onChange === 'function') {
+            offlineStore.onChange(() => {
+                try { ui.syncActiveDownloadViews(); } catch (_) {}
+            });
         }
 
         if (typeof module !== 'undefined' && module.exports) {

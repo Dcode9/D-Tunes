@@ -147,6 +147,8 @@
   window.dtunesOfflineUrl = offlineUrl;
   window.dtunesRefreshOfflineList = refreshOfflineList;
   window.dtunesOfflineList = () => Array.from(offlineMeta.values());
+  window.dtunesResolveStreamUrl = resolveStreamUrl;
+  window.dtunesResolveArtUrl = resolveArtUrl;
 
   // ----- Native Downloaded Songs Shelf (Windows Desktop) -----
   function renderDownloadedSongsSection() {
