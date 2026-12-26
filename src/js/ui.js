@@ -3417,22 +3417,27 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 }
 
                 try {
+                    const rawMessage = `[AI Safety Report - Policy 11.16]\nFeature: ${feature}\nIssue Type: ${issue}\nSummary: ${contentSummary}\nDetails: ${details}\nMeta: ${JSON.stringify(this.currentContext?.context || {})}`;
                     const reportPayload = {
-                        name: name || (typeof state !== 'undefined' && state.username && state.username !== 'Guest User' ? state.username : 'Anonymous Listener'),
-                        email: email || null,
+                        name: (name || (typeof state !== 'undefined' && state.username && state.username !== 'Guest User' ? state.username : 'Anonymous Listener')).slice(0, 120),
+                        email: email ? email.slice(0, 254) : null,
                         category: 'ai_safety',
                         rating: 1,
-                        message: `[AI Safety Report - Policy 11.16]\nFeature: ${feature}\nIssue Type: ${issue}\nSummary: ${contentSummary}\nDetails: ${details}\nMeta: ${JSON.stringify(this.currentContext?.context || {})}`,
+                        message: rawMessage.slice(0, 2000),
                         user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : 'Antigravity-Client',
                         app_version: (typeof window !== 'undefined' && window.electronAPI) ? '1.4.0-win-desktop' : '1.4.0-web'
                     };
 
-                    const endpoint = 'https://gmwieijbrrztukqpfwkg.supabase.co/rest/v1/dtunes_feedback';
+                    const endpoint = '/api/feedback';
                     const headers = {
-                        'apikey': 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE',
-                        'Content-Type': 'application/json',
-                        'Prefer': 'return=minimal'
+                        'Content-Type': 'application/json'
                     };
+                    if (typeof window !== 'undefined' && window.dverse && typeof window.dverse.getSession === 'function') {
+                        const session = await window.dverse.getSession().catch(() => null);
+                        if (session && session.access_token) {
+                            headers['Authorization'] = `Bearer ${session.access_token}`;
+                        }
+                    }
 
                     const response = await fetch(endpoint, {
                         method: 'POST',
@@ -3441,7 +3446,12 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     });
 
                     if (!response.ok) {
-                        throw new Error(`Server returned HTTP ${response.status}`);
+                        let errMsg = `Server returned HTTP ${response.status}`;
+                        try {
+                            const errBody = await response.json();
+                            if (errBody && errBody.error) errMsg = errBody.error;
+                        } catch (_) {}
+                        throw new Error(errMsg);
                     }
 
                     aiReportManager.closeReportModal();
@@ -3842,21 +3852,25 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 try {
                     const payload = {
-                        name: name || (typeof state !== 'undefined' && state.username && state.username !== 'Guest User' ? state.username : 'Anonymous Listener'),
-                        email: email || null,
+                        name: (name || (typeof state !== 'undefined' && state.username && state.username !== 'Guest User' ? state.username : 'Anonymous Listener')).slice(0, 120),
+                        email: email ? email.slice(0, 254) : null,
                         category: category,
                         rating: this.selectedRating || 5,
-                        message: message,
+                        message: message.slice(0, 2000),
                         user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : 'Antigravity-Client',
                         app_version: (typeof window !== 'undefined' && window.electronAPI) ? '1.4.0-win-desktop' : '1.4.0-web'
                     };
 
-                    const endpoint = 'https://gmwieijbrrztukqpfwkg.supabase.co/rest/v1/dtunes_feedback';
+                    const endpoint = '/api/feedback';
                     const headers = {
-                        'apikey': 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE',
-                        'Content-Type': 'application/json',
-                        'Prefer': 'return=minimal'
+                        'Content-Type': 'application/json'
                     };
+                    if (typeof window !== 'undefined' && window.dverse && typeof window.dverse.getSession === 'function') {
+                        const session = await window.dverse.getSession().catch(() => null);
+                        if (session && session.access_token) {
+                            headers['Authorization'] = `Bearer ${session.access_token}`;
+                        }
+                    }
 
                     const response = await fetch(endpoint, {
                         method: 'POST',
@@ -3865,7 +3879,12 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     });
 
                     if (!response.ok) {
-                        throw new Error(`Server responded with ${response.status}`);
+                        let errMsg = `Server responded with ${response.status}`;
+                        try {
+                            const errBody = await response.json();
+                            if (errBody && errBody.error) errMsg = errBody.error;
+                        } catch (_) {}
+                        throw new Error(errMsg);
                     }
 
                     this.reviews.unshift({
