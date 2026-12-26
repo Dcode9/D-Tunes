@@ -284,4 +284,135 @@ describe('Electron Deep-Link Active Login State Enforcement', () => {
     }
   });
 
+  test('browser handoff pages preserve state parameter in dtunes://auth redirect URLs', async () => {
+    const stateNonce = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+
+    const authHandoffCode = fs.readFileSync(path.join(__dirname, '../src/js/authHandoff.js'), 'utf8');
+
+    // 1. authHandoff.js immediate handoff (replaces legacy auth/index.html stub)
+    {
+      const env = createTestEnvironment();
+      const sandbox = env.window;
+      sandbox.window = sandbox;
+      sandbox.document = env.document;
+      sandbox.navigator = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' };
+      sandbox.URLSearchParams = URLSearchParams;
+      sandbox.fetch = async () => ({ ok: true });
+      sandbox.setTimeout = () => 0;
+      let redirectedTo = null;
+      sandbox.location = {
+        search: `?desktop_auth=1&code=pkce_1&state=${stateNonce}`,
+        hash: '',
+        href: `https://tunes.d-verse.in/?desktop_auth=1&code=pkce_1&state=${stateNonce}`,
+        replace: (u) => { redirectedTo = u; }
+      };
+      vm.runInNewContext(authHandoffCode, sandbox);
+      sandbox.DTunesAuthHandoff.runImmediateHandoff({ hideWebApp: true });
+      assert.ok(redirectedTo, 'authHandoff immediate handoff triggers redirect');
+      const parsed = new URL(redirectedTo);
+      assert.strictEqual(parsed.protocol, 'dtunes:');
+      assert.strictEqual(parsed.hostname, 'auth');
+      assert.strictEqual(parsed.searchParams.get('state'), stateNonce, 'authHandoff preserves state');
+    }
+
+    // 2. dverseClient.js immediate desktop handoff (with shared authHandoff loaded)
+    {
+      const dverseCode = fs.readFileSync(path.join(__dirname, '../src/js/dverseClient.js'), 'utf8');
+      const env = createTestEnvironment();
+      const sandbox = env.window;
+      sandbox.window = sandbox;
+      sandbox.document = env.document;
+      sandbox.localStorage = env.localStorage;
+      sandbox.sessionStorage = env.sessionStorage;
+      sandbox.navigator = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' };
+      sandbox.URLSearchParams = URLSearchParams;
+      sandbox.fetch = async () => ({ ok: true });
+      sandbox.setTimeout = () => 0;
+      sandbox.clearTimeout = () => {};
+      sandbox.setInterval = () => 0;
+      sandbox.clearInterval = () => {};
+      sandbox.console = console;
+      sandbox.CustomEvent = globalThis.CustomEvent || class CustomEvent {
+        constructor(type, opts = {}) {
+          this.type = type;
+          this.detail = opts.detail;
+        }
+      };
+      let redirectedTo = null;
+      sandbox.location = {
+        origin: 'https://tunes.d-verse.in',
+        pathname: '/',
+        search: `?desktop_auth=1&code=pkce_2&state=${stateNonce}`,
+        hash: '',
+        href: `https://tunes.d-verse.in/?desktop_auth=1&code=pkce_2&state=${stateNonce}`,
+        replace: (u) => { redirectedTo = u; }
+      };
+      sandbox.history = { replaceState: () => {} };
+      vm.runInNewContext(authHandoffCode, sandbox);
+      vm.runInNewContext(dverseCode, sandbox);
+      assert.ok(redirectedTo, 'dverseClient immediate handoff triggers redirect');
+      const parsed = new URL(redirectedTo);
+      assert.strictEqual(parsed.protocol, 'dtunes:');
+      assert.strictEqual(parsed.hostname, 'auth');
+      assert.strictEqual(parsed.searchParams.get('state'), stateNonce, 'dverseClient preserves state in dtunes://auth');
+    }
+
+    // 3. auth.html desktop handoff
+    {
+      const html = fs.readFileSync(path.join(__dirname, '../auth.html'), 'utf8');
+      const matches = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
+      const inline = matches.map((m) => m[1].trim()).filter(Boolean).pop();
+      const env = createTestEnvironment();
+      for (const id of ['card', 'icon', 'title', 'desc', 'open-app-btn', 'continue-web-btn', 'hint']) {
+        env.document.body.appendChild(env.document.getElementById(id));
+      }
+      const sandbox = env.window;
+      sandbox.window = sandbox;
+      sandbox.document = env.document;
+      sandbox.localStorage = env.localStorage;
+      sandbox.sessionStorage = env.sessionStorage;
+      sandbox.sessionStorage.setItem('dverse_oauth_state', stateNonce);
+      sandbox.navigator = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' };
+      sandbox.URLSearchParams = URLSearchParams;
+      sandbox.TextEncoder = TextEncoder;
+      sandbox.btoa = btoa;
+      sandbox.fetch = async () => ({ ok: true });
+      sandbox.setTimeout = (fn) => { fn(); return 0; };
+      sandbox.console = console;
+      sandbox.location = {
+        origin: 'https://tunes.d-verse.in',
+        pathname: '/auth.html',
+        search: `?desktop_auth=1&code=pkce_3&state=${stateNonce}`,
+        hash: '',
+        href: `https://tunes.d-verse.in/auth.html?desktop_auth=1&code=pkce_3&state=${stateNonce}`,
+        replace: (u) => { sandbox.location.href = u; }
+      };
+      sandbox.history = { replaceState: () => {} };
+      sandbox.supabase = {
+        createClient: () => ({
+          auth: {
+            exchangeCodeForSession: async () => ({
+              data: {
+                session: {
+                  access_token: 'at_3',
+                  refresh_token: 'rt_3',
+                  expires_in: 3600,
+                  token_type: 'bearer',
+                  user: { id: 'u3', email: 'u3@d-verse.in' }
+                }
+              },
+              error: null
+            })
+          }
+        })
+      };
+      vm.runInNewContext(inline, sandbox);
+      await new Promise((r) => setTimeout(r, 20));
+      const openBtn = env.document.getElementById('open-app-btn');
+      const parsed = new URL(openBtn.href);
+      assert.strictEqual(parsed.protocol, 'dtunes:');
+      assert.strictEqual(parsed.hostname, 'auth');
+      assert.strictEqual(parsed.searchParams.get('state'), stateNonce, 'auth.html preserves state in dtunes://auth query');
+    }
+  });
 });

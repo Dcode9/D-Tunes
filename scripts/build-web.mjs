@@ -60,9 +60,20 @@ for (const [srcRel, dstName] of [
   fs.writeFileSync(path.join(DIST, dstName), min.code, 'utf8');
 }
 
-// 4. Concatenate & minify all local JS files in exact index.html execution order
+// 4. Emit standalone synchronous auth-handoff bootstrap bundle -> dist/auth-handoff.min.js
+const authHandoffRaw = fs.readFileSync(path.join(ROOT, 'src/js/authHandoff.js'), 'utf8');
+const authHandoffRes = esbuild.transformSync(authHandoffRaw, {
+  loader: 'js',
+  minify: true,
+  target: 'es2020',
+  legalComments: 'none',
+});
+fs.writeFileSync(path.join(DIST, 'auth-handoff.min.js'), authHandoffRes.code, 'utf8');
+
+// 5. Concatenate & minify all local JS files in exact index.html execution order
 const jsOrder = [
   'src/js/preload.js',
+  'src/js/authHandoff.js',
   'src/js/dverseClient.js',
   'src/js/ai.js',
   'src/js/recommendationClient.js',
@@ -113,4 +124,5 @@ function report(name) {
 report('app.min.css');
 report('glass-ios.min.css');
 report('wrapped.min.css');
+report('auth-handoff.min.js');
 report('app.min.js');
