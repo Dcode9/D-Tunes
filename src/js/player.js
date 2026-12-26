@@ -84,8 +84,13 @@
             if (!nextTrack?.id || state.nextTrackPreloadId === nextTrack.id) return;
             state.nextTrackPreloadId = nextTrack.id;
             try {
-                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextTrack.id))
-                    ? await offlineStore.getPlayUrl(nextTrack.id).catch(() => null)
+                const offlineNextId = nextTrack.saavn_id || nextTrack.id;
+                const isNextOffline = typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineNextId);
+                if (typeof offlineStore !== 'undefined' && typeof offlineStore.setPreloadedTrack === 'function') {
+                    offlineStore.setPreloadedTrack(isNextOffline ? offlineNextId : null);
+                }
+                const offlineUrl = isNextOffline
+                    ? await offlineStore.getPlayUrl(offlineNextId).catch(() => null)
                     : null;
                 const freshDetails = nextTrack.url || offlineUrl ? null : await jiosaavnAPI.getSong(nextTrack.id);
                 const playUrl = offlineUrl || freshDetails?.url || nextTrack.url;
@@ -207,8 +212,12 @@
 
             try {
                 // Attempt 0: an offline copy is always preferred over the network
-                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(state.currentTrack.id)) {
-                    const offlineUrl = await offlineStore.getPlayUrl(state.currentTrack.id).catch(() => null);
+                const recoveryOfflineId = state.currentTrack.saavn_id || state.currentTrack.id;
+                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(recoveryOfflineId)) {
+                    if (typeof offlineStore.setActiveTrack === 'function') {
+                        offlineStore.setActiveTrack(recoveryOfflineId);
+                    }
+                    const offlineUrl = await offlineStore.getPlayUrl(recoveryOfflineId).catch(() => null);
                     if (offlineUrl) {
                         audio.crossOrigin = 'anonymous';
                         audio.src = offlineUrl;
@@ -524,11 +533,16 @@
                     // Offline copies play instantly and need no network round-trip
                     const offlineId = track.saavn_id || track.id;
                     if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId)) {
+                        if (typeof offlineStore.setActiveTrack === 'function') {
+                            offlineStore.setActiveTrack(offlineId);
+                        }
                         const offlineUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
                         if (offlineUrl) {
                             await setupAndStartPlayback(offlineUrl);
                             return;
                         }
+                    } else if (typeof offlineStore !== 'undefined' && typeof offlineStore.setActiveTrack === 'function') {
+                        offlineStore.setActiveTrack(null);
                     }
                     const hasStreamUrl = Boolean(track.url && (jiosaavnAPI.isStreamingUrl(track.url) || track.url.startsWith('http')));
                     if (hasStreamUrl) {
