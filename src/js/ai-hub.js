@@ -34,7 +34,92 @@
 
     const MIX_FEEDBACK_CACHE_KEY = 'dtunes_mix_feedback_v1';
     const ANON_USER_KEY = 'dtunesAnonymousUserId';
+    const GUEST_SYNC_BANNER_DISMISSED_KEY = 'dtunes_guest_sync_banner_dismissed';
     let mixFeedbackState = null;
+    let _guestSyncBannerDismissed = false;
+
+    function isAnonymousUserId(userId) {
+        return !userId || String(userId).startsWith('anon_');
+    }
+
+    function resolveGuestUserId() {
+        try {
+            if (window.recommendationClient && typeof window.recommendationClient.getUserId === 'function') {
+                const id = window.recommendationClient.getUserId();
+                if (id) return id;
+            }
+        } catch (_) {}
+        try {
+            let id = localStorage.getItem(ANON_USER_KEY);
+            if (!id) {
+                const random = (typeof crypto !== 'undefined' && crypto.randomUUID)
+                    ? crypto.randomUUID()
+                    : `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+                id = `anon_${random}`;
+                localStorage.setItem(ANON_USER_KEY, id);
+            }
+            return id;
+        } catch (_) {
+            return `anon_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+        }
+    }
+
+    function isGuestSyncBannerDismissed() {
+        if (_guestSyncBannerDismissed) return true;
+        try {
+            if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(GUEST_SYNC_BANNER_DISMISSED_KEY) === '1') {
+                _guestSyncBannerDismissed = true;
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    }
+
+    function dismissGuestSyncBanner() {
+        _guestSyncBannerDismissed = true;
+        try {
+            if (typeof sessionStorage !== 'undefined') {
+                sessionStorage.setItem(GUEST_SYNC_BANNER_DISMISSED_KEY, '1');
+            }
+        } catch (_) {}
+        if (typeof document !== 'undefined' && document.getElementById) {
+            const banner = document.getElementById('guest-sync-banner');
+            if (banner) {
+                if (typeof banner.remove === 'function') banner.remove();
+                else if (banner.parentNode) banner.parentNode.removeChild(banner);
+                else if (banner.style) banner.style.display = 'none';
+            }
+        }
+    }
+
+    function resetGuestSyncBannerDismissal() {
+        _guestSyncBannerDismissed = false;
+        try {
+            if (typeof sessionStorage !== 'undefined') {
+                sessionStorage.removeItem(GUEST_SYNC_BANNER_DISMISSED_KEY);
+            }
+        } catch (_) {}
+    }
+
+    function buildGuestSyncBanner() {
+        return `
+            <div id="guest-sync-banner" data-guest-sync-banner="true" class="px-4 md:px-8 mb-5 animate-fade-in">
+                <div class="flex items-center justify-between gap-3 sm:gap-4 px-4 py-2.5 rounded-xl bg-white/[0.03] backdrop-blur-md border border-white/10">
+                    <p class="text-xs text-zinc-300 leading-snug min-w-0">
+                        Listening as guest — mixes are saved on this device. Sign in to sync across devices.
+                    </p>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="px-3.5 py-1 text-xs font-semibold rounded-full bg-white text-black hover:bg-zinc-200 active:scale-95 transition-colors cursor-pointer">
+                            Sign In
+                        </button>
+                        <button type="button" aria-label="Dismiss guest notice" title="Dismiss" onclick="window.aiHome.dismissGuestSyncBanner()" class="p-1 text-zinc-400 hover:text-white transition-colors cursor-pointer">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
 
     const LIKE_ACTIVE_CLASSES = 'text-emerald-300 bg-emerald-500/20 border border-emerald-400/30';
     const DISLIKE_ACTIVE_CLASSES = 'text-rose-300 bg-rose-500/20 border border-rose-400/30';
@@ -407,7 +492,7 @@
             (state.playHistory || []).find(h => h.id === item) || null;
     }
 
-    async function buildDailyMixTastePayload() {
+    async function buildDailyMixTastePayload(options = {}) {
         try {
             const toPair = (item) => {
                 const song = resolveTasteSong(item);
@@ -443,8 +528,12 @@
                 .map(([name, count]) => ({ name, count: Number(count) || 0 }));
 
             let stats = [];
+            const hasAuthenticatedSession = Boolean(
+                !options.isGuest &&
+                (options.hasSession || (window.cloudLibrary && window.cloudLibrary.session && window.cloudLibrary.session.user && window.cloudLibrary.session.user.id))
+            );
             try {
-                if (window.dverse && window.dverse.dtunes && window.dverse.dtunes.fetchListeningStats) {
+                if (hasAuthenticatedSession && window.dverse && window.dverse.dtunes && window.dverse.dtunes.fetchListeningStats) {
                     const rows = await window.dverse.dtunes.fetchListeningStats(15);
                     stats = (Array.isArray(rows) ? rows : []).map(row => {
                         const track = row.dtunes_tracks || {};
@@ -472,10 +561,11 @@
         }
     }
 
-    async function fetchDailyMixesFromApi(userId) {
+    async function fetchDailyMixesFromApi(userId, options = {}) {
         if (!window.ai || typeof window.ai.fetchServerMixes !== 'function') return null;
+        const isGuest = options.isGuest !== undefined ? Boolean(options.isGuest) : isAnonymousUserId(userId);
         const disliked = state.dislikedSongs || [];
-        const taste = await buildDailyMixTastePayload();
+        const taste = await buildDailyMixTastePayload({ isGuest, hasSession: !isGuest });
         const mixes = await window.ai.fetchServerMixes({
             userId,
             limit: 20,
@@ -503,15 +593,18 @@
         return playlists.length > 0 ? playlists : null;
     }
 
-    async function loadYourMix(userId) {
+    async function loadYourMix(userId, options = {}) {
         try {
+            const isGuest = options.isGuest !== undefined ? Boolean(options.isGuest) : isAnonymousUserId(userId);
             let mix = null;
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
+                const taste = await buildDailyMixTastePayload({ isGuest, hasSession: !isGuest });
                 const serverMixes = await window.ai.fetchServerMixes({
                     userId,
                     type: 'your-mix',
                     limit: 20,
-                    currentQueueIds: state.queue || []
+                    currentQueueIds: state.queue || [],
+                    taste: taste || undefined
                 });
                 if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
             }
@@ -545,7 +638,7 @@
         if (!options.offline && options.userId && !alreadyHasYourMix) {
             const expectedUserId = options.userId;
             const expectedDateKey = options.todayKey || localDateKey();
-            loadYourMix(expectedUserId).then((yourMix) => {
+            loadYourMix(expectedUserId, { isGuest: Boolean(options.isGuest) }).then((yourMix) => {
                 if (!yourMix) return;
                 if (_lastRenderedUserId !== expectedUserId || _lastRenderedDateKey !== expectedDateKey) return;
                 const combined = [...basePlaylists, yourMix];
@@ -677,11 +770,18 @@
             todayKey = localDateKey(),
             expiresAt = null,
             offline = false,
+            isGuest = false,
             prependHtml = '',
             appendHtml = '',
             emptyMessage = '',
-            description = 'Playlists tailored to your taste and favorites, updated daily.'
+            description = isGuest && !offline
+                ? 'Playlists tailored to your listening on this device, updated daily.'
+                : 'Playlists tailored to your taste and favorites, updated daily.'
         } = options;
+
+        const guestBannerHtml = (isGuest && !offline && !isGuestSyncBannerDismissed())
+            ? buildGuestSyncBanner()
+            : '';
 
         aiPlaylistsStore.clear();
         let sectionsHtml = '';
@@ -804,6 +904,7 @@
 
         container.innerHTML = `
             ${prependHtml}
+            ${guestBannerHtml}
             ${(playlists && playlists.length > 0) ? `
             <div class="pt-2 animate-fade-in">
                 <!-- Clean Made For You header with inline top-right Refresh button -->
@@ -1031,11 +1132,10 @@ async function renderOfflineHome(container) {
 
     /**
      * Renders daily mixes:
-     * - Only works if signed in.
-     * - Checks Supabase table dtunes_daily_mixes for today's generated mixes.
-     * - If present, loads without generating.
-     * - If not present (or forced refresh), generates, hydrates, strictly excludes invalid songs,
-     *   and updates the user's row in Supabase.
+     * - Resolves authenticated Supabase session first, falling back to a persistent anon_* ID for guests.
+     * - Serves today's locally cached mixes (scoped by userId + localDateKey) immediately without duplicate API calls.
+     * - For signed-in users, checks and updates Supabase table dtunes_daily_mixes.
+     * - For anonymous guests, skips Supabase reads/writes and caches locally in dtunes_daily_mixes_cache_v1.
      */
     async function renderAIHome(forceRefresh = false) {
         const container = document.getElementById('ai-hub-container');
@@ -1048,18 +1148,12 @@ async function renderOfflineHome(container) {
             return;
         }
 
-        // 1. Session check: only work if signed in
+        // 1. Resolve identity: Supabase session first, fallback to persistent anon_* guest ID
         const session = (window.cloudLibrary && cloudLibrary.session) ||
                         (window.dverse && window.dverse.getSession ? await window.dverse.getSession() : null);
-
-        if (!session || !session.user || !session.user.id) {
-            _lastRenderedUserId = null;
-            _cachedDailyPlaylists = null;
-            renderSignedOutState(container);
-            return;
-        }
-
-        const userId = session.user.id;
+        const sessionUserId = session && session.user && session.user.id ? session.user.id : null;
+        const userId = sessionUserId || resolveGuestUserId();
+        const isGuest = !sessionUserId || isAnonymousUserId(userId);
         const todayKey = localDateKey();
 
         // If recommendations are already rendered for today and same user, and forceRefresh is false, do NOT reload!
@@ -1069,15 +1163,16 @@ async function renderOfflineHome(container) {
         }
 
         // Cached mixes generated today: paint them immediately and skip both the
-        // Supabase read and the AI generation. A cache from a previous day is
-        // ignored online (so mixes still refresh daily) but kept for offline use.
+        // Supabase read and the AI generation. Cache entries are strictly scoped
+        // by userId and localDateKey() to prevent cross-user cache leaks.
         const localCache = readDailyMixCache();
         const cacheIsFromToday = localCache?.dateKey === todayKey;
-        if (!forceRefresh && cacheIsFromToday && localCache.playlists?.length && (!localCache.userId || localCache.userId === userId)) {
+        if (!forceRefresh && cacheIsFromToday && localCache.playlists?.length && localCache.userId === userId) {
             await renderDailyPlaylists(container, localCache.playlists, {
                 userId,
                 todayKey: localCache.dateKey || todayKey,
-                expiresAt: localCache.expiresAt
+                expiresAt: localCache.expiresAt,
+                isGuest
             });
             return;
         }
@@ -1090,10 +1185,10 @@ async function renderOfflineHome(container) {
 
         try {
             let playlists = null;
-            const supabase = window.dverse?.supabase;
+            const supabase = !isGuest ? window.dverse?.supabase : null;
 
-            // 3. First check Supabase for today's saved mixes
-            if (!forceRefresh && supabase) {
+            // 3. For authenticated users, first check Supabase for today's saved mixes
+            if (!isGuest && !forceRefresh && supabase) {
                 try {
                     const { data, error } = await supabase
                         .from('dtunes_daily_mixes')
@@ -1111,7 +1206,7 @@ async function renderOfflineHome(container) {
 
             // 4. If not generated for today, generate and hydrate
             if (!playlists || playlists.length === 0) {
-                playlists = await fetchDailyMixesFromApi(userId);
+                playlists = await fetchDailyMixesFromApi(userId, { isGuest });
 
                 if (!playlists || playlists.length === 0) {
                     const history = state.playHistory || [];
@@ -1119,28 +1214,55 @@ async function renderOfflineHome(container) {
                     const lib = state.libraryIds || [];
                     const disliked = state.dislikedSongs || [];
 
-                    const generated = await window.ai.generateCustomPlaylists(history, liked, lib, disliked, forceRefresh);
-                    if (!generated || generated.length === 0) {
-                        container.innerHTML = '';
-                        return;
+                    let generated = null;
+                    if (window.ai && typeof window.ai.generateCustomPlaylists === 'function') {
+                        try {
+                            generated = await window.ai.generateCustomPlaylists(history, liked, lib, disliked, forceRefresh);
+                        } catch (e) {
+                            console.warn('[Daily Mixes] Client playlist fallback failed:', e);
+                            generated = null;
+                        }
                     }
 
-                    const hydratedPlaylists = [];
-                    for (let i = 0; i < generated.length; i++) {
-                        const pl = generated[i];
-                        const songs = await hydrateApiSongs(pl.songs || []);
-                        if (songs.length < 2) continue;
-                        hydratedPlaylists.push({
-                            key: pl.key || pl.mixKey || `daily-mix-${i + 1}`,
-                            categoryTitle: pl.categoryTitle || pl.title || 'Mix',
-                            title: pl.title || pl.categoryTitle || 'Mix',
-                            description: pl.description || '',
-                            styleIndex: pl.styleIndex !== undefined ? pl.styleIndex : i,
-                            songs
-                        });
+                    if (Array.isArray(generated) && generated.length > 0) {
+                        const hydratedPlaylists = [];
+                        for (let i = 0; i < generated.length; i++) {
+                            const pl = generated[i];
+                            const songs = await hydrateApiSongs(pl.songs || []);
+                            if (songs.length < 2) continue;
+                            hydratedPlaylists.push({
+                                key: pl.key || pl.mixKey || `daily-mix-${i + 1}`,
+                                categoryTitle: pl.categoryTitle || pl.title || 'Mix',
+                                title: pl.title || pl.categoryTitle || 'Mix',
+                                description: pl.description || '',
+                                styleIndex: pl.styleIndex !== undefined ? pl.styleIndex : i,
+                                songs
+                            });
+                        }
+                        playlists = hydratedPlaylists;
                     }
+                }
 
-                    playlists = hydratedPlaylists;
+                if ((!playlists || playlists.length === 0) && window.ai && typeof window.ai.getLocalYourMix === 'function') {
+                    try {
+                        const localMix = window.ai.getLocalYourMix();
+                        if (localMix && Array.isArray(localMix.songs) && localMix.songs.length > 0) {
+                            const songs = await hydrateApiSongs(localMix.songs);
+                            if (songs.length >= 2) {
+                                playlists = [{
+                                    key: localMix.key || 'your-mix',
+                                    mixKey: localMix.key || 'your-mix',
+                                    categoryTitle: localMix.categoryTitle || 'Your Mix',
+                                    title: localMix.title || 'Your Mix',
+                                    description: localMix.description || '',
+                                    styleIndex: Number.isFinite(localMix.styleIndex) ? localMix.styleIndex : 0,
+                                    songs
+                                }];
+                            }
+                        }
+                    } catch (e) {
+                        console.warn('[Daily Mixes] Local Your Mix fallback failed:', e);
+                    }
                 }
 
                 if (!playlists || playlists.length === 0) {
@@ -1148,8 +1270,8 @@ async function renderOfflineHome(container) {
                     return;
                 }
 
-                // 5. Update user's single row in Supabase for today
-                if (supabase && playlists.length > 0) {
+                // 5. Update authenticated user's single row in Supabase for today (never for guests)
+                if (!isGuest && supabase && playlists.length > 0) {
                     try {
                         await supabase.from('dtunes_daily_mixes').upsert({
                             user_id: userId,
@@ -1169,13 +1291,14 @@ async function renderOfflineHome(container) {
                 return;
             }
 
-            // 6. Save today's mixes locally before painting so an offline reload can
-            // show them without Supabase or the AI endpoint.
+            // 6. Save today's mixes locally before painting so repeat visits and offline
+            // reloads can serve them without extra Supabase or API requests.
             const cachePayload = writeDailyMixCache(userId, playlists);
             await renderDailyPlaylists(container, playlists, {
                 userId,
                 todayKey,
-                expiresAt: cachePayload?.expiresAt || null
+                expiresAt: cachePayload?.expiresAt || null,
+                isGuest
             });
 
             // Cache diagnostics are developer-only; regular listeners never see them.
@@ -1330,7 +1453,8 @@ async function renderOfflineHome(container) {
         openMixFeedback,
         submitMixFeedback,
         getMixRating,
-        refreshDailyMixesFromCloud
+        refreshDailyMixesFromCloud,
+        dismissGuestSyncBanner
     };
 
     // Override homeView cleanly
@@ -1444,12 +1568,27 @@ async function renderOfflineHome(container) {
     if (window.dverse && window.dverse.onAuthStateChange) {
         window.dverse.onAuthStateChange((event, session) => {
             const currentUid = session?.user?.id || null;
-            if (event === 'SIGNED_OUT' || !currentUid) {
+            if (event === 'SIGNED_OUT') {
                 _lastRenderedUserId = null;
+                _lastRenderedDateKey = null;
                 _cachedDailyPlaylists = null;
                 clearDailyMixCache();
-                const container = document.getElementById('ai-hub-container');
-                if (container) renderSignedOutState(container);
+                resetGuestSyncBannerDismissal();
+                renderAIHome(false);
+                return;
+            }
+            if (!currentUid) {
+                // Already rendering guest mixes; ignore redundant signed-out/initial events
+                if (_lastRenderedUserId && isAnonymousUserId(_lastRenderedUserId)) {
+                    return;
+                }
+                if (_lastRenderedUserId && !isAnonymousUserId(_lastRenderedUserId)) {
+                    _lastRenderedUserId = null;
+                    _lastRenderedDateKey = null;
+                    _cachedDailyPlaylists = null;
+                    clearDailyMixCache();
+                }
+                renderAIHome(false);
                 return;
             }
             // Ignore focus-triggered token refresh or identical user events!

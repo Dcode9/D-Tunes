@@ -122,7 +122,8 @@
         // 3. Listening stats & total play durations (from cloud if signed in)
         let statsList = [];
         try {
-            if (window.dverse && window.dverse.dtunes && window.dverse.dtunes.fetchListeningStats) {
+            const hasSession = Boolean(window.cloudLibrary && window.cloudLibrary.session && window.cloudLibrary.session.user && window.cloudLibrary.session.user.id);
+            if (hasSession && window.dverse && window.dverse.dtunes && window.dverse.dtunes.fetchListeningStats) {
                 const stats = await window.dverse.dtunes.fetchListeningStats(15);
                 if (Array.isArray(stats) && stats.length > 0) {
                     statsList = stats.map(s => {
