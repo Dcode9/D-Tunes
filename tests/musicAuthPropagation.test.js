@@ -332,7 +332,7 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
 
 test('artist-radio returns private no-store cache headers when authenticated or personalized in server.js and api/index.js', async () => {
   const PRIVATE = 'no-store, private';
-  const PUBLIC = 'public, s-maxage=86400, stale-while-revalidate=604800';
+  const PUBLIC = 'public, s-maxage=300, stale-while-revalidate=600';
 
   // Direct helper checks: server.js
   assert.equal(
@@ -375,7 +375,27 @@ test('artist-radio returns private no-store cache headers when authenticated or 
   const origFetch = globalThis.fetch;
   try {
     delete process.env.DTUNES_REQUIRE_AUTH;
-    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ data: { results: [] } }) });
+    globalThis.fetch = async (url) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/search/artists')) {
+        return { ok: true, status: 200, json: async () => ({ success: true, data: { results: [{ id: 'art-1' }] } }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            topSongs: [
+              { id: 'saavn-1', name: 'Mock Song 1', primaryArtists: 'Arijit Singh', language: 'Hindi', duration: 200, downloadUrl: [], image: [] },
+            ],
+            results: [
+              { id: 'saavn-1', name: 'Mock Song 1', primaryArtists: 'Arijit Singh', language: 'Hindi', duration: 200, downloadUrl: [], image: [] },
+            ],
+          },
+        }),
+      };
+    };
 
     const anonRes = await invokeHandler(vercelApiHandler, {
       method: 'GET',
