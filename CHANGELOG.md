@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `POST /api/music/autoplay` endpoint accepting `seedSongId`, `currentQueueIds`, `excludedSongIds`, `language`, and `limit`.
 - `recordSearchHistory`, `listSearchHistory`, and `clearSearchHistoryRemote` in `src/js/dverseClient.js`.
-- Comprehensive `Beta_1.4.5.md` architecture guide.
+- Comprehensive `docs/Beta_1.4.5.md` architecture guide.
 
 ### Changed
 - Bumped application version to `1.4.5` in `package.json`.

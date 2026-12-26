@@ -28,8 +28,9 @@
     function writeLocalDailyCache(uid, pl) { const r = writeDailyMixCache(uid, pl); if (r) { try { localStorage.setItem(LOCAL_MADE_FOR_YOU_CACHE_KEY, JSON.stringify(r)); } catch (_) {} } return r; }
 
     const DAILY_MIXES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-    const TRENDING_CACHE_KEY = 'dtunes_trending_cache_v1';
-    const TRENDING_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+    const TRENDING_CACHE_KEY = 'dtunes_trending_cache_v2';
+    const LEGACY_TRENDING_CACHE_KEY = 'dtunes_trending_cache_v1';
+    const TRENDING_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
     const MIX_FEEDBACK_CACHE_KEY = 'dtunes_mix_feedback_v1';
     const ANON_USER_KEY = 'dtunesAnonymousUserId';
@@ -319,12 +320,13 @@
 
     function readTrendingCache() {
         try {
+            try { localStorage.removeItem(LEGACY_TRENDING_CACHE_KEY); } catch (_) {}
             const raw = localStorage.getItem(TRENDING_CACHE_KEY);
             if (!raw) return null;
             const data = JSON.parse(raw);
             if (!data || !Array.isArray(data.songs) || data.songs.length === 0) return null;
             const todayKey = getTrendingDateKey();
-            if (data.dateKey && data.dateKey !== todayKey) return null;
+            if (data.dateKey !== todayKey) return null;
             const expiresAt = Date.parse(data.expiresAt);
             const isCacheValid = Number.isFinite(expiresAt) && expiresAt > Date.now();
             if (!isCacheValid) return null;
@@ -338,6 +340,7 @@
     function writeTrendingCache(songs) {
         try {
             if (!Array.isArray(songs) || songs.length === 0) return;
+            try { localStorage.removeItem(LEGACY_TRENDING_CACHE_KEY); } catch (_) {}
             const nowMs = Date.now();
             localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify({
                 songs,
