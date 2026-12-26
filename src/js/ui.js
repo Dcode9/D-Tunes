@@ -853,6 +853,7 @@
                 state.loaded = false;
                 state.currentTrack = null;
                 state.likedIds = [];
+                if (typeof player !== 'undefined') player?.invalidateLikedIndex?.();
                 state.libraryIds = [];
                 state.likedArtists = [];
                 state.playHistory = [];
@@ -934,7 +935,8 @@
             removeSongFromPlaylist: (playlistName, songId) => {
                 if(playlistName === 'Liked Songs') { 
                     const song = state.likedIds.find(item => (typeof item === 'string' ? item : item.id) === songId) || state.playHistory.find(item => item.id === songId);
-                    state.likedIds = state.likedIds.filter(item => (typeof item === 'string' ? item : item.id) !== songId); 
+                    state.likedIds = state.likedIds.filter(item => (typeof item === 'string' ? item : item.id) !== songId);
+                    if (typeof player !== 'undefined') player?.invalidateLikedIndex?.();
                     localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); 
                     cloudLibrary.setLiked(typeof song === 'object' ? song : { id: songId }, false);
                 } 
@@ -1181,14 +1183,16 @@
                 ui.switchView('playlist');
                 document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
                 let songs = [];
-                if (name === 'Liked Songs') { 
+                if (name === 'Liked Songs') {
                     const loaded = [];
+                    let mutated = false;
                     for (let i = 0; i < state.likedIds.length; i++) {
                         if(typeof state.likedIds[i] === 'string') {
                             const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
-                            if(fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
+                            if(fetched) { loaded.push(fetched); state.likedIds[i] = fetched; mutated = true; }
                         } else { loaded.push(state.likedIds[i]); }
                     }
+                    if (mutated && typeof player !== 'undefined') player?.invalidateLikedIndex?.();
                     localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
                     songs = loaded;
                 } 
