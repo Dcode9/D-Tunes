@@ -5680,3 +5680,769 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
         transform: none !important;
     }
 }
+
+/* ==========================================================================
+   HOME FEED REDESIGN (Spotify-Parity + Mezzotint Glass)
+   Varied section and card treatments: shortcuts grid, editorial mix cards,
+   spotlight hero, compact 3-row track columns, circular artist cards, and
+   sleeve-framed album/release cards.
+   ========================================================================== */
+
+.home-section-eyebrow {
+    display: block;
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.48);
+    margin-bottom: 0.25rem;
+}
+
+/* --- 1. Compact Top Quick-Picks / Shortcuts Grid --- */
+.home-shortcuts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem;
+}
+
+@media (min-width: 768px) {
+    .home-shortcuts-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+}
+
+@media (min-width: 1180px) {
+    .home-shortcuts-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.85rem;
+    }
+}
+
+.home-shortcut-tile {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 3.75rem;
+    padding-right: 0.65rem;
+    border-radius: 0.9rem;
+    background: rgba(16, 16, 22, 0.76);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    cursor: pointer;
+    transition: background-color 0.22s ease, border-color 0.22s ease, transform 0.18s ease;
+}
+
+@media (min-width: 768px) {
+    .home-shortcut-tile {
+        height: 4.15rem;
+        border-radius: 1rem;
+    }
+}
+
+.home-shortcut-tile:hover {
+    background: rgba(28, 28, 36, 0.86);
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.home-shortcut-tile:active {
+    transform: scale(0.985);
+}
+
+.home-shortcut-ambient {
+    position: absolute !important;
+    inset: -20%;
+    width: 140%;
+    height: 140%;
+    object-fit: cover;
+    filter: blur(26px) saturate(1.5) brightness(0.45);
+    opacity: 0.22;
+    pointer-events: none;
+    z-index: 0 !important;
+    transition: opacity 0.25s ease;
+}
+
+.home-shortcut-tile:hover .home-shortcut-ambient {
+    opacity: 0.42;
+}
+
+.home-shortcut-art {
+    position: relative;
+    z-index: 2;
+    width: 3.75rem;
+    height: 3.75rem;
+    flex-shrink: 0;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: 4px 0 16px rgba(0, 0, 0, 0.45);
+}
+
+@media (min-width: 768px) {
+    .home-shortcut-art {
+        width: 4.15rem;
+        height: 4.15rem;
+    }
+}
+
+.home-shortcut-meta {
+    position: relative;
+    z-index: 2;
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.home-shortcut-title {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    color: #fff;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.home-shortcut-sub {
+    font-size: 0.6875rem;
+    color: rgba(212, 212, 216, 0.72);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.home-shortcut-play {
+    position: relative;
+    z-index: 2;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 9999px;
+    background: #ffffff;
+    color: #09090b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    opacity: 0;
+    transform: translateY(2px) scale(0.92);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+    transition: opacity 0.2s ease, transform 0.2s ease, background-color 0.2s ease;
+    cursor: pointer;
+}
+
+.home-shortcut-tile:hover .home-shortcut-play,
+.home-shortcut-tile:focus-within .home-shortcut-play {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.home-shortcut-play:hover {
+    transform: scale(1.07);
+}
+
+@media (max-width: 767px) {
+    .home-shortcut-play {
+        display: none;
+    }
+    .home-shortcut-tile {
+        gap: 0.6rem;
+        padding-right: 0.65rem;
+    }
+    .home-shortcut-title {
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        line-height: 1.2;
+    }
+}
+
+@media (hover: none) and (min-width: 768px) {
+    .home-shortcut-play {
+        opacity: 0.92;
+        transform: none;
+        width: 1.85rem;
+        height: 1.85rem;
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+}
+
+/* --- 2. Editorial Mix Cards Shelf (Made For You) --- */
+.home-mix-card {
+    flex-shrink: 0;
+    flex-basis: 192px;
+    width: 192px;
+    display: flex;
+    flex-direction: column;
+    border-radius: 1.35rem;
+    padding: 0.7rem;
+    background: rgba(14, 14, 20, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color 0.24s ease, background-color 0.24s ease, transform 0.22s ease;
+}
+
+@media (min-width: 768px) {
+    .home-mix-card {
+        flex-basis: 224px;
+        width: 224px;
+        padding: 0.8rem;
+        border-radius: 1.5rem;
+    }
+}
+
+.home-mix-card:hover {
+    background: rgba(22, 22, 30, 0.88);
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.home-mix-cover {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 1rem;
+    overflow: hidden;
+    background: #09090d;
+    box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.8);
+}
+
+.home-mix-collage {
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-mix-card:hover .home-mix-collage {
+    transform: scale(1.05);
+}
+
+.home-mix-accent-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    z-index: 4;
+    opacity: 0.92;
+}
+
+.home-mix-cover-content {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    padding: 0.85rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding-right: 3.1rem;
+}
+
+.home-mix-tag {
+    font-size: 0.6rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    margin-bottom: 0.2rem;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+}
+
+.home-mix-cover-title {
+    font-size: 1rem;
+    font-weight: 800;
+    color: #fff;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.home-card-play-fab {
+    position: absolute;
+    right: 0.65rem;
+    bottom: 0.7rem;
+    z-index: 5;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 9999px;
+    background: #ffffff;
+    color: #09090b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    cursor: pointer;
+}
+
+.home-mix-card:hover .home-card-play-fab,
+.home-mix-card:focus-within .home-card-play-fab,
+.home-album-card:hover .home-card-play-fab,
+.home-album-card:focus-within .home-card-play-fab {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.home-card-play-fab:hover {
+    transform: scale(1.07);
+}
+
+@media (hover: none) {
+    .home-card-play-fab {
+        opacity: 0.95;
+        transform: none;
+        width: 2.25rem;
+        height: 2.25rem;
+    }
+}
+
+.home-mix-body {
+    padding: 0.7rem 0.15rem 0.1rem;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    justify-content: space-between;
+    gap: 0.6rem;
+}
+
+.home-mix-desc {
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: rgba(161, 161, 170, 0.92);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    min-height: 2.1rem;
+}
+
+.home-mix-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.home-mix-count {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: rgba(212, 212, 216, 0.65);
+}
+
+/* --- 3. Featured Mix Spotlight Hero Card --- */
+.home-spotlight-card {
+    position: relative;
+    border-radius: 1.5rem;
+    background: rgba(12, 12, 18, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+    cursor: pointer;
+    transition: border-color 0.25s ease;
+}
+
+.home-spotlight-card:hover {
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.home-spotlight-ambient {
+    position: absolute !important;
+    inset: -25%;
+    width: 150%;
+    height: 150%;
+    object-fit: cover;
+    filter: blur(44px) saturate(1.55) brightness(0.42);
+    opacity: 0.45;
+    pointer-events: none;
+    z-index: 0 !important;
+}
+
+.home-spotlight-inner {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1.15rem;
+}
+
+@media (min-width: 900px) {
+    .home-spotlight-inner {
+        flex-direction: row;
+        align-items: center;
+        gap: 1.5rem;
+        padding: 1.4rem 1.6rem;
+    }
+}
+
+.home-spotlight-cover {
+    position: relative;
+    width: 100%;
+    max-width: 168px;
+    aspect-ratio: 1 / 1;
+    border-radius: 1.15rem;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 18px 40px -10px rgba(0, 0, 0, 0.85);
+}
+
+@media (max-width: 899px) {
+    .home-spotlight-cover {
+        max-width: 120px;
+    }
+}
+
+.home-spotlight-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+.home-spotlight-tracks {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.6rem;
+    border-radius: 1rem;
+    background: rgba(6, 6, 10, 0.48);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@media (min-width: 900px) {
+    .home-spotlight-tracks {
+        width: 285px;
+        flex-shrink: 0;
+    }
+}
+
+.home-spotlight-track {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 0.65rem;
+    background: transparent;
+    transition: background-color 0.18s ease;
+    cursor: pointer;
+}
+
+.home-spotlight-track:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.home-spotlight-track-num {
+    width: 1rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    color: rgba(161, 161, 170, 0.72);
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.home-spotlight-track-play {
+    width: 1.65rem;
+    height: 1.65rem;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    opacity: 0.7;
+    transition: opacity 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+
+.home-spotlight-track:hover .home-spotlight-track-play {
+    opacity: 1;
+    background: #fff;
+    color: #09090b;
+}
+
+/* --- 4. Compact Stacked Track Columns (Quick Picks) --- */
+.home-compact-col {
+    flex-shrink: 0;
+    width: 288px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+@media (min-width: 768px) {
+    .home-compact-col {
+        width: 326px;
+    }
+}
+
+.home-compact-track {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.45rem 0.55rem;
+    border-radius: 0.85rem;
+    background: rgba(14, 14, 20, 0.64);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.home-compact-track:hover {
+    background: rgba(28, 28, 36, 0.84);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.home-compact-art {
+    position: relative;
+    width: 3.1rem;
+    height: 3.1rem;
+    border-radius: 0.6rem;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.home-compact-play {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.48);
+    color: #fff;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+.home-compact-track:hover .home-compact-play {
+    opacity: 1;
+}
+
+.home-compact-menu {
+    width: 1.85rem;
+    height: 1.85rem;
+    border-radius: 9999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(212, 212, 216, 0.7);
+    opacity: 0;
+    transition: opacity 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.home-compact-track:hover .home-compact-menu,
+.home-compact-track:focus-within .home-compact-menu {
+    opacity: 1;
+}
+
+.home-compact-menu:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+}
+
+@media (hover: none) {
+    .home-compact-menu {
+        opacity: 0.85;
+    }
+}
+
+/* --- 5. Circular Artist Cards Shelf --- */
+.home-artist-card {
+    flex-shrink: 0;
+    width: 132px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 0.75rem 0.6rem;
+    border-radius: 1.25rem;
+    background: rgba(14, 14, 20, 0.54);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    cursor: pointer;
+    transition: background-color 0.22s ease, border-color 0.22s ease;
+}
+
+@media (min-width: 768px) {
+    .home-artist-card {
+        width: 156px;
+        padding: 0.9rem 0.75rem;
+    }
+}
+
+.home-artist-card:hover {
+    background: rgba(26, 26, 36, 0.82);
+    border-color: rgba(255, 255, 255, 0.2);
+}
+
+.home-artist-avatar-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 9999px;
+    padding: 3px;
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04));
+    box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.82);
+    margin-bottom: 0.7rem;
+}
+
+.home-artist-avatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 9999px;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.home-artist-card:hover .home-artist-avatar {
+    transform: scale(1.03);
+}
+
+.home-artist-play {
+    position: absolute;
+    right: 0.3rem;
+    bottom: 0.3rem;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 9999px;
+    background: #ffffff;
+    color: #09090b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+    opacity: 0;
+    transform: translateY(4px) scale(0.92);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.home-artist-card:hover .home-artist-play {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.home-artist-name {
+    width: 100%;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.home-artist-sub {
+    width: 100%;
+    font-size: 0.7rem;
+    color: rgba(161, 161, 170, 0.85);
+    margin-top: 0.15rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* --- 6. Albums & Releases Cards Shelf --- */
+.home-album-card {
+    flex-shrink: 0;
+    width: 158px;
+    display: flex;
+    flex-direction: column;
+    padding: 0.7rem;
+    border-radius: 1.25rem;
+    background: rgba(14, 14, 20, 0.76);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 14px 32px -14px rgba(0, 0, 0, 0.82), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+    cursor: pointer;
+    transition: background-color 0.22s ease, border-color 0.22s ease;
+}
+
+@media (min-width: 768px) {
+    .home-album-card {
+        width: 178px;
+        padding: 0.75rem;
+    }
+}
+
+.home-album-card:hover {
+    background: rgba(24, 24, 34, 0.88);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+.home-album-sleeve {
+    height: 4px;
+    margin: 0 0.85rem 0.25rem;
+    border-radius: 9999px 9999px 0 0;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.12));
+    opacity: 0.7;
+}
+
+.home-album-cover {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 0.85rem;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: 0 10px 22px -8px rgba(0, 0, 0, 0.78);
+}
+
+.home-album-badge {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: 3;
+    padding: 0.18rem 0.5rem;
+    border-radius: 9999px;
+    background: rgba(8, 8, 12, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.home-album-meta {
+    padding: 0.65rem 0.1rem 0.05rem;
+    min-width: 0;
+}
+
+.home-album-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.home-album-artist {
+    font-size: 0.72rem;
+    color: rgba(161, 161, 170, 0.88);
+    margin-top: 0.15rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Mobile spacing & horizontal padding alignment */
+@media (max-width: 767px) {
+    .home-compact-col {
+        width: calc(100vw - 3.5rem);
+        max-width: 310px;
+    }
+}
