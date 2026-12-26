@@ -164,12 +164,19 @@
           var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
           var isAndroid = /Android/i.test(ua);
           var preview = /[?&#]ios-glass/.test((location.search || '') + (location.hash || ''));
-          if (isIOS || preview) document.documentElement.setAttribute('data-os', 'ios');
-          else if (isAndroid) document.documentElement.setAttribute('data-os', 'android');
+          if (isIOS || preview) {
+            document.documentElement.setAttribute('data-os', 'ios');
+            var lgScript = document.createElement('script');
+            lgScript.src = 'dist/glass-ios.min.js?v=1.6.0';
+            lgScript.defer = true;
+            document.head.appendChild(lgScript);
+          } else if (isAndroid) {
+            document.documentElement.setAttribute('data-os', 'android');
+          }
         } catch (_) {}
       })();
     </script>
-    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.6">
+    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.6.0">
 
 </head>
 <body>
