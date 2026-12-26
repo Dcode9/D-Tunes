@@ -6,7 +6,6 @@
   "display": "standalone",
   "background_color": "#050505",
   "theme_color": "#050505",
-  "orientation": "portrait",
   "icons": [
     {
       "src": "assets/DTunes_logo.png",
