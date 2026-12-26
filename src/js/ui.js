@@ -139,7 +139,9 @@
                         searchManager.renderSearchHistory();
                         document.getElementById('search-history-section')?.classList.remove('hidden');
                         document.getElementById('search-content')?.classList.add('hidden');
+                        document.getElementById('search-empty-state')?.classList.add('hidden');
                         document.getElementById('search-loading')?.classList.add('hidden');
+                        document.getElementById('search-offline-badge')?.classList.add('hidden');
                         const title = document.getElementById('search-title');
                         if (title) title.textContent = 'Search';
                     }
@@ -286,7 +288,9 @@
                     searchManager.renderSearchHistory();
                     document.getElementById('search-history-section')?.classList.remove('hidden');
                     document.getElementById('search-content')?.classList.add('hidden');
+                    document.getElementById('search-empty-state')?.classList.add('hidden');
                     document.getElementById('search-loading')?.classList.add('hidden');
+                    document.getElementById('search-offline-badge')?.classList.add('hidden');
                     const title = document.getElementById('search-title');
                     if (title) title.textContent = 'Search';
                 }
@@ -330,7 +334,9 @@
                         searchManager.renderSearchHistory();
                         document.getElementById('search-history-section')?.classList.remove('hidden');
                         document.getElementById('search-content')?.classList.add('hidden');
+                        document.getElementById('search-empty-state')?.classList.add('hidden');
                         document.getElementById('search-loading')?.classList.add('hidden');
+                        document.getElementById('search-offline-badge')?.classList.add('hidden');
                         const title = document.getElementById('search-title');
                         if (title) title.textContent = 'Search';
                     }
@@ -1826,8 +1832,17 @@
                     ? window.__dtunesIsOffline()
                     : (typeof navigator !== 'undefined' && navigator.onLine === false);
                 if (!offline) return false;
-                if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(song.saavn_id || song.id);
+                const trackId = song.saavn_id || song.id;
+                if (!trackId) return true;
+                const webStore = (typeof window !== 'undefined' && window.offlineStore)
+                    ? window.offlineStore
+                    : (typeof offlineStore !== 'undefined' ? offlineStore : null);
+                const inWebStore = Boolean(webStore && typeof webStore.isDownloaded === 'function' && webStore.isDownloaded(trackId));
+                if (inWebStore) return false;
+                const inDesktopStore = typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function'
+                    && Boolean(window.dtunesIsOfflineTrack(trackId));
+                if (inDesktopStore) return false;
+                return true;
             },
             notifyOfflineUnavailable: (name) => {
                 const label = name ? `"${name}" is not downloaded` : 'This song is not downloaded';

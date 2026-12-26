@@ -67,6 +67,146 @@
 
         const getQualityKey = () => (typeof state !== 'undefined' && state && state.quality) ? state.quality : 'high';
 
+        const decodeSearchText = (value) => {
+            const str = String(value || '');
+            if (typeof utils !== 'undefined' && utils && typeof utils.decodeHtml === 'function') {
+                return utils.decodeHtml(str);
+            }
+            return str;
+        };
+
+        const normalizeOfflineTrack = (raw, isDesktopEntry = false) => {
+            if (!raw || typeof raw !== 'object') return null;
+            const rawId = raw.saavn_id || raw.id || raw.songid || '';
+            const id = String(rawId).trim();
+            if (!id) return null;
+            const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+            const rawImg = raw.img || raw.image || fallbackArt;
+            const safeImg = typeof sanitizeImageUrl === 'function'
+                ? sanitizeImageUrl(rawImg)
+                : (typeof utils !== 'undefined' && utils && typeof utils.sanitizeImageUrl === 'function'
+                    ? utils.sanitizeImageUrl(rawImg)
+                    : rawImg);
+            const name = decodeSearchText(raw.name || raw.title || 'Unknown Track');
+            const artist = decodeSearchText(raw.artist || raw.primary_artists || raw.primaryArtists || 'Unknown Artist');
+            const album = decodeSearchText(raw.album || '');
+            const desktopUrl = isDesktopEntry && typeof window !== 'undefined' && typeof window.dtunesOfflineUrl === 'function'
+                ? window.dtunesOfflineUrl(id)
+                : null;
+            return {
+                id,
+                name,
+                title: name,
+                artist,
+                album,
+                img: safeImg || fallbackArt,
+                duration: Number(raw.duration) || 0,
+                url: raw.url || desktopUrl || null,
+                type: 'song',
+                source: raw.source || 'offline',
+                isOffline: true,
+                savedAt: raw.savedAt || ''
+            };
+        };
+
+        const getOfflineDownloadedTracks = async () => {
+            const merged = new Map();
+            const upsert = (entry, isDesktopEntry = false) => {
+                const normalized = normalizeOfflineTrack(entry, isDesktopEntry);
+                if (!normalized) return;
+                const existing = merged.get(normalized.id);
+                if (!existing) {
+                    merged.set(normalized.id, normalized);
+                    return;
+                }
+                const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+                merged.set(normalized.id, {
+                    ...existing,
+                    name: existing.name && existing.name !== 'Unknown Track' ? existing.name : normalized.name,
+                    title: existing.title && existing.title !== 'Unknown Track' ? existing.title : normalized.title,
+                    artist: existing.artist && existing.artist !== 'Unknown Artist' ? existing.artist : normalized.artist,
+                    album: existing.album || normalized.album,
+                    img: (existing.img && existing.img !== fallbackArt) ? existing.img : normalized.img,
+                    duration: existing.duration || normalized.duration,
+                    url: existing.url || normalized.url,
+                    savedAt: existing.savedAt || normalized.savedAt,
+                    isOffline: true
+                });
+            };
+
+            const webStore = (typeof window !== 'undefined' && window.offlineStore)
+                ? window.offlineStore
+                : (typeof offlineStore !== 'undefined' ? offlineStore : null);
+            if (webStore && typeof webStore.list === 'function') {
+                try {
+                    const webList = await webStore.list();
+                    if (Array.isArray(webList)) {
+                        webList.forEach((item) => upsert(item, false));
+                    }
+                } catch (_) {}
+            }
+
+            if (typeof window !== 'undefined' && typeof window.dtunesOfflineList === 'function') {
+                try {
+                    const desktopList = await window.dtunesOfflineList();
+                    if (Array.isArray(desktopList)) {
+                        desktopList.forEach((item) => upsert(item, true));
+                    }
+                } catch (_) {}
+            }
+
+            return Array.from(merged.values());
+        };
+
+        const scoreOfflineField = (fieldText, query, exactScore, prefixScore, containsScore) => {
+            if (!fieldText) return { score: 0, index: Infinity };
+            if (fieldText === query) return { score: exactScore, index: 0 };
+            if (fieldText.startsWith(query)) return { score: prefixScore, index: 0 };
+            const idx = fieldText.indexOf(query);
+            if (idx === -1) return { score: 0, index: Infinity };
+            const atWordBoundary = idx > 0 && /[\s\-_([{/"']/.test(fieldText[idx - 1]);
+            return { score: containsScore + (atWordBoundary ? 5 : 0), index: idx };
+        };
+
+        const searchOfflineDownloads = async (query, limit = 20) => {
+            const normalizedQ = String(query || '').toLowerCase().trim();
+            if (!normalizedQ) return [];
+            const tracks = await getOfflineDownloadedTracks();
+            if (!tracks.length) return [];
+
+            const ranked = [];
+            for (const track of tracks) {
+                const title = String(track.name || track.title || '').toLowerCase();
+                const artist = String(track.artist || '').toLowerCase();
+                const album = String(track.album || '').toLowerCase();
+
+                const titleMatch = scoreOfflineField(title, normalizedQ, 100, 80, 60);
+                const artistMatch = scoreOfflineField(artist, normalizedQ, 50, 40, 30);
+                const albumMatch = scoreOfflineField(album, normalizedQ, 25, 20, 15);
+
+                const bestScore = Math.max(titleMatch.score, artistMatch.score, albumMatch.score);
+                if (bestScore <= 0) continue;
+
+                const bonus = (titleMatch.score > 0 ? 1 : 0) + (artistMatch.score > 0 ? 1 : 0) + (albumMatch.score > 0 ? 1 : 0);
+                const bestIndex = Math.min(titleMatch.index, artistMatch.index, albumMatch.index);
+                ranked.push({
+                    track,
+                    score: bestScore + (bonus > 1 ? bonus : 0),
+                    bestIndex
+                });
+            }
+
+            ranked.sort((a, b) => {
+                if (b.score !== a.score) return b.score - a.score;
+                if (a.bestIndex !== b.bestIndex) return a.bestIndex - b.bestIndex;
+                const savedCmp = String(b.track.savedAt || '').localeCompare(String(a.track.savedAt || ''));
+                if (savedCmp !== 0) return savedCmp;
+                return String(a.track.name || '').localeCompare(String(b.track.name || ''));
+            });
+
+            return ranked.slice(0, limit).map((entry) => entry.track);
+        };
+
         const jiosaavnAPI = {
             fetchWithRetry: async (url, retries = 3) => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -108,8 +248,9 @@
                     if (apiSwitchAttempts > 0 && apiSwitchAttempts < JIOSAAVN_API_ENDPOINTS.length) continue; break;
                 }
             },
+            searchOfflineDownloads,
             searchSongs: async (query, limit = 20) => {
-                if (isNetworkOffline()) return [];
+                if (isNetworkOffline()) return searchOfflineDownloads(query, limit);
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return [];
                 const cacheKey = `searchSongs:${normalizedQ}:${limit}:${getQualityKey()}`;
@@ -147,7 +288,19 @@
                 } catch(e) { return []; }
             },
             searchAll: async (query) => {
-                if (isNetworkOffline()) return { top: null, songs: [], albums: [], artists: [] };
+                if (isNetworkOffline()) {
+                    const matches = await searchOfflineDownloads(query, 20);
+                    if (matches.length === 0) {
+                        return { top: null, songs: [], albums: [], artists: [], offline: true };
+                    }
+                    return {
+                        top: matches[0],
+                        songs: matches.slice(1, 11),
+                        albums: [],
+                        artists: [],
+                        offline: true
+                    };
+                }
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return { top: null, songs: [], albums: [], artists: [] };
                 const cacheKey = `searchAll:${normalizedQ}:${getQualityKey()}`;
