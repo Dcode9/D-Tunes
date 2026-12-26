@@ -19,13 +19,26 @@
         let playRequestId = 0;
 
 
-        const generateShuffledQueue = () => {
+        const generateShuffledQueue = (options = {}) => {
             if (!state.queue || state.queue.length <= 1) {
                 state.shuffledOrder = (state.queue || []).map((_, i) => i);
                 state.shufflePointer = 0;
-                return;
+                return state.shuffledOrder;
             }
-            const currentIdx = state.idx >= 0 && state.idx < state.queue.length ? state.idx : 0;
+            const preserveCurrent = options.preserveCurrent !== false && state.idx >= 0 && state.idx < state.queue.length;
+            if (!preserveCurrent) {
+                const order = state.queue.map((_, i) => i);
+                for (let i = order.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    const temp = order[i];
+                    order[i] = order[j];
+                    order[j] = temp;
+                }
+                state.shuffledOrder = order;
+                state.shufflePointer = 0;
+                return state.shuffledOrder;
+            }
+            const currentIdx = state.idx;
             const remaining = state.queue.map((_, i) => i).filter(i => i !== currentIdx);
             // Deterministic Fisher-Yates shuffle of remaining queue tracks
             for (let i = remaining.length - 1; i > 0; i--) {
@@ -36,6 +49,7 @@
             }
             state.shuffledOrder = [currentIdx, ...remaining];
             state.shufflePointer = 0;
+            return state.shuffledOrder;
         };
 
         const getUpcomingTrack = () => {
@@ -280,12 +294,20 @@
         const isOfflineBlockedTrack = (track) => {
             if (!track) return false;
             try {
-                const offline = typeof window !== 'undefined' &&
-                    typeof window.__dtunesIsOffline === 'function' &&
-                    window.__dtunesIsOffline();
+                const offline = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                    ? window.__dtunesIsOffline()
+                    : (typeof navigator !== 'undefined' && navigator.onLine === false);
                 if (!offline) return false;
-                if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(track.saavn_id || track.id);
+                const trackId = track.saavn_id || track.id;
+                if (!trackId) return true;
+                const inOfflineStore = typeof offlineStore !== 'undefined' &&
+                    offlineStore &&
+                    typeof offlineStore.isDownloaded === 'function' &&
+                    offlineStore.isDownloaded(trackId);
+                const inDesktopOffline = typeof window !== 'undefined' &&
+                    typeof window.dtunesIsOfflineTrack === 'function' &&
+                    (window.dtunesIsOfflineTrack(trackId) || (track.id && window.dtunesIsOfflineTrack(track.id)));
+                return !(inOfflineStore || inDesktopOffline);
             } catch (_) {
                 return false;
             }
@@ -621,14 +643,38 @@
                         }
                     }
                     if (state.queue.length > 0) {
-                        for (let offset = 1; offset <= state.queue.length; offset++) {
-                            const nextIdx = (state.idx + offset) % state.queue.length;
-                            if (nextIdx === 0 && state.repeat !== 1 && !force) break;
-                            const candidate = state.queue[nextIdx];
-                            if (candidate && !isOfflineBlockedTrack(candidate)) {
-                                state.idx = nextIdx;
-                                player.playDirect(candidate);
-                                return;
+                        if (state.shuffle) {
+                            if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
+                                generateShuffledQueue();
+                            }
+                            const orderLen = state.shuffledOrder.length;
+                            const startPtr = Number.isInteger(state.shufflePointer) && state.shufflePointer >= 0 && state.shufflePointer < orderLen
+                                ? state.shufflePointer
+                                : Math.max(0, state.shuffledOrder.indexOf(state.idx));
+                            for (let offset = 1; offset <= orderLen; offset++) {
+                                const rawPtr = startPtr + offset;
+                                if (rawPtr >= orderLen && state.repeat !== 1 && !force) break;
+                                const nextPtr = rawPtr % orderLen;
+                                const nextIdx = state.shuffledOrder[nextPtr];
+                                const candidate = state.queue[nextIdx];
+                                if (candidate && !isOfflineBlockedTrack(candidate)) {
+                                    state.shufflePointer = nextPtr;
+                                    state.idx = nextIdx;
+                                    player.playDirect(candidate);
+                                    return;
+                                }
+                            }
+                        } else {
+                            for (let offset = 1; offset <= state.queue.length; offset++) {
+                                const rawIdx = state.idx + offset;
+                                if (rawIdx >= state.queue.length && state.repeat !== 1 && !force) break;
+                                const nextIdx = rawIdx % state.queue.length;
+                                const candidate = state.queue[nextIdx];
+                                if (candidate && !isOfflineBlockedTrack(candidate)) {
+                                    state.idx = nextIdx;
+                                    player.playDirect(candidate);
+                                    return;
+                                }
                             }
                         }
                         audio.pause();
@@ -717,17 +763,42 @@
                     : (typeof navigator !== 'undefined' && !navigator.onLine);
 
                 if (isOfflineNow) {
-                    for (let offset = 1; offset <= state.queue.length; offset++) {
-                        let prevIdx = state.idx - offset;
-                        if (prevIdx < 0) {
-                            if (state.repeat === 1) prevIdx = state.queue.length - 1;
-                            else break;
+                    if (state.shuffle) {
+                        if (!state.shuffledOrder || state.shuffledOrder.length !== state.queue.length) {
+                            generateShuffledQueue();
                         }
-                        const candidate = state.queue[prevIdx];
-                        if (candidate && !isOfflineBlockedTrack(candidate)) {
-                            state.idx = prevIdx;
-                            player.playDirect(candidate);
-                            return;
+                        const orderLen = state.shuffledOrder.length;
+                        const startPtr = Number.isInteger(state.shufflePointer) && state.shufflePointer >= 0 && state.shufflePointer < orderLen
+                            ? state.shufflePointer
+                            : Math.max(0, state.shuffledOrder.indexOf(state.idx));
+                        for (let offset = 1; offset <= orderLen; offset++) {
+                            let rawPtr = startPtr - offset;
+                            if (rawPtr < 0) {
+                                if (state.repeat === 1) rawPtr = ((rawPtr % orderLen) + orderLen) % orderLen;
+                                else break;
+                            }
+                            const prevIdx = state.shuffledOrder[rawPtr];
+                            const candidate = state.queue[prevIdx];
+                            if (candidate && !isOfflineBlockedTrack(candidate)) {
+                                state.shufflePointer = rawPtr;
+                                state.idx = prevIdx;
+                                player.playDirect(candidate);
+                                return;
+                            }
+                        }
+                    } else {
+                        for (let offset = 1; offset <= state.queue.length; offset++) {
+                            let prevIdx = state.idx - offset;
+                            if (prevIdx < 0) {
+                                if (state.repeat === 1) prevIdx = ((prevIdx % state.queue.length) + state.queue.length) % state.queue.length;
+                                else break;
+                            }
+                            const candidate = state.queue[prevIdx];
+                            if (candidate && !isOfflineBlockedTrack(candidate)) {
+                                state.idx = prevIdx;
+                                player.playDirect(candidate);
+                                return;
+                            }
                         }
                     }
                     audio.currentTime = 0;
@@ -973,6 +1044,18 @@
                 }
             },
             triggerQueueAutoplay: async (count = 8) => {
+                const isOfflineNow = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function')
+                    ? window.__dtunesIsOffline()
+                    : (typeof navigator !== 'undefined' && navigator.onLine === false);
+                if (isOfflineNow) {
+                    if (typeof ui !== 'undefined' && ui?.showToast) {
+                        ui.showToast('Autoplay is unavailable while offline', 'warning');
+                    } else if (typeof window !== 'undefined' && window.ui?.showToast) {
+                        window.ui.showToast('Autoplay is unavailable while offline', 'warning');
+                    }
+                    return false;
+                }
+
                 const current = state.currentTrack || (state.playHistory && state.playHistory[0]);
                 const seedTitle = current?.name || current?.title || 'Starboy';
                 const seedArtist = current?.artist || current?.primary_artists || 'The Weeknd';
@@ -1053,6 +1136,7 @@
                 if (ui.renderLibraryLists) ui.renderLibraryLists();
                 persist.save();
             },
+            generateShuffledQueue,
             getUpcomingTrack,
             getPreviousTrack,
             showSimilarSongs: async () => {
