@@ -1,12 +1,17 @@
 /* ============================================================
-   D'Tunes - Unified Mobile Mezzotint Blur (MZB) — Beta 1.5
-   Applies identical Mezzotint Blur (MZB) floating-island design
-   across BOTH Android and iOS mobile browsers (replacing the
-   earlier experimental bright iOS liquid glass).
+   D'Tunes - Android Mobile Mezzotint Blur (MZB) — Frozen
+   Android MZB rules below are preserved verbatim for zero
+   regression on Android mobile browsers.
+   iOS Liquid Glass (ktiays/UiUi + IPR optics) lives in:
+     src/css/ios-uiui-tokens.css
+     src/css/ios-uiui-chrome.css
+     src/css/ios-uiui-player.css
+     src/css/ios-uiui-surfaces.css
+   Only the two test-required iOS layout/compositor guards
+   remain at the bottom of this file.
    ============================================================ */
 
-html[data-os="android"][data-ui-mode="mobile"],
-html[data-os="ios"] {
+html[data-os="android"][data-ui-mode="mobile"] {
     --mzb-fill: var(--mezzotint-bg, rgba(14, 14, 18, 0.74));
     --mzb-deep: rgba(12, 12, 16, 0.76);
     --mzb-line: var(--mezzotint-border, rgba(255, 255, 255, 0.14));
@@ -20,14 +25,12 @@ html[data-os="ios"] {
 }
 
 /* Deep pitch-black Mezzotint canvas */
-html[data-os="android"][data-ui-mode="mobile"] body,
-html[data-os="ios"] body {
+html[data-os="android"][data-ui-mode="mobile"] body {
     background: #050505;
 }
 
 /* Universal Mezzotint Blur panels on mobile */
-html[data-os="android"][data-ui-mode="mobile"] .glass-panel,
-html[data-os="ios"] .glass-panel {
+html[data-os="android"][data-ui-mode="mobile"] .glass-panel {
     background: var(--mzb-fill);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -37,15 +40,10 @@ html[data-os="ios"] .glass-panel {
 
 /* Controlled Mezzotint grain texture on floating mobile chrome */
 html[data-os="android"][data-ui-mode="mobile"] header.glass-panel::before,
-html[data-os="ios"] header.glass-panel::before,
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav::before,
-html[data-os="ios"] #mobile-nav::before,
 html[data-os="android"][data-ui-mode="mobile"] #player-card::before,
-html[data-os="ios"] #player-card::before,
 html[data-os="android"][data-ui-mode="mobile"] #info-island::before,
-html[data-os="ios"] #info-island::before,
-html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::before,
-html[data-os="ios"] #queue-preview-pill::before {
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -61,15 +59,10 @@ html[data-os="ios"] #queue-preview-pill::before {
 
 /* Subtle top ridge highlight on floating chrome */
 html[data-os="android"][data-ui-mode="mobile"] header.glass-panel::after,
-html[data-os="ios"] header.glass-panel::after,
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav::after,
-html[data-os="ios"] #mobile-nav::after,
 html[data-os="android"][data-ui-mode="mobile"] #player-card::after,
-html[data-os="ios"] #player-card::after,
 html[data-os="android"][data-ui-mode="mobile"] #info-island::after,
-html[data-os="ios"] #info-island::after,
-html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::after,
-html[data-os="ios"] #queue-preview-pill::after {
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -82,25 +75,21 @@ html[data-os="ios"] #queue-preview-pill::after {
     z-index: 0;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before {
     z-index: 1;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::after,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::after {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::after {
     opacity: 1;
     z-index: 1;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after {
     display: none !important;
 }
 
 /* ---- Floating Header ---- */
-html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
-html[data-os="ios"] header.glass-panel {
+html[data-os="android"][data-ui-mode="mobile"] header.glass-panel {
     background: var(--mzb-deep);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -108,8 +97,7 @@ html[data-os="ios"] header.glass-panel {
     box-shadow: var(--mzb-hi), var(--mzb-drop);
 }
 
-html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
-html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
+html[data-os="android"][data-ui-mode="mobile"] header.glass-panel {
     top: calc(8px + env(safe-area-inset-top)) !important;
     left: 12px !important;
     right: 12px !important;
@@ -122,8 +110,7 @@ html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
 }
 
 /* ---- Bottom Nav Floating MZB Pill ---- */
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
-html[data-os="ios"] #mobile-nav {
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav {
     background: var(--mzb-deep);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -133,8 +120,7 @@ html[data-os="ios"] #mobile-nav {
     isolation: isolate;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
-html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav {
     left: 14px !important;
     right: 14px !important;
     width: auto !important;
@@ -146,37 +132,31 @@ html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
     -webkit-backdrop-filter: var(--mzb-fx) !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav {
     transform: translateY(calc(100% + 20px)) !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button,
-html[data-os="ios"] #mobile-nav button {
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button {
     position: relative;
     z-index: 2;
     transition: transform 0.14s ease, color 0.2s ease;
 }
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:active,
-html[data-os="ios"] #mobile-nav button:active {
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:active {
     transform: scale(0.9);
 }
 
 /* ---- Compact Mini-Player Card (MZB) ---- */
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
     bottom: calc(88px + env(safe-area-inset-bottom)) !important;
     will-change: auto !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island {
     transform: none !important;
     will-change: auto !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #player-card,
-html[data-os="ios"] #player-card {
+html[data-os="android"][data-ui-mode="mobile"] #player-card {
     position: relative;
     border-radius: 26px;
     background: var(--mzb-deep) !important;
@@ -188,8 +168,7 @@ html[data-os="ios"] #player-card {
     isolation: isolate;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
     position: relative;
     border-radius: 24px !important;
     padding: 6px 10px 6px 8px !important;
@@ -201,8 +180,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-i
     overflow: hidden !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"],
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
     width: 38px !important;
     height: 38px !important;
     margin-left: 6px !important;
@@ -217,20 +195,17 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-i
     transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active {
     transform: scale(0.9) !important;
     background: rgba(255, 255, 255, 0.86) !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg {
     width: 17px !important;
     height: 17px !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill,
-html[data-os="ios"] #queue-preview-pill {
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill {
     position: relative;
     background: var(--mzb-fill);
     backdrop-filter: var(--mzb-fx);
@@ -240,8 +215,7 @@ html[data-os="ios"] #queue-preview-pill {
 }
 
 /* Play button keeps its crisp solid white disc */
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #btn-play,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #btn-play {
     background: #ffffff !important;
     color: #050505 !important;
     border: 1px solid rgba(255, 255, 255, 0.92) !important;
@@ -250,15 +224,13 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play {
     -webkit-backdrop-filter: none !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #btn-play:active,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play:active {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #btn-play:active {
     transform: scale(0.92) !important;
     background: rgba(255, 255, 255, 0.88) !important;
 }
 
 /* ---- Fullscreen mobile player (Cohesive Mezzotint Blur MZB Sheet) ---- */
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer {
     background:
         radial-gradient(circle at 50% 8%, color-mix(in srgb, var(--accent-color, #7cc0ff) 20%, transparent), transparent 64%),
         rgba(8, 8, 12, 0.84) !important;
@@ -267,8 +239,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-foote
     isolation: isolate;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -282,37 +253,30 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-foote
     z-index: 0;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > *,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > * {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > * {
     position: relative;
     z-index: 1;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 24px !important;
 }
 
 /* Segmented tabs (Playing / Queue / History / Lyrics) */
-html[data-os="android"][data-ui-mode="mobile"] .mobile-player-tabs,
-html[data-os="ios"] .mobile-player-tabs {
+html[data-os="android"][data-ui-mode="mobile"] .mobile-player-tabs {
     background: rgba(18, 18, 22, 0.72);
     border: 1px solid var(--mzb-line) !important;
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
 }
-html[data-os="android"][data-ui-mode="mobile"] .mobile-tab-btn.active,
-html[data-os="ios"] .mobile-tab-btn.active {
+html[data-os="android"][data-ui-mode="mobile"] .mobile-tab-btn.active {
     box-shadow: 0 2px 12px color-mix(in srgb, var(--accent-color) 40%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
 /* Round MZB buttons in the expanded player header */
-html[data-os="android"][data-ui-mode="mobile"] .mobile-player-header > button,
-html[data-os="ios"] .mobile-player-header > button {
+html[data-os="android"][data-ui-mode="mobile"] .mobile-player-header > button {
     background: rgba(18, 18, 22, 0.72);
     border: 1px solid var(--mzb-line);
     backdrop-filter: var(--mzb-fx);
@@ -321,9 +285,7 @@ html[data-os="ios"] .mobile-player-header > button {
 
 /* ---- Menus & modals (MZB) ---- */
 html[data-os="android"][data-ui-mode="mobile"] #profile-dropdown,
-html[data-os="ios"] #profile-dropdown,
-html[data-os="android"][data-ui-mode="mobile"] #context-menu,
-html[data-os="ios"] #context-menu {
+html[data-os="android"][data-ui-mode="mobile"] #context-menu {
     background: rgba(14, 14, 18, 0.84);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -333,15 +295,10 @@ html[data-os="ios"] #context-menu {
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #profile-modal .glass-panel,
-html[data-os="ios"] #profile-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #playlist-modal .glass-panel,
-html[data-os="ios"] #playlist-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #playlist-selector-modal .glass-panel,
-html[data-os="ios"] #playlist-selector-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #equalizer-modal .glass-panel,
-html[data-os="ios"] #equalizer-modal .glass-panel,
-html[data-os="android"][data-ui-mode="mobile"] #spotify-modal .glass-panel,
-html[data-os="ios"] #spotify-modal .glass-panel {
+html[data-os="android"][data-ui-mode="mobile"] #spotify-modal .glass-panel {
     background: rgba(14, 14, 18, 0.84);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -351,8 +308,7 @@ html[data-os="ios"] #spotify-modal .glass-panel {
 }
 
 /* ---- Search (mobile shell + dropdown) ---- */
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open #search-shell,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
     background: var(--mzb-deep);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -360,8 +316,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell
     box-shadow: var(--mzb-hi);
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg,
-html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
+html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
     background: rgba(10, 10, 14, 0.94) !important;
     backdrop-filter: var(--mzb-fx) !important;
     -webkit-backdrop-filter: var(--mzb-fx) !important;
@@ -370,8 +325,7 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
     border-radius: 1.5rem !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-results-content,
-html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
+html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -380,30 +334,23 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-cont
     overflow-x: hidden !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer {
     bottom: calc(8px + var(--mobile-keyboard-offset, 0px)) !important;
     will-change: auto !important;
     z-index: 130 !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0),
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0) {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0) {
     transform: none !important;
 }
 
 /* Respect reduced transparency */
 @media (prefers-reduced-transparency: reduce) {
     html[data-os="android"][data-ui-mode="mobile"] .glass-panel,
-    html[data-os="ios"] .glass-panel,
     html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
-    html[data-os="ios"] header.glass-panel,
     html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
-    html[data-os="ios"] #mobile-nav,
     html[data-os="android"][data-ui-mode="mobile"] #player-card,
-    html[data-os="ios"] #player-card,
-    html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island,
-    html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
+    html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
         background: rgba(18, 18, 22, 0.96) !important;
@@ -411,12 +358,10 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile
 }
 
 /* Keep expanded mobile player clean and hide #player-card when collapsed (mini-player is #info-island) */
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
     display: none !important;
 }
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -425,27 +370,19 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card 
     border-radius: 0 !important;
 }
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::before,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after {
     display: none !important;
 }
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper img,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper img,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 26px !important;
 }
 
 /* ---- Mobile Queue & History MZB Container Polish ---- */
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area {
     background: rgba(14, 14, 18, 0.42) !important;
     border: 1px solid rgba(255, 255, 255, 0.08) !important;
     border-radius: 20px !important;
@@ -453,18 +390,13 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expand
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
 }
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before {
     display: none !important;
 }
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill {
     background: rgba(255, 255, 255, 0.04) !important;
     border: 1px solid rgba(255, 255, 255, 0.06) !important;
     border-radius: 14px !important;
@@ -474,8 +406,19 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list
     min-height: 56px !important;
 }
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill::before,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before {
     display: none !important;
+}
+
+/* ============================================================
+   Required iOS layout & compositor guards (tests/mobileExperience.test.js)
+   All iOS visual Liquid Glass rules live in src/css/ios-uiui-*.css.
+   ============================================================ */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
+    display: none !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0) {
+    transform: none !important;
+    will-change: auto !important;
 }

@@ -1,0 +1,1455 @@
+/* ============================================================
+   D'Tunes — iOS Liquid Glass Chrome & Navigation (ktiays/UiUi)
+   Bundle order: glass-ios.css → ios-uiui-tokens.css →
+                 ios-uiui-chrome.css → ios-uiui-player.css →
+                 ios-uiui-surfaces.css
+
+   Scope discipline:
+   - html[data-os="ios"]                     Shared visuals (real iOS + ?ios-glass desktop)
+   - html[data-os="ios"][data-ui-mode="mobile"]  Mobile floating geometry & docking
+
+   Guards:
+   - Always place rgba(...) fallback before color-mix() (esbuild safari15 target).
+   - Never use :last-child inside buttons/tabs (haptics.js injects label.dverse-haptic-cover).
+   - Beat styles.css:1842 ([class*="hover:"] { transform: none !important; }) with higher specificity.
+   - Keep header z-index (60), #mobile-nav z-index (120), #player-footer z-index (110/130),
+     #search-positioner z-index (150), #search-dropdown z-index (180), #toast-container z-index (300).
+   - Avoid double-heavy nested backdrop-filter inside #mobile-nav.
+   ============================================================ */
+
+/* ============================================================
+   1. FLOATING NAVIGATION BAR (UiUi NavigationBar + Glass Platter)
+   ============================================================ */
+
+html[data-os="ios"] header.glass-panel {
+    background: var(--uiui-glass-bg-chrome, rgba(22, 22, 28, 0.56)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-chrome, blur(22px) saturate(1.75) brightness(0.96) contrast(1.04)) !important;
+    backdrop-filter: var(--uiui-glass-fx-chrome, blur(22px) saturate(1.75) brightness(0.96) contrast(1.04)) !important;
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.14)) !important;
+    box-shadow:
+        var(--uiui-glass-shadow-ring, inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.26)),
+        var(--uiui-glass-shadow-drop, 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28)) !important;
+    transition:
+        transform 0.34s var(--uiui-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
+        opacity 0.22s var(--uiui-ease-button-release, cubic-bezier(0.25, 0.1, 0.25, 1)) !important;
+}
+
+/* Suppress Mezzotint grain on header ::before */
+html[data-os="ios"] header.glass-panel::before {
+    content: none !important;
+    display: none !important;
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+/* Two-lobe Beer-Lambert conic rim ring (IPR §6.5) on header ::after */
+html[data-os="ios"] header.glass-panel::after {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    opacity: 0.9 !important;
+    mix-blend-mode: normal !important;
+    background: var(--uiui-glass-rim-gradient, conic-gradient(
+        from 45deg,
+        rgba(255, 255, 255, 0.62) 0deg,
+        rgba(255, 255, 255, 0.16) 52deg,
+        rgba(255, 255, 255, 0.04) 90deg,
+        rgba(0, 0, 0, 0.16) 135deg,
+        rgba(255, 255, 255, 0.44) 180deg,
+        rgba(255, 255, 255, 0.12) 232deg,
+        rgba(255, 255, 255, 0.04) 270deg,
+        rgba(0, 0, 0, 0.12) 315deg,
+        rgba(255, 255, 255, 0.62) 360deg
+    )) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    z-index: 3;
+}
+
+/* Desktop ?ios-glass preview: keep header unclipped so #profile-dropdown stays visible */
+html[data-os="ios"][data-ui-mode="desktop"] header.glass-panel {
+    overflow: visible !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+}
+
+/* Mobile floating 54px NavigationBar capsule */
+html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
+    top: var(--uiui-navbar-top, calc(8px + env(safe-area-inset-top))) !important;
+    left: 14px !important;
+    right: 14px !important;
+    width: auto !important;
+    height: var(--uiui-navbar-h, 54px) !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    padding: 0 7px 0 14px !important;
+    overflow: hidden !important;
+    isolation: isolate;
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+    /* Soft upward edge shadow lifts the floating capsule off pitch-black #050505 + album glow */
+    box-shadow:
+        var(--uiui-glass-shadow-ring, inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.28)),
+        0 -10px 24px -10px rgba(5, 5, 5, 0.65),
+        var(--uiui-glass-shadow-drop, 0 14px 36px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.30)) !important;
+}
+
+/* Brand mark */
+html[data-os="ios"] #app-logo {
+    gap: 8px;
+    letter-spacing: -0.02em;
+}
+
+html[data-os="ios"] #app-logo-img {
+    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.36));
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #app-logo-img {
+    width: 28px !important;
+    height: 28px !important;
+}
+
+html[data-os="ios"] #app-logo > span {
+    color: var(--uiui-label, rgba(255, 255, 255, 0.96));
+    font-weight: 700;
+    letter-spacing: -0.022em;
+}
+
+/* Beta label glass capsule */
+html[data-os="ios"] .beta-label {
+    height: 22px;
+    padding: 0 9px;
+    border-radius: var(--uiui-r-pill, 9999px);
+    background: var(--uiui-glass-bg-clear, rgba(255, 255, 255, 0.09));
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.16));
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.78));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        0 2px 6px rgba(0, 0, 0, 0.28);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.28s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.2s ease,
+        border-color 0.2s ease,
+        color 0.2s ease;
+}
+
+@media (hover: hover) {
+    html[data-os="ios"] .beta-label:hover {
+        background: rgba(255, 255, 255, 0.16);
+        border-color: var(--uiui-glass-border-bright, rgba(255, 255, 255, 0.34));
+        color: var(--uiui-label, #ffffff);
+        transform: scale(1.04);
+    }
+}
+
+html[data-os="ios"] header.glass-panel .beta-label:active,
+html[data-os="ios"] header.glass-panel .beta-label.uiui-glass-pressed {
+    transform: scale(0.92) !important;
+    background: rgba(255, 255, 255, 0.18);
+}
+
+/* Header account cluster */
+html[data-os="ios"] #header-account {
+    gap: 8px;
+    align-items: center;
+}
+
+/* Sleep timer active capsule glass pill */
+html[data-os="ios"] #sleep-timer-badge {
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: var(--uiui-r-pill, 9999px);
+    background: rgba(99, 102, 241, 0.22);
+    background: color-mix(in srgb, #818cf8 22%, rgba(28, 28, 38, 0.48));
+    border: 1px solid rgba(165, 180, 252, 0.34);
+    color: rgba(224, 231, 255, 0.96);
+    font-variant-numeric: tabular-nums;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        0 4px 14px rgba(0, 0, 0, 0.32);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.28s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+html[data-os="ios"] header.glass-panel #sleep-timer-badge:active,
+html[data-os="ios"] header.glass-panel #sleep-timer-badge.uiui-glass-pressed {
+    transform: scale(0.92) !important;
+}
+
+/* Circular glass avatar platter (40px mobile concentric inside 54px capsule; 44px desktop) */
+html[data-os="ios"] #btn-header-avatar {
+    width: 44px;
+    height: 44px;
+    padding: 2px;
+    border-radius: var(--uiui-r-pill, 9999px);
+    background: var(--uiui-glass-bg-clear, rgba(255, 255, 255, 0.10));
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.22));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.38),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+        0 4px 14px rgba(0, 0, 0, 0.38);
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.28s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        border-color 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #btn-header-avatar {
+    width: 40px !important;
+    height: 40px !important;
+}
+
+html[data-os="ios"] header.glass-panel #btn-header-avatar:active,
+html[data-os="ios"] header.glass-panel #btn-header-avatar.uiui-glass-pressed {
+    transform: scale(0.90) !important;
+    border-color: var(--uiui-glass-border-bright, rgba(255, 255, 255, 0.42));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.50),
+        0 2px 10px rgba(0, 0, 0, 0.44);
+}
+
+html[data-os="ios"] #header-avatar {
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+}
+
+/* Desktop ?ios-glass Sign In pill */
+html[data-os="ios"] #dverse-header-auth-button {
+    border-radius: var(--uiui-r-pill, 9999px);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        0 4px 16px rgba(0, 0, 0, 0.32);
+    transition:
+        transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        opacity 0.2s ease;
+}
+
+html[data-os="ios"] header.glass-panel #dverse-header-auth-button:active,
+html[data-os="ios"] header.glass-panel #dverse-header-auth-button.uiui-glass-pressed {
+    transform: scale(0.93) !important;
+}
+
+
+/* ============================================================
+   2. FLOATING TAB BAR + LIQUID LENS (UiUi TabBar + LiquidLensView::Large)
+   ============================================================ */
+
+/* Base container: keep z-index 120 untouched.
+   Blur & rounded clip live on ::before so .uiui-lens-lifted can expand past
+   the 62px track (overflow: visible) with zero square WebKit blur bleed. */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav {
+    left: var(--uiui-tabbar-inset, 16px) !important;
+    right: var(--uiui-tabbar-inset, 16px) !important;
+    bottom: var(--uiui-tabbar-bottom, calc(10px + env(safe-area-inset-bottom))) !important;
+    width: auto !important;
+    height: var(--uiui-tabbar-h, 62px) !important;
+    border-radius: var(--uiui-r-tabbar, 31px) !important;
+    padding: 4px !important;
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: none !important;
+    box-shadow:
+        var(--uiui-glass-shadow-drop, 0 16px 40px rgba(0, 0, 0, 0.56), 0 3px 12px rgba(0, 0, 0, 0.34)) !important;
+    /* Keep ancestor backdrop-root clear so ::before samples live DOM behind the dock */
+    isolation: auto !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+    overflow: hidden !important;
+    touch-action: pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+    transition:
+        transform 0.38s var(--uiui-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
+        opacity 0.24s var(--uiui-ease-button-release, cubic-bezier(0.25, 0.1, 0.25, 1)) !important;
+}
+
+/* Override styles.css:1678 translateY(0) so nav#mobile-nav does not become a backdrop root during search */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open nav#mobile-nav,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open nav#mobile-nav,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open:has(#search-input:focus) nav#mobile-nav {
+    transform: none !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+}
+
+/* Slide-down dismissal when expanded player sheet opens */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open nav#mobile-nav {
+    transform: translate3d(0, calc(100% + 28px), 0) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+/* Allow the lifted LiquidLens ({itemW, 54} → {itemW+16, 70}) to expand past the track */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-lifted,
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-tracking {
+    overflow: visible !important;
+}
+
+/* Rounded Liquid Glass backing pseudo-layer (owns blur + WebKit rounded clip, zero grain) */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav::before {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    border-radius: var(--uiui-r-tabbar, 31px);
+    background: var(--uiui-glass-bg-chrome, rgba(22, 22, 28, 0.56)) !important;
+    background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.10) 0%,
+        rgba(255, 255, 255, 0.02) 44%,
+        rgba(0, 0, 0, 0.06) 100%
+    ) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-chrome, blur(22px) saturate(1.75) brightness(0.96) contrast(1.04)) !important;
+    backdrop-filter: var(--uiui-glass-fx-chrome, blur(22px) saturate(1.75) brightness(0.96) contrast(1.04)) !important;
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.14));
+    box-shadow: var(--uiui-glass-shadow-ring, inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.28));
+    overflow: hidden;
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+    opacity: 1 !important;
+    visibility: visible !important;
+    mix-blend-mode: normal !important;
+    pointer-events: none;
+    z-index: 0;
+}
+
+/* Two-lobe Beer-Lambert conic rim ring on TabBar ::after */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav::after {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    border-radius: var(--uiui-r-tabbar, 31px);
+    padding: 1px;
+    pointer-events: none;
+    opacity: 0.94 !important;
+    mix-blend-mode: normal !important;
+    background: var(--uiui-glass-rim-gradient, conic-gradient(
+        from 45deg,
+        rgba(255, 255, 255, 0.66) 0deg,
+        rgba(255, 255, 255, 0.18) 52deg,
+        rgba(255, 255, 255, 0.04) 90deg,
+        rgba(0, 0, 0, 0.16) 135deg,
+        rgba(255, 255, 255, 0.46) 180deg,
+        rgba(255, 255, 255, 0.12) 232deg,
+        rgba(255, 255, 255, 0.04) 270deg,
+        rgba(0, 0, 0, 0.12) 315deg,
+        rgba(255, 255, 255, 0.66) 360deg
+    )) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    z-index: 1;
+}
+
+/* Shared desktop ?ios-glass TabBar styling safeguard (hidden on desktop by Tailwind md:hidden) */
+html[data-os="ios"] nav#mobile-nav::before {
+    background-image: none;
+}
+
+/* Resting LiquidLens active capsule (54px tall, r=27px inside 62px TabBar with 4px inset) */
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator {
+    display: block !important;
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    height: calc(var(--uiui-tabbar-h, 62px) - 8px);
+    width: calc((100% - 8px) / 4);
+    border-radius: 27px;
+    /* No heavy nested blur inside already-blurred TabBar */
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: rgba(255, 255, 255, 0.16);
+    background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.10) 48%,
+        rgba(255, 255, 255, 0.06) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.44),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+        0 4px 14px rgba(0, 0, 0, 0.32);
+    transform: translate3d(calc(var(--nav-index, 0) * 100%), 0, 0) scale(1, 1);
+    transform-origin: center center;
+    transition:
+        transform 0.42s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.28s var(--uiui-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
+        border-color 0.28s ease,
+        box-shadow 0.32s var(--uiui-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1));
+    will-change: transform;
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* Lifted / scrubbing LiquidLens (UiUi Large: clear optics, specular ring, subtle chromatic edge) */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-lifted #mobile-nav-indicator,
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-tracking #mobile-nav-indicator {
+    -webkit-backdrop-filter: var(--uiui-glass-fx-lens, blur(4px) saturate(1.55) brightness(1.12));
+    backdrop-filter: var(--uiui-glass-fx-lens, blur(4px) saturate(1.55) brightness(1.12));
+    background: var(--uiui-glass-bg-lens, rgba(255, 255, 255, 0.12));
+    background-image: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.34) 0%,
+        rgba(255, 255, 255, 0.08) 42%,
+        rgba(255, 255, 255, 0.14) 100%
+    );
+    border-color: var(--uiui-glass-border-bright, rgba(255, 255, 255, 0.56));
+    box-shadow:
+        /* Specular top ridge + inner ring shadow + delicate IPR chromatic fringe */
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.72),
+        inset 0 -1.5px 0 rgba(255, 255, 255, 0.22),
+        inset 0 7px 6px rgba(0, 0, 0, 0.10),
+        inset 1.5px 0 2px rgba(120, 215, 255, 0.22),
+        inset -1.5px 0 2px rgba(255, 190, 140, 0.18),
+        var(--uiui-glass-shadow-lens, 0 10px 26px rgba(0, 0, 0, 0.44), 0 0 18px rgba(255, 255, 255, 0.14));
+    transform: translate3d(var(--uiui-lens-x, calc(var(--nav-index, 0) * 100%)), 0, 0) scale(1.12, 1.24);
+}
+
+/* Disable CSS transform transition while JS spring drives --uiui-lens-x per frame */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-tracking #mobile-nav-indicator {
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease,
+        box-shadow 0.24s ease;
+}
+
+/* TabBar buttons (avoid :last-child — haptics.js appends label.dverse-haptic-cover) */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav > button[data-nav] {
+    position: relative;
+    z-index: 3;
+    height: 100%;
+    min-height: 54px;
+    border-radius: 27px !important;
+    padding: 4px 2px !important;
+    gap: 3px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.62)) !important;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        color 0.22s var(--uiui-ease-button-release, cubic-bezier(0.25, 0.1, 0.25, 1)),
+        transform 0.28s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav > button[data-nav] svg {
+    width: 22px !important;
+    height: 22px !important;
+    flex-shrink: 0;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav > button[data-nav] .mobile-nav-label {
+    font-size: 10px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.015em !important;
+    text-transform: none !important;
+    line-height: 1.05 !important;
+}
+
+/* Profile avatar ring inside Settings tab */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav > button[data-nav="profile"] > div {
+    width: 22px;
+    height: 22px;
+    border-width: 1.5px;
+    border-color: currentColor;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-avatar {
+    border-radius: var(--uiui-r-pill, 9999px);
+}
+
+/* Active tab vibrancy pop & scale (overrides styles.css:1842 hover: kill rule) */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav > button[data-nav].active {
+    color: var(--uiui-accent, #ffffff) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transform: scale(1.06) !important;
+    text-shadow: 0 1px 8px rgba(255, 255, 255, 0.22);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav > button[data-nav].active .mobile-nav-label {
+    font-weight: 700 !important;
+}
+
+/* Lifted lens hovering over a tab scales it to 1.16 (exact UiUi 1 + 0.16 * lift) */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-lifted > button[data-nav].uiui-lens-over,
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-tracking > button[data-nav].uiui-lens-over {
+    color: var(--uiui-accent, #ffffff) !important;
+    transform: scale(1.16) !important;
+    text-shadow: 0 2px 12px rgba(255, 255, 255, 0.28);
+}
+
+/* Press bounce (beats styles.css:1842) */
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav:not(.uiui-lens-tracking) > button[data-nav]:active,
+html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav:not(.uiui-lens-tracking) > button[data-nav].uiui-glass-pressed {
+    transform: scale(0.94) !important;
+}
+
+
+/* ============================================================
+   3. COLLAPSED MINI-PLAYER GLASS ACCESSORY (Above Floating TabBar)
+   ============================================================ */
+
+/* Dock position above TabBar (62px + 10px bottom + 12px gap = 84px + safe-area) */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
+    left: var(--uiui-tabbar-inset, 16px) !important;
+    right: var(--uiui-tabbar-inset, 16px) !important;
+    bottom: var(--uiui-mini-bottom, calc(84px + env(safe-area-inset-bottom))) !important;
+    gap: 0 !important;
+    will-change: auto !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open:not(.mobile-player-open):not(.mobile-keyboard-open) #player-footer {
+    left: var(--uiui-tabbar-inset, 16px) !important;
+    right: var(--uiui-tabbar-inset, 16px) !important;
+    bottom: var(--uiui-mini-bottom, calc(84px + env(safe-area-inset-bottom))) !important;
+    z-index: 110 !important;
+}
+
+/* Keep keyboard-docked compatibility with glass-ios.css & mobileExperience test */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open.mobile-keyboard-open:not(.mobile-player-open) #player-footer {
+    left: var(--uiui-tabbar-inset, 16px) !important;
+    right: var(--uiui-tabbar-inset, 16px) !important;
+    bottom: calc(8px + var(--mobile-keyboard-offset, 0px)) !important;
+    will-change: auto !important;
+    z-index: 130 !important;
+}
+
+/* Keep Safari backdrop-filter alive when not swiping */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island {
+    transform: none !important;
+    will-change: auto !important;
+}
+
+/* Suppress grain veil on iOS #info-island::before (shared desktop + mobile) */
+html[data-os="ios"] #info-island::before {
+    content: none !important;
+    display: none !important;
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+/* Floating Liquid Glass capsule styling for collapsed #info-island (desktop preview + mobile) */
+html[data-os="ios"] body:not(.mobile-player-open) #info-island {
+    position: relative;
+    border-radius: var(--uiui-r-island, 28px) !important;
+    background: var(--uiui-glass-bg-regular, rgba(24, 24, 30, 0.56)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95) contrast(1.04)) !important;
+    backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95) contrast(1.04)) !important;
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.14)) !important;
+    box-shadow:
+        var(--uiui-glass-shadow-ring, inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.26)),
+        var(--uiui-glass-shadow-drop, 0 14px 36px rgba(0, 0, 0, 0.50), 0 2px 10px rgba(0, 0, 0, 0.30)) !important;
+    overflow: hidden !important;
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
+    min-height: 60px !important;
+    padding: 6px 8px 6px 7px !important;
+}
+
+/* Two-lobe Beer-Lambert conic rim ring on collapsed #info-island::after */
+html[data-os="ios"] body:not(.mobile-player-open) #info-island::after {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    opacity: 0.92 !important;
+    mix-blend-mode: normal !important;
+    background: var(--uiui-glass-rim-gradient, conic-gradient(
+        from 45deg,
+        rgba(255, 255, 255, 0.62) 0deg,
+        rgba(255, 255, 255, 0.16) 52deg,
+        rgba(255, 255, 255, 0.04) 90deg,
+        rgba(0, 0, 0, 0.16) 135deg,
+        rgba(255, 255, 255, 0.44) 180deg,
+        rgba(255, 255, 255, 0.12) 232deg,
+        rgba(255, 255, 255, 0.04) 270deg,
+        rgba(0, 0, 0, 0.12) 315deg,
+        rgba(255, 255, 255, 0.62) 360deg
+    )) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    z-index: 4;
+}
+
+/* Never draw mini-player rim ring when expanded sheet is open */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after {
+    display: none !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island-compact-row {
+    align-items: center !important;
+    gap: 2px;
+}
+
+/* Rounded-square mini artwork thumbnail (scoped to collapsed so expanded 26px rule is untouched) */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #album-art-wrapper {
+    width: 46px !important;
+    height: 46px !important;
+    border-radius: 15px !important;
+    overflow: hidden !important;
+    flex-shrink: 0 !important;
+    box-shadow:
+        0 4px 12px rgba(0, 0, 0, 0.42),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #curr-art-img,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #album-carousel-track .album-art-card,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #album-carousel-track .album-art-card img {
+    border-radius: 15px !important;
+}
+
+/* Track title & artist vibrancy */
+html[data-os="ios"] body:not(.mobile-player-open) #p-title {
+    color: var(--uiui-label, rgba(255, 255, 255, 0.96));
+    font-weight: 600;
+    letter-spacing: -0.015em;
+}
+
+html[data-os="ios"] body:not(.mobile-player-open) #p-artist {
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.62));
+    font-weight: 500;
+    letter-spacing: -0.005em;
+}
+
+/* Circular glass like button inside collapsed mini-player */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #p-like-btn {
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: var(--uiui-glass-bg-clear, rgba(255, 255, 255, 0.08)) !important;
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.14)) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.72));
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.2s ease,
+        color 0.2s ease !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #p-like-btn.is-liked {
+    color: #ff375f !important;
+    background: rgba(255, 55, 95, 0.16) !important;
+    border-color: rgba(255, 55, 95, 0.34) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island #p-like-btn:active,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island #p-like-btn.uiui-glass-pressed {
+    transform: scale(0.88) !important;
+}
+
+/* Prominent luminous white-glass Play/Pause disc in collapsed mini-player */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
+    width: 40px !important;
+    height: 40px !important;
+    margin-left: 6px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.94) !important;
+    background-image: linear-gradient(180deg, #ffffff 0%, rgba(240, 240, 246, 0.92) 100%) !important;
+    color: #050505 !important;
+    border: 1px solid rgba(255, 255, 255, 0.96) !important;
+    box-shadow:
+        inset 0 1px 0 #ffffff,
+        inset 0 -1px 1px rgba(0, 0, 0, 0.10),
+        0 6px 18px rgba(0, 0, 0, 0.42),
+        0 0 14px rgba(255, 255, 255, 0.14) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        opacity 0.18s ease,
+        box-shadow 0.2s ease !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"].uiui-glass-pressed {
+    transform: scale(0.89) !important;
+    background: rgba(255, 255, 255, 0.84) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.85),
+        0 3px 10px rgba(0, 0, 0, 0.46) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg {
+    width: 17px !important;
+    height: 17px !important;
+}
+
+/* Swipe prev / next preview glass cards */
+html[data-os="ios"][data-ui-mode="mobile"] #compact-swipe-prev,
+html[data-os="ios"][data-ui-mode="mobile"] #compact-swipe-next {
+    border-radius: var(--uiui-r-island, 28px);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] .mobile-swipe-preview-card {
+    position: relative;
+    border-radius: var(--uiui-r-island, 28px) !important;
+    background: var(--uiui-glass-bg-clear, rgba(255, 255, 255, 0.10)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-clear, blur(8px) saturate(1.45) brightness(1.04)) !important;
+    backdrop-filter: var(--uiui-glass-fx-clear, blur(8px) saturate(1.45) brightness(1.04)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.22)) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.30),
+        0 10px 26px rgba(0, 0, 0, 0.38) !important;
+    padding: 6px 12px 6px 8px !important;
+    overflow: hidden;
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] .mobile-swipe-preview-card::before {
+    content: none !important;
+    display: none !important;
+    opacity: 0 !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] .mobile-swipe-label {
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.72));
+    letter-spacing: 0.08em;
+}
+
+
+/* ============================================================
+   4. UP NEXT PREVIEW PILL (Desktop / ?ios-glass Preview)
+   ============================================================ */
+
+html[data-os="ios"] #queue-preview-slot #up-next-label {
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.68));
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.52);
+}
+
+html[data-os="ios"] #queue-preview-pill,
+html[data-os="ios"] #queue-preview-slot .np-pill {
+    position: relative;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: var(--uiui-glass-bg-regular, rgba(24, 24, 30, 0.56)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95) contrast(1.04)) !important;
+    backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95) contrast(1.04)) !important;
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.16)) !important;
+    box-shadow:
+        var(--uiui-glass-shadow-ring, inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.26)),
+        var(--uiui-glass-shadow-drop, 0 14px 34px rgba(0, 0, 0, 0.48)) !important;
+    overflow: hidden;
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+    transition:
+        transform 0.3s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        border-color 0.2s ease,
+        background-color 0.2s ease,
+        box-shadow 0.24s ease;
+}
+
+html[data-os="ios"] #queue-preview-pill::before,
+html[data-os="ios"] #queue-preview-slot .np-pill::before {
+    content: none !important;
+    display: none !important;
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+html[data-os="ios"] #queue-preview-pill::after,
+html[data-os="ios"] #queue-preview-slot .np-pill::after {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: var(--uiui-glass-rim-gradient-subtle, conic-gradient(
+        from 45deg,
+        rgba(255, 255, 255, 0.44) 0deg,
+        rgba(255, 255, 255, 0.12) 55deg,
+        rgba(255, 255, 255, 0.03) 90deg,
+        rgba(0, 0, 0, 0.10) 135deg,
+        rgba(255, 255, 255, 0.32) 180deg,
+        rgba(255, 255, 255, 0.08) 235deg,
+        rgba(255, 255, 255, 0.03) 270deg,
+        rgba(0, 0, 0, 0.08) 315deg,
+        rgba(255, 255, 255, 0.44) 360deg
+    )) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    z-index: 3;
+}
+
+@media (hover: hover) {
+    html[data-os="ios"] #queue-preview-pill:hover {
+        border-color: var(--uiui-glass-border-bright, rgba(255, 255, 255, 0.36)) !important;
+        transform: translate3d(0, -1px, 0) scale(1.012);
+        box-shadow:
+            inset 0 1px 0 rgba(255, 255, 255, 0.42),
+            0 18px 42px rgba(0, 0, 0, 0.56) !important;
+    }
+}
+
+html[data-os="ios"] #queue-preview-pill:active {
+    transform: scale(0.975);
+}
+
+
+/* ============================================================
+   5. SEARCH SHELL, QUICK DROPDOWN, FILTER PILLS & RECENT SEARCHES
+   ============================================================ */
+
+/* Mobile floating search bar geometry */
+html[data-os="ios"][data-ui-mode="mobile"] #search-positioner,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-positioner {
+    top: var(--uiui-navbar-top, calc(8px + env(safe-area-inset-top))) !important;
+    bottom: auto !important;
+    left: 14px !important;
+    right: 14px !important;
+    padding: 0 !important;
+    z-index: 150 !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-wrapper {
+    transition:
+        opacity 0.22s var(--uiui-ease-button-release, cubic-bezier(0.25, 0.1, 0.25, 1)),
+        transform 0.36s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)) !important;
+}
+
+/* Mobile floating Liquid Glass search pill (MUST keep overflow: visible so dropdown stays unclipped) */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
+    position: relative;
+    width: 100% !important;
+    min-height: 50px !important;
+    height: 50px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: var(--uiui-glass-bg-chrome, rgba(22, 22, 28, 0.62)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-chrome, blur(22px) saturate(1.75) brightness(0.96) contrast(1.04)) !important;
+    backdrop-filter: var(--uiui-glass-fx-chrome, blur(22px) saturate(1.75) brightness(0.96) contrast(1.04)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.20)) !important;
+    box-shadow:
+        var(--uiui-glass-shadow-ring, inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.24)),
+        var(--uiui-glass-shadow-drop, 0 14px 36px rgba(0, 0, 0, 0.50)) !important;
+    overflow: visible !important;
+    transition:
+        border-color 0.22s ease,
+        box-shadow 0.26s var(--uiui-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
+        background-color 0.22s ease !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell:focus-within {
+    border-color: var(--uiui-glass-border-bright, rgba(255, 255, 255, 0.44)) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.42),
+        0 0 0 3px rgba(255, 255, 255, 0.12),
+        var(--uiui-glass-shadow-drop, 0 16px 40px rgba(0, 0, 0, 0.56)) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell::before {
+    content: none !important;
+    display: none !important;
+    opacity: 0 !important;
+}
+
+/* Two-lobe conic rim ring on mobile search pill */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell::after {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    border-radius: var(--uiui-r-pill, 9999px);
+    padding: 1px;
+    pointer-events: none;
+    background: var(--uiui-glass-rim-gradient, conic-gradient(
+        from 45deg,
+        rgba(255, 255, 255, 0.62) 0deg,
+        rgba(255, 255, 255, 0.16) 52deg,
+        rgba(255, 255, 255, 0.04) 90deg,
+        rgba(0, 0, 0, 0.16) 135deg,
+        rgba(255, 255, 255, 0.44) 180deg,
+        rgba(255, 255, 255, 0.12) 232deg,
+        rgba(255, 255, 255, 0.04) 270deg,
+        rgba(0, 0, 0, 0.12) 315deg,
+        rgba(255, 255, 255, 0.62) 360deg
+    )) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    z-index: 3;
+}
+
+/* Search icon vibrancy */
+html[data-os="ios"] #search-wrapper .search-icon {
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.62));
+    transition: color 0.2s ease, transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1));
+    z-index: 4;
+}
+
+html[data-os="ios"] #search-shell:focus-within .search-icon {
+    color: var(--uiui-accent, #ffffff);
+}
+
+/* Input styling (16px on mobile stops iOS Safari focus auto-zoom) */
+html[data-os="ios"] input#search-input {
+    color: var(--uiui-label, #ffffff);
+    letter-spacing: -0.01em;
+}
+
+html[data-os="ios"] input#search-input::placeholder {
+    color: var(--uiui-label-tertiary, rgba(235, 235, 245, 0.42));
+}
+
+html[data-os="ios"][data-ui-mode="desktop"] input#search-input {
+    border-radius: var(--uiui-r-pill, 9999px);
+    background: var(--uiui-glass-bg-well, rgba(118, 118, 128, 0.20));
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.14));
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html[data-os="ios"][data-ui-mode="desktop"] input#search-input:focus {
+    background: rgba(18, 18, 24, 0.62);
+    border-color: var(--uiui-glass-border-bright, rgba(255, 255, 255, 0.42));
+    box-shadow:
+        0 0 0 3px rgba(255, 255, 255, 0.11),
+        inset 0 1px 2px rgba(0, 0, 0, 0.40);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open input#search-input {
+    height: 48px !important;
+    font-size: 16px !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding-left: 2.55rem !important;
+    padding-right: 5rem !important;
+}
+
+/* Desktop ?ios-glass circular nav icon buttons flanking search */
+html[data-os="ios"][data-ui-mode="desktop"] #search-shell .top-nav-btn {
+    border-radius: var(--uiui-r-pill, 9999px);
+    background: var(--uiui-glass-bg-clear, rgba(255, 255, 255, 0.08));
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.14));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    transition:
+        transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.2s ease,
+        border-color 0.2s ease;
+}
+
+@media (hover: hover) {
+    html[data-os="ios"][data-ui-mode="desktop"] #search-shell .top-nav-btn:hover {
+        background: rgba(255, 255, 255, 0.15);
+        border-color: var(--uiui-glass-border, rgba(255, 255, 255, 0.26));
+    }
+}
+
+html[data-os="ios"][data-ui-mode="desktop"] #search-shell .top-nav-btn:active {
+    transform: scale(0.91);
+}
+
+/* Glass capsule Cancel button inside mobile search pill */
+html[data-os="ios"][data-ui-mode="mobile"] .mobile-search-cancel {
+    right: 6px !important;
+    min-height: 36px !important;
+    padding: 0 14px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: var(--uiui-glass-bg-clear, rgba(255, 255, 255, 0.12)) !important;
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.20)) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.32),
+        0 2px 8px rgba(0, 0, 0, 0.28) !important;
+    color: var(--uiui-label, #ffffff) !important;
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em !important;
+    z-index: 4;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.18s ease !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open .mobile-search-cancel {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #search-shell .mobile-search-cancel:active,
+html[data-os="ios"][data-ui-mode="mobile"] #search-shell .mobile-search-cancel.uiui-glass-pressed {
+    transform: translateY(-50%) scale(0.92) !important;
+    background: rgba(255, 255, 255, 0.20) !important;
+}
+
+/* Quick Search Dropdown — rounded Liquid Glass sheet (shared + mobile clipping/keyboard height) */
+html[data-os="ios"] #search-dropdown {
+    border-radius: var(--uiui-r-island, 28px) !important;
+    transition:
+        opacity 0.24s var(--uiui-ease-button-release, cubic-bezier(0.25, 0.1, 0.25, 1)),
+        transform 0.32s var(--uiui-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
+        visibility 0.24s;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-dropdown {
+    top: calc(100% + 10px) !important;
+    left: 0 !important;
+    right: 0 !important;
+    border-radius: var(--uiui-r-island, 28px) !important;
+    overflow: hidden !important;
+    z-index: 180 !important;
+}
+
+html[data-os="ios"] #search-dropdown .search-blur-bg {
+    border-radius: var(--uiui-r-island, 28px) !important;
+    background: var(--uiui-glass-bg-sheet, rgba(16, 16, 22, 0.78)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-sheet, blur(32px) saturate(1.8) brightness(0.92) contrast(1.04)) !important;
+    backdrop-filter: var(--uiui-glass-fx-sheet, blur(32px) saturate(1.8) brightness(0.92) contrast(1.04)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.18)) !important;
+    box-shadow:
+        var(--uiui-glass-shadow-ring, inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.28)),
+        var(--uiui-glass-shadow-sheet, 0 26px 64px rgba(0, 0, 0, 0.68)) !important;
+    overflow: hidden;
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+}
+
+/* Replace Mezzotint grain on .search-blur-bg::before with masked two-lobe rim ring */
+html[data-os="ios"] #search-dropdown .search-blur-bg::before {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    opacity: 0.9 !important;
+    mix-blend-mode: normal !important;
+    background: var(--uiui-glass-rim-gradient-subtle, conic-gradient(
+        from 45deg,
+        rgba(255, 255, 255, 0.44) 0deg,
+        rgba(255, 255, 255, 0.12) 55deg,
+        rgba(255, 255, 255, 0.03) 90deg,
+        rgba(0, 0, 0, 0.10) 135deg,
+        rgba(255, 255, 255, 0.32) 180deg,
+        rgba(255, 255, 255, 0.08) 235deg,
+        rgba(255, 255, 255, 0.03) 270deg,
+        rgba(0, 0, 0, 0.08) 315deg,
+        rgba(255, 255, 255, 0.44) 360deg
+    )) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+}
+
+html[data-os="ios"] #search-results.search-results-content {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: var(--uiui-r-island, 28px) !important;
+    padding: 8px !important;
+    gap: 4px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-results.search-results-content {
+    max-height: calc(var(--mobile-visual-height, 100dvh) - 228px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open.mobile-keyboard-open #search-results.search-results-content {
+    max-height: calc(var(--mobile-visual-height, 100dvh) - 152px - env(safe-area-inset-top, 0px)) !important;
+}
+
+/* Hairline row separation inside quick search dropdown (avoid nested heavy blurs) */
+html[data-os="ios"] #search-results.search-results-content .np-pill {
+    background: rgba(255, 255, 255, 0.04) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    border-radius: 20px !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* "See all results" glass capsule button */
+html[data-os="ios"] .quick-search-all-btn {
+    min-height: 44px;
+    margin-top: 6px;
+    padding: 0 16px;
+    border-radius: var(--uiui-r-pill, 9999px);
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.22));
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.30),
+        0 4px 12px rgba(0, 0, 0, 0.26);
+    color: var(--uiui-label, #ffffff);
+    font-size: 0.82rem;
+    font-weight: 600;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.18s ease,
+        border-color 0.18s ease;
+}
+
+@media (hover: hover) {
+    html[data-os="ios"] .quick-search-all-btn:hover {
+        background: rgba(255, 255, 255, 0.19);
+        border-color: var(--uiui-glass-border-bright, rgba(255, 255, 255, 0.36));
+    }
+}
+
+html[data-os="ios"] #search-results .quick-search-all-btn:active,
+html[data-os="ios"] #search-results .quick-search-all-btn.uiui-glass-pressed {
+    transform: scale(0.96) !important;
+    background: rgba(255, 255, 255, 0.20);
+}
+
+/* Search filter pills (UiUi SegmentedControl-inspired glass capsules) */
+html[data-os="ios"] #search-filter-bar {
+    gap: 8px;
+    padding-top: 2px;
+    padding-bottom: 4px;
+}
+
+html[data-os="ios"] .search-filter-pill {
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: var(--uiui-r-pill, 9999px);
+    background: var(--uiui-glass-bg-well, rgba(118, 118, 128, 0.22));
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.14));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.72));
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.28s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.22s var(--uiui-spring-smooth, cubic-bezier(0.22, 1, 0.36, 1)),
+        color 0.2s ease,
+        border-color 0.22s ease,
+        box-shadow 0.24s ease;
+}
+
+html[data-os="ios"] .search-filter-pill.is-active {
+    background: var(--uiui-accent, #ffffff) !important;
+    color: #050505 !important;
+    border-color: rgba(255, 255, 255, 0.96) !important;
+    font-weight: 700 !important;
+    box-shadow:
+        inset 0 1px 0 #ffffff,
+        0 6px 18px rgba(0, 0, 0, 0.38),
+        0 0 14px rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-os="ios"] #search-filter-bar .search-filter-pill:active,
+html[data-os="ios"] #search-filter-bar .search-filter-pill.uiui-glass-pressed {
+    transform: scale(0.92) !important;
+}
+
+/* Recent searches header + Clear History glass capsule */
+html[data-os="ios"] #search-history-section h3 {
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.78));
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+html[data-os="ios"] #btn-clear-search-history {
+    min-height: 32px;
+    padding: 0 12px;
+    border-radius: var(--uiui-r-pill, 9999px);
+    background: var(--uiui-glass-bg-clear, rgba(255, 255, 255, 0.08));
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.14));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.78));
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.2s ease,
+        color 0.2s ease;
+}
+
+html[data-os="ios"] #search-history-section #btn-clear-search-history:active,
+html[data-os="ios"] #search-history-section #btn-clear-search-history.uiui-glass-pressed {
+    transform: scale(0.92) !important;
+    background: rgba(255, 255, 255, 0.16);
+    color: var(--uiui-label, #ffffff);
+}
+
+/* Recent search pills: lightweight translucent grouped glass (zero per-row blur lag on scroll!) */
+html[data-os="ios"] .recent-search-pill {
+    min-height: 60px;
+    padding: 6px 8px 6px 6px;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: var(--uiui-glass-bg-grouped, rgba(28, 28, 34, 0.62)) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: 1px solid var(--uiui-glass-border-subtle, rgba(255, 255, 255, 0.12)) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.16),
+        0 8px 22px -8px rgba(0, 0, 0, 0.52) !important;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.18s ease,
+        border-color 0.18s ease;
+}
+
+html[data-os="ios"] .recent-search-pill::before {
+    content: none !important;
+    display: none !important;
+    opacity: 0 !important;
+}
+
+html[data-os="ios"] .recent-search-pill:active,
+html[data-os="ios"] .recent-search-pill.uiui-glass-pressed {
+    background: rgba(44, 44, 52, 0.72) !important;
+    border-color: var(--uiui-glass-border, rgba(255, 255, 255, 0.22)) !important;
+    transform: scale(0.982) !important;
+}
+
+/* Circular × remove button inside recent search pill */
+html[data-os="ios"] .recent-search-pill > button {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    color: var(--uiui-label-secondary, rgba(235, 235, 245, 0.72));
+    -webkit-tap-highlight-color: transparent;
+    transition:
+        transform 0.24s var(--uiui-spring-snappy, cubic-bezier(0.22, 1.15, 0.36, 1)),
+        background-color 0.18s ease,
+        color 0.18s ease;
+}
+
+html[data-os="ios"] .recent-search-pill > button:active,
+html[data-os="ios"] .recent-search-pill > button.uiui-glass-pressed {
+    transform: scale(0.86) !important;
+    background: rgba(255, 255, 255, 0.18);
+    color: var(--uiui-label, #ffffff);
+}
+
+
+/* ============================================================
+   6. TOAST NOTIFICATIONS HUD (Dynamic Island-style Liquid Glass Banner)
+   ============================================================ */
+
+@keyframes uiui-toast-pop {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, -14px, 0) scale(0.90);
+    }
+    65% {
+        opacity: 1;
+        transform: translate3d(0, 2px, 0) scale(1.02);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+/* Move mobile toast container off bottom-24 (which overlaps mini-player) to top HUD zone */
+html[data-os="ios"][data-ui-mode="mobile"] #toast-container {
+    top: var(--uiui-toast-top, calc(70px + env(safe-area-inset-top))) !important;
+    bottom: auto !important;
+    left: 16px !important;
+    right: 16px !important;
+    width: auto !important;
+    transform: none !important;
+    z-index: 300;
+}
+
+html[data-os="ios"] #toast-container > div {
+    position: relative;
+    max-width: min(380px, calc(100vw - 32px));
+    padding: 10px 18px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: var(--uiui-glass-bg-elevated, rgba(28, 28, 36, 0.72)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-chrome, blur(22px) saturate(1.75) brightness(0.96) contrast(1.04)) !important;
+    backdrop-filter: var(--uiui-glass-fx-chrome, blur(22px) saturate(1.75) brightness(0.96) contrast(1.04)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.22)) !important;
+    box-shadow:
+        var(--uiui-glass-shadow-ring, inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 -1px 0 rgba(0, 0, 0, 0.24)),
+        var(--uiui-glass-shadow-sheet, 0 22px 48px rgba(0, 0, 0, 0.62)) !important;
+    color: var(--uiui-label, rgba(255, 255, 255, 0.96)) !important;
+    font-size: 0.78rem !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+    animation: uiui-toast-pop 0.38s var(--uiui-spring-bouncy, cubic-bezier(0.22, 1.25, 0.36, 1)) both;
+}
+
+/* Preserve semantic error & success tints inside elevated Liquid Glass */
+html[data-os="ios"] #toast-container > div[class*="border-red-"] {
+    background: rgba(68, 18, 22, 0.72) !important;
+    background: color-mix(in srgb, var(--uiui-destructive, #ff453a) 24%, rgba(24, 18, 22, 0.76)) !important;
+    border-color: rgba(255, 69, 58, 0.44) !important;
+    color: #ffd8d6 !important;
+}
+
+html[data-os="ios"] #toast-container > div[class*="border-emerald-"] {
+    background: rgba(14, 52, 30, 0.72) !important;
+    background: color-mix(in srgb, var(--uiui-success, #30d158) 22%, rgba(16, 26, 22, 0.76)) !important;
+    border-color: rgba(48, 209, 88, 0.40) !important;
+    color: #d2f8dc !important;
+}
+
+html[data-os="ios"] #toast-container > div::before {
+    content: none !important;
+    display: none !important;
+    opacity: 0 !important;
+}
+
+html[data-os="ios"] #toast-container > div::after {
+    content: "" !important;
+    display: block !important;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: var(--uiui-glass-rim-gradient-subtle, conic-gradient(
+        from 45deg,
+        rgba(255, 255, 255, 0.46) 0deg,
+        rgba(255, 255, 255, 0.14) 55deg,
+        rgba(255, 255, 255, 0.03) 90deg,
+        rgba(0, 0, 0, 0.10) 135deg,
+        rgba(255, 255, 255, 0.34) 180deg,
+        rgba(255, 255, 255, 0.08) 235deg,
+        rgba(255, 255, 255, 0.03) 270deg,
+        rgba(0, 0, 0, 0.08) 315deg,
+        rgba(255, 255, 255, 0.46) 360deg
+    )) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+}
+
+
+/* ============================================================
+   7. ACCESSIBILITY GUARDS (Reduced Transparency & Reduced Motion)
+   ============================================================ */
+
+@media (prefers-reduced-transparency: reduce) {
+    html[data-os="ios"] header.glass-panel,
+    html[data-os="ios"] body:not(.mobile-player-open) #info-island,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav::before,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-lifted #mobile-nav-indicator,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-tracking #mobile-nav-indicator,
+    html[data-os="ios"][data-ui-mode="mobile"] .mobile-swipe-preview-card,
+    html[data-os="ios"] #queue-preview-pill,
+    html[data-os="ios"] #queue-preview-slot .np-pill,
+    html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell,
+    html[data-os="ios"] #search-dropdown .search-blur-bg,
+    html[data-os="ios"] #toast-container > div {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background: rgba(24, 24, 28, 0.96) !important;
+        background-image: none !important;
+    }
+
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav {
+        background: transparent !important;
+    }
+
+    html[data-os="ios"] header.glass-panel::after,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav::after,
+    html[data-os="ios"] body:not(.mobile-player-open) #info-island::after,
+    html[data-os="ios"] #queue-preview-pill::after,
+    html[data-os="ios"] #queue-preview-slot .np-pill::after,
+    html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell::after,
+    html[data-os="ios"] #search-dropdown .search-blur-bg::before,
+    html[data-os="ios"] #toast-container > div::after {
+        opacity: 0.42 !important;
+    }
+
+    html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator {
+        background: rgba(255, 255, 255, 0.22) !important;
+    }
+
+    html[data-os="ios"] #toast-container > div[class*="border-red-"] {
+        background: rgba(72, 22, 26, 0.96) !important;
+    }
+
+    html[data-os="ios"] #toast-container > div[class*="border-emerald-"] {
+        background: rgba(18, 56, 34, 0.96) !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-os="ios"] header.glass-panel,
+    html[data-os="ios"] .beta-label,
+    html[data-os="ios"] #sleep-timer-badge,
+    html[data-os="ios"] #btn-header-avatar,
+    html[data-os="ios"] #dverse-header-auth-button,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav,
+    html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav > button[data-nav],
+    html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #p-like-btn,
+    html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"],
+    html[data-os="ios"] #queue-preview-pill,
+    html[data-os="ios"] #queue-preview-slot .np-pill,
+    html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-wrapper,
+    html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell,
+    html[data-os="ios"] #search-wrapper .search-icon,
+    html[data-os="ios"][data-ui-mode="mobile"] .mobile-search-cancel,
+    html[data-os="ios"] #search-dropdown,
+    html[data-os="ios"] .quick-search-all-btn,
+    html[data-os="ios"] .search-filter-pill,
+    html[data-os="ios"] #btn-clear-search-history,
+    html[data-os="ios"] .recent-search-pill,
+    html[data-os="ios"] .recent-search-pill > button {
+        transition: none !important;
+    }
+
+    html[data-os="ios"] #toast-container > div {
+        animation: none !important;
+    }
+
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-lifted #mobile-nav-indicator,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-tracking #mobile-nav-indicator {
+        transform: translate3d(var(--uiui-lens-x, calc(var(--nav-index, 0) * 100%)), 0, 0) !important;
+    }
+
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav > button[data-nav].active,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-lifted > button[data-nav].uiui-lens-over,
+    html[data-os="ios"][data-ui-mode="mobile"] nav#mobile-nav.uiui-lens-tracking > button[data-nav].uiui-lens-over {
+        transform: none !important;
+    }
+
+    /* Preserve vertical centering when tokens.css clears transform on .uiui-glass-pressed */
+    html[data-os="ios"][data-ui-mode="mobile"] #search-shell .mobile-search-cancel.uiui-glass-pressed {
+        transform: translateY(-50%) !important;
+    }
+}

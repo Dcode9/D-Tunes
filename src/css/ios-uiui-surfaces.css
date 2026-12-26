@@ -1,0 +1,2143 @@
+/* ==========================================================================
+   D'Tunes iOS Liquid Glass — Surfaces, Modals, Menus & Main Views
+   Matches ktiays/UiUi Dark Appearance + IPR Optics (Safari 15+ safe).
+   Cascade order in dist/glass-ios.min.css:
+     glass-ios.css → ios-uiui-tokens.css → ios-uiui-chrome.css
+     → ios-uiui-player.css → ios-uiui-surfaces.css
+   Owned exclusively by ios-surfaces-modals. Do NOT duplicate switch/checkbox
+   or search/toast rules owned by sibling modules.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   0. Shared Surface Keyframes (UiUi Spring-Matched Presets)
+   -------------------------------------------------------------------------- */
+@keyframes uiui-surface-sheet-up {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 32px, 0) scale(0.98);
+    }
+    100% {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+}
+
+@keyframes uiui-surface-alert-in {
+    0% {
+        opacity: 0;
+        transform: scale(1.12);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes uiui-surface-menu-in {
+    0% {
+        opacity: 0;
+        transform: scale(0.92) translate3d(0, -6px, 0);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1) translate3d(0, 0, 0);
+    }
+}
+
+@keyframes uiui-surface-backdrop-in {
+    0% { opacity: 0; }
+    100% { opacity: 1; }
+}
+
+/* --------------------------------------------------------------------------
+   1. ContextMenuInteraction & Profile Dropdown
+      - Preserves z-index: backdrop 340, #context-menu 350, #profile-dropdown 330
+      - Keeps #context-menu::after free for mobile 60x4px grabber pill
+      - Never uses :last-child inside buttons (haptics.js injects cover label)
+   -------------------------------------------------------------------------- */
+
+/* UiUi ContextMenu & Sheet dark dim backdrop (0.48 alpha) */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-context-open::after {
+    content: "" !important;
+    position: fixed !important;
+    inset: 0 !important;
+    background: rgba(0, 0, 0, 0.48) !important;
+    -webkit-backdrop-filter: blur(4px) !important;
+    backdrop-filter: blur(4px) !important;
+    z-index: 340 !important;
+    pointer-events: none !important;
+    animation: uiui-surface-backdrop-in 0.22s ease both;
+}
+
+/* Shared visual glass surface for #context-menu (mobile + desktop ?ios-glass) */
+html[data-os="ios"] #context-menu {
+    position: fixed !important;
+    width: 250px !important;
+    max-height: 520px !important;
+    border-radius: var(--uiui-r-menu, 32px) !important;
+    padding: 10px !important;
+    background: var(--uiui-glass-bg-sheet, rgba(22, 22, 26, 0.72)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-sheet, blur(26px) saturate(1.75) brightness(0.95)) !important;
+    backdrop-filter: var(--uiui-glass-fx-sheet, blur(26px) saturate(1.75) brightness(0.95)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.16)) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
+        inset 0 -1px 1px rgba(0, 0, 0, 0.22),
+        0 20px 52px rgba(0, 0, 0, 0.58),
+        0 4px 12px rgba(0, 0, 0, 0.28) !important;
+    background-clip: padding-box !important;
+    isolation: isolate;
+    z-index: 350 !important;
+    transform-origin: top left;
+    animation: uiui-surface-menu-in 0.28s var(--uiui-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+/* Suppress grain on ::before and render IPR dual-lobe masked rim ring */
+html[data-os="ios"] #context-menu::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: var(
+        --uiui-glass-rim-gradient,
+        conic-gradient(
+            from 45deg,
+            rgba(255, 255, 255, 0.52) 0deg,
+            rgba(255, 255, 255, 0.14) 55deg,
+            rgba(255, 255, 255, 0.04) 95deg,
+            rgba(0, 0, 0, 0.20) 140deg,
+            rgba(255, 255, 255, 0.36) 185deg,
+            rgba(255, 255, 255, 0.10) 235deg,
+            rgba(255, 255, 255, 0.04) 275deg,
+            rgba(0, 0, 0, 0.16) 320deg,
+            rgba(255, 255, 255, 0.52) 360deg
+        )
+    ) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.9 !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+}
+
+/* Desktop popover: no grabber pill */
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #context-menu::after {
+    content: none !important;
+}
+
+/* Mobile bottom sheet positioning & 60x4px UiUi grabber pill */
+html[data-os="ios"][data-ui-mode="mobile"] #context-menu {
+    left: 10px !important;
+    right: 10px !important;
+    top: auto !important;
+    bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    max-height: 76dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    border-radius: var(--uiui-r-menu, 32px) !important;
+    padding: 22px 10px 10px !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
+        inset 0 -1px 1px rgba(0, 0, 0, 0.24),
+        0 -18px 54px rgba(0, 0, 0, 0.62),
+        0 6px 18px rgba(0, 0, 0, 0.36) !important;
+    transform-origin: center bottom;
+    animation: uiui-surface-sheet-up 0.32s var(--uiui-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #context-menu::after {
+    content: "" !important;
+    position: absolute !important;
+    top: 9px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: 60px !important;
+    height: 4px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: var(--uiui-label-tertiary, rgba(235, 235, 245, 0.32)) !important;
+    pointer-events: none !important;
+    z-index: 4 !important;
+}
+
+/* Keep scrollable mobile context-menu rim non-clipped on long lists */
+html[data-os="ios"][data-ui-mode="mobile"] #context-menu::before {
+    opacity: 0.72 !important;
+}
+
+html[data-os="ios"] #context-menu > * {
+    position: relative;
+    z-index: 2;
+}
+
+/* Context menu rows: UiUi 44pt min touch target, 22pt large item corner radius */
+html[data-os="ios"] #context-menu button {
+    min-height: 44px !important;
+    padding: 10px 14px !important;
+    border-radius: 22px !important;
+    font-size: 0.9375rem !important;
+    font-weight: 500 !important;
+    letter-spacing: -0.01em !important;
+    gap: 12px !important;
+    color: rgba(255, 255, 255, 0.96) !important;
+    color: var(--uiui-label, rgba(255, 255, 255, 0.96)) !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.22s var(--uiui-ease-button-release, cubic-bezier(0.25, 0.1, 0.25, 1)) !important;
+}
+
+html[data-os="ios"] #context-menu button svg {
+    width: 18px !important;
+    height: 18px !important;
+    color: rgba(235, 235, 245, 0.68) !important;
+    flex-shrink: 0;
+    transition: color 0.16s ease;
+}
+
+html[data-os="ios"] #context-menu button:hover,
+html[data-os="ios"] #context-menu button:focus-visible {
+    background: rgba(255, 255, 255, 0.11) !important;
+    border-color: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+    outline: none;
+}
+
+html[data-os="ios"] #context-menu button:active {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    transform: scale(0.985) !important;
+}
+
+html[data-os="ios"] #context-menu button:hover svg,
+html[data-os="ios"] #context-menu button:active svg {
+    color: #ffffff !important;
+}
+
+/* Inset hairline separators (UiUi dark ListView separator 0.08 alpha) */
+html[data-os="ios"] #context-menu .h-px,
+html[data-os="ios"] #cm-rec-divider {
+    height: 1px !important;
+    margin: 6px 14px !important;
+    background: rgba(255, 255, 255, 0.09) !important;
+}
+
+/* Destructive actions (UiUi systemRed dark: #ff453a) */
+html[data-os="ios"] #context-menu #cm-pl-delete,
+html[data-os="ios"] #context-menu #cm-dislike-song {
+    color: #ff453a !important;
+    color: var(--uiui-destructive, #ff453a) !important;
+}
+
+html[data-os="ios"] #context-menu #cm-pl-delete svg,
+html[data-os="ios"] #context-menu #cm-dislike-song svg {
+    color: rgba(255, 69, 58, 0.9) !important;
+}
+
+html[data-os="ios"] #context-menu #cm-pl-delete:hover,
+html[data-os="ios"] #context-menu #cm-pl-delete:active,
+html[data-os="ios"] #context-menu #cm-dislike-song:hover,
+html[data-os="ios"] #context-menu #cm-dislike-song:active {
+    background: rgba(255, 69, 58, 0.16) !important;
+    border-color: rgba(255, 69, 58, 0.24) !important;
+    color: #ff6961 !important;
+}
+
+/* Amber AI Safety report action inside context menu */
+html[data-os="ios"] #context-menu #cm-report-ai {
+    color: #ffd60a !important;
+    color: var(--uiui-warning, #ffd60a) !important;
+}
+
+html[data-os="ios"] #context-menu #cm-report-ai svg {
+    color: #ffd60a !important;
+}
+
+html[data-os="ios"] #context-menu #cm-report-ai:hover,
+html[data-os="ios"] #context-menu #cm-report-ai:active {
+    background: rgba(255, 214, 10, 0.14) !important;
+    border-color: rgba(255, 214, 10, 0.24) !important;
+    color: #ffe566 !important;
+}
+
+/* ---- Profile Dropdown (floating UiUi glass menu) ---- */
+html[data-os="ios"] #profile-dropdown {
+    width: 274px !important;
+    border-radius: 28px !important;
+    padding: 8px !important;
+    background: var(--uiui-glass-bg-sheet, rgba(22, 22, 26, 0.74)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-sheet, blur(26px) saturate(1.75) brightness(0.95)) !important;
+    backdrop-filter: var(--uiui-glass-fx-sheet, blur(26px) saturate(1.75) brightness(0.95)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.16)) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
+        inset 0 -1px 1px rgba(0, 0, 0, 0.20),
+        0 22px 54px rgba(0, 0, 0, 0.58),
+        0 4px 12px rgba(0, 0, 0, 0.28) !important;
+    overflow: hidden !important;
+    isolation: isolate;
+    z-index: 330 !important;
+    transform-origin: top right;
+    animation: uiui-surface-menu-in 0.26s var(--uiui-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+html[data-os="ios"] #profile-dropdown::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: var(
+        --uiui-glass-rim-gradient,
+        conic-gradient(
+            from 45deg,
+            rgba(255, 255, 255, 0.52) 0deg,
+            rgba(255, 255, 255, 0.14) 55deg,
+            rgba(255, 255, 255, 0.04) 95deg,
+            rgba(0, 0, 0, 0.20) 140deg,
+            rgba(255, 255, 255, 0.36) 185deg,
+            rgba(255, 255, 255, 0.10) 235deg,
+            rgba(255, 255, 255, 0.04) 275deg,
+            rgba(0, 0, 0, 0.16) 320deg,
+            rgba(255, 255, 255, 0.52) 360deg
+        )
+    ) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.9 !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+}
+
+html[data-os="ios"] #profile-dropdown > * {
+    position: relative;
+    z-index: 2;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #profile-dropdown {
+    position: fixed !important;
+    top: calc(68px + env(safe-area-inset-top)) !important;
+    right: 14px !important;
+    left: auto !important;
+    max-width: calc(100vw - 28px) !important;
+    max-height: calc(100dvh - 104px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    z-index: 330 !important;
+}
+
+/* Identity & D'Verse Cloud inset cards inside profile dropdown */
+html[data-os="ios"] #profile-dropdown > div.rounded-2xl {
+    border-radius: 20px !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-os="ios"] #profile-dropdown #dverse-account-status {
+    padding: 2px 8px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.10) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    color: rgba(255, 255, 255, 0.86) !important;
+    font-weight: 600 !important;
+}
+
+html[data-os="ios"] #profile-dropdown #dverse-auth-button {
+    min-height: 36px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+
+/* Action deck rows inside profile dropdown */
+html[data-os="ios"] #profile-dropdown > div.flex.flex-col > button {
+    min-height: 40px !important;
+    padding: 6px 10px !important;
+    border-radius: 16px !important;
+    color: rgba(255, 255, 255, 0.94) !important;
+    transition: background-color 0.16s ease, color 0.16s ease !important;
+}
+
+html[data-os="ios"] #profile-dropdown > div.flex.flex-col > button:hover,
+html[data-os="ios"] #profile-dropdown > div.flex.flex-col > button:active {
+    background: rgba(255, 255, 255, 0.11) !important;
+    color: #ffffff !important;
+}
+
+html[data-os="ios"] #profile-dropdown > div.flex.flex-col > button > div:first-child {
+    border-radius: 10px !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-os="ios"] #profile-dropdown .h-px {
+    margin: 6px 12px !important;
+    background: rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-os="ios"] #profile-dropdown button[onclick*="signOutAndPurgeAll"] {
+    color: #ff453a !important;
+    color: var(--uiui-destructive, #ff453a) !important;
+}
+
+html[data-os="ios"] #profile-dropdown button[onclick*="signOutAndPurgeAll"]:hover,
+html[data-os="ios"] #profile-dropdown button[onclick*="signOutAndPurgeAll"]:active {
+    background: rgba(255, 69, 58, 0.16) !important;
+}
+
+html[data-os="ios"] #profile-dropdown button[onclick*="openReportModal"] {
+    color: #ffd60a !important;
+    color: var(--uiui-warning, #ffd60a) !important;
+}
+
+html[data-os="ios"] #profile-dropdown button[onclick*="openReportModal"]:hover,
+html[data-os="ios"] #profile-dropdown button[onclick*="openReportModal"]:active {
+    background: rgba(255, 214, 10, 0.14) !important;
+}
+
+
+/* --------------------------------------------------------------------------
+   2. ALL 11 Modals + Dynamic Mix Feedback Modal + Shared Pickers & Inputs
+      - UiUi dark dim backdrop rgba(0, 0, 0, 0.48) + light blur(6px)
+      - AlertController: #profile-modal, #playlist-selector-modal
+      - SheetPresentationController: playlist creator/editor, equalizer,
+        changelog, vibe-mix, spotify, ytmusic, sleep-timer, ai-report,
+        review-submit, #dtunes-mix-feedback-modal
+      - Zero mezzotint grain; crisp masked two-lobe specular rim ring
+   -------------------------------------------------------------------------- */
+
+/* Shared modal overlay backdrop (light blur avoids mobile Safari lag) */
+html[data-os="ios"] #profile-modal,
+html[data-os="ios"] #playlist-modal,
+html[data-os="ios"] #vibe-mix-modal,
+html[data-os="ios"] #playlist-selector-modal,
+html[data-os="ios"] #equalizer-modal,
+html[data-os="ios"] #spotify-modal,
+html[data-os="ios"] #ytmusic-modal,
+html[data-os="ios"] #sleep-timer-modal,
+html[data-os="ios"] #playlist-editor-modal,
+html[data-os="ios"] #changelog-modal,
+html[data-os="ios"] #ai-report-modal,
+html[data-os="ios"] #review-submit-modal,
+html[data-os="ios"] #dtunes-mix-feedback-modal {
+    background: rgba(0, 0, 0, 0.48) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+    backdrop-filter: blur(6px) !important;
+}
+
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #profile-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #playlist-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #vibe-mix-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #playlist-selector-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #equalizer-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #spotify-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #ytmusic-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #sleep-timer-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #playlist-editor-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #changelog-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #ai-report-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #review-submit-modal:not(.hidden),
+html[data-os="ios"]:not([data-ui-mode="mobile"]) #dtunes-mix-feedback-modal {
+    animation: uiui-surface-backdrop-in 0.2s ease both;
+}
+
+/* Preserve exact mobile z-index hierarchy */
+html[data-os="ios"][data-ui-mode="mobile"] #profile-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #playlist-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-mix-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #playlist-selector-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #spotify-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #ytmusic-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #sleep-timer-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #playlist-editor-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #changelog-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #ai-report-modal,
+html[data-os="ios"][data-ui-mode="mobile"] #review-submit-modal {
+    z-index: 320 !important;
+    padding: 14px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #equalizer-modal {
+    z-index: 360 !important;
+    padding: 14px !important;
+}
+
+html[data-os="ios"] #dtunes-mix-feedback-modal {
+    z-index: 120 !important;
+}
+
+/* Shared Liquid Glass Card Shell for ALL 11 Modals + Mix Feedback */
+html[data-os="ios"] #profile-modal .glass-panel,
+html[data-os="ios"] #playlist-selector-modal .glass-panel,
+html[data-os="ios"] #playlist-modal .mezzotint-modal-card,
+html[data-os="ios"] #playlist-editor-modal .mezzotint-modal-card,
+html[data-os="ios"] #equalizer-modal .changelog-glass-card,
+html[data-os="ios"] #changelog-modal .changelog-glass-card,
+html[data-os="ios"] #vibe-mix-modal .glass-panel,
+html[data-os="ios"] #spotify-modal .glass-panel,
+html[data-os="ios"] #ytmusic-modal .glass-panel,
+html[data-os="ios"] #sleep-timer-modal .glass-panel,
+html[data-os="ios"] #ai-report-modal .glass-panel,
+html[data-os="ios"] #review-submit-modal .glass-panel,
+html[data-os="ios"] #dtunes-mix-feedback-modal .glass-panel {
+    position: relative !important;
+    border-radius: var(--uiui-r-modal, 34px) !important;
+    background: var(--uiui-glass-bg-sheet, rgba(22, 22, 26, 0.78)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-sheet, blur(26px) saturate(1.75) brightness(0.95)) !important;
+    backdrop-filter: var(--uiui-glass-fx-sheet, blur(26px) saturate(1.75) brightness(0.95)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.16)) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
+        inset 0 -1px 1px rgba(0, 0, 0, 0.22),
+        0 30px 76px -12px rgba(0, 0, 0, 0.72),
+        0 8px 24px rgba(0, 0, 0, 0.36) !important;
+    background-clip: padding-box !important;
+    overflow: hidden !important;
+    isolation: isolate;
+}
+
+/* Replace Mezzotint grain on all modal cards with crisp masked specular rim */
+html[data-os="ios"] #profile-modal .glass-panel::before,
+html[data-os="ios"] #playlist-selector-modal .glass-panel::before,
+html[data-os="ios"] #playlist-modal .mezzotint-modal-card::before,
+html[data-os="ios"] #playlist-editor-modal .mezzotint-modal-card::before,
+html[data-os="ios"] #equalizer-modal .changelog-glass-card::before,
+html[data-os="ios"] #changelog-modal .changelog-glass-card::before,
+html[data-os="ios"] #vibe-mix-modal .glass-panel::before,
+html[data-os="ios"] #spotify-modal .glass-panel::before,
+html[data-os="ios"] #ytmusic-modal .glass-panel::before,
+html[data-os="ios"] #sleep-timer-modal .glass-panel::before,
+html[data-os="ios"] #ai-report-modal .glass-panel::before,
+html[data-os="ios"] #review-submit-modal .glass-panel::before,
+html[data-os="ios"] #dtunes-mix-feedback-modal .glass-panel::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: var(
+        --uiui-glass-rim-gradient,
+        conic-gradient(
+            from 45deg,
+            rgba(255, 255, 255, 0.50) 0deg,
+            rgba(255, 255, 255, 0.14) 55deg,
+            rgba(255, 255, 255, 0.04) 95deg,
+            rgba(0, 0, 0, 0.20) 140deg,
+            rgba(255, 255, 255, 0.34) 185deg,
+            rgba(255, 255, 255, 0.10) 235deg,
+            rgba(255, 255, 255, 0.04) 275deg,
+            rgba(0, 0, 0, 0.16) 320deg,
+            rgba(255, 255, 255, 0.50) 360deg
+        )
+    ) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.92 !important;
+    pointer-events: none !important;
+    z-index: 4 !important;
+}
+
+html[data-os="ios"] #profile-modal .glass-panel > *,
+html[data-os="ios"] #playlist-selector-modal .glass-panel > *,
+html[data-os="ios"] #playlist-modal .mezzotint-modal-card > *,
+html[data-os="ios"] #playlist-editor-modal .mezzotint-modal-card > *,
+html[data-os="ios"] #equalizer-modal .changelog-glass-card > *,
+html[data-os="ios"] #changelog-modal .changelog-glass-card > *,
+html[data-os="ios"] #vibe-mix-modal .glass-panel > *,
+html[data-os="ios"] #spotify-modal .glass-panel > *,
+html[data-os="ios"] #ytmusic-modal .glass-panel > *,
+html[data-os="ios"] #sleep-timer-modal .glass-panel > *,
+html[data-os="ios"] #ai-report-modal .glass-panel > *,
+html[data-os="ios"] #review-submit-modal .glass-panel > *,
+html[data-os="ios"] #dtunes-mix-feedback-modal .glass-panel > * {
+    position: relative;
+    z-index: 2;
+}
+
+/* Override mobile equalizer radius/padding rule in styles.css:4931 */
+html[data-os="ios"][data-ui-mode="mobile"] #equalizer-modal > div,
+html[data-os="ios"][data-ui-mode="mobile"] #equalizer-modal .changelog-glass-card {
+    border-radius: var(--uiui-r-modal, 34px) !important;
+    padding: 20px !important;
+    margin: 0 !important;
+    max-height: 88dvh !important;
+}
+
+/* Modal AlertController vs SheetPresentationController motion */
+html[data-os="ios"] #profile-modal:not(.hidden) .glass-panel,
+html[data-os="ios"] #playlist-selector-modal:not(.hidden) .glass-panel {
+    max-width: 340px !important;
+    padding: 24px !important;
+    animation: uiui-surface-alert-in 0.36s var(--uiui-spring-smooth, cubic-bezier(0.2, 0.85, 0.25, 1)) both;
+}
+
+html[data-os="ios"] #playlist-modal:not(.hidden) .mezzotint-modal-card,
+html[data-os="ios"] #playlist-editor-modal:not(.hidden) .mezzotint-modal-card,
+html[data-os="ios"] #equalizer-modal:not(.hidden) .changelog-glass-card,
+html[data-os="ios"] #changelog-modal:not(.hidden) .changelog-glass-card,
+html[data-os="ios"] #vibe-mix-modal:not(.hidden) .glass-panel,
+html[data-os="ios"] #spotify-modal:not(.hidden) .glass-panel,
+html[data-os="ios"] #ytmusic-modal:not(.hidden) .glass-panel,
+html[data-os="ios"] #sleep-timer-modal:not(.hidden) .glass-panel,
+html[data-os="ios"] #ai-report-modal:not(.hidden) .glass-panel,
+html[data-os="ios"] #review-submit-modal:not(.hidden) .glass-panel {
+    animation: uiui-surface-sheet-up 0.34s var(--uiui-spring-smooth, cubic-bezier(0.2, 0.85, 0.25, 1)) both;
+}
+
+/* Mobile sheet bottom inset hygiene for large sheets */
+html[data-os="ios"][data-ui-mode="mobile"] #playlist-modal .mezzotint-modal-card,
+html[data-os="ios"][data-ui-mode="mobile"] #playlist-editor-modal .mezzotint-modal-card,
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-mix-modal .glass-panel,
+html[data-os="ios"][data-ui-mode="mobile"] #spotify-modal .glass-panel,
+html[data-os="ios"][data-ui-mode="mobile"] #ytmusic-modal .glass-panel,
+html[data-os="ios"][data-ui-mode="mobile"] #sleep-timer-modal .glass-panel,
+html[data-os="ios"][data-ui-mode="mobile"] #changelog-modal .changelog-glass-card,
+html[data-os="ios"][data-ui-mode="mobile"] #ai-report-modal .glass-panel,
+html[data-os="ios"][data-ui-mode="mobile"] #review-submit-modal .glass-panel {
+    margin: 0 !important;
+    max-height: 88dvh !important;
+}
+
+/* ---- 2a. AlertController: Profile Edit & Playlist Selector ---- */
+html[data-os="ios"] #profile-modal button {
+    min-height: 46px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    font-size: 0.9375rem !important;
+}
+
+html[data-os="ios"] #profile-modal button[onclick*="toggleProfileModal"] {
+    background: rgba(118, 118, 128, 0.24) !important;
+    color: rgba(255, 255, 255, 0.92) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-os="ios"] #profile-modal button[onclick*="saveProfile"] {
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+html[data-os="ios"] #playlist-selector-list button {
+    min-height: 46px !important;
+    border-radius: 18px !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.11) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+
+html[data-os="ios"] #playlist-selector-list button::before {
+    content: none !important;
+}
+
+html[data-os="ios"] #playlist-selector-list button:hover,
+html[data-os="ios"] #playlist-selector-list button:active {
+    background: rgba(255, 255, 255, 0.15) !important;
+}
+
+html[data-os="ios"] #playlist-selector-modal > .glass-panel > button {
+    min-height: 46px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(118, 118, 128, 0.24) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    color: rgba(255, 255, 255, 0.92) !important;
+    font-weight: 600 !important;
+}
+
+/* ---- 2b. Playlist Creator & Editor Sheets (Inset Glass Wells & Pickers) ---- */
+html[data-os="ios"] #playlist-modal .mezzotint-modal-card div.rounded-2xl,
+html[data-os="ios"] #playlist-editor-modal .mezzotint-modal-card div.rounded-2xl {
+    border-radius: 24px !important;
+    background: rgba(255, 255, 255, 0.045) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-os="ios"] #pl-color-picker,
+html[data-os="ios"] #edit-pl-color-picker,
+html[data-os="ios"] #pl-icon-picker,
+html[data-os="ios"] #edit-pl-icon-picker,
+html[data-os="ios"] #pl-shape-picker,
+html[data-os="ios"] #edit-pl-shape-picker {
+    padding: 8px !important;
+    border-radius: 20px !important;
+    background: rgba(118, 118, 128, 0.14) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.26) !important;
+}
+
+html[data-os="ios"] #pl-color-picker button,
+html[data-os="ios"] #edit-pl-color-picker button {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(0, 0, 0, 0.34) !important;
+}
+
+html[data-os="ios"] #pl-icon-picker button,
+html[data-os="ios"] #edit-pl-icon-picker button {
+    border-radius: 14px !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+
+html[data-os="ios"] #pl-shape-picker button,
+html[data-os="ios"] #edit-pl-shape-picker button {
+    min-height: 32px !important;
+    padding: 5px 13px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+html[data-os="ios"] #pl-staged-songs,
+html[data-os="ios"] #edit-pl-songs-list {
+    border-radius: 20px !important;
+    background: rgba(0, 0, 0, 0.28) !important;
+    border: 1px solid rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-os="ios"] #playlist-modal button[onclick*="createPlaylist"],
+html[data-os="ios"] #playlist-editor-modal button[onclick*="savePlaylistEditorChanges"] {
+    min-height: 42px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
+html[data-os="ios"] #playlist-modal button[aria-label="Close Create Playlist"],
+html[data-os="ios"] #playlist-editor-modal button[onclick*="togglePlaylistEditorModal"] {
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+}
+
+/* ---- 2c. Equalizer & Changelog Modals (.changelog-glass-card fix) ---- */
+html[data-os="ios"] #equalizer-modal .eq-preset-chip,
+html[data-os="ios"] #view-settings .eq-preset-chip {
+    min-height: 34px !important;
+    padding: 6px 14px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+    color: rgba(255, 255, 255, 0.88) !important;
+    font-weight: 600 !important;
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+html[data-os="ios"] #equalizer-modal .eq-preset-chip:hover,
+html[data-os="ios"] #view-settings .eq-preset-chip:hover {
+    background: rgba(255, 255, 255, 0.14) !important;
+    border-color: rgba(255, 255, 255, 0.22) !important;
+    color: #ffffff !important;
+}
+
+html[data-os="ios"] #equalizer-modal .eq-preset-chip.active,
+html[data-os="ios"] #view-settings .eq-preset-chip.active {
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    border-color: rgba(255, 255, 255, 0.95) !important;
+    box-shadow: 0 4px 16px rgba(255, 255, 255, 0.22), inset 0 1px 0 #ffffff !important;
+}
+
+/* Changelog InsetGrouped release cards & <details> accordions */
+html[data-os="ios"] #changelog-modal .changelog-glass-card div.rounded-2xl {
+    border-radius: 24px !important;
+    background: rgba(255, 255, 255, 0.055) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-os="ios"] #changelog-modal details {
+    border-radius: 22px !important;
+    background: rgba(255, 255, 255, 0.045) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    transition: background-color 0.2s ease, border-color 0.2s ease !important;
+}
+
+html[data-os="ios"] #changelog-modal details[open] {
+    background: rgba(255, 255, 255, 0.075) !important;
+    border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+html[data-os="ios"] #changelog-modal details summary {
+    min-height: 46px !important;
+    padding: 12px 16px !important;
+}
+
+html[data-os="ios"] #changelog-modal details > div {
+    border-top-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-os="ios"] #changelog-modal button[onclick*="toggleChangelogModal"] {
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+}
+
+/* ---- 2d. Vibe Mix Modal (switches owned by ios-player-controls) ---- */
+html[data-os="ios"] #vibe-mix-modal .w-10.h-10.rounded-2xl {
+    flex-shrink: 0 !important;
+}
+
+html[data-os="ios"] #vibe-mix-modal .vibe-chip {
+    min-height: 36px !important;
+    padding: 6px 14px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+    color: rgba(255, 255, 255, 0.90) !important;
+    font-weight: 600 !important;
+}
+
+html[data-os="ios"] #vibe-mix-modal .vibe-chip:hover,
+html[data-os="ios"] #vibe-mix-modal .vibe-chip:active {
+    background: rgba(255, 255, 255, 0.16) !important;
+    color: #ffffff !important;
+}
+
+html[data-os="ios"] #vibe-mix-modal .vibe-chip[onclick*="Time Capsule"] {
+    background: rgba(6, 182, 212, 0.16) !important;
+    border-color: rgba(103, 232, 249, 0.36) !important;
+    color: #a5f3fc !important;
+}
+
+html[data-os="ios"] #vibe-mix-modal #btn-create-vibe-mix {
+    min-height: 44px !important;
+    padding: 0 22px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    white-space: nowrap !important;
+    box-shadow: 0 8px 24px rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 #ffffff !important;
+}
+
+html[data-os="ios"] #vibe-mix-modal button[onclick*="toggleVibeMixModal"]:not([aria-label]):not([onclick*="openReportModal"]) {
+    min-height: 44px !important;
+    padding: 0 18px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(118, 118, 128, 0.24) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    white-space: nowrap !important;
+}
+
+html[data-os="ios"] #vibe-mix-modal button[onclick*="openReportModal"] {
+    min-height: 0 !important;
+    padding: 4px 2px !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+}
+
+html[data-os="ios"] #vibe-mix-modal button[onclick*="openReportModal"] svg {
+    flex-shrink: 0 !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-mix-modal .glass-panel > div.border-t {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    padding-top: 14px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-mix-modal .glass-panel > div.border-t > div:first-child {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    width: 100% !important;
+    gap: 8px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-mix-modal .glass-panel > div.border-t > div:first-child > span {
+    white-space: nowrap !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-mix-modal .glass-panel > div.border-t > div:nth-child(2) {
+    display: flex !important;
+    align-items: center !important;
+    width: 100% !important;
+    gap: 10px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-mix-modal .glass-panel > div.border-t > div:nth-child(2) > button[onclick*="toggleVibeMixModal"] {
+    flex: 1 1 0% !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-mix-modal #btn-create-vibe-mix {
+    flex: 1.35 1 0% !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+}
+
+html[data-os="ios"] #vibe-loading-status,
+html[data-os="ios"] #vibe-mix-modal .p-3.rounded-2xl {
+    border-radius: 22px !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* ---- 2e. Spotify Import Modal (preserve Spotify #1DB954 accent) ---- */
+html[data-os="ios"] #spotify-modal .glass-panel {
+    background:
+        radial-gradient(circle at 18% 0%, rgba(29, 185, 84, 0.15), transparent 52%),
+        var(--uiui-glass-bg-sheet, rgba(22, 22, 26, 0.80)) !important;
+    border-color: rgba(29, 185, 84, 0.22) !important;
+}
+
+html[data-os="ios"] #spotify-modal #btn-start-spotify-import {
+    min-height: 42px !important;
+    padding: 0 20px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #1DB954 !important;
+    color: #050505 !important;
+    font-weight: 800 !important;
+    box-shadow: 0 8px 24px rgba(29, 185, 84, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.38) !important;
+}
+
+html[data-os="ios"] #spotify-modal button[onclick*="pasteFromClipboard"],
+html[data-os="ios"] #spotify-modal #sp-actions-bar button {
+    min-height: 42px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+}
+
+html[data-os="ios"] #spotify-modal #sp-actions-bar button:first-child {
+    background: #ffffff !important;
+    color: #050505 !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 #ffffff !important;
+}
+
+/* ---- 2f. YouTube Music Import Modal (preserve YouTube #FF0033 accent; checkboxes owned by ios-player-controls) ---- */
+html[data-os="ios"] #ytmusic-modal .glass-panel {
+    background:
+        radial-gradient(circle at 18% 0%, rgba(255, 0, 51, 0.14), transparent 52%),
+        var(--uiui-glass-bg-sheet, rgba(22, 22, 26, 0.80)) !important;
+    border-color: rgba(255, 0, 51, 0.22) !important;
+}
+
+html[data-os="ios"] #ytmusic-modal #btn-ytm-connect,
+html[data-os="ios"] #ytmusic-modal #btn-ytm-start-import {
+    min-height: 44px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #FF0033 !important;
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    box-shadow: 0 8px 24px rgba(255, 0, 51, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+
+html[data-os="ios"] #ytmusic-modal #ytm-profile-card,
+html[data-os="ios"] #ytmusic-modal #ytm-view-connect > div,
+html[data-os="ios"] #ytmusic-modal #ytm-view-unconfigured > div,
+html[data-os="ios"] #ytmusic-modal #ytm-view-done > div:first-child {
+    border-radius: 22px !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-os="ios"] #ytmusic-modal #ytm-error-banner {
+    border-radius: 18px !important;
+    background: rgba(255, 69, 58, 0.16) !important;
+    border: 1px solid rgba(255, 69, 58, 0.32) !important;
+}
+
+html[data-os="ios"] #ytmusic-modal button[onclick*="toggleYtMusicModal"]:not([aria-label]),
+html[data-os="ios"] #ytmusic-modal button[onclick*="openLibraryAfterDone"] {
+    min-height: 42px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+}
+
+/* ---- 2g. Sleep Timer Modal (3x2 glass capsule grid + status card) ---- */
+html[data-os="ios"] #sleep-timer-modal #sleep-timer-status-box {
+    border-radius: 22px !important;
+    background: rgba(99, 102, 241, 0.14) !important;
+    border: 1px solid rgba(129, 140, 248, 0.28) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-os="ios"] #sleep-timer-modal div.grid.grid-cols-3 > button {
+    min-height: 44px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+    color: rgba(255, 255, 255, 0.94) !important;
+    font-weight: 600 !important;
+    transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.2s var(--uiui-ease-button-release, cubic-bezier(0.25, 0.1, 0.25, 1)) !important;
+}
+
+html[data-os="ios"] #sleep-timer-modal div.grid.grid-cols-3 > button:hover,
+html[data-os="ios"] #sleep-timer-modal div.grid.grid-cols-3 > button:active {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+html[data-os="ios"] #sleep-timer-modal button[onclick*="sleepTimer.cancel"] {
+    min-height: 34px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 69, 58, 0.20) !important;
+    border: 1px solid rgba(255, 69, 58, 0.30) !important;
+    color: #ff6961 !important;
+}
+
+html[data-os="ios"] #sleep-timer-modal button[onclick*="custom-timer-input"] {
+    min-height: 42px !important;
+    padding: 0 20px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32), inset 0 1px 0 #ffffff !important;
+}
+
+/* ---- 2h. AI Safety Report Modal (preserve amber accent) ---- */
+html[data-os="ios"] #ai-report-modal .glass-panel {
+    background:
+        radial-gradient(circle at 20% 0%, rgba(245, 158, 11, 0.16), transparent 52%),
+        var(--uiui-glass-bg-sheet, rgba(22, 22, 26, 0.80)) !important;
+    border-color: rgba(245, 158, 11, 0.28) !important;
+}
+
+html[data-os="ios"] #ai-report-modal #btn-submit-ai-report {
+    min-height: 42px !important;
+    padding: 0 20px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #f59e0b !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 8px 22px rgba(245, 158, 11, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.36) !important;
+}
+
+html[data-os="ios"] #ai-report-modal button[onclick*="closeReportModal"]:not([aria-label]) {
+    min-height: 42px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(118, 118, 128, 0.24) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+
+/* ---- 2i. Review Submit Modal (crisp star wells + glass textarea) ---- */
+html[data-os="ios"] #review-star-selector .star-btn {
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.07) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 0 !important;
+}
+
+html[data-os="ios"] #review-star-selector .star-btn:hover,
+html[data-os="ios"] #review-star-selector .star-btn:active {
+    background: rgba(255, 214, 10, 0.16) !important;
+    border-color: rgba(255, 214, 10, 0.30) !important;
+}
+
+html[data-os="ios"] #review-submit-modal #btn-submit-review {
+    min-height: 42px !important;
+    padding: 0 20px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 #ffffff !important;
+}
+
+html[data-os="ios"] #review-submit-modal button[onclick*="closeSubmitModal"]:not([aria-label]) {
+    min-height: 42px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(118, 118, 128, 0.24) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+}
+
+/* ---- 2j. Dynamic Home Mix Feedback Modal (#dtunes-mix-feedback-modal) ---- */
+html[data-os="ios"][data-ui-mode="mobile"] #dtunes-mix-feedback-modal {
+    align-items: flex-end !important;
+    padding: 12px 10px calc(12px + env(safe-area-inset-bottom)) !important;
+}
+
+html[data-os="ios"] #dtunes-mix-feedback-modal .glass-panel {
+    animation: uiui-surface-sheet-up 0.32s var(--uiui-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+html[data-os="ios"] #dtunes-mix-feedback-modal .mix-reason-option {
+    min-height: 44px !important;
+    padding: 10px 16px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    border: 1px solid rgba(255, 255, 255, 0.11) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    color: rgba(255, 255, 255, 0.90) !important;
+}
+
+html[data-os="ios"] #dtunes-mix-feedback-modal .mix-reason-option:hover,
+html[data-os="ios"] #dtunes-mix-feedback-modal .mix-reason-option:active {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-color: rgba(255, 255, 255, 0.20) !important;
+}
+
+html[data-os="ios"] #dtunes-mix-feedback-modal .mix-reason-option[class*="border-[var(--accent-color)]"] {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border-color: rgba(255, 255, 255, 0.52) !important;
+    color: #ffffff !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 16px rgba(0, 0, 0, 0.26) !important;
+}
+
+html[data-os="ios"] #dtunes-mix-feedback-modal .mix-reason-option[class*="border-[var(--accent-color)]"] .mix-reason-dot {
+    background: #ffffff !important;
+    border-color: #ffffff !important;
+    box-shadow: 0 0 8px rgba(255, 255, 255, 0.45) !important;
+}
+
+html[data-os="ios"] #dtunes-mix-feedback-modal button[data-mix-feedback-submit] {
+    min-height: 42px !important;
+    padding: 0 20px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 #ffffff !important;
+}
+
+html[data-os="ios"] #dtunes-mix-feedback-modal button[data-mix-feedback-close]:not([aria-label]) {
+    min-height: 42px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(118, 118, 128, 0.22) !important;
+}
+
+/* ---- 2k. Shared Liquid Glass Inputs, Textareas & <select> Pickers ---- */
+html[data-os="ios"] #edit-username-input,
+html[data-os="ios"] #new-playlist-name,
+html[data-os="ios"] #edit-pl-name-input,
+html[data-os="ios"] #pl-song-search,
+html[data-os="ios"] #sp-link-input,
+html[data-os="ios"] #vibe-input,
+html[data-os="ios"] #custom-timer-input,
+html[data-os="ios"] #ai-report-details,
+html[data-os="ios"] #ai-report-name,
+html[data-os="ios"] #ai-report-email,
+html[data-os="ios"] #review-text-message,
+html[data-os="ios"] #review-author-name,
+html[data-os="ios"] #review-author-email,
+html[data-os="ios"] #mix-feedback-review,
+html[data-os="ios"] #library-filter-input {
+    background: rgba(118, 118, 128, 0.16) !important;
+    background: var(--uiui-glass-bg-well, rgba(118, 118, 128, 0.16)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28), inset 0 -0.5px 0 rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+    transition: border-color 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+html[data-os="ios"] #edit-username-input,
+html[data-os="ios"] #new-playlist-name,
+html[data-os="ios"] #edit-pl-name-input,
+html[data-os="ios"] #pl-song-search,
+html[data-os="ios"] #sp-link-input,
+html[data-os="ios"] #custom-timer-input,
+html[data-os="ios"] #ai-report-name,
+html[data-os="ios"] #ai-report-email,
+html[data-os="ios"] #review-author-name,
+html[data-os="ios"] #review-author-email,
+html[data-os="ios"] #library-filter-input {
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    min-height: 42px;
+}
+
+html[data-os="ios"] #library-filter-input {
+    min-height: 36px !important;
+}
+
+html[data-os="ios"] #vibe-input,
+html[data-os="ios"] #ai-report-details,
+html[data-os="ios"] #review-text-message,
+html[data-os="ios"] #mix-feedback-review {
+    border-radius: 20px !important;
+}
+
+html[data-os="ios"] #vibe-input {
+    min-height: 98px !important;
+    line-height: 1.45 !important;
+    padding: 12px 14px !important;
+}
+
+html[data-os="ios"] #edit-username-input:focus,
+html[data-os="ios"] #new-playlist-name:focus,
+html[data-os="ios"] #edit-pl-name-input:focus,
+html[data-os="ios"] #pl-song-search:focus,
+html[data-os="ios"] #sp-link-input:focus,
+html[data-os="ios"] #vibe-input:focus,
+html[data-os="ios"] #custom-timer-input:focus,
+html[data-os="ios"] #ai-report-details:focus,
+html[data-os="ios"] #ai-report-name:focus,
+html[data-os="ios"] #ai-report-email:focus,
+html[data-os="ios"] #review-text-message:focus,
+html[data-os="ios"] #review-author-name:focus,
+html[data-os="ios"] #review-author-email:focus,
+html[data-os="ios"] #mix-feedback-review:focus,
+html[data-os="ios"] #library-filter-input:focus,
+html[data-os="ios"] #setting-audio-quality:focus,
+html[data-os="ios"] #ai-report-issue-type:focus,
+html[data-os="ios"] #review-category-select:focus {
+    background: rgba(118, 118, 128, 0.22) !important;
+    border-color: rgba(255, 255, 255, 0.42) !important;
+    box-shadow:
+        0 0 0 3px rgba(255, 255, 255, 0.10),
+        inset 0 1px 2px rgba(0, 0, 0, 0.24) !important;
+    outline: none !important;
+}
+
+/* Styled UiUi <select> Pickers with crisp chevron glyph */
+html[data-os="ios"] #setting-audio-quality,
+html[data-os="ios"] #ai-report-issue-type,
+html[data-os="ios"] #review-category-select {
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    min-height: 44px !important;
+    padding: 10px 42px 10px 16px !important;
+    border-radius: 18px !important;
+    background-color: rgba(118, 118, 128, 0.18) !important;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='rgba(235,235,245,0.78)' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: right 14px center !important;
+    background-size: 16px 16px !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 14px rgba(0, 0, 0, 0.22) !important;
+    color: #ffffff !important;
+    font-weight: 500 !important;
+    cursor: pointer;
+}
+
+html[data-os="ios"] #setting-audio-quality option,
+html[data-os="ios"] #ai-report-issue-type option,
+html[data-os="ios"] #review-category-select option {
+    background-color: #1c1c1e;
+    color: #ffffff;
+}
+
+/* Prevent iOS Safari auto-zoom on form field focus (<16px triggers zoom) */
+html[data-os="ios"][data-ui-mode="mobile"] #edit-username-input,
+html[data-os="ios"][data-ui-mode="mobile"] #new-playlist-name,
+html[data-os="ios"][data-ui-mode="mobile"] #edit-pl-name-input,
+html[data-os="ios"][data-ui-mode="mobile"] #pl-song-search,
+html[data-os="ios"][data-ui-mode="mobile"] #sp-link-input,
+html[data-os="ios"][data-ui-mode="mobile"] #vibe-input,
+html[data-os="ios"][data-ui-mode="mobile"] #custom-timer-input,
+html[data-os="ios"][data-ui-mode="mobile"] #ai-report-details,
+html[data-os="ios"][data-ui-mode="mobile"] #ai-report-name,
+html[data-os="ios"][data-ui-mode="mobile"] #ai-report-email,
+html[data-os="ios"][data-ui-mode="mobile"] #review-text-message,
+html[data-os="ios"][data-ui-mode="mobile"] #review-author-name,
+html[data-os="ios"][data-ui-mode="mobile"] #review-author-email,
+html[data-os="ios"][data-ui-mode="mobile"] #mix-feedback-review,
+html[data-os="ios"][data-ui-mode="mobile"] #library-filter-input,
+html[data-os="ios"][data-ui-mode="mobile"] #setting-audio-quality,
+html[data-os="ios"][data-ui-mode="mobile"] #ai-report-issue-type,
+html[data-os="ios"][data-ui-mode="mobile"] #review-category-select {
+    font-size: 16px !important;
+}
+
+
+/* --------------------------------------------------------------------------
+   3. All Main Views (Dark UiUi InsetGrouped 26px Liquid Glass, Zero Grain)
+   -------------------------------------------------------------------------- */
+
+/* ---- 3a. Home & AI Hub ---- */
+
+/* Wrapped 2026 Banner: keep neon #d4ff00 identity framed in Liquid Glass */
+html[data-os="ios"] #wrapped-2026-banner {
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background:
+        radial-gradient(circle at 8% 0%, rgba(212, 255, 0, 0.16), transparent 46%),
+        radial-gradient(circle at 92% 100%, rgba(217, 70, 239, 0.14), transparent 48%),
+        rgba(16, 16, 20, 0.72) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    border: 1px solid rgba(212, 255, 0, 0.28) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.20),
+        inset 0 0 28px rgba(212, 255, 0, 0.06),
+        0 20px 50px -14px rgba(0, 0, 0, 0.72),
+        0 8px 28px -12px rgba(212, 255, 0, 0.18) !important;
+    isolation: isolate;
+}
+
+html[data-os="ios"] #wrapped-2026-banner::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: conic-gradient(
+        from 45deg,
+        rgba(212, 255, 0, 0.62) 0deg,
+        rgba(255, 255, 255, 0.24) 55deg,
+        rgba(255, 255, 255, 0.05) 110deg,
+        rgba(217, 70, 239, 0.28) 185deg,
+        rgba(255, 255, 255, 0.14) 245deg,
+        rgba(255, 255, 255, 0.05) 300deg,
+        rgba(212, 255, 0, 0.62) 360deg
+    ) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.9 !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+}
+
+html[data-os="ios"] #wrapped-2026-banner #wrapped-2026-dismiss {
+    background: rgba(255, 255, 255, 0.10) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+html[data-os="ios"] #wrapped-2026-banner a[href="/wrapped"] {
+    min-height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #d4ff00 !important;
+    color: #050505 !important;
+    box-shadow: 0 8px 24px rgba(212, 255, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.52) !important;
+}
+
+/* AI Hub Sign-In Hero Card */
+html[data-os="ios"] #ai-hub-container .mezzotint-surface.glass-panel {
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background: var(--uiui-glass-bg-grouped, rgba(28, 28, 32, 0.62)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.15)) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.20),
+        0 20px 52px -14px rgba(0, 0, 0, 0.68) !important;
+    isolation: isolate;
+}
+
+html[data-os="ios"] #ai-hub-container .mezzotint-surface.glass-panel::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: var(--uiui-glass-rim-gradient-subtle, linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.06) 45%, rgba(255, 255, 255, 0.14))) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.85 !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+}
+
+html[data-os="ios"] #ai-hub-container .signin-art-tile {
+    border-radius: 16px !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
+html[data-os="ios"] #ai-hub-container button[onclick*="signInWithGoogle"] {
+    min-height: 44px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), inset 0 1px 0 #ffffff !important;
+}
+
+/* AI Hub Daily Mix Shelf Refresh & Rating Glass Pill Buttons */
+html[data-os="ios"] #ai-hub-container button[aria-label="Refresh Daily Mixes"] {
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.10) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 6px 18px rgba(0, 0, 0, 0.28) !important;
+}
+
+html[data-os="ios"] #ai-hub-container button[data-mix-feedback-btn] {
+    width: 36px !important;
+    height: 36px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+
+html[data-os="ios"] #ai-hub-container button[data-mix-feedback-btn="like"][aria-pressed="true"] {
+    background: rgba(48, 209, 88, 0.22) !important;
+    border-color: rgba(48, 209, 88, 0.44) !important;
+    color: #30d158 !important;
+}
+
+html[data-os="ios"] #ai-hub-container button[data-mix-feedback-btn="dislike"][aria-pressed="true"] {
+    background: rgba(255, 69, 58, 0.22) !important;
+    border-color: rgba(255, 69, 58, 0.44) !important;
+    color: #ff453a !important;
+}
+
+/* Daily Mix 2x2 collage card inside AI Hub */
+html[data-os="ios"] #ai-hub-container .scroll-card.glass-panel {
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background: rgba(28, 28, 32, 0.62) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
+        0 14px 34px -12px rgba(0, 0, 0, 0.68) !important;
+    transform: none !important;
+}
+
+html[data-os="ios"] #ai-hub-container .scroll-card.glass-panel::before {
+    content: none !important;
+}
+
+html[data-os="ios"] #ai-hub-container .scroll-card.glass-panel button[title="Play Playlist"] {
+    background: #ffffff !important;
+    color: #050505 !important;
+    box-shadow: inset 0 1px 0 #ffffff, 0 4px 12px rgba(0, 0, 0, 0.28) !important;
+}
+
+html[data-os="ios"] #ai-hub-container .scroll-card.glass-panel button[title="Add all songs to queue"] {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    color: #ffffff !important;
+}
+
+/* Song Cards (.scroll-card.sc-card): crisp 22-26px glass frame, ZERO hover translateY */
+html[data-os="ios"] .scroll-card.sc-card {
+    border-radius: 26px !important;
+    background: rgba(18, 18, 22, 0.88) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+        0 14px 32px -12px rgba(0, 0, 0, 0.72) !important;
+    transform: none !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] .scroll-card.sc-card {
+    border-radius: 22px !important;
+}
+
+html[data-os="ios"] .scroll-card.sc-card:hover {
+    transform: none !important;
+    border-color: rgba(255, 255, 255, 0.26) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
+        0 18px 36px -12px rgba(0, 0, 0, 0.78) !important;
+}
+
+/* Suppress grain on .sc-bg::before while preserving soft bottom readability fade */
+html[data-os="ios"] .sc-bg::before {
+    content: none !important;
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+html[data-os="ios"] .sc-bg::after {
+    background: linear-gradient(to bottom, transparent 48%, rgba(8, 8, 12, 0.58) 100%) !important;
+}
+
+html[data-os="ios"] .sc-menu-btn {
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(24, 24, 28, 0.62) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    -webkit-backdrop-filter: blur(10px) saturate(1.4) !important;
+    backdrop-filter: blur(10px) saturate(1.4) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20) !important;
+}
+
+/* Clean soft dark scroll edge blurs for horizontal shelves */
+html[data-os="ios"] .row-blur-left {
+    background: linear-gradient(to right, var(--uiui-canvas, #050505) 0%, rgba(5, 5, 5, 0) 100%) !important;
+}
+
+html[data-os="ios"] .row-blur-right {
+    background: linear-gradient(to left, var(--uiui-canvas, #050505) 0%, rgba(5, 5, 5, 0) 100%) !important;
+}
+
+/* ---- 3b. Library View ---- */
+html[data-os="ios"] #view-library .library-hero.glass-panel.changelog-glass-card {
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background: var(--uiui-glass-bg-grouped, rgba(28, 28, 32, 0.64)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.15)) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
+        0 20px 52px -14px rgba(0, 0, 0, 0.66) !important;
+    isolation: isolate;
+}
+
+html[data-os="ios"] #view-library .library-hero.glass-panel.changelog-glass-card::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: var(--uiui-glass-rim-gradient-subtle, linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.06) 45%, rgba(255, 255, 255, 0.14))) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.85 !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+}
+
+html[data-os="ios"] #view-library .library-hero > div:first-child button {
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    min-height: 36px;
+}
+
+/* Horizontal scrollable glass pill strip for Library tabs */
+html[data-os="ios"] #library-nav-tabs {
+    padding: 4px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(118, 118, 128, 0.18) !important;
+    background: var(--uiui-glass-bg-well, rgba(118, 118, 128, 0.18)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24) !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+}
+
+html[data-os="ios"] #library-nav-tabs::-webkit-scrollbar {
+    display: none !important;
+}
+
+html[data-os="ios"] .library-filter-tab {
+    min-height: 32px !important;
+    padding: 6px 14px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    color: rgba(235, 235, 245, 0.72) !important;
+    font-weight: 600 !important;
+    transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+html[data-os="ios"] .library-filter-tab:hover {
+    background: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+}
+
+html[data-os="ios"] .library-filter-tab.is-active {
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    border-color: rgba(255, 255, 255, 0.92) !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32), inset 0 1px 0 #ffffff !important;
+}
+
+/* Library Featured Tiles (InsetGrouped 26px glass, no hover lift) */
+html[data-os="ios"] .library-featured-tile {
+    position: relative !important;
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background: var(--uiui-glass-bg-grouped, rgba(28, 28, 32, 0.62)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-clear, blur(10px) saturate(1.45) brightness(1.02)) !important;
+    backdrop-filter: var(--uiui-glass-fx-clear, blur(10px) saturate(1.45) brightness(1.02)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
+        0 14px 32px -12px rgba(0, 0, 0, 0.62) !important;
+    transform: none !important;
+}
+
+html[data-os="ios"] .library-featured-tile:hover {
+    transform: none !important;
+    background: rgba(38, 38, 44, 0.68) !important;
+    border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+/* Playlist Cards (.pl-card): zero grain, semantic tinted Liquid Glass */
+html[data-os="ios"] .pl-card {
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background: rgba(24, 24, 28, 0.72) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.20),
+        0 16px 34px -12px rgba(0, 0, 0, 0.68) !important;
+    isolation: isolate;
+}
+
+/* Replace .pl-card grain ::before with crisp two-lobe specular rim ring */
+html[data-os="ios"] .pl-card::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: var(--uiui-glass-rim-gradient-subtle, linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.06) 45%, rgba(255, 255, 255, 0.14))) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.85 !important;
+    pointer-events: none !important;
+    z-index: 5 !important;
+}
+
+html[data-os="ios"] .pl-action-card--create {
+    background:
+        radial-gradient(circle at 22% 16%, rgba(255, 255, 255, 0.16), transparent 62%),
+        rgba(28, 28, 34, 0.72) !important;
+    border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+html[data-os="ios"] .pl-action-card--vibe {
+    background:
+        radial-gradient(circle at 24% 16%, rgba(100, 210, 255, 0.24), transparent 60%),
+        radial-gradient(circle at 82% 88%, rgba(140, 120, 255, 0.20), transparent 58%),
+        rgba(20, 24, 34, 0.74) !important;
+    border-color: rgba(125, 211, 252, 0.24) !important;
+}
+
+html[data-os="ios"] .pl-action-card--spotify {
+    background:
+        radial-gradient(circle at 24% 18%, rgba(29, 185, 84, 0.26), transparent 62%),
+        rgba(14, 24, 18, 0.76) !important;
+    border-color: rgba(29, 185, 84, 0.28) !important;
+}
+
+html[data-os="ios"] .pl-action-card--spotify:hover {
+    border-color: rgba(29, 185, 84, 0.48) !important;
+}
+
+html[data-os="ios"] .pl-action-card--ytmusic {
+    background:
+        radial-gradient(circle at 24% 18%, rgba(255, 0, 51, 0.24), transparent 62%),
+        rgba(26, 14, 18, 0.76) !important;
+    border-color: rgba(255, 0, 51, 0.28) !important;
+}
+
+html[data-os="ios"] .pl-action-card--ytmusic:hover {
+    border-color: rgba(255, 0, 51, 0.48) !important;
+}
+
+html[data-os="ios"] .pl-action-badge,
+html[data-os="ios"] .pl-user-play,
+html[data-os="ios"] .pl-user-menu-btn {
+    background: rgba(255, 255, 255, 0.14) !important;
+    border: 1px solid rgba(255, 255, 255, 0.24) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+
+/* Inset grouped song rows across Library & Detail Views (zero grain, fast scroll) */
+html[data-os="ios"] #library-songs .song-pill,
+html[data-os="ios"] #library-downloads .song-pill,
+html[data-os="ios"] #library-history .song-pill,
+html[data-os="ios"] #full-liked-list .song-pill,
+html[data-os="ios"] #playlist-songs-list .song-pill,
+html[data-os="ios"] #album-songs-list .song-pill,
+html[data-os="ios"] #artist-top-songs-list .song-pill {
+    min-height: 60px !important;
+    border-radius: 20px !important;
+    background: rgba(28, 28, 32, 0.58) !important;
+    border: 1px solid rgba(255, 255, 255, 0.09) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    transform: none !important;
+}
+
+html[data-os="ios"] #library-songs .song-pill::before,
+html[data-os="ios"] #library-downloads .song-pill::before,
+html[data-os="ios"] #library-history .song-pill::before,
+html[data-os="ios"] #full-liked-list .song-pill::before,
+html[data-os="ios"] #playlist-songs-list .song-pill::before,
+html[data-os="ios"] #album-songs-list .song-pill::before,
+html[data-os="ios"] #artist-top-songs-list .song-pill::before {
+    content: none !important;
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+html[data-os="ios"] #library-songs .song-pill:hover,
+html[data-os="ios"] #library-downloads .song-pill:hover,
+html[data-os="ios"] #library-history .song-pill:hover,
+html[data-os="ios"] #full-liked-list .song-pill:hover,
+html[data-os="ios"] #playlist-songs-list .song-pill:hover,
+html[data-os="ios"] #album-songs-list .song-pill:hover,
+html[data-os="ios"] #artist-top-songs-list .song-pill:hover {
+    background: rgba(44, 44, 50, 0.68) !important;
+    border-color: rgba(255, 255, 255, 0.18) !important;
+    transform: none !important;
+}
+
+html[data-os="ios"] #library-songs .song-pill:active,
+html[data-os="ios"] #library-downloads .song-pill:active,
+html[data-os="ios"] #library-history .song-pill:active,
+html[data-os="ios"] #full-liked-list .song-pill:active,
+html[data-os="ios"] #playlist-songs-list .song-pill:active,
+html[data-os="ios"] #album-songs-list .song-pill:active,
+html[data-os="ios"] #artist-top-songs-list .song-pill:active {
+    background: rgba(255, 255, 255, 0.12) !important;
+}
+
+/* Artist cards inside Library & Artist Discography */
+html[data-os="ios"] #library-liked-artists > *,
+html[data-os="ios"] #full-artists-grid > *,
+html[data-os="ios"] #artist-albums-grid > * {
+    border-radius: 24px !important;
+}
+
+/* ---- 3c. Playlist, Album & Artist Detail Views ---- */
+
+/* Circular 42-44px Liquid Glass Back Buttons (UiUi NavigationBar platter) */
+html[data-os="ios"] button[aria-label="Back to Library"],
+html[data-os="ios"] button[aria-label="Go back"] {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: var(--uiui-glass-bg-regular, rgba(30, 30, 36, 0.60)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.28),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.18),
+        0 8px 22px rgba(0, 0, 0, 0.36) !important;
+    color: #ffffff !important;
+}
+
+html[data-os="ios"] button[aria-label="Back to Library"]::before,
+html[data-os="ios"] button[aria-label="Go back"]::before {
+    content: none !important;
+}
+
+/* Album Ambient Glass Hero Card */
+html[data-os="ios"] #view-album .album-hero-card {
+    position: relative !important;
+    border-radius: 30px !important;
+    background: rgba(18, 18, 22, 0.68) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.24),
+        0 26px 64px -16px rgba(0, 0, 0, 0.78) !important;
+    isolation: isolate;
+}
+
+html[data-os="ios"] #view-album .album-hero-card::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: var(--uiui-glass-rim-gradient-subtle, linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0.16))) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.9 !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+}
+
+html[data-os="ios"] #view-album .album-hero-card::after {
+    background: linear-gradient(180deg, rgba(12, 12, 16, 0.24) 0%, rgba(10, 10, 14, 0.72) 58%, rgba(8, 8, 12, 0.88) 100%) !important;
+    z-index: 1 !important;
+}
+
+html[data-os="ios"] #view-album #album-view-art,
+html[data-os="ios"] #view-playlist #pl-view-art {
+    border-radius: 26px !important;
+    box-shadow: 0 22px 50px -14px rgba(0, 0, 0, 0.76), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+
+/* Artist Detail Ambient Glass Hero */
+html[data-os="ios"] #view-artist > div:first-child {
+    border-radius: 30px !important;
+    background: rgba(18, 18, 22, 0.64) !important;
+    border: 1px solid rgba(255, 255, 255, 0.15) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.22),
+        0 26px 64px -16px rgba(0, 0, 0, 0.74) !important;
+}
+
+/* Prominent White Play All Capsules & Secondary Glass Pill Actions */
+html[data-os="ios"] #playlist-play-all,
+html[data-os="ios"] #album-play-all,
+html[data-os="ios"] #artist-play-all {
+    min-height: 46px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 #ffffff !important;
+}
+
+html[data-os="ios"] #playlist-play-next,
+html[data-os="ios"] #playlist-add-queue,
+html[data-os="ios"] #playlist-btn-edit,
+html[data-os="ios"] #album-play-next,
+html[data-os="ios"] #album-add-queue,
+html[data-os="ios"] #artist-add-queue,
+html[data-os="ios"] #artist-follow-btn {
+    min-height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.10) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.24) !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+
+html[data-os="ios"] #playlist-btn-delete {
+    min-height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 69, 58, 0.16) !important;
+    border: 1px solid rgba(255, 69, 58, 0.30) !important;
+    color: #ff453a !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+}
+
+html[data-os="ios"] #playlist-ai-report-btn {
+    min-height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 214, 10, 0.12) !important;
+    border: 1px solid rgba(255, 214, 10, 0.28) !important;
+    color: #ffd60a !important;
+}
+
+/* ---- 3d. Settings View (UiUi InsetGrouped 26px Glass Card) ---- */
+html[data-os="ios"] #view-settings .changelog-glass-card {
+    position: relative !important;
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background: var(--uiui-glass-bg-grouped, rgba(28, 28, 32, 0.64)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    backdrop-filter: var(--uiui-glass-fx-regular, blur(20px) saturate(1.7) brightness(0.95)) !important;
+    border: 1px solid var(--uiui-glass-border, rgba(255, 255, 255, 0.14)) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.20),
+        0 20px 54px -14px rgba(0, 0, 0, 0.66) !important;
+    overflow: hidden !important;
+    isolation: isolate;
+}
+
+html[data-os="ios"] #view-settings .changelog-glass-card::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    padding: 1px !important;
+    background-image: none !important;
+    background: var(--uiui-glass-rim-gradient-subtle, linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.06) 45%, rgba(255, 255, 255, 0.14))) !important;
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    -webkit-mask-composite: xor !important;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0) !important;
+    mask-composite: exclude !important;
+    mix-blend-mode: normal !important;
+    opacity: 0.85 !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+}
+
+html[data-os="ios"] #view-settings .changelog-glass-card > * {
+    position: relative;
+    z-index: 2;
+}
+
+html[data-os="ios"] #view-settings .border-t {
+    border-top-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-os="ios"] #view-settings .changelog-glass-card > div:first-child {
+    border-radius: 20px !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
+}
+
+html[data-os="ios"] #dverse-settings-auth-button {
+    min-height: 38px !important;
+    padding: 0 18px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 #ffffff !important;
+}
+
+html[data-os="ios"] #view-settings button[onclick*="clearAllData"] {
+    min-height: 38px !important;
+    padding: 0 18px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 69, 58, 0.20) !important;
+    border: 1px solid rgba(255, 69, 58, 0.34) !important;
+    color: #ff453a !important;
+    color: var(--uiui-destructive, #ff453a) !important;
+    font-weight: 700 !important;
+}
+
+html[data-os="ios"] #view-settings button[onclick*="clearAllData"]:hover,
+html[data-os="ios"] #view-settings button[onclick*="clearAllData"]:active {
+    background: rgba(255, 69, 58, 0.30) !important;
+}
+
+html[data-os="ios"] #view-settings .rounded-2xl.bg-red-500\/5 {
+    border-radius: 20px !important;
+    background: rgba(255, 69, 58, 0.08) !important;
+    border-color: rgba(255, 69, 58, 0.22) !important;
+}
+
+html[data-os="ios"] #view-settings button[onclick*="openReportModal"],
+html[data-os="ios"] #view-settings button[onclick*="openSubmitModal"] {
+    min-height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-os="ios"] #view-settings button[onclick*="openReportModal"] {
+    background: rgba(255, 214, 10, 0.12) !important;
+    border-color: rgba(255, 214, 10, 0.28) !important;
+    color: #ffd60a !important;
+}
+
+html[data-os="ios"] #view-settings button[onclick*="openSubmitModal"] {
+    background: rgba(255, 255, 255, 0.09) !important;
+    border-color: rgba(255, 255, 255, 0.15) !important;
+    color: #ffffff !important;
+}
+
+/* ---- 3e. Stats View (24-26px Liquid Glass Tiles + Luminous Bars) ---- */
+html[data-os="ios"] #view-stats #stats-content .glass-panel {
+    position: relative !important;
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background: var(--uiui-glass-bg-grouped, rgba(28, 28, 32, 0.62)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-clear, blur(10px) saturate(1.45) brightness(1.02)) !important;
+    backdrop-filter: var(--uiui-glass-fx-clear, blur(10px) saturate(1.45) brightness(1.02)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.20),
+        0 16px 38px -12px rgba(0, 0, 0, 0.62) !important;
+}
+
+html[data-os="ios"] #view-stats #stats-content .glass-panel::before {
+    content: none !important;
+}
+
+/* Luminous glass progress tracks & bars in Top Artists */
+html[data-os="ios"] #view-stats #stats-content .h-1\.5.rounded-full {
+    height: 7px !important;
+    background: rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28) !important;
+}
+
+html[data-os="ios"] #view-stats #stats-content .h-1\.5.rounded-full > div {
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.85), #ffffff) !important;
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.35) !important;
+}
+
+/* Inset grouped top track rows & hairline dividers */
+html[data-os="ios"] #view-stats #stats-content .border-b {
+    border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-os="ios"] #view-stats #stats-content .p-2.rounded-xl.bg-white\/5 {
+    border-radius: 16px !important;
+    background: rgba(255, 255, 255, 0.055) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    padding: 8px 10px !important;
+}
+
+/* ---- 3f. Reviews View ---- */
+html[data-os="ios"] #view-reviews .glass-panel {
+    position: relative !important;
+    border-radius: var(--uiui-r-card, 26px) !important;
+    background: var(--uiui-glass-bg-grouped, rgba(28, 28, 32, 0.62)) !important;
+    -webkit-backdrop-filter: var(--uiui-glass-fx-clear, blur(10px) saturate(1.45) brightness(1.02)) !important;
+    backdrop-filter: var(--uiui-glass-fx-clear, blur(10px) saturate(1.45) brightness(1.02)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.18),
+        0 14px 32px -12px rgba(0, 0, 0, 0.60) !important;
+    transform: none !important;
+}
+
+html[data-os="ios"] #view-reviews .glass-panel::before {
+    content: none !important;
+}
+
+html[data-os="ios"] #view-reviews #reviews-filter-tabs {
+    padding: 4px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(118, 118, 128, 0.18) !important;
+    border: 1px solid rgba(255, 255, 255, 0.10) !important;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24) !important;
+    scrollbar-width: none !important;
+    display: inline-flex;
+    max-width: 100%;
+}
+
+html[data-os="ios"] #view-reviews #reviews-filter-tabs::-webkit-scrollbar {
+    display: none !important;
+}
+
+html[data-os="ios"] #reviews-filter-tabs .reviews-tab-btn {
+    min-height: 32px !important;
+    padding: 6px 14px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    color: rgba(235, 235, 245, 0.72) !important;
+    font-weight: 600 !important;
+    white-space: nowrap;
+}
+
+html[data-os="ios"] #reviews-filter-tabs .reviews-tab-btn.active {
+    background: #ffffff !important;
+    color: #050505 !important;
+    font-weight: 700 !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32), inset 0 1px 0 #ffffff !important;
+}
+
+html[data-os="ios"] #view-reviews button[onclick*="fetchReviews"] {
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: var(--uiui-r-pill, 9999px) !important;
+    background: rgba(255, 255, 255, 0.10) !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+
+/* --------------------------------------------------------------------------
+   4. Universal iOS Scroll Edge Safe-Area Polish
+      Ensures views scroll cleanly behind floating NavigationBar (54px + top)
+      and TabBar (62px + bottom) + mini-player without clipping final rows.
+      (Does NOT put mask-image on #main-container so Safari backdrop-filter
+      and stacking contexts stay crisp and fast.)
+   -------------------------------------------------------------------------- */
+html[data-os="ios"][data-ui-mode="mobile"] #main-container {
+    padding-top: calc(80px + env(safe-area-inset-top)) !important;
+    padding-bottom: calc(188px + env(safe-area-inset-bottom)) !important;
+    scroll-padding-top: calc(82px + env(safe-area-inset-top));
+    scroll-padding-bottom: calc(188px + env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: touch;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #view-home,
+html[data-os="ios"][data-ui-mode="mobile"] #view-library,
+html[data-os="ios"][data-ui-mode="mobile"] #view-search,
+html[data-os="ios"][data-ui-mode="mobile"] #view-playlist,
+html[data-os="ios"][data-ui-mode="mobile"] #view-album,
+html[data-os="ios"][data-ui-mode="mobile"] #view-artist,
+html[data-os="ios"][data-ui-mode="mobile"] #view-stats,
+html[data-os="ios"][data-ui-mode="mobile"] #view-settings,
+html[data-os="ios"][data-ui-mode="mobile"] #view-reviews {
+    padding-bottom: 24px !important;
+}
+
+/* --------------------------------------------------------------------------
+   5. Accessibility Guards (Reduced Transparency & Reduced Motion)
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-transparency: reduce) {
+    html[data-os="ios"] #context-menu,
+    html[data-os="ios"] #profile-dropdown,
+    html[data-os="ios"] #profile-modal .glass-panel,
+    html[data-os="ios"] #playlist-selector-modal .glass-panel,
+    html[data-os="ios"] #playlist-modal .mezzotint-modal-card,
+    html[data-os="ios"] #playlist-editor-modal .mezzotint-modal-card,
+    html[data-os="ios"] #equalizer-modal .changelog-glass-card,
+    html[data-os="ios"] #changelog-modal .changelog-glass-card,
+    html[data-os="ios"] #vibe-mix-modal .glass-panel,
+    html[data-os="ios"] #spotify-modal .glass-panel,
+    html[data-os="ios"] #ytmusic-modal .glass-panel,
+    html[data-os="ios"] #sleep-timer-modal .glass-panel,
+    html[data-os="ios"] #ai-report-modal .glass-panel,
+    html[data-os="ios"] #review-submit-modal .glass-panel,
+    html[data-os="ios"] #dtunes-mix-feedback-modal .glass-panel,
+    html[data-os="ios"] #wrapped-2026-banner,
+    html[data-os="ios"] #ai-hub-container .mezzotint-surface.glass-panel,
+    html[data-os="ios"] #view-library .library-hero.glass-panel.changelog-glass-card,
+    html[data-os="ios"] #view-settings .changelog-glass-card,
+    html[data-os="ios"] #view-stats #stats-content .glass-panel,
+    html[data-os="ios"] #view-reviews .glass-panel,
+    html[data-os="ios"] .library-featured-tile,
+    html[data-os="ios"] button[aria-label="Back to Library"],
+    html[data-os="ios"] button[aria-label="Go back"] {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background: rgba(24, 24, 28, 0.96) !important;
+    }
+
+    html[data-os="ios"][data-ui-mode="mobile"] body.mobile-context-open::after,
+    html[data-os="ios"] #profile-modal,
+    html[data-os="ios"] #playlist-modal,
+    html[data-os="ios"] #vibe-mix-modal,
+    html[data-os="ios"] #playlist-selector-modal,
+    html[data-os="ios"] #equalizer-modal,
+    html[data-os="ios"] #spotify-modal,
+    html[data-os="ios"] #ytmusic-modal,
+    html[data-os="ios"] #sleep-timer-modal,
+    html[data-os="ios"] #playlist-editor-modal,
+    html[data-os="ios"] #changelog-modal,
+    html[data-os="ios"] #ai-report-modal,
+    html[data-os="ios"] #review-submit-modal,
+    html[data-os="ios"] #dtunes-mix-feedback-modal {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background: rgba(0, 0, 0, 0.68) !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-os="ios"] #context-menu,
+    html[data-os="ios"] #profile-dropdown,
+    html[data-os="ios"][data-ui-mode="mobile"] body.mobile-context-open::after,
+    html[data-os="ios"] #profile-modal .glass-panel,
+    html[data-os="ios"] #playlist-selector-modal .glass-panel,
+    html[data-os="ios"] #playlist-modal .mezzotint-modal-card,
+    html[data-os="ios"] #playlist-editor-modal .mezzotint-modal-card,
+    html[data-os="ios"] #equalizer-modal .changelog-glass-card,
+    html[data-os="ios"] #changelog-modal .changelog-glass-card,
+    html[data-os="ios"] #vibe-mix-modal .glass-panel,
+    html[data-os="ios"] #spotify-modal .glass-panel,
+    html[data-os="ios"] #ytmusic-modal .glass-panel,
+    html[data-os="ios"] #sleep-timer-modal .glass-panel,
+    html[data-os="ios"] #ai-report-modal .glass-panel,
+    html[data-os="ios"] #review-submit-modal .glass-panel,
+    html[data-os="ios"] #dtunes-mix-feedback-modal .glass-panel {
+        animation: none !important;
+        transition: none !important;
+    }
+}

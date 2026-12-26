@@ -46,19 +46,31 @@ const appCssRes = esbuild.transformSync(`${twBaseCss}\n${stylesCss}\n${twUtilCss
 fs.writeFileSync(path.join(DIST, 'app.min.css'), appCssRes.code, 'utf8');
 for (const tmp of [twBaseIn, twBaseOut, twUtilIn, twUtilOut]) fs.unlinkSync(tmp);
 
-// 3. Minify glass-ios.css and wrapped.css
-for (const [srcRel, dstName] of [
-  ['src/css/glass-ios.css', 'glass-ios.min.css'],
-  ['src/css/wrapped.css', 'wrapped.min.css'],
-]) {
-  const raw = fs.readFileSync(path.join(ROOT, srcRel), 'utf8');
-  const min = esbuild.transformSync(raw, {
-    loader: 'css',
-    minify: true,
-    target: ['chrome100', 'safari15', 'firefox100'],
-  });
-  fs.writeFileSync(path.join(DIST, dstName), min.code, 'utf8');
-}
+// 3. Bundle & minify Android MZB + iOS UiUi Liquid Glass -> dist/glass-ios.min.css, and wrapped.css -> dist/wrapped.min.css
+const glassIosSources = [
+  'src/css/glass-ios.css',
+  'src/css/ios-uiui-tokens.css',
+  'src/css/ios-uiui-chrome.css',
+  'src/css/ios-uiui-player.css',
+  'src/css/ios-uiui-surfaces.css',
+];
+const combinedGlassIos = glassIosSources
+  .map((rel) => `/* === ${rel} === */\n${fs.readFileSync(path.join(ROOT, rel), 'utf8')}`)
+  .join('\n');
+const glassIosMin = esbuild.transformSync(combinedGlassIos, {
+  loader: 'css',
+  minify: true,
+  target: ['chrome100', 'safari15', 'firefox100'],
+});
+fs.writeFileSync(path.join(DIST, 'glass-ios.min.css'), glassIosMin.code, 'utf8');
+
+const wrappedRaw = fs.readFileSync(path.join(ROOT, 'src/css/wrapped.css'), 'utf8');
+const wrappedMin = esbuild.transformSync(wrappedRaw, {
+  loader: 'css',
+  minify: true,
+  target: ['chrome100', 'safari15', 'firefox100'],
+});
+fs.writeFileSync(path.join(DIST, 'wrapped.min.css'), wrappedMin.code, 'utf8');
 
 // 4. Concatenate & minify all local JS files in exact index.html execution order
 const jsOrder = [
@@ -83,6 +95,7 @@ const jsOrder = [
   'src/js/ai-hub.js',
   'src/js/main.js',
   'src/js/desktop.js',
+  'src/js/ios-liquid-glass.js',
   'haptics.js',
 ];
 

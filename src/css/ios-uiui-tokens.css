@@ -1,0 +1,339 @@
+/* ============================================================
+   D'Tunes — iOS Liquid Glass Design Tokens & Base Optics
+   Target: Dark Appearance ktiays/UiUi + IPR optical pipeline
+   Scope:  html[data-os="ios"] (real iOS + ?ios-glass preview)
+   Note:   Android MZB (glass-ios.css) & Desktop are untouched.
+           Always emit solid rgba() fallbacks before color-mix()
+           for esbuild's safari15 target.
+   ============================================================ */
+
+html[data-os="ios"] {
+    /* Suppress Mezzotint grain asset everywhere on iOS */
+    --mezzotint-grain-overlay: none;
+
+    /* ---- Canvas & Dynamic Dark SystemColors (UiUi SystemColors.cpp) ---- */
+    --uiui-canvas: #050505;
+    --uiui-label: rgba(255, 255, 255, 0.96);
+    --uiui-label-secondary: rgba(235, 235, 245, 0.64);
+    --uiui-label-tertiary: rgba(235, 235, 245, 0.36);
+    --uiui-label-quaternary: rgba(235, 235, 245, 0.18);
+    --uiui-separator: rgba(255, 255, 255, 0.11);
+    --uiui-separator-strong: rgba(84, 84, 88, 0.50);
+
+    --uiui-accent: #ffffff;
+    --uiui-accent-soft: rgba(255, 255, 255, 0.14);
+    --uiui-tint-blue: #0091ff;
+    --uiui-destructive: #ff453a;
+    --uiui-success: #30d158;
+    --uiui-warning: #ffd60a;
+
+    --uiui-fill-primary: rgba(120, 120, 128, 0.36);
+    --uiui-fill-secondary: rgba(120, 120, 128, 0.32);
+    --uiui-fill-tertiary: rgba(118, 118, 128, 0.24);
+    --uiui-fill-quaternary: rgba(118, 118, 128, 0.18);
+    --uiui-control-fg: rgba(235, 235, 245, 0.30);
+
+    /* ---- Glass Material Filters (IPR σ_px = 2 * radius_pt + yccComposite) ---- */
+    --uiui-glass-fx-regular: blur(20px) saturate(1.75) brightness(0.94) contrast(1.04);
+    --uiui-glass-fx-clear: blur(10px) saturate(1.45) brightness(1.04) contrast(1.02);
+    --uiui-glass-fx-chrome: blur(22px) saturate(1.85) brightness(0.90) contrast(1.05);
+    --uiui-glass-fx-sheet: blur(28px) saturate(1.70) brightness(0.92) contrast(1.04);
+    /* Lightweight clear optics for lifted LiquidLens inside already-blurred tracks */
+    --uiui-glass-fx-lens: blur(6px) saturate(1.50) brightness(1.10) contrast(1.04);
+
+    /* Progressive Tier B hooks (Chromium-only SVG backdrop refraction; Safari stays Tier A) */
+    --uiui-refract-fx-regular: var(--uiui-glass-fx-regular);
+    --uiui-refract-fx-lens: var(--uiui-glass-fx-lens);
+
+    /* ---- Glass Surface Fills (Dark GlassMaterialProvider recipes) ---- */
+    --uiui-glass-bg-regular: rgba(24, 24, 28, 0.56);
+    --uiui-glass-bg-clear: rgba(255, 255, 255, 0.08);
+    --uiui-glass-bg-chrome: rgba(18, 18, 22, 0.62);
+    --uiui-glass-bg-elevated: rgba(34, 34, 40, 0.66);
+    --uiui-glass-bg-sheet: rgba(18, 18, 23, 0.78);
+    --uiui-glass-bg-lens: rgba(255, 255, 255, 0.16);
+    --uiui-glass-bg-well: rgba(118, 118, 128, 0.24);
+    --uiui-glass-bg-grouped: rgba(28, 28, 30, 0.58);
+    --uiui-glass-opaque-fallback: rgba(24, 24, 28, 0.96);
+    --uiui-glass-opaque-elevated: rgba(34, 34, 38, 0.98);
+
+    /* ---- Optical Borders, Tint & Pointer Coordinates ---- */
+    --uiui-glass-border: rgba(255, 255, 255, 0.16);
+    --uiui-glass-border-subtle: rgba(255, 255, 255, 0.09);
+    --uiui-glass-border-bright: rgba(255, 255, 255, 0.34);
+    --uiui-glass-tint: rgba(255, 255, 255, 0.06);
+    --uiui-glass-tint-rgb: 255, 255, 255;
+
+    --uiui-rim-w: 1px;
+    --uiui-rim-angle: 135deg;
+    --uiui-ptr-x: 50%;
+    --uiui-ptr-y: 0%;
+
+    /* IPR Beer-Lambert symmetric two-lobe directional rim (angle = π/2, spread = 1.85 rad) */
+    --uiui-glass-rim-gradient: conic-gradient(
+        from calc(var(--uiui-rim-angle, 135deg) - 90deg),
+        rgba(255, 255, 255, 0.68) 0deg,
+        rgba(255, 255, 255, 0.22) 48deg,
+        rgba(255, 255, 255, 0.05) 90deg,
+        rgba(0, 0, 0, 0.20) 135deg,
+        rgba(255, 255, 255, 0.44) 180deg,
+        rgba(255, 255, 255, 0.14) 228deg,
+        rgba(255, 255, 255, 0.04) 270deg,
+        rgba(0, 0, 0, 0.16) 315deg,
+        rgba(255, 255, 255, 0.68) 360deg
+    );
+    --uiui-glass-rim-gradient-subtle: conic-gradient(
+        from calc(var(--uiui-rim-angle, 135deg) - 90deg),
+        rgba(255, 255, 255, 0.38) 0deg,
+        rgba(255, 255, 255, 0.12) 50deg,
+        rgba(255, 255, 255, 0.03) 90deg,
+        rgba(0, 0, 0, 0.14) 135deg,
+        rgba(255, 255, 255, 0.24) 180deg,
+        rgba(255, 255, 255, 0.08) 230deg,
+        rgba(255, 255, 255, 0.03) 270deg,
+        rgba(0, 0, 0, 0.12) 315deg,
+        rgba(255, 255, 255, 0.38) 360deg
+    );
+    --uiui-glass-sheen: radial-gradient(
+        circle at var(--uiui-ptr-x, 50%) var(--uiui-ptr-y, 0%),
+        rgba(255, 255, 255, 0.16) 0%,
+        rgba(255, 255, 255, 0.05) 36%,
+        rgba(255, 255, 255, 0) 68%
+    );
+    --uiui-glass-edge-glow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.34),
+        inset 0 -0.5px 0 rgba(255, 255, 255, 0.08);
+
+    /* ---- IPR Analytic Gaussian CDF Drop Shadows & Inner Ring Shadows ---- */
+    --uiui-glass-shadow-ring:
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        inset 0 -1px 2px rgba(0, 0, 0, 0.22),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --uiui-glass-shadow-drop:
+        0 2px 6px rgba(0, 0, 0, 0.26),
+        0 12px 32px rgba(0, 0, 0, 0.48),
+        0 22px 48px rgba(0, 0, 0, 0.32);
+    --uiui-glass-shadow-sheet:
+        0 4px 12px rgba(0, 0, 0, 0.34),
+        0 24px 64px rgba(0, 0, 0, 0.62);
+    --uiui-glass-shadow-lens:
+        0 1px 2px rgba(0, 0, 0, 0.22),
+        0 8px 24px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.46),
+        inset 0 -1px 2px rgba(0, 0, 0, 0.14);
+    --uiui-glass-shadow-control:
+        0 1px 4px rgba(0, 0, 0, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.32);
+
+    /* ---- UiUi Geometry Radii ---- */
+    --uiui-r-tabbar: 31px;
+    --uiui-r-header: 26px;
+    --uiui-r-platter: 22px;
+    --uiui-r-island: 28px;
+    --uiui-r-card: 26px;
+    --uiui-r-modal: 34px;
+    --uiui-r-sheet: 38px;
+    --uiui-r-menu: 32px;
+    --uiui-r-control: 16px;
+    --uiui-r-pill: 9999px;
+
+    /* ---- Floating Chrome Safe-Area Layout Metrics ---- */
+    --uiui-tabbar-h: 62px;
+    --uiui-tabbar-inset: 16px;
+    --uiui-tabbar-bottom: calc(10px + env(safe-area-inset-bottom));
+    --uiui-mini-bottom: calc(84px + env(safe-area-inset-bottom));
+    --uiui-navbar-h: 54px;
+    --uiui-navbar-top: calc(8px + env(safe-area-inset-top));
+    --uiui-toast-top: calc(70px + env(safe-area-inset-top));
+
+    /* ---- uiui::Spring CSS Timing Curves ---- */
+    --uiui-spring-snappy: cubic-bezier(0.22, 1.18, 0.36, 1);
+    --uiui-spring-smooth: cubic-bezier(0.25, 0.9, 0.3, 1);
+    --uiui-spring-bouncy: cubic-bezier(0.18, 1.32, 0.34, 1);
+    --uiui-ease-button-release: cubic-bezier(0.25, 0.1, 0.25, 1);
+    --uiui-dur-press: 140ms;
+    --uiui-dur-fast: 240ms;
+    --uiui-dur-settle: 400ms;
+    --uiui-dur-release: 470ms;
+}
+
+@supports (color: color-mix(in srgb, white 50%, black)) {
+    html[data-os="ios"] {
+        --uiui-accent-soft: color-mix(in srgb, var(--uiui-accent) 14%, transparent);
+    }
+}
+
+/* Tier B progressive optical hook — enabled ONLY by JS on Chromium (never iOS Safari) */
+html[data-os="ios"].uiui-refract-ready {
+    --uiui-refract-fx-regular: url(#uiui-glass-refract) saturate(1.65) brightness(0.95) contrast(1.04);
+    --uiui-refract-fx-lens: url(#uiui-glass-refract) saturate(1.50) brightness(1.10) contrast(1.04);
+}
+
+/* ---- Base Pitch-Black Canvas & Crisp Typography Polish ---- */
+html[data-os="ios"],
+html[data-os="ios"] body {
+    background: var(--uiui-canvas);
+    color: var(--uiui-label);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* ---- Explicit Mezzotint Grain Suppression (iOS only) ----
+   Preserves non-grain pseudo-elements on .segmented-tabs,
+   .mobile-player-header, #context-menu::before, and #info-island::after
+   so downstream chrome/player/surfaces CSS can draw rims, pills & grabbers. */
+html[data-os="ios"] .fullscreen-mezzotint-grain {
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+html[data-os="ios"] .glass-panel:not(.segmented-tabs):not(.mobile-player-header)::before,
+html[data-os="ios"] .mezzotint-surface:not(.segmented-tabs):not(.mobile-player-header)::before,
+html[data-os="ios"] .mezzotint-modal-card::before,
+html[data-os="ios"] .changelog-glass-card::before,
+html[data-os="ios"] #changelog-modal .changelog-glass-card::before,
+html[data-os="ios"] .album-hero-card::before,
+html[data-os="ios"] .pl-card::before,
+html[data-os="ios"] .sc-bg::before,
+html[data-os="ios"] .song-pill::before,
+html[data-os="ios"] .search-blur-bg::before,
+html[data-os="ios"] #queue-expandable-area::before,
+html[data-os="ios"] header.glass-panel::before,
+html[data-os="ios"] #mobile-nav::before,
+html[data-os="ios"] #player-card::before,
+html[data-os="ios"] #info-island::before,
+html[data-os="ios"] #queue-preview-pill::before,
+html[data-os="ios"] body.mobile-player-open #player-footer::before {
+    background-image: none;
+    opacity: 0;
+}
+
+/* Override styles.css !important grain opacities on desktop/mobile chrome */
+html[data-os="ios"][data-ui-mode="desktop"] header.glass-panel::before,
+html[data-os="ios"][data-ui-mode="desktop"] #player-card::before,
+html[data-os="ios"][data-ui-mode="desktop"] #info-island::before,
+html[data-os="ios"][data-ui-mode="desktop"] #queue-preview-pill::before,
+html[data-os="ios"][data-ui-mode="desktop"] #queue-expandable-area::before,
+html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel::before,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before {
+    background-image: none !important;
+    opacity: 0 !important;
+}
+
+/* Clear grain texture from #info-island::after & #context-menu::before without
+   clobbering opacity/background/mask so chrome/surfaces CSS can draw rim rings */
+html[data-os="ios"] #info-island::after,
+html[data-os="ios"] #context-menu::before {
+    background-image: none;
+}
+
+/* ---- Reusable Two-Lobe Conic Optical Rim Ring & WebKit Clip Hygiene ---- */
+html[data-os="ios"] .uiui-rim-ring {
+    position: relative;
+}
+
+html[data-os="ios"] .uiui-rim-ring::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: var(--uiui-rim-w, 1px);
+    background: var(--uiui-glass-rim-gradient);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    pointer-events: none;
+    z-index: 3;
+}
+
+html[data-os="ios"] .uiui-clip-hygiene {
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+}
+
+/* ---- Base Liquid Glass Surface (.glass-panel) ---- */
+html[data-os="ios"] .glass-panel {
+    background: var(--uiui-glass-bg-regular);
+    -webkit-backdrop-filter: var(--uiui-glass-fx-regular);
+    backdrop-filter: var(--uiui-glass-fx-regular);
+    border: 1px solid var(--uiui-glass-border);
+    box-shadow: var(--uiui-glass-shadow-ring), var(--uiui-glass-shadow-drop);
+}
+
+/* ---- FlexInteraction Press Scale & Dynamic Pointer Radial Sheen ---- */
+html[data-os="ios"] .uiui-glass-pressed {
+    transform: scale(0.955) !important;
+    transition: transform var(--uiui-dur-press) var(--uiui-spring-snappy) !important;
+}
+
+html[data-os="ios"] .uiui-ptr-sheen {
+    background-image: var(--uiui-glass-sheen);
+    background-repeat: no-repeat;
+}
+
+/* ---- Accessibility: Reduced Transparency ---- */
+@media (prefers-reduced-transparency: reduce) {
+    html[data-os="ios"] {
+        --uiui-glass-fx-regular: none;
+        --uiui-glass-fx-clear: none;
+        --uiui-glass-fx-chrome: none;
+        --uiui-glass-fx-sheet: none;
+        --uiui-glass-fx-lens: none;
+        --uiui-refract-fx-regular: none;
+        --uiui-refract-fx-lens: none;
+        --uiui-glass-bg-regular: var(--uiui-glass-opaque-fallback);
+        --uiui-glass-bg-chrome: var(--uiui-glass-opaque-fallback);
+        --uiui-glass-bg-elevated: var(--uiui-glass-opaque-elevated);
+        --uiui-glass-bg-sheet: var(--uiui-glass-opaque-elevated);
+        --uiui-glass-bg-grouped: var(--uiui-glass-opaque-fallback);
+        --uiui-glass-bg-clear: rgba(44, 44, 48, 0.92);
+        --uiui-glass-bg-lens: rgba(68, 68, 74, 0.96);
+    }
+
+    html[data-os="ios"] .glass-panel,
+    html[data-os="ios"] header.glass-panel,
+    html[data-os="ios"] #mobile-nav,
+    html[data-os="ios"] body:not(.mobile-player-open) #player-card,
+    html[data-os="ios"] body:not(.mobile-player-open) #info-island {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background: var(--uiui-glass-opaque-fallback) !important;
+    }
+
+    html[data-os="ios"] .uiui-ptr-sheen {
+        background-image: none;
+    }
+}
+
+/* ---- Accessibility: Reduced Motion ---- */
+@media (prefers-reduced-motion: reduce) {
+    html[data-os="ios"] {
+        --uiui-spring-snappy: linear;
+        --uiui-spring-smooth: linear;
+        --uiui-spring-bouncy: linear;
+        --uiui-ease-button-release: linear;
+        --uiui-dur-press: 0ms;
+        --uiui-dur-fast: 0ms;
+        --uiui-dur-settle: 0ms;
+        --uiui-dur-release: 0ms;
+    }
+
+    html[data-os="ios"] .uiui-glass-pressed {
+        transform: none !important;
+        transition: none !important;
+        opacity: 0.78;
+    }
+
+    html[data-os="ios"] .uiui-ptr-sheen {
+        background-image: none;
+        transition: none !important;
+    }
+
+    html[data-os="ios"] .glass-panel,
+    html[data-os="ios"] .uiui-rim-ring::after {
+        transition: none !important;
+        animation: none !important;
+    }
+}
