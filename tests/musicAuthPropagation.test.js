@@ -138,9 +138,6 @@ function invokeHandler(handlerFn, { method = 'GET', url = '/', headers = {}, bod
 // 2. Web callers: ai.js, recommendationClient.js, ai-hub.js
 // ---------------------------------------------------------------------------
 
-
-
-
 // ---------------------------------------------------------------------------
 // 3. lib/jsonStore.js anon-key fallback prevention
 // ---------------------------------------------------------------------------
