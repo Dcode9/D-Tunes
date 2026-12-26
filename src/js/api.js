@@ -65,7 +65,173 @@
             return typeof navigator !== 'undefined' && !navigator.onLine;
         };
 
-        const getQualityKey = () => (typeof state !== 'undefined' && state && state.quality) ? state.quality : 'high';
+        const QUALITY_BITRATES = { low: 96, medium: 160, high: 320 };
+
+        const createAbortError = () => (typeof DOMException === 'function'
+            ? new DOMException('Download cancelled', 'AbortError')
+            : Object.assign(new Error('Download cancelled'), { name: 'AbortError' }));
+
+        const parseBitrate = (value) => {
+            if (value === null || value === undefined) return null;
+            if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
+            const str = String(value).trim().toLowerCase();
+            if (!str) return null;
+            if (str === 'low') return QUALITY_BITRATES.low;
+            if (str === 'medium') return QUALITY_BITRATES.medium;
+            if (str === 'high') return QUALITY_BITRATES.high;
+            const match = str.match(/(\d{2,3})\s*(?:kbps|k)?/i);
+            if (!match) return null;
+            const num = parseInt(match[1], 10);
+            return Number.isFinite(num) && num > 0 ? num : null;
+        };
+
+        const parseBitrateFromUrl = (url) => {
+            if (typeof url !== 'string' || !url) return null;
+            const suffixMatch = url.match(/[_\-.](320|160|96|48|12)(?:kbps|k)?(?=\.[a-z0-9]{2,5}(?:[?#]|$)|[?#]|$)/i);
+            if (suffixMatch) return parseInt(suffixMatch[1], 10);
+            const queryMatch = url.match(/[?&](?:quality|bitrate|br)=(320|160|96|48|12)(?:kbps|k)?(?:&|$)/i);
+            if (queryMatch) return parseInt(queryMatch[1], 10);
+            const tokenMatch = url.match(/\b(320|160|96|48|12)\s*kbps\b/i);
+            if (tokenMatch) return parseInt(tokenMatch[1], 10);
+            return null;
+        };
+
+        const bitrateToQualityTier = (kbps) => {
+            const num = Number(kbps);
+            if (!Number.isFinite(num) || num <= 0) return null;
+            if (num <= 128) return 'low';
+            if (num <= 224) return 'medium';
+            return 'high';
+        };
+
+        const normalizeQualityTier = (value) => {
+            const str = String(value || '').toLowerCase().trim();
+            if (str === 'low' || str === 'medium' || str === 'high') return str;
+            const kbps = parseBitrate(str);
+            if (kbps !== null) return bitrateToQualityTier(kbps) || 'high';
+            return 'high';
+        };
+
+        const getQualityKey = () => normalizeQualityTier((typeof state !== 'undefined' && state && state.quality) ? state.quality : 'high');
+
+        const detectUrlQuality = (url, declaredQuality = null) => {
+            const urlBitrate = parseBitrateFromUrl(url);
+            if (urlBitrate !== null) {
+                return { bitrate: urlBitrate, quality: bitrateToQualityTier(urlBitrate) };
+            }
+            if (declaredQuality !== null && declaredQuality !== undefined && declaredQuality !== '') {
+                const str = String(declaredQuality).toLowerCase().trim();
+                if (str === 'low' || str === 'medium' || str === 'high') {
+                    return { bitrate: QUALITY_BITRATES[str], quality: str };
+                }
+                const parsed = parseBitrate(declaredQuality);
+                if (parsed !== null) {
+                    return { bitrate: parsed, quality: bitrateToQualityTier(parsed) };
+                }
+            }
+            return { bitrate: null, quality: null };
+        };
+
+        const extractDownloadUrlCandidates = (rawList) => {
+            let list = rawList;
+            if (typeof list === 'string') {
+                try { list = JSON.parse(list); } catch (_) { list = []; }
+            }
+            if (!Array.isArray(list)) return [];
+            const candidates = [];
+            for (let index = 0; index < list.length; index++) {
+                const item = list[index];
+                const url = typeof item === 'string' ? item : (item && (item.url || item.link)) || '';
+                if (!url || !/^https?:\/\//i.test(url)) continue;
+                const rawQuality = item && typeof item === 'object' ? (item.bitrate ?? item.quality ?? null) : null;
+                const detectedFromField = rawQuality !== null && rawQuality !== undefined ? parseBitrate(rawQuality) : null;
+                const detectedFromUrl = parseBitrateFromUrl(url);
+                const bitrate = detectedFromField !== null ? detectedFromField : detectedFromUrl;
+                const quality = bitrate !== null
+                    ? bitrateToQualityTier(bitrate)
+                    : (rawQuality === 'low' || rawQuality === 'medium' || rawQuality === 'high' ? rawQuality : null);
+                candidates.push({ url, bitrate, quality, index });
+            }
+            return candidates;
+        };
+
+        const selectStreamFromDownloadUrls = (rawList, requestedQuality = getQualityKey()) => {
+            const targetQuality = normalizeQualityTier(requestedQuality);
+            const targetBitrate = QUALITY_BITRATES[targetQuality];
+            const candidates = extractDownloadUrlCandidates(rawList);
+            if (candidates.length === 0) return null;
+
+            const withBitrate = candidates.filter((c) => c.bitrate !== null || c.quality !== null);
+            if (withBitrate.length > 0) {
+                let best = withBitrate[0];
+                let bestDiff = Infinity;
+                for (const candidate of withBitrate) {
+                    const effectiveBitrate = candidate.bitrate !== null ? candidate.bitrate : QUALITY_BITRATES[candidate.quality];
+                    const diff = Math.abs(effectiveBitrate - targetBitrate);
+                    if (diff < bestDiff) {
+                        best = candidate;
+                        bestDiff = diff;
+                    } else if (diff === bestDiff) {
+                        const bestMatches = best.quality === targetQuality;
+                        const candMatches = candidate.quality === targetQuality;
+                        if (candMatches && !bestMatches) {
+                            best = candidate;
+                        } else if (candMatches === bestMatches) {
+                            const bestRate = best.bitrate !== null ? best.bitrate : QUALITY_BITRATES[best.quality];
+                            if (targetQuality === 'low' ? effectiveBitrate < bestRate : effectiveBitrate > bestRate) {
+                                best = candidate;
+                            }
+                        }
+                    }
+                }
+                const resolvedBitrate = best.bitrate !== null ? best.bitrate : QUALITY_BITRATES[best.quality];
+                const resolvedQuality = best.quality || bitrateToQualityTier(resolvedBitrate) || targetQuality;
+                return { url: best.url, quality: resolvedQuality, bitrate: resolvedBitrate };
+            }
+
+            let chosenIndex = candidates.length - 1;
+            let resolvedQuality = targetQuality;
+            if (candidates.length === 1) {
+                chosenIndex = 0;
+            } else if (targetQuality === 'low') {
+                chosenIndex = 0;
+            } else if (targetQuality === 'medium') {
+                chosenIndex = Math.floor(candidates.length / 2);
+            } else {
+                chosenIndex = candidates.length - 1;
+            }
+            return {
+                url: candidates[chosenIndex].url,
+                quality: resolvedQuality,
+                bitrate: QUALITY_BITRATES[resolvedQuality]
+            };
+        };
+
+        const raceWithAbort = (promise, signal) => {
+            if (!signal) return promise;
+            if (signal.aborted) return Promise.reject(createAbortError());
+            return new Promise((resolve, reject) => {
+                const onAbort = () => reject(createAbortError());
+                if (typeof signal.addEventListener === 'function') {
+                    signal.addEventListener('abort', onAbort, { once: true });
+                }
+                Promise.resolve(promise).then(
+                    (val) => {
+                        if (typeof signal.removeEventListener === 'function') {
+                            signal.removeEventListener('abort', onAbort);
+                        }
+                        if (signal.aborted) reject(createAbortError());
+                        else resolve(val);
+                    },
+                    (err) => {
+                        if (typeof signal.removeEventListener === 'function') {
+                            signal.removeEventListener('abort', onAbort);
+                        }
+                        reject(err);
+                    }
+                );
+            });
+        };
 
         const jiosaavnAPI = {
             fetchWithRetry: async (url, retries = 3) => {
@@ -249,15 +415,16 @@
                     shouldCache: (res) => Array.isArray(res) && res.length > 0
                 });
             },
-            getSong: async (id) => {
+            getSong: async (id, options = {}) => {
                 if (isNetworkOffline()) return null;
                 if (!id) return null;
-                const cacheKey = `song:${id}:${getQualityKey()}`;
+                const requestedQuality = normalizeQualityTier((options && options.quality) || getQualityKey());
+                const cacheKey = `song:${id}:${requestedQuality}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/songs/${id}`);
-                        if (data.data && data.data.length > 0) return jiosaavnAPI.normalizeSong(data.data[0]);
+                        if (data.data && data.data.length > 0) return jiosaavnAPI.normalizeSong(data.data[0], requestedQuality);
                         return null;
                     } catch (e) { return null; }
                 }, {
@@ -287,24 +454,133 @@
                     shouldCache: (res) => Boolean(res && res.id)
                 });
             },
-            normalizeSong: (song) => {
-                if (!song) return null; let bestUrl = null; const dUrls = song.downloadUrl || [];
-                
-                if(dUrls.length > 0) {
-                    if (state.quality === 'low') bestUrl = dUrls[0].url; 
-                    else if (state.quality === 'medium') bestUrl = dUrls[Math.floor(dUrls.length/2)].url; 
-                    else bestUrl = dUrls[dUrls.length - 1].url; 
-                }
-                
+            normalizeSong: (song, qualityOverride = null) => {
+                if (!song) return null;
+                const targetQuality = normalizeQualityTier(qualityOverride || getQualityKey());
+                const dUrls = song.downloadUrl || song.download_url || [];
+                const selected = selectStreamFromDownloadUrls(dUrls, targetQuality);
+                const bestUrl = selected ? selected.url : null;
+                const normalizedDownloadUrls = extractDownloadUrlCandidates(dUrls).map((c) => ({
+                    quality: c.bitrate ? `${c.bitrate}kbps` : (c.quality || ''),
+                    url: c.url
+                }));
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
+                    ...(selected ? { quality: selected.quality } : {}),
+                    ...(normalizedDownloadUrls.length > 0 ? { downloadUrl: normalizedDownloadUrls } : {}),
                     duration: song.duration || 0,
                     source: 'jiosaavn'
                 };
+            },
+            selectStreamFromDownloadUrls,
+            detectUrlQuality,
+            resolveStreamUrl: async (song, options = {}) => {
+                const signal = options && options.signal ? options.signal : null;
+                if (signal && signal.aborted) throw createAbortError();
+                if (!song || typeof song !== 'object') {
+                    throw new Error('This track has no downloadable audio source.');
+                }
+
+                const requestedQuality = normalizeQualityTier((options && options.quality) || getQualityKey());
+                const rawCandidates = extractDownloadUrlCandidates(song.downloadUrl || song.download_url);
+
+                // 1. If the song already carries multi-bitrate options (or an exact tier match), pick locally.
+                if (rawCandidates.length > 0) {
+                    const selected = selectStreamFromDownloadUrls(rawCandidates, requestedQuality);
+                    if (selected && (selected.quality === requestedQuality || rawCandidates.length >= 2)) {
+                        return {
+                            url: selected.url,
+                            quality: selected.quality,
+                            bitrate: selected.bitrate,
+                            song
+                        };
+                    }
+                }
+
+                // 2. Check cached direct URL (only reuse if its bitrate/tier matches the requested quality).
+                const directCandidate = jiosaavnAPI.isStreamingUrl(song.url)
+                    ? song.url
+                    : (jiosaavnAPI.isStreamingUrl(song.streamUrl) ? song.streamUrl : null);
+                const directInfo = directCandidate ? detectUrlQuality(directCandidate, song.quality) : { bitrate: null, quality: null };
+
+                if (directCandidate && directInfo.quality === requestedQuality) {
+                    return {
+                        url: directCandidate,
+                        quality: directInfo.quality,
+                        bitrate: directInfo.bitrate || QUALITY_BITRATES[directInfo.quality],
+                        song
+                    };
+                }
+
+                // 3. Otherwise fetch fresh track data from the catalog API for the requested quality.
+                const trackId = song.saavn_id || song.id || song.songid || null;
+                if (trackId && typeof jiosaavnAPI.getSong === 'function') {
+                    if (isNetworkOffline()) {
+                        throw new Error('You are offline. Connect to the internet to download this track.');
+                    }
+                    if (signal && signal.aborted) throw createAbortError();
+
+                    const fresh = await raceWithAbort(
+                        jiosaavnAPI.getSong(String(trackId), { quality: requestedQuality }),
+                        signal
+                    );
+                    if (signal && signal.aborted) throw createAbortError();
+
+                    if (fresh) {
+                        const freshCandidates = extractDownloadUrlCandidates(fresh.downloadUrl || fresh.download_url);
+                        if (freshCandidates.length > 0) {
+                            const selected = selectStreamFromDownloadUrls(freshCandidates, requestedQuality);
+                            if (selected && jiosaavnAPI.isStreamingUrl(selected.url)) {
+                                return {
+                                    url: selected.url,
+                                    quality: selected.quality,
+                                    bitrate: selected.bitrate,
+                                    song: fresh
+                                };
+                            }
+                        }
+                        if (jiosaavnAPI.isStreamingUrl(fresh.url)) {
+                            const freshInfo = detectUrlQuality(fresh.url, fresh.quality);
+                            const resolvedQuality = freshInfo.quality || normalizeQualityTier(fresh.quality || requestedQuality);
+                            return {
+                                url: fresh.url,
+                                quality: resolvedQuality,
+                                bitrate: freshInfo.bitrate || QUALITY_BITRATES[resolvedQuality],
+                                song: fresh
+                            };
+                        }
+                    }
+                } else if (!directCandidate && isNetworkOffline()) {
+                    throw new Error('You are offline. Connect to the internet to download this track.');
+                }
+
+                // 4. Fall back to a single-tier downloadUrl or directUrl if present, recording its actual quality.
+                if (rawCandidates.length > 0) {
+                    const fallback = selectStreamFromDownloadUrls(rawCandidates, requestedQuality);
+                    if (fallback && jiosaavnAPI.isStreamingUrl(fallback.url)) {
+                        return {
+                            url: fallback.url,
+                            quality: fallback.quality,
+                            bitrate: fallback.bitrate,
+                            song
+                        };
+                    }
+                }
+                if (directCandidate) {
+                    const fallbackQuality = directInfo.quality || requestedQuality;
+                    return {
+                        url: directCandidate,
+                        quality: fallbackQuality,
+                        bitrate: directInfo.bitrate || QUALITY_BITRATES[fallbackQuality],
+                        song
+                    };
+                }
+
+                throw new Error('This track has no downloadable audio source.');
             },
             isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://')))
         };
