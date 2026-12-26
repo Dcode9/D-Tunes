@@ -3,8 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 
+const store = require('../lib/jsonStore');
+const { createTestEnvironment } = require('./testHarness');
 const {
   MIX_KEYS,
   MIX_META,
@@ -353,4 +357,322 @@ test('migration 007 creates the durable mix feedback contract', () => {
   assert.match(sql, /auth\.uid\(\) = user_id/);
   assert.match(sql, /dtunes_mix_feedback_user_created_idx/);
   assert.match(sql, /alter publication supabase_realtime add table public\.dtunes_mix_feedback/);
+});
+
+async function withTempStoreDir(fn) {
+  const prevCwd = process.cwd();
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dtunes-mix-feedback-'));
+  store.clearStoreCache();
+  process.chdir(tempDir);
+  try {
+    return await fn(tempDir);
+  } finally {
+    process.chdir(prevCwd);
+    store.clearStoreCache();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
+test('real jsonStore persists and reads mix feedback locally for anonymous users', async () => {
+  await withTempStoreDir(async () => {
+    const userId = 'anon_local_feedback_user';
+
+    const res = await recordFeedback(
+      {
+        userId,
+        mixKey: 'chill-vibes',
+        mixTitle: 'Chill Vibes',
+        isLiked: false,
+        reason: 'too slow',
+        customFeedback: 'More upbeat tracks',
+      },
+      { enabled: false }
+    );
+    assert.deepEqual(res, { ok: true });
+
+    const exclusions = await getMixFeedbackExclusions(userId, { enabled: false });
+    assert.deepEqual(exclusions.dislikedMixKeys, ['chill-vibes']);
+    assert.deepEqual(exclusions.reasons, ['too slow']);
+    assert.ok(exclusions.keywords.includes('slow'));
+    assert.ok(exclusions.promptHints.includes('chill-vibes (too slow)'));
+
+    // Re-rating the same mix as liked supersedes the earlier dislike.
+    await recordFeedback(
+      {
+        userId,
+        mixKey: 'chill-vibes',
+        mixTitle: 'Chill Vibes',
+        isLiked: true,
+        reason: null,
+      },
+      { enabled: false }
+    );
+    const updated = await getMixFeedbackExclusions(userId, { enabled: false });
+    assert.deepEqual(updated.dislikedMixKeys, []);
+  });
+});
+
+test('real jsonStore writes and reads dtunes_mix_feedback via PostgREST with bearer token', async () => {
+  await withTempStoreDir(async () => {
+    const userId = '11111111-2222-4333-8444-555555555555';
+    const remoteRows = [];
+    const calls = [];
+    const fakeFetch = async (url, options = {}) => {
+      calls.push({ url, options });
+      if (options.method === 'POST' && url.includes('/rest/v1/dtunes_mix_feedback')) {
+        const body = JSON.parse(options.body);
+        const inserted = { id: remoteRows.length + 1, ...body };
+        remoteRows.push(inserted);
+        return { ok: true, status: 201, json: async () => [inserted] };
+      }
+      if ((!options.method || options.method === 'GET') && url.includes('/rest/v1/dtunes_mix_feedback')) {
+        return { ok: true, status: 200, json: async () => remoteRows.slice().reverse() };
+      }
+      return { ok: true, status: 200, json: async () => [] };
+    };
+
+    const res = await recordFeedback(
+      {
+        userId,
+        mixKey: 'daily-mix-1',
+        mixTitle: 'Daily Mix 1',
+        isLiked: false,
+        reason: 'too much rap',
+        customFeedback: 'Prefer indie',
+      },
+      { enabled: true, fetch: fakeFetch, accessToken: 'supabase-jwt-token' }
+    );
+    assert.deepEqual(res, { ok: true });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].options.method, 'POST');
+    assert.match(calls[0].url, /\/rest\/v1\/dtunes_mix_feedback$/);
+    assert.equal(calls[0].options.headers.authorization, 'Bearer supabase-jwt-token');
+
+    const sentPayload = JSON.parse(calls[0].options.body);
+    assert.equal(sentPayload.user_id, userId);
+    assert.equal(sentPayload.mix_key, 'daily-mix-1');
+    assert.equal(sentPayload.mix_title, 'Daily Mix 1');
+    assert.equal(sentPayload.is_liked, false);
+    assert.equal(sentPayload.reason, 'too much rap');
+    assert.equal(sentPayload.custom_feedback, 'Prefer indie');
+
+    const exclusions = await getMixFeedbackExclusions(userId, {
+      enabled: true,
+      fetch: fakeFetch,
+      accessToken: 'supabase-jwt-token',
+    });
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].options.method, 'GET');
+    assert.match(calls[1].url, /\/rest\/v1\/dtunes_mix_feedback\?/);
+    assert.match(calls[1].url, new RegExp(`user_id=eq\\.${userId}`));
+    assert.equal(calls[1].options.headers.authorization, 'Bearer supabase-jwt-token');
+    assert.deepEqual(exclusions.dislikedMixKeys, ['daily-mix-1']);
+    assert.ok(exclusions.keywords.includes('rap'));
+  });
+});
+
+test('real jsonStore falls back to local JSON when Supabase rejects mix feedback under RLS', async () => {
+  await withTempStoreDir(async () => {
+    const userId = '22222222-3333-4444-8555-666666666666';
+    const rlsDeniedFetch = async () => ({ ok: false, status: 403, json: async () => ({ message: 'RLS denied' }) });
+
+    const res = await recordFeedback(
+      {
+        userId,
+        mixKey: 'chill-vibes',
+        mixTitle: 'Chill Vibes',
+        isLiked: false,
+        reason: 'too loud',
+      },
+      { enabled: true, fetch: rlsDeniedFetch, accessToken: 'expired-jwt' }
+    );
+    assert.deepEqual(res, { ok: true });
+
+    const exclusions = await getMixFeedbackExclusions(userId, {
+      enabled: true,
+      fetch: rlsDeniedFetch,
+      accessToken: 'expired-jwt',
+    });
+    assert.deepEqual(exclusions.dislikedMixKeys, ['chill-vibes']);
+    assert.ok(exclusions.keywords.includes('loud'));
+  });
+});
+
+test('default buildMixes loads real-store exclusions into legacy prompt, filters tracks, and preserves fallbacks', async () => {
+  await withTempStoreDir(async () => {
+    const userId = 'anon_default_mix_user';
+    await recordFeedback(
+      {
+        userId,
+        mixKey: 'daily-mix-2',
+        mixTitle: 'Daily Mix 2',
+        isLiked: false,
+        reason: 'too much rap',
+      },
+      { enabled: false }
+    );
+
+    let capturedPrompt = '';
+    const saavn = {
+      searchSongs: async (query) => {
+        if (/rap/i.test(query)) {
+          return [makeSong(99, { title: 'Rap Anthem', artist: 'MC Loud' })];
+        }
+        return [makeSong(1, { title: query, artist: 'Indie Artist' })];
+      },
+    };
+
+    const result = await buildMixes(
+      { userId, limit: 15 },
+      {
+        enabled: false,
+        saavn,
+        callAI: async (prompt) => {
+          capturedPrompt = prompt;
+          return {
+            playlists: [
+              {
+                categoryTitle: 'Evening Indie',
+                title: 'Soft Glow',
+                description: 'Warm tracks',
+                styleIndex: 0,
+                songs: [
+                  { title: 'Rap Beat', artist: 'MC Loud' },
+                  { title: 'Sunset Walk', artist: 'Indie Artist' },
+                  { title: 'Ocean Breeze', artist: 'Indie Artist' },
+                ],
+              },
+            ],
+          };
+        },
+      }
+    );
+
+    assert.ok(capturedPrompt.includes('Disliked mixes to avoid'));
+    assert.ok(capturedPrompt.includes('daily-mix-2 (too much rap)'));
+    assert.equal(result.mixes.length, 1);
+    assert.ok(result.mixes[0].songs.every((song) => !/rap/i.test(song.title)));
+    assert.equal(result.mixes[0].songs.length, 2);
+
+    // If avoided keywords would eliminate every hydrated song, fallback mixes are still preserved.
+    const fallbackResult = await buildMixes(
+      { userId, limit: 15 },
+      {
+        enabled: false,
+        saavn: {
+          searchSongs: async () => [makeSong(50, { title: 'Rap Only Track', artist: 'Rap Artist' })],
+        },
+        callAI: async () => null,
+      }
+    );
+    assert.ok(fallbackResult.mixes.length > 0, 'fallback mixes must be preserved when filtering removes all playlists');
+  });
+});
+
+test('ai-hub submitMixFeedback invalidates daily mix cache and attaches Supabase bearer token', async () => {
+  const aiHubSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai-hub.js'), 'utf8');
+  const env = createTestEnvironment();
+  const fetchCalls = [];
+  let generateCount = 0;
+
+  env.window.songStore = {
+    add: (song) => `song:${song.id}`,
+    get: () => null,
+    clear: () => {},
+  };
+  env.window.jiosaavnAPI = {
+    searchSongs: async (query) => [{
+      id: `id_${query.replace(/\W+/g, '_')}`,
+      name: query,
+      artist: 'Artist A',
+      img: 'https://cdn.example.com/art.jpg',
+      url: 'https://cdn.example.com/audio.mp4',
+    }],
+  };
+  env.window.cloudLibrary = {
+    session: {
+      access_token: 'session-jwt-abc',
+      user: { id: '33333333-4444-4555-8666-777777777777' },
+    },
+  };
+  env.window.dverse = {
+    getSession: async () => env.window.cloudLibrary.session,
+  };
+  env.window.fetch = async (url, options = {}) => {
+    fetchCalls.push({ url, options });
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  env.window.ai = {
+    generateCustomPlaylists: async () => {
+      generateCount += 1;
+      return [{
+        categoryTitle: 'Golden Hour',
+        title: `Golden Hour ${generateCount}`,
+        description: 'Warm evening favourites',
+        styleIndex: 0,
+        songs: [
+          { title: 'Song One', artist: 'Artist A' },
+          { title: 'Song Two', artist: 'Artist B' },
+        ],
+      }];
+    },
+  };
+
+  const context = vm.createContext({
+    window: env.window,
+    document: env.document,
+    localStorage: env.localStorage,
+    console: { warn: () => {}, log: () => {}, error: () => {} },
+    setTimeout,
+    clearTimeout,
+    JSON,
+    Map,
+    Date,
+    Promise,
+    Array,
+    Object,
+    String,
+    Number,
+    Math,
+    RegExp,
+    Error,
+    FALLBACK_ART: 'assets/DTunes.svg',
+    state: { playHistory: [], likedIds: [], libraryIds: [], dislikedSongs: [] },
+    songStore: env.window.songStore,
+    ui: {
+      createCard: (song) => `<div class="scroll-card">${song.name}</div>`,
+      showToast: () => {},
+    },
+    utils: { escapeHtml: (s) => String(s ?? '') },
+    player: { playDirect: () => {} },
+    jiosaavnAPI: env.window.jiosaavnAPI,
+    cloudLibrary: env.window.cloudLibrary,
+  });
+
+  vm.runInContext(aiHubSource, context);
+
+  await context.window.aiHome.renderAIHome(true);
+  assert.equal(generateCount, 1);
+  assert.ok(env.localStorage.getItem('dtunes_daily_mixes_cache_v1'), 'daily mix cache should be populated after render');
+
+  // Extract rendered playlist id from the rendered markup.
+  const html = env.document.getElementById('ai-hub-container').innerHTML;
+  const match = html.match(/data-playlist-id="([^"]+)"/);
+  assert.ok(match && match[1], 'rendered mix card must expose data-playlist-id');
+
+  const ok = await context.window.aiHome.submitMixFeedback(match[1], {
+    isLiked: false,
+    reason: 'too slow',
+    customFeedback: 'More tempo',
+  });
+  assert.equal(ok, true);
+  assert.equal(env.localStorage.getItem('dtunes_daily_mixes_cache_v1'), null, 'daily mix cache must be cleared after rating');
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, '/api/music/feedback');
+  assert.equal(fetchCalls[0].options.method, 'POST');
+  assert.equal(fetchCalls[0].options.headers.Authorization, 'Bearer session-jwt-abc');
+
+  // Next non-forced render must regenerate instead of returning stale in-memory playlists.
+  await context.window.aiHome.renderAIHome(false);
+  assert.equal(generateCount, 2, 'renderAIHome must regenerate after feedback clears in-memory cache state');
 });

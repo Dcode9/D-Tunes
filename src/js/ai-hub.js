@@ -114,6 +114,20 @@
         });
     }
 
+    async function resolveFeedbackAccessToken() {
+        try {
+            const cloudSession = (typeof window !== 'undefined' && window.cloudLibrary && window.cloudLibrary.session) || null;
+            if (cloudSession && cloudSession.access_token) return cloudSession.access_token;
+        } catch (_) {}
+        try {
+            if (typeof window !== 'undefined' && window.dverse && typeof window.dverse.getSession === 'function') {
+                const session = await window.dverse.getSession();
+                if (session && session.access_token) return session.access_token;
+            }
+        } catch (_) {}
+        return null;
+    }
+
     async function submitMixFeedback(playlistId, options = {}) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item) return false;
@@ -139,15 +153,24 @@
             updatedAt: new Date().toISOString()
         });
         updateMixRatingButtons(playlistId, { isLiked });
+        clearDailyMixCache();
+        _cachedDailyPlaylists = null;
+        _lastRenderedUserId = null;
+        _lastRenderedDateKey = null;
 
         try {
             const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
                 ? window.fetch.bind(window)
                 : (typeof fetch === 'function' ? fetch : null);
             if (fetchFn) {
+                const headers = { 'content-type': 'application/json' };
+                const accessToken = await resolveFeedbackAccessToken();
+                if (typeof accessToken === 'string' && accessToken.trim()) {
+                    headers.Authorization = `Bearer ${accessToken.trim()}`;
+                }
                 await fetchFn('/api/music/feedback', {
                     method: 'POST',
-                    headers: { 'content-type': 'application/json' },
+                    headers,
                     body: JSON.stringify(payload)
                 });
             }

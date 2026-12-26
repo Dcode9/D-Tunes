@@ -584,7 +584,7 @@ async function handleApi(req, res, url) {
     const userId = await resolveUserId(req, body.userId);
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = userId;
-    return sendJson(res, 200, await recordFeedback(body));
+    return sendJson(res, 200, await recordFeedback(body, { accessToken: bearerToken(req) }));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/recommendations') {
