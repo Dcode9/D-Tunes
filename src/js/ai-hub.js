@@ -1315,6 +1315,69 @@ async function renderOfflineHome(container) {
         if (window.setupShelfNavButtons) setupShelfNavButtons();
     }
 
+    function matchesReportedTrack(song, target) {
+        if (!song || !target) return false;
+        const sId = String(song.saavn_id || song.saavnId || song.id || '').trim();
+        const tId = String(target.saavn_id || target.id || '').trim();
+        if (sId && tId && sId === tId) return true;
+        const sName = String(song.name || song.title || '').trim().toLowerCase();
+        const tName = String(target.name || target.title || '').trim().toLowerCase();
+        const sArtist = String(song.artist || song.primary_artists || '').trim().toLowerCase();
+        const tArtist = String(target.artist || target.primary_artists || '').trim().toLowerCase();
+        return Boolean(sName && tName && sName === tName && (!tArtist || !sArtist || sArtist === tArtist));
+    }
+
+    function pruneTrackFromCachedMixes(track) {
+        if (!track) return false;
+        let changed = false;
+
+        const filterPlaylists = (playlists) => {
+            if (!Array.isArray(playlists)) return playlists;
+            return playlists.map((pl) => {
+                if (!pl || !Array.isArray(pl.songs)) return pl;
+                const filteredSongs = pl.songs.filter((s) => !matchesReportedTrack(s, track));
+                if (filteredSongs.length !== pl.songs.length) changed = true;
+                return { ...pl, songs: filteredSongs };
+            }).filter((pl) => !Array.isArray(pl?.songs) || pl.songs.length > 0);
+        };
+
+        if (Array.isArray(_cachedDailyPlaylists)) {
+            _cachedDailyPlaylists = filterPlaylists(_cachedDailyPlaylists);
+        }
+
+        if (aiPlaylistsStore && typeof aiPlaylistsStore.entries === 'function') {
+            for (const [key, item] of aiPlaylistsStore.entries()) {
+                if (item && Array.isArray(item.songs)) {
+                    const filteredSongs = item.songs.filter((s) => !matchesReportedTrack(s, track));
+                    if (filteredSongs.length !== item.songs.length) {
+                        changed = true;
+                        aiPlaylistsStore.set(key, { ...item, songs: filteredSongs });
+                    }
+                }
+            }
+        }
+
+        for (const storageKey of [DAILY_MIXES_CACHE_KEY, LOCAL_MADE_FOR_YOU_CACHE_KEY]) {
+            try {
+                const raw = localStorage.getItem(storageKey);
+                if (!raw) continue;
+                const parsed = JSON.parse(raw);
+                if (parsed && Array.isArray(parsed.playlists)) {
+                    const updatedPlaylists = filterPlaylists(parsed.playlists);
+                    localStorage.setItem(storageKey, JSON.stringify({ ...parsed, playlists: updatedPlaylists }));
+                }
+            } catch (_) {}
+        }
+
+        if (changed && typeof document !== 'undefined') {
+            const container = document.getElementById('ai-hub-container');
+            if (container && Array.isArray(_cachedDailyPlaylists) && _cachedDailyPlaylists.length > 0 && typeof renderPlaylistsUI === 'function') {
+                try { renderPlaylistsUI(container, _cachedDailyPlaylists); } catch (_) {}
+            }
+        }
+        return changed;
+    }
+
     window.aiHome = {
         renderAIHome,
         writeTrendingCache,
@@ -1330,7 +1393,8 @@ async function renderOfflineHome(container) {
         openMixFeedback,
         submitMixFeedback,
         getMixRating,
-        refreshDailyMixesFromCloud
+        refreshDailyMixesFromCloud,
+        pruneTrackFromCachedMixes
     };
 
     // Override homeView cleanly
@@ -1399,7 +1463,12 @@ async function renderOfflineHome(container) {
                 for (const track of await hydrateApiSongs(songList)) {
                     const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
                     if (!state.queue.some(q => q.id === appTrack.id)) {
-                        hydrated.push(appTrack);
+                        hydrated.push({
+                            ...appTrack,
+                            _fromAiAutoplay: true,
+                            _fromAiCurated: true,
+                            _aiSource: 'AI Autoplay'
+                        });
                     }
                 }
 

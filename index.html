@@ -2176,6 +2176,18 @@
                     <textarea id="ai-report-details" rows="3" placeholder="Please describe specifically why this AI-generated result is inappropriate or problematic..." class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-xs" maxlength="1500"></textarea>
                 </div>
 
+                <!-- Immediate Track Suppression Toggle Card (shown for specific track reports) -->
+                <div id="ai-report-hide-track-row" class="hidden rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex items-center justify-between gap-4">
+                    <label for="ai-report-hide-track" class="min-w-0 cursor-pointer flex-1">
+                        <span class="block text-xs font-bold text-white leading-snug">Hide this track from my recommendations and queue</span>
+                        <span class="block text-[11px] text-gray-400 mt-0.5 leading-snug">Removes it from playback now and blocks it across all your devices.</span>
+                    </label>
+                    <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                        <input type="checkbox" id="ai-report-hide-track" role="switch" aria-checked="true" aria-label="Hide this track from my recommendations and queue" checked class="sr-only peer" onchange="aiReportManager.syncHideToggleUI()">
+                        <div class="w-11 h-6 rounded-full bg-white/20 peer-focus:ring-2 peer-focus:ring-amber-500/50 peer-checked:bg-amber-500 transition-colors duration-200 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:shadow after:transition-transform after:duration-200 peer-checked:after:translate-x-5"></div>
+                    </label>
+                </div>
+
                 <!-- Optional Reporter Info -->
                 <div class="grid grid-cols-2 gap-3">
                     <div>
@@ -2190,13 +2202,13 @@
             </div>
 
             <!-- Modal Footer -->
-            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
-                <span class="text-[10px] text-gray-400">Reports are reviewed promptly by safety engineers.</span>
-                <div class="flex items-center gap-2">
+            <div class="flex items-center justify-between gap-3 border-t border-white/10 pt-4 mt-3 flex-shrink-0">
+                <span class="text-[10px] text-gray-400 leading-snug max-w-[230px]">Sent privately to safety moderation. Never shown in Community Reviews.</span>
+                <div class="flex items-center gap-2 flex-shrink-0">
                     <button type="button" onclick="aiReportManager.closeReportModal()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
-                    <button type="button" id="btn-submit-ai-report" onclick="aiReportManager.submitReport()" class="px-5 py-2 rounded-xl bg-amber-500 text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-amber-500/25 flex items-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h2v-2h-2v2zm0-4h2V7h-2v6z"/></svg>
-                        <span>Submit Safety Report</span>
+                    <button type="button" id="btn-submit-ai-report" onclick="aiReportManager.submitReport()" class="px-5 py-2 rounded-xl bg-amber-500 text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-amber-500/25 flex items-center gap-1.5 whitespace-nowrap cursor-pointer">
+                        <svg class="w-3.5 h-3.5 fill-current flex-shrink-0" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h2v-2h-2v2zm0-4h2V7h-2v6z"/></svg>
+                        <span id="btn-submit-ai-report-label">Submit Safety Report</span>
                     </button>
                 </div>
             </div>

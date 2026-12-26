@@ -3350,6 +3350,163 @@ const mPlayBtn = document.getElementById('m-icon-play');
         const aiReportManager = {
             currentContext: null,
 
+            _extractTrackFromContext: function(ctx) {
+                const candidate = ctx && (ctx.track || ctx.song || ctx.context);
+                if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return null;
+                const id = String(candidate.saavn_id || candidate.saavnId || candidate.id || '').trim();
+                const name = String(candidate.name || candidate.title || candidate.song || '').trim();
+                const artist = String(candidate.artist || candidate.primary_artists || candidate.primaryArtists || '').trim();
+                const album = String(candidate.album || '').trim();
+                if (!id && !name) return null;
+                return { id, saavn_id: id, name, title: name, artist, primary_artists: artist, album };
+            },
+
+            _resolveUserId: function() {
+                try {
+                    if (typeof window !== 'undefined' && window.recommendationClient && typeof window.recommendationClient.getUserId === 'function') {
+                        const id = window.recommendationClient.getUserId();
+                        if (id) return id;
+                    }
+                } catch (_) {}
+                try {
+                    const session = (typeof window !== 'undefined' && window.cloudLibrary && window.cloudLibrary.session)
+                        || (typeof cloudLibrary !== 'undefined' && cloudLibrary.session)
+                        || null;
+                    if (session && session.user && session.user.id) return session.user.id;
+                } catch (_) {}
+                try {
+                    const anon = localStorage.getItem('dtunesAnonymousUserId');
+                    if (anon) return anon;
+                } catch (_) {}
+                return 'anonymous';
+            },
+
+            _resolveAccessToken: function() {
+                try {
+                    const session = (typeof window !== 'undefined' && window.cloudLibrary && window.cloudLibrary.session)
+                        || (typeof cloudLibrary !== 'undefined' && cloudLibrary.session)
+                        || null;
+                    return (session && session.access_token) || null;
+                } catch (_) {
+                    return null;
+                }
+            },
+
+            _matchesTrack: function(song, target) {
+                if (!song || !target) return false;
+                const sId = String(song.saavn_id || song.saavnId || song.id || '').trim();
+                const tId = String(target.saavn_id || target.id || '').trim();
+                if (sId && tId && sId === tId) return true;
+                const sName = String(song.name || song.title || '').trim().toLowerCase();
+                const tName = String(target.name || target.title || '').trim().toLowerCase();
+                const sArtist = String(song.artist || song.primary_artists || '').trim().toLowerCase();
+                const tArtist = String(target.artist || target.primary_artists || '').trim().toLowerCase();
+                return Boolean(sName && tName && sName === tName && (!tArtist || !sArtist || sArtist === tArtist));
+            },
+
+            syncHideToggleUI: function() {
+                if (typeof document === 'undefined') return;
+                const hideRow = document.getElementById('ai-report-hide-track-row');
+                const hideCheckbox = document.getElementById('ai-report-hide-track');
+                const submitLabel = document.getElementById('btn-submit-ai-report-label');
+                const isTrackReport = Boolean(hideRow && !hideRow.classList.contains('hidden'));
+                const checked = Boolean(isTrackReport && hideCheckbox && hideCheckbox.checked);
+                if (hideCheckbox) {
+                    hideCheckbox.setAttribute('aria-checked', checked ? 'true' : 'false');
+                }
+                if (submitLabel) {
+                    submitLabel.textContent = checked ? 'Submit & Hide Track' : 'Submit Safety Report';
+                }
+            },
+
+            suppressReportedTrack: function(track) {
+                if (!track) return false;
+                const sId = String(track.id || track.saavn_id || '').trim();
+                const sName = String(track.name || track.title || 'Unknown').trim();
+                const sArtist = String(track.artist || track.primary_artists || '').trim();
+
+                if (typeof state !== 'undefined' && state) {
+                    if (!Array.isArray(state.dislikedSongs)) state.dislikedSongs = [];
+                    const alreadyDisliked = state.dislikedSongs.some(item => {
+                        if (typeof item === 'object' && item) return this._matchesTrack(item, track);
+                        return sId && String(item) === sId;
+                    });
+                    if (!alreadyDisliked) {
+                        state.dislikedSongs.push({ id: sId, name: sName, artist: sArtist });
+                    }
+                    try {
+                        localStorage.setItem('dislikedSongs', JSON.stringify(state.dislikedSongs));
+                    } catch (_) {}
+
+                    // Remove from userQueue
+                    if (Array.isArray(state.userQueue)) {
+                        state.userQueue = state.userQueue.filter(s => !this._matchesTrack(s, track));
+                    }
+
+                    // Check if currently playing track is the reported track
+                    const isPlayingReported = Boolean(
+                        state.currentTrack && this._matchesTrack(state.currentTrack, track)
+                    );
+
+                    // Remove from main queue and preserve state.idx alignment
+                    if (Array.isArray(state.queue)) {
+                        let removedBeforeIdx = 0;
+                        const currentIdx = Number.isInteger(state.idx) ? state.idx : -1;
+                        const nextQueue = [];
+                        for (let i = 0; i < state.queue.length; i++) {
+                            if (this._matchesTrack(state.queue[i], track)) {
+                                if (i < currentIdx) removedBeforeIdx++;
+                            } else {
+                                nextQueue.push(state.queue[i]);
+                            }
+                        }
+                        state.queue = nextQueue;
+                        if (isPlayingReported) {
+                            state.idx = Math.max(-1, currentIdx - removedBeforeIdx - 1);
+                        } else if (currentIdx >= 0) {
+                            state.idx = Math.max(-1, Math.min(state.queue.length - 1, currentIdx - removedBeforeIdx));
+                        }
+                    }
+
+                    // Skip active playback immediately if the reported track is currently playing
+                    if (isPlayingReported) {
+                        const hasNextTrack = (Array.isArray(state.userQueue) && state.userQueue.length > 0)
+                            || (Array.isArray(state.queue) && state.queue.length > 0);
+                        if (hasNextTrack && typeof player !== 'undefined' && typeof player.next === 'function') {
+                            player.next(true);
+                        } else {
+                            if (typeof audio !== 'undefined' && audio && typeof audio.pause === 'function') {
+                                audio.pause();
+                            }
+                            state.playing = false;
+                            state.currentTrack = null;
+                            state.idx = -1;
+                            if (typeof ui !== 'undefined' && typeof ui.updatePlayBtn === 'function') {
+                                ui.updatePlayBtn();
+                            }
+                        }
+                    }
+
+                    if (typeof ui !== 'undefined' && typeof ui.renderQueue === 'function') {
+                        ui.renderQueue();
+                    }
+                    if (typeof primeNextTrack === 'function') {
+                        try { primeNextTrack(); } catch (_) {}
+                    }
+                    if (typeof persist !== 'undefined' && typeof persist.save === 'function') {
+                        try { persist.save(); } catch (_) {}
+                    }
+                }
+
+                // Prune reported track from cached Daily Mixes immediately
+                const aiHomeRef = (typeof window !== 'undefined' && window.aiHome) ? window.aiHome : null;
+                if (aiHomeRef && typeof aiHomeRef.pruneTrackFromCachedMixes === 'function') {
+                    try { aiHomeRef.pruneTrackFromCachedMixes(track); } catch (_) {}
+                }
+
+                return true;
+            },
+
             openReportModal: function(options = {}) {
                 this.currentContext = options;
                 if (typeof document === 'undefined') return;
@@ -3362,6 +3519,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const detailsInput = document.getElementById('ai-report-details');
                 const userName = document.getElementById('ai-report-name');
                 const errorBanner = document.getElementById('ai-report-error');
+                const hideRow = document.getElementById('ai-report-hide-track-row');
+                const hideCheckbox = document.getElementById('ai-report-hide-track');
 
                 if (featureBadge) featureBadge.textContent = options.feature || 'Generative AI Content';
                 if (summaryText) summaryText.textContent = options.contentSummary || 'User-initiated AI music curation';
@@ -3373,6 +3532,20 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (errorBanner) {
                     errorBanner.textContent = '';
                     errorBanner.classList.add('hidden');
+                }
+
+                const track = typeof this._extractTrackFromContext === 'function'
+                    ? this._extractTrackFromContext(options)
+                    : null;
+                const hasTrack = Boolean(track);
+                if (hideRow) {
+                    hideRow.classList.toggle('hidden', !hasTrack);
+                }
+                if (hideCheckbox) {
+                    hideCheckbox.checked = hasTrack;
+                }
+                if (typeof this.syncHideToggleUI === 'function') {
+                    this.syncHideToggleUI();
                 }
 
                 modal.classList.remove('hidden');
@@ -3394,6 +3567,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const userEmail = document.getElementById('ai-report-email');
                 const errorBanner = document.getElementById('ai-report-error');
                 const submitBtn = document.getElementById('btn-submit-ai-report');
+                const submitLabel = document.getElementById('btn-submit-ai-report-label');
+                const hideRow = document.getElementById('ai-report-hide-track-row');
+                const hideCheckbox = document.getElementById('ai-report-hide-track');
 
                 const details = detailsInput ? detailsInput.value.trim() : '';
                 if (!details) {
@@ -3410,33 +3586,44 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const issue = issueType ? issueType.value : 'Inappropriate Content';
                 const name = userName ? userName.value.trim() : '';
                 const email = userEmail ? userEmail.value.trim() : '';
+                const track = this._extractTrackFromContext(this.currentContext);
+                const isHideVisible = Boolean(track && (!hideRow || !hideRow.classList.contains('hidden')));
+                const hideTrack = Boolean(isHideVisible && (!hideCheckbox || hideCheckbox.checked));
 
                 if (submitBtn) {
                     submitBtn.disabled = true;
+                }
+                if (submitLabel) {
+                    submitLabel.textContent = 'Submitting report...';
+                } else if (submitBtn) {
                     submitBtn.textContent = 'Submitting report...';
                 }
 
                 try {
                     const reportPayload = {
+                        userId: this._resolveUserId(),
+                        category: 'ai_safety',
+                        feature,
+                        issueType: issue,
+                        contentSummary,
+                        details,
+                        hideTrack,
+                        track: track || null,
                         name: name || (typeof state !== 'undefined' && state.username && state.username !== 'Guest User' ? state.username : 'Anonymous Listener'),
                         email: email || null,
-                        category: 'ai_safety',
-                        rating: 1,
-                        message: `[AI Safety Report - Policy 11.16]\nFeature: ${feature}\nIssue Type: ${issue}\nSummary: ${contentSummary}\nDetails: ${details}\nMeta: ${JSON.stringify(this.currentContext?.context || {})}`,
                         user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : 'Antigravity-Client',
-                        app_version: (typeof window !== 'undefined' && window.electronAPI) ? '1.4.0-win-desktop' : '1.4.0-web'
+                        app_version: (typeof window !== 'undefined' && window.electronAPI) ? '1.5.0-win-desktop' : '1.5.0-web'
                     };
 
-                    const endpoint = 'https://gmwieijbrrztukqpfwkg.supabase.co/rest/v1/dtunes_feedback';
-                    const headers = {
-                        'apikey': 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE',
-                        'Content-Type': 'application/json',
-                        'Prefer': 'return=minimal'
-                    };
+                    const headers = { 'Content-Type': 'application/json' };
+                    const accessToken = this._resolveAccessToken();
+                    if (accessToken) {
+                        headers.Authorization = `Bearer ${accessToken}`;
+                    }
 
-                    const response = await fetch(endpoint, {
+                    const response = await fetch('/api/music/safety-report', {
                         method: 'POST',
-                        headers: headers,
+                        headers,
                         body: JSON.stringify(reportPayload)
                     });
 
@@ -3444,9 +3631,18 @@ const mPlayBtn = document.getElementById('m-icon-play');
                         throw new Error(`Server returned HTTP ${response.status}`);
                     }
 
+                    if (hideTrack && track) {
+                        this.suppressReportedTrack(track);
+                    }
+
                     aiReportManager.closeReportModal();
                     if (typeof ui !== 'undefined' && ui.showToast) {
-                        ui.showToast('Report submitted. Our moderation team has flagged this content for review.', 'success');
+                        ui.showToast(
+                            hideTrack && track
+                                ? 'Safety report submitted. Track hidden from your queue and recommendations.'
+                                : 'Safety report submitted privately for moderation review.',
+                            'success'
+                        );
                     }
                 } catch (err) {
                     console.error('[AI Report] Submission failed:', err);
@@ -3457,8 +3653,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 } finally {
                     if (submitBtn) {
                         submitBtn.disabled = false;
-                        submitBtn.textContent = 'Submit Safety Report';
                     }
+                    this.syncHideToggleUI();
                 }
             }
         };
@@ -3631,6 +3827,16 @@ const mPlayBtn = document.getElementById('m-icon-play');
             filter: 'all',
             isLoading: false,
 
+            isExcludedSafetyReview: function(row) {
+                if (!row || typeof row !== 'object') return true;
+                const category = String(row.category || '').trim().toLowerCase();
+                if (category === 'ai_safety' || category === 'ai_report') return true;
+                const message = String(row.message || '');
+                if (/^\[AI Safety Report\b/i.test(message.trim())) return true;
+                if (message.includes('Policy 11.16') && /\bMeta:\s*\{/.test(message)) return true;
+                return false;
+            },
+
             fetchReviews: async function(force = false) {
                 if (this.isLoading) return;
                 if (!force && this.reviews.length > 0) return this.reviews;
@@ -3642,7 +3848,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 }
 
                 try {
-                    const endpoint = 'https://gmwieijbrrztukqpfwkg.supabase.co/rest/v1/dtunes_feedback?select=*&order=created_at.desc&limit=60';
+                    const endpoint = 'https://gmwieijbrrztukqpfwkg.supabase.co/rest/v1/dtunes_feedback?select=*&category=not.in.(ai_safety,ai_report)&order=created_at.desc&limit=60';
                     const headers = {
                         'apikey': 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE'
                     };
@@ -3650,7 +3856,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     const res = await fetch(endpoint, { headers });
                     if (!res.ok) throw new Error(`HTTP ${res.status}`);
                     const data = await res.json();
-                    this.reviews = Array.isArray(data) ? data : [];
+                    this.reviews = Array.isArray(data)
+                        ? data.filter(r => !this.isExcludedSafetyReview(r))
+                        : [];
                 } catch (err) {
                     console.warn('[Reviews] Fetch failed, using fallback display:', err);
                     if (this.reviews.length === 0) {
@@ -3701,7 +3909,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     return;
                 }
 
-                const ratedReviews = this.reviews.filter(r => typeof r.rating === 'number' && r.rating > 0);
+                const publicReviews = this.reviews.filter(r => !this.isExcludedSafetyReview(r));
+                const ratedReviews = publicReviews.filter(r => typeof r.rating === 'number' && r.rating > 0);
                 const avg = ratedReviews.length > 0
                     ? (ratedReviews.reduce((sum, r) => sum + r.rating, 0) / ratedReviews.length).toFixed(1)
                     : '4.9';
@@ -3711,8 +3920,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const badgeCount = document.getElementById('reviews-badge-count');
 
                 if (avgEl) avgEl.textContent = `${avg} / 5.0`;
-                if (countEl) countEl.textContent = this.reviews.length;
-                if (badgeCount) badgeCount.textContent = `${this.reviews.length} Reviews`;
+                if (countEl) countEl.textContent = publicReviews.length;
+                if (badgeCount) badgeCount.textContent = `${publicReviews.length} Reviews`;
 
                 this.renderList();
             },
@@ -3722,13 +3931,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const container = document.getElementById('reviews-list-container');
                 if (!container) return;
 
-                let filtered = this.reviews;
+                const publicReviews = this.reviews.filter(r => !this.isExcludedSafetyReview(r));
+                let filtered = publicReviews;
                 if (this.filter === '5star') {
-                    filtered = this.reviews.filter(r => r.rating === 5);
+                    filtered = publicReviews.filter(r => r.rating === 5);
                 } else if (this.filter === 'ai') {
-                    filtered = this.reviews.filter(r => r.category === 'ai' || r.category === 'ai_report' || r.category === 'ai_safety' || /vibe|mix|ai|capsule/i.test(r.message || ''));
+                    filtered = publicReviews.filter(r => r.category === 'ai' || /vibe|mix|ai|capsule/i.test(r.message || ''));
                 } else if (this.filter === 'general') {
-                    filtered = this.reviews.filter(r => r.category === 'general');
+                    filtered = publicReviews.filter(r => r.category === 'general');
                 }
 
                 if (filtered.length === 0) {
