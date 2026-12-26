@@ -17,6 +17,8 @@ const read = (file) => fs.readFileSync(file, 'utf8');
 // IndexedDB in Node, so the module exercises its in-memory fallback while still
 // using the platform WebCrypto implementation (the same AES-GCM path browsers run).
 function loadOfflineStore(options = {}) {
+    let urlCounter = 0;
+    const defaultCreateObjectURL = (blob) => `blob:dtunes/${++urlCounter}/${blob.size}`;
     const sandbox = {
         console,
         setTimeout,
@@ -24,7 +26,10 @@ function loadOfflineStore(options = {}) {
         crypto: globalThis.crypto,
         fetch: options.fetch || (async () => { throw new Error('fetch not stubbed'); }),
         Blob: globalThis.Blob,
-        URL: { createObjectURL: (blob) => `blob:dtunes/${blob.size}`, revokeObjectURL: () => {} },
+        URL: {
+            createObjectURL: options.createObjectURL || defaultCreateObjectURL,
+            revokeObjectURL: options.revokeObjectURL || (() => {})
+        },
         AbortController: globalThis.AbortController,
         Uint8Array,
         ArrayBuffer,
@@ -44,6 +49,9 @@ function loadOfflineStore(options = {}) {
         isNaN,
         parseInt
     };
+    if (options.lyricsManager) {
+        sandbox.lyricsManager = options.lyricsManager;
+    }
     sandbox.window = sandbox;
     const context = vm.createContext(sandbox);
     vm.runInContext(`${read(offlinePath)}\n;window.__loadedOfflineStore = offlineStore;`, context, { filename: 'offline.js' });
@@ -216,4 +224,168 @@ test('Offline downloads: cancellation aborts cleanly and stores nothing', async 
     assert.equal(store.isDownloaded('cancel-me'), false);
     assert.equal(await store._internals.readTrack('cancel-me'), null);
     assert.equal(store.getProgress('cancel-me').status, 'cancelled');
+});
+
+test('Offline downloads: v2 schema defines artwork/lyrics stores and playback resolves local artwork', () => {
+    const offline = read(offlinePath);
+    const player = read(playerPath);
+    const desktop = read(path.join(ROOT, 'src', 'js', 'desktop.js'));
+
+    assert.match(offline, /DB_VERSION = 2/, 'IndexedDB schema must be bumped to version 2');
+    assert.match(offline, /ARTWORK_STORE = 'artwork'/, 'artwork object store must be defined');
+    assert.match(offline, /LYRICS_STORE = 'lyrics'/, 'lyrics object store must be defined');
+    assert.match(offline, /createObjectStore\(ARTWORK_STORE,\s*\{\s*keyPath:\s*'id'\s*\}\)/, 'artwork store must use keyPath id');
+    assert.match(offline, /createObjectStore\(LYRICS_STORE,\s*\{\s*keyPath:\s*'id'\s*\}\)/, 'lyrics store must use keyPath id');
+    assert.ok(player.includes('offlineStore.getArtworkUrl'), 'player.js must resolve offline artwork URLs');
+    assert.ok(desktop.includes('originalPlayDirect.call(window.player'), 'desktop.js must delegate offlineStore playback (and artwork resolution) to player.playDirect');
+});
+
+test('Offline downloads: artwork blob storage, 5 MB cap, list() resolution, and revocation on remove/clear', async () => {
+    const audioBytes = new Uint8Array(1024).fill(7);
+    const artBytes = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4]);
+    const revoked = [];
+
+    const store = loadOfflineStore({
+        revokeObjectURL: (url) => revoked.push(url),
+        fetch: async (url) => {
+            if (String(url).includes('oversized.jpg')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: {
+                        get: (name) => {
+                            const lower = String(name).toLowerCase();
+                            if (lower === 'content-length') return String(6 * 1024 * 1024);
+                            if (lower === 'content-type') return 'image/jpeg';
+                            return null;
+                        }
+                    },
+                    arrayBuffer: async () => new ArrayBuffer(6 * 1024 * 1024)
+                };
+            }
+            if (String(url).includes('broken.jpg')) {
+                throw new Error('CORS blocked');
+            }
+            if (String(url).includes('cover.png')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: {
+                        get: (name) => (String(name).toLowerCase() === 'content-type' ? 'image/png; charset=binary' : null)
+                    },
+                    arrayBuffer: async () => artBytes.buffer.slice(artBytes.byteOffset, artBytes.byteOffset + artBytes.byteLength)
+                };
+            }
+            return bufferResponse(audioBytes);
+        }
+    });
+
+    await store.init();
+
+    await store.download({
+        id: 'art-1',
+        name: 'With Art',
+        artist: 'Artist A',
+        img: 'https://c.saavncdn.com/art/cover.png',
+        url: 'https://aac.saavncdn.com/871/art1_320.mp4'
+    });
+
+    const artRecord = await store._internals.readArtwork('art-1');
+    assert.ok(artRecord && artRecord.bytes, 'artwork bytes must be persisted');
+    assert.equal(artRecord.mime, 'image/png', 'artwork mime must be normalized from content-type');
+
+    const artUrl = await store.getArtworkUrl('art-1');
+    assert.ok(String(artUrl).startsWith('blob:'), 'getArtworkUrl must return a blob URL');
+    assert.equal(await store.getArtworkUrl('art-1'), artUrl, 'artwork blob URL must be cached');
+
+    const listed = await store.list();
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].img, artUrl, 'list() must attach local artwork blob URL');
+    const rawMeta = await store.getMeta('art-1');
+    assert.equal(rawMeta.img, 'https://c.saavncdn.com/art/cover.png', 'stored metadata must preserve original URL');
+
+    const playUrl = await store.getPlayUrl('art-1');
+    await store.remove('art-1');
+    assert.ok(revoked.includes(playUrl), 'remove() must revoke audio blob URL');
+    assert.ok(revoked.includes(artUrl), 'remove() must revoke artwork blob URL');
+    assert.equal(await store.getArtworkUrl('art-1'), null, 'artwork record must be deleted on remove()');
+
+    // Oversized (>5 MB) and failing artwork fetches must not block audio downloads
+    await store.download({
+        id: 'art-big',
+        name: 'Big Art',
+        img: 'https://c.saavncdn.com/art/oversized.jpg',
+        url: 'https://aac.saavncdn.com/871/big_320.mp4'
+    });
+    assert.equal(store.isDownloaded('art-big'), true);
+    assert.equal(await store.getArtworkUrl('art-big'), null, 'artwork exceeding 5 MB must be skipped');
+
+    await store.download({
+        id: 'art-fail',
+        name: 'Broken Art',
+        img: 'https://c.saavncdn.com/art/broken.jpg',
+        url: 'https://aac.saavncdn.com/871/fail_320.mp4'
+    });
+    assert.equal(store.isDownloaded('art-fail'), true, 'artwork fetch failure must not fail audio download');
+
+    // Verify clear() revokes cached artwork URLs and deletes artwork records
+    await store.download({
+        id: 'art-2',
+        name: 'With Art 2',
+        img: 'https://c.saavncdn.com/art/cover.png',
+        url: 'https://aac.saavncdn.com/871/art2_320.mp4'
+    });
+    const artUrl2 = await store.getArtworkUrl('art-2');
+    assert.ok(String(artUrl2).startsWith('blob:'));
+    await store.clear();
+    assert.ok(revoked.includes(artUrl2), 'clear() must revoke cached artwork blob URLs');
+    assert.equal(await store.getArtworkUrl('art-2'), null, 'clear() must remove all artwork records');
+});
+
+test('Offline downloads: lyrics are fetched side-effect-free on download, round-tripped, and cleaned up', async () => {
+    const audioBytes = new Uint8Array(512).fill(3);
+    const activeLyrics = { track: 'Currently Playing', plainLyrics: 'Keep me untouched' };
+    const stubLyricsManager = {
+        currentLyrics: activeLyrics,
+        fetchLyricsData: async (song) => ({
+            track: song.name,
+            artist: song.artist,
+            syncedLyrics: '[00:01.00] Hello offline world',
+            plainLyrics: 'Hello offline world',
+            instrumental: false
+        })
+    };
+
+    const store = loadOfflineStore({
+        fetch: async () => bufferResponse(audioBytes),
+        lyricsManager: stubLyricsManager
+    });
+    await store.init();
+
+    await store.download({
+        id: 'lyr-1',
+        name: 'Offline Anthem',
+        artist: 'Test Artist',
+        url: 'https://aac.saavncdn.com/871/lyr1_320.mp4'
+    });
+
+    assert.equal(stubLyricsManager.currentLyrics, activeLyrics, 'background download must not overwrite currentLyrics');
+    const saved = await store.getLyrics('lyr-1');
+    assert.equal(saved.syncedLyrics, '[00:01.00] Hello offline world');
+
+    await store.saveLyrics('lyr-1', { track: 'Offline Anthem', plainLyrics: 'Updated lyrics' });
+    assert.equal((await store.getLyrics('lyr-1')).plainLyrics, 'Updated lyrics');
+
+    await store.remove('lyr-1');
+    assert.equal(await store.getLyrics('lyr-1'), null, 'remove() must delete stored lyrics');
+
+    await store.download({
+        id: 'lyr-2',
+        name: 'Offline Anthem 2',
+        artist: 'Test Artist',
+        url: 'https://aac.saavncdn.com/871/lyr2_320.mp4'
+    });
+    assert.ok(await store.getLyrics('lyr-2'));
+    await store.clear();
+    assert.equal(await store.getLyrics('lyr-2'), null, 'clear() must delete all stored lyrics');
 });

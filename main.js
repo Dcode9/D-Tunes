@@ -773,6 +773,48 @@ function offlineFileName(id) {
   return `${String(id).replace(/[^a-zA-Z0-9_-]/g, '_')}.dtune`;
 }
 
+function offlineLyricsFileName(id) {
+  return `${String(id).replace(/[^a-zA-Z0-9_-]/g, '_')}.lyrics.json`;
+}
+
+function cleanLyricsTitle(title = '') {
+  return String(title)
+    .replace(/\s*[\(\[](?:from|feat\.?|featuring|with|prod\.?|official|video|audio|remix|version|deluxe|soundtrack|ost)[^\)\]]*[\)\]]/gi, '')
+    .replace(/\s*-\s*(?:from|feat\.?|featuring|with|prod\.?|remix|version|soundtrack|ost).*$/gi, '')
+    .replace(/\s*-\s*[^-]+$/g, '')
+    .trim();
+}
+
+function cleanLyricsArtist(artist = '') {
+  const first = String(artist).split(/[,/&|]/)[0];
+  return (first || artist).trim();
+}
+
+async function fetchLyricsFromLrclib(trackName = '', artistName = '', netClient = net) {
+  const cleanT = cleanLyricsTitle(trackName);
+  const cleanA = cleanLyricsArtist(artistName);
+  if (!cleanT) return null;
+  try {
+    const url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanT)}&artist_name=${encodeURIComponent(cleanA)}`;
+    const res = await netClient.fetch(url, {
+      headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'application/json' }
+    });
+    if (!res || !res.ok || typeof res.json !== 'function') return null;
+    const lrcJson = await res.json().catch(() => null);
+    if (!lrcJson || (!lrcJson.syncedLyrics && !lrcJson.plainLyrics && !lrcJson.instrumental)) return null;
+    return {
+      track: lrcJson.trackName || trackName,
+      artist: lrcJson.artistName || artistName,
+      syncedLyrics: lrcJson.syncedLyrics || null,
+      plainLyrics: lrcJson.plainLyrics || null,
+      instrumental: Boolean(lrcJson.instrumental)
+    };
+  } catch (err) {
+    console.warn('[Offline] Could not fetch track lyrics:', err.message);
+    return null;
+  }
+}
+
 function extractArtworkUrl(data) {
   if (!data) return '';
   const candidate = data.img || data.image;
@@ -1195,6 +1237,23 @@ function createOfflineManager(options = {}) {
         }
       }
 
+      let lyricsFile = null;
+      try {
+        let lyricsData = data.lyrics && typeof data.lyrics === 'object'
+          && (data.lyrics.syncedLyrics || data.lyrics.plainLyrics || data.lyrics.instrumental)
+          ? data.lyrics
+          : null;
+        if (!lyricsData) {
+          lyricsData = await fetchLyricsFromLrclib(data.name || data.title || '', data.artist || '', netMod);
+        }
+        if (lyricsData) {
+          lyricsFile = offlineLyricsFileName(trackId);
+          await fsMod.promises.writeFile(path.join(offlineDir, lyricsFile), JSON.stringify(lyricsData));
+        }
+      } catch (lyricsErr) {
+        console.warn('[Offline] Could not cache track lyrics:', lyricsErr.message);
+      }
+
       const trackName = data.name || data.title || 'Unknown Track';
       const normalizedAlbum = (data.album && typeof data.album === 'object')
         ? String(data.album.name || data.album.title || '')
@@ -1218,6 +1277,7 @@ function createOfflineManager(options = {}) {
           artistIds: normalizedArtistIds,
           img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
           artFile: artFile || undefined,
+          lyricsFile: lyricsFile || undefined,
           duration: Number(data.duration) || 0,
           file,
           size: plain.length,
@@ -1243,9 +1303,53 @@ function createOfflineManager(options = {}) {
         if (entry.artFile) {
           await unlinkIfExists(path.join(offlineDir, entry.artFile));
         }
+        if (entry.lyricsFile) {
+          await unlinkIfExists(path.join(offlineDir, entry.lyricsFile));
+        }
         delete index[id];
       });
       return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
+  }
+
+  async function handleGetLyrics(id) {
+    try {
+      const trackId = String(id || '').trim();
+      if (!trackId) return null;
+      const index = await readOfflineIndex();
+      const entry = index[trackId];
+      if (!entry || !entry.lyricsFile) return null;
+      const lyricsPath = path.join(offlineDir, entry.lyricsFile);
+      const raw = await fsMod.promises.readFile(lyricsPath, 'utf8');
+      return JSON.parse(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function handleSaveLyrics(id, lyrics) {
+    try {
+      const trackId = String(id || '').trim();
+      if (!trackId || !lyrics || typeof lyrics !== 'object') {
+        return { success: false, error: 'Invalid lyrics payload' };
+      }
+      const currentIndex = await readOfflineIndex();
+      if (!currentIndex[trackId]) {
+        return { success: false, error: 'Track not downloaded' };
+      }
+      let result = { success: false, error: 'Track not downloaded' };
+      await enqueueOfflineIndexWrite(async (index) => {
+        const entry = index[trackId];
+        if (!entry) return;
+        await fsMod.promises.mkdir(offlineDir, { recursive: true });
+        const lyricsFile = entry.lyricsFile || offlineLyricsFileName(trackId);
+        await fsMod.promises.writeFile(path.join(offlineDir, lyricsFile), JSON.stringify(lyrics));
+        entry.lyricsFile = lyricsFile;
+        result = { success: true };
+      });
+      return result;
     } catch (err) {
       return { success: false, error: err.message };
     }
@@ -1324,6 +1428,8 @@ function createOfflineManager(options = {}) {
     enqueueOfflineIndexWrite,
     handleDownloadTrack,
     handleDeleteTrack,
+    handleGetLyrics,
+    handleSaveLyrics,
     handleProtocolRequest,
     evictCachedTrack,
     clearDecryptedTrackCache,
@@ -1860,6 +1966,8 @@ ipcMain.on('media-state-update', (_event, state = {}) => {
 ipcMain.handle('download-track', (_event, data) => handleDownloadTrack(data));
 ipcMain.handle('offline-list', async () => Object.values(await readOfflineIndex()));
 ipcMain.handle('offline-delete', (_event, id) => offlineManager.handleDeleteTrack(id));
+ipcMain.handle('offline-get-lyrics', (_event, id) => offlineManager.handleGetLyrics(id));
+ipcMain.handle('offline-save-lyrics', (_event, id, lyrics) => offlineManager.handleSaveLyrics(id, lyrics));
 
 ipcMain.on('system-volume-set', (_event, value) => winVolume.setVolume(value));
 ipcMain.handle('system-volume-get', () => winVolume.getVolume());
