@@ -140,9 +140,9 @@
                 const modal = document.getElementById('playlist-selector-modal'); const list = document.getElementById('playlist-selector-list');
                 let html = '';
                 Object.keys(state.playlists).forEach(name => {
-                    html += `<button class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" onclick="ui.addSongToPlaylist('${utils.escapeJs(name)}')">${utils.escapeHtml(name)}</button>`;
+                    html += `<button class="w-full text-left px-4 py-3 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 hover:border-white/20 text-sm font-medium text-white transition cursor-pointer" onclick="ui.addSongToPlaylist('${utils.escapeJs(name)}')">${utils.escapeHtml(name)}</button>`;
                 });
-                if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet.</p>';
+                if(Object.keys(state.playlists).length === 0) html = '<p class="text-zinc-400 text-sm py-2">No playlists created yet.</p>';
                 list.innerHTML = html; modal.classList.remove('hidden');
             }
         };

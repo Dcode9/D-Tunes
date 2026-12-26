@@ -359,6 +359,10 @@
         #playlist-selector-modal .glass-panel,
         #equalizer-modal .glass-panel,
         #spotify-modal .glass-panel,
+        #vibe-mix-modal .glass-panel,
+        #sleep-timer-modal .glass-panel,
+        #ai-report-modal .glass-panel,
+        #review-submit-modal .glass-panel,
         #ms-store-banner,
         #context-menu,
         .search-blur-bg {
@@ -3136,8 +3140,8 @@ html[data-ui-mode="desktop"] #p-like-btn:hover {
     background: rgba(8, 8, 12, 0.65);
     backdrop-filter: var(--dtunes-optical-filter);
     -webkit-backdrop-filter: var(--dtunes-optical-filter);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+    border: 1px solid var(--mezzotint-border);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 .np-art {
     width: 46px;
@@ -3753,18 +3757,19 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     transform: translateX(-50%) translateY(0);
 }
 
-/* Changelog Modal Mezzotint Glass */
-#changelog-modal .changelog-glass-card {
-    background: rgba(12, 12, 16, 0.94);
+/* Mezzotint Glass Surface Card (Changelog, Settings, Equalizer, Library Hero) */
+.changelog-glass-card {
+    background: rgba(12, 12, 16, 0.92);
     backdrop-filter: var(--dtunes-optical-filter);
     -webkit-backdrop-filter: var(--dtunes-optical-filter);
     border: 1px solid var(--mezzotint-border);
-    box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.85);
-    border-radius: 1.5rem;
+    box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    border-radius: 1.75rem;
     position: relative;
     overflow: hidden;
+    isolation: isolate;
 }
-#changelog-modal .changelog-glass-card::before {
+.changelog-glass-card::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -3773,13 +3778,13 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     background-image: var(--mezzotint-grain-overlay);
     background-repeat: repeat;
     background-size: 160px 160px;
-    opacity: 0.38;
+    opacity: 0.36;
     mix-blend-mode: overlay;
-    z-index: 1;
+    z-index: 0;
 }
-#changelog-modal .changelog-glass-card > * {
+.changelog-glass-card > * {
     position: relative;
-    z-index: 2;
+    z-index: 1;
 }
 
 /* --- Song Pill 3-Control Actions Deck --- */
