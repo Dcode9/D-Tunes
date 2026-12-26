@@ -16,6 +16,7 @@
   let localEventsBuffer = null;
   let localEventsDirty = false;
   let localEventsFlushTimer = null;
+  let isFlushingPending = false;
 
   function isOffline() {
     try {
@@ -24,6 +25,35 @@
     } catch (_) {
       return false;
     }
+  }
+
+  function getAccessToken() {
+    try {
+      const token = typeof window !== 'undefined' && window.cloudLibrary?.session?.access_token;
+      return typeof token === 'string' && token.trim() ? token.trim() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function buildAuthHeaders(extra = {}) {
+    const headers = { ...extra };
+    const token = getAccessToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+  }
+
+  function generateClientEventId() {
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+      }
+    } catch (_) {}
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
   }
 
   function getUserId() {
@@ -98,6 +128,18 @@
 
   const recentKeys = new Map();
 
+  function loadLocalEventsBuffer() {
+    if (!Array.isArray(localEventsBuffer)) {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(LOCAL_EVENTS_KEY) || '[]');
+        localEventsBuffer = Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        localEventsBuffer = [];
+      }
+    }
+    return localEventsBuffer;
+  }
+
   function flushLocalEvents() {
     if (localEventsFlushTimer) {
       clearTimeout(localEventsFlushTimer);
@@ -114,13 +156,10 @@
 
   function rememberLocal(payload) {
     try {
-      if (!Array.isArray(localEventsBuffer)) {
-        const parsed = JSON.parse(localStorage.getItem(LOCAL_EVENTS_KEY) || '[]');
-        localEventsBuffer = Array.isArray(parsed) ? parsed : [];
-      }
-      localEventsBuffer.push(payload);
-      if (localEventsBuffer.length > 500) {
-        localEventsBuffer = localEventsBuffer.slice(-500);
+      const buffer = loadLocalEventsBuffer();
+      buffer.push(payload);
+      if (buffer.length > 500) {
+        localEventsBuffer = buffer.slice(-500);
       }
       localEventsDirty = true;
       if (localEventsFlushTimer) clearTimeout(localEventsFlushTimer);
@@ -130,9 +169,107 @@
     }
   }
 
+  function removeLocalEventById(clientEventId) {
+    if (!clientEventId) return;
+    try {
+      const buffer = loadLocalEventsBuffer();
+      const idx = buffer.findIndex((item) => item && item.clientEventId === clientEventId);
+      if (idx === -1) return;
+      buffer.splice(idx, 1);
+      localEventsDirty = true;
+      flushLocalEvents();
+    } catch (_) {
+      // Ignore localStorage quota/parse failures.
+    }
+  }
+
+  async function flushPendingEvents() {
+    if (isFlushingPending || isOffline()) return { sent: 0, remaining: loadLocalEventsBuffer().length };
+    const token = getAccessToken();
+    if (!token) return { sent: 0, remaining: loadLocalEventsBuffer().length };
+
+    const signedInUserId = typeof window !== 'undefined' && window.cloudLibrary?.session?.user?.id
+      ? window.cloudLibrary.session.user.id
+      : null;
+    if (!signedInUserId) return { sent: 0, remaining: loadLocalEventsBuffer().length };
+
+    const buffer = loadLocalEventsBuffer();
+    if (!buffer.length) return { sent: 0, remaining: 0 };
+
+    isFlushingPending = true;
+    let sent = 0;
+    try {
+      const snapshot = buffer.slice();
+      for (const entry of snapshot) {
+        if (isOffline() || !getAccessToken()) break;
+        if (!entry || !entry.eventType || !(entry.songSaavnId || entry.song?.saavn_id || entry.song?.id)) {
+          const invalidIdx = localEventsBuffer.indexOf(entry);
+          if (invalidIdx !== -1) {
+            localEventsBuffer.splice(invalidIdx, 1);
+            localEventsDirty = true;
+          }
+          continue;
+        }
+        const entryUserId = entry.userId || '';
+        const isAnonEntry = !entryUserId || entryUserId === 'anonymous' || String(entryUserId).startsWith('anon_');
+        if (!isAnonEntry && entryUserId !== signedInUserId) continue;
+
+        const clientEventId = entry.clientEventId || generateClientEventId();
+        const replayPayload = {
+          ...entry,
+          userId: signedInUserId,
+          clientEventId,
+        };
+
+        try {
+          const response = await fetch('/api/music/event', {
+            method: 'POST',
+            headers: buildAuthHeaders({ 'content-type': 'application/json' }),
+            body: JSON.stringify(replayPayload),
+            signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
+          });
+          if (response.ok) {
+            const idx = localEventsBuffer.indexOf(entry);
+            if (idx !== -1) {
+              localEventsBuffer.splice(idx, 1);
+              localEventsDirty = true;
+            }
+            sent += 1;
+          } else if (response.status === 400) {
+            const idx = localEventsBuffer.indexOf(entry);
+            if (idx !== -1) {
+              localEventsBuffer.splice(idx, 1);
+              localEventsDirty = true;
+            }
+          } else {
+            break;
+          }
+        } catch (_) {
+          break;
+        }
+      }
+      flushLocalEvents();
+    } finally {
+      isFlushingPending = false;
+    }
+    return { sent, remaining: loadLocalEventsBuffer().length };
+  }
+
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('pagehide', flushLocalEvents);
     window.addEventListener('beforeunload', flushLocalEvents);
+    window.addEventListener('online', () => {
+      flushPendingEvents();
+    });
+  }
+  if (typeof window !== 'undefined' && window.dverse && typeof window.dverse.onAuthStateChange === 'function') {
+    try {
+      window.dverse.onAuthStateChange((_event, session) => {
+        if (session && session.access_token) {
+          flushPendingEvents();
+        }
+      });
+    } catch (_) {}
   }
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', () => {
@@ -147,6 +284,7 @@
     if (recentKeys.has(key) && now - recentKeys.get(key) < DUPLICATE_WINDOW_MS) return;
     recentKeys.set(key, now);
 
+    const clientEventId = details.clientEventId || generateClientEventId();
     const payload = {
       userId: details.userId || getUserId(),
       songSaavnId: song.saavn_id || song.id,
@@ -155,22 +293,28 @@
       playDurationSeconds: details.playDurationSeconds,
       songDurationSeconds: details.songDurationSeconds || song.duration || song.duration_seconds,
       context: details.context || { source: 'manual' },
+      clientEventId,
     };
     rememberLocal(payload);
 
-    if (isOffline()) return;
+    if (isOffline()) {
+      flushLocalEvents();
+      return;
+    }
     try {
       const response = await fetch('/api/music/event', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: buildAuthHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify(payload),
         signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
       });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
+      removeLocalEventById(clientEventId);
     } catch (_) {
-      // Offline/static hosting fallback: keep anonymous history in localStorage and sync later.
+      // Offline/static hosting fallback: keep unsynced event in localStorage and replay later.
+      flushLocalEvents();
     }
   }
 
@@ -269,7 +413,12 @@
           : `/api/music/playlist?${params.toString()}`;
 
       try {
-        const response = await fetch(endpoint, { signal: makeTimeoutSignal(API_TIMEOUT_MS) });
+        const reqInit = { signal: makeTimeoutSignal(API_TIMEOUT_MS) };
+        const authHeaders = buildAuthHeaders();
+        if (Object.keys(authHeaders).length > 0) {
+          reqInit.headers = authHeaders;
+        }
+        const response = await fetch(endpoint, reqInit);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json().catch(() => null);
         const songs = normalizeSongs(data && data.songs);
@@ -297,18 +446,22 @@
   window.recommendationClient = {
     getUserId,
     recordEvent,
+    flushPendingEvents,
     fetchPlaylist,
     toAppSong,
     toApiSong,
     normalizeLimit,
     _internal: {
       ANON_USER_KEY,
+      LOCAL_EVENTS_KEY,
       DEFAULT_LIMIT,
       MIN_LIMIT,
       MAX_LIMIT,
       API_TIMEOUT_MS,
       PLAYLIST_CACHE_TTL_MS,
       flushLocalEvents,
+      flushPendingEvents,
+      getAccessToken,
     },
   };
 }());
