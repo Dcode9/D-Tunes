@@ -980,26 +980,6 @@ async function renderOfflineHome(container) {
                 console.warn("[Offline] Could not read downloads:", e);
             }
         }
-        if (window.dtunesOfflineList) {
-            try {
-                const nativeList = window.dtunesOfflineList() || [];
-                const seen = new Set(downloads.map(d => String(d.id)));
-                nativeList.forEach(item => {
-                    if (!seen.has(String(item.id))) {
-                        seen.add(String(item.id));
-                        downloads.push({
-                            id: String(item.id),
-                            name: item.name || "Unknown",
-                            artist: item.artist || "Unknown Artist",
-                            img: item.img || "",
-                            duration: item.duration || 0,
-                            url: window.dtunesOfflineUrl ? window.dtunesOfflineUrl(item.id) : "",
-                            isOffline: true
-                        });
-                    }
-                });
-            } catch (_) {}
-        }
 
         downloads.forEach(song => {
             if (window.songStore && songStore.set) songStore.set(String(song.id), song);

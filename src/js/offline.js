@@ -18,6 +18,8 @@
 
             const memoryTracks = new Map();
             const memoryMeta = new Map();
+            const nativeMeta = new Map();
+            const idbMeta = new Map();
             const blobUrls = new Map();
             const inFlight = new Map();
             const progress = new Map();
@@ -30,6 +32,27 @@
             let memoryOnly = false;
 
             const hasIndexedDB = () => typeof indexedDB !== 'undefined' && indexedDB && typeof indexedDB.open === 'function';
+
+            const getElectronApi = () => (typeof window !== 'undefined' && window && window.electronAPI ? window.electronAPI : null);
+
+            const nativeUrlFor = (id) => `dtunes-media://track/${encodeURIComponent(String(id))}`;
+
+            const resolveArtUrl = (song) => {
+                if (!song) return '';
+                if (typeof song.img === 'string' && /^https?:\/\//i.test(song.img)) return song.img;
+                if (typeof song.image === 'string' && /^https?:\/\//i.test(song.image)) return song.image;
+                if (Array.isArray(song.image) && song.image.length > 0) {
+                    const last = song.image[song.image.length - 1];
+                    const u = (last && (last.url || last.link)) || (typeof last === 'string' ? last : '');
+                    if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+                }
+                if (Array.isArray(song.img) && song.img.length > 0) {
+                    const last = song.img[song.img.length - 1];
+                    const u = (last && (last.url || last.link)) || (typeof last === 'string' ? last : '');
+                    if (typeof u === 'string' && /^https?:\/\//i.test(u)) return u;
+                }
+                return (typeof song.img === 'string' ? song.img : '') || (typeof song.image === 'string' ? song.image : '');
+            };
 
             const getCrypto = () => {
                 if (typeof crypto !== 'undefined' && crypto && crypto.subtle) return crypto;
@@ -302,7 +325,172 @@
                 return merged.buffer;
             };
 
-            const getMeta = async (id) => (await readMeta(metaKey(id))) || null;
+            const normalizeNativeMeta = (entry) => {
+                const id = songId(entry);
+                if (!id) return null;
+                const savedAt = entry.savedAt
+                    || (entry.downloadedAt ? new Date(entry.downloadedAt).toISOString() : '');
+                return {
+                    id,
+                    name: entry.name || entry.title || 'Unknown',
+                    artist: entry.artist || 'Unknown Artist',
+                    album: entry.album || '',
+                    img: entry.img || entry.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
+                    duration: Number(entry.duration) || 0,
+                    size: Number(entry.size) || 0,
+                    mime: entry.mime || AUDIO_MIME,
+                    savedAt,
+                    downloadedAt: entry.downloadedAt || (savedAt ? Date.parse(savedAt) || 0 : 0),
+                    url: nativeUrlFor(id),
+                    isOffline: true,
+                    source: 'offline',
+                    provider: 'native'
+                };
+            };
+
+            const rebuildIndex = () => {
+                downloadedIds.clear();
+                downloadedSizes.clear();
+                idbMeta.forEach((meta, id) => {
+                    downloadedIds.add(id);
+                    downloadedSizes.set(id, Number(meta && meta.size) || 0);
+                });
+                nativeMeta.forEach((meta, id) => {
+                    downloadedIds.add(id);
+                    downloadedSizes.set(id, Number(meta && meta.size) || 0);
+                });
+            };
+
+            const nativeProvider = {
+                canList: () => {
+                    const api = getElectronApi();
+                    return Boolean(api && typeof api.listOfflineTracks === 'function');
+                },
+                canDownload: () => {
+                    const api = getElectronApi();
+                    return Boolean(api && typeof api.downloadTrack === 'function');
+                },
+                canDelete: () => {
+                    const api = getElectronApi();
+                    return Boolean(api && typeof api.deleteOfflineTrack === 'function');
+                },
+                list: async () => {
+                    const api = getElectronApi();
+                    if (!api || typeof api.listOfflineTracks !== 'function') return [];
+                    const raw = (await api.listOfflineTracks()) || [];
+                    nativeMeta.clear();
+                    raw.forEach((entry) => {
+                        const normalized = normalizeNativeMeta(entry);
+                        if (normalized) nativeMeta.set(normalized.id, normalized);
+                    });
+                    rebuildIndex();
+                    return Array.from(nativeMeta.values());
+                },
+                download: async (song, id, sourceUrl) => {
+                    const api = getElectronApi();
+                    const res = await api.downloadTrack({
+                        id,
+                        name: song.name || song.title || 'Unknown',
+                        artist: song.artist || song.primary_artists || '',
+                        album: song.album || '',
+                        img: resolveArtUrl(song),
+                        duration: Number(song.duration) || 0,
+                        url: sourceUrl
+                    });
+                    if (!res || !res.success) {
+                        throw new Error((res && res.error) || 'Download failed');
+                    }
+                    if (nativeProvider.canList()) {
+                        await nativeProvider.list().catch(() => {});
+                    }
+                    if (!nativeMeta.has(id)) {
+                        const fallback = normalizeNativeMeta({
+                            id,
+                            name: res.name || song.name || song.title || 'Unknown',
+                            artist: song.artist || song.primary_artists || '',
+                            album: song.album || '',
+                            img: resolveArtUrl(song),
+                            duration: Number(song.duration) || 0,
+                            size: Number(res.size) || 0,
+                            downloadedAt: Date.now()
+                        });
+                        if (fallback) nativeMeta.set(id, fallback);
+                        rebuildIndex();
+                    }
+                    return nativeMeta.get(id) || null;
+                },
+                remove: async (id) => {
+                    const api = getElectronApi();
+                    if (!api || typeof api.deleteOfflineTrack !== 'function') return { success: true };
+                    return api.deleteOfflineTrack(id);
+                },
+                getPlayUrl: (id) => (nativeMeta.has(id) ? nativeUrlFor(id) : null)
+            };
+
+            const idbProvider = {
+                list: async () => {
+                    const metas = await readAllMeta().catch(() => []);
+                    idbMeta.clear();
+                    metas.forEach((meta) => {
+                        if (meta && meta.id) idbMeta.set(String(meta.id), meta);
+                    });
+                    rebuildIndex();
+                    return Array.from(idbMeta.values());
+                },
+                download: async (song, id, sourceUrl, controller) => {
+                    const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
+                    if (!response || !response.ok) {
+                        throw new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
+                    }
+                    const plain = await readBody(response, id, controller);
+                    if (controller.signal.aborted) throw abortError();
+                    const sealed = await encryptBytes(plain);
+                    const savedAt = new Date().toISOString();
+                    await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: AUDIO_MIME, savedAt });
+                    const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt);
+                    await writeMeta(metaKey(id), meta);
+                    idbMeta.set(id, meta);
+                    rebuildIndex();
+                    return meta;
+                },
+                remove: async (id) => {
+                    await deleteTrackRecord(id);
+                    await deleteMeta(metaKey(id));
+                    idbMeta.delete(id);
+                },
+                getPlayUrl: async (id) => {
+                    if (blobUrls.has(id)) return blobUrls.get(id);
+                    const record = await readTrack(id);
+                    if (!record || !record.bytes || !record.iv) return null;
+                    try {
+                        const plain = await decryptBytes(record.iv, record.bytes);
+                        return blobUrlFor(id, plain, record.mime);
+                    } catch (_) {
+                        return null;
+                    }
+                }
+            };
+
+            const getMeta = async (id) => {
+                const key = songId({ id });
+                if (!key) return null;
+                if (nativeMeta.has(key)) return nativeMeta.get(key);
+                if (idbMeta.has(key)) return idbMeta.get(key);
+                return (await readMeta(metaKey(key))) || null;
+            };
+
+            const mergeMetadata = (idbList) => {
+                const merged = new Map();
+                (idbList || []).forEach((meta) => {
+                    if (meta && meta.id) merged.set(String(meta.id), meta);
+                });
+                nativeMeta.forEach((meta, key) => {
+                    if (meta) merged.set(key, meta);
+                });
+                return Array.from(merged.values())
+                    .filter(Boolean)
+                    .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || '')));
+            };
 
             const download = (song) => {
                 const id = songId(song);
@@ -310,7 +498,13 @@
                 if (downloadedIds.has(id)) return Promise.resolve(getMeta(id));
                 if (inFlight.has(id)) return inFlight.get(id).promise;
 
-                const sourceUrl = song.url || song.streamUrl || (Array.isArray(song.downloadUrl) ? song.downloadUrl[song.downloadUrl.length - 1]?.url : null);
+                const lastDownloadCandidate = Array.isArray(song.downloadUrl) && song.downloadUrl.length
+                    ? song.downloadUrl[song.downloadUrl.length - 1]
+                    : null;
+                const sourceUrl = song.url
+                    || song.streamUrl
+                    || (lastDownloadCandidate && (lastDownloadCandidate.url || lastDownloadCandidate.link))
+                    || null;
                 if (!sourceUrl || !/^https?:/i.test(String(sourceUrl))) {
                     return Promise.reject(new Error('This track has no downloadable audio source.'));
                 }
@@ -330,20 +524,15 @@
 
                 const promise = (async () => {
                     try {
-                        const response = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit', signal: controller.signal });
-                        if (!response || !response.ok) {
-                            throw new Error(`Download failed (HTTP ${response && response.status ? response.status : 'network error'}).`);
+                        let meta;
+                        if (nativeProvider.canDownload()) {
+                            if (controller.signal.aborted) throw abortError();
+                            meta = await nativeProvider.download(song, id, sourceUrl);
+                        } else {
+                            meta = await idbProvider.download(song, id, sourceUrl, controller);
                         }
-                        const plain = await readBody(response, id, controller);
-                        if (controller.signal.aborted) throw abortError();
-                        const sealed = await encryptBytes(plain);
-                        const savedAt = new Date().toISOString();
-                        await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: AUDIO_MIME, savedAt });
-                        const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt);
-                        await writeMeta(metaKey(id), meta);
-                        downloadedIds.add(id);
-                        downloadedSizes.set(id, meta.size);
-                        setProgress(id, { received: meta.size, total: meta.size, status: 'done' });
+                        const size = Number(meta && meta.size) || 0;
+                        setProgress(id, { received: size, total: size, status: 'done' });
                         notify();
                         return meta;
                     } catch (err) {
@@ -377,10 +566,15 @@
                 if (inFlight.has(key)) {
                     try { inFlight.get(key).controller.abort(); } catch (_) {}
                 }
-                await deleteTrackRecord(key);
-                await deleteMeta(metaKey(key));
-                downloadedIds.delete(key);
-                downloadedSizes.delete(key);
+                if (nativeProvider.canDelete() && (nativeMeta.has(key) || !idbMeta.has(key))) {
+                    const res = await nativeProvider.remove(key);
+                    if (nativeMeta.has(key) && res && res.success === false) {
+                        throw new Error(res.error || 'Could not remove offline download');
+                    }
+                    nativeMeta.delete(key);
+                }
+                await idbProvider.remove(key);
+                rebuildIndex();
                 progress.delete(key);
                 releaseUrl(key);
                 notify();
@@ -389,31 +583,25 @@
             const getPlayUrl = async (id) => {
                 const key = songId({ id });
                 if (!key) return null;
-                if (blobUrls.has(key)) return blobUrls.get(key);
-                const record = await readTrack(key);
-                if (!record || !record.bytes || !record.iv) return null;
-                try {
-                    const plain = await decryptBytes(record.iv, record.bytes);
-                    return blobUrlFor(key, plain, record.mime);
-                } catch (_) {
-                    return null;
-                }
+                const nativeUrl = nativeProvider.getPlayUrl(key);
+                if (nativeUrl) return nativeUrl;
+                return idbProvider.getPlayUrl(key);
             };
 
             const offlineStore = {
                 init: async () => {
                     await openDb();
-                    const metas = await readAllMeta().catch(() => []);
-                    downloadedIds.clear();
-                    downloadedSizes.clear();
-                    metas.forEach((meta) => {
-                        if (meta && meta.id) {
-                            downloadedIds.add(String(meta.id));
-                            downloadedSizes.set(String(meta.id), Number(meta.size) || 0);
-                        }
-                    });
+                    await idbProvider.list().catch(() => []);
+                    await nativeProvider.list().catch(() => []);
+                    rebuildIndex();
                     notify();
                     return offlineStore;
+                },
+                refresh: async () => {
+                    await nativeProvider.list().catch(() => []);
+                    rebuildIndex();
+                    notify();
+                    return offlineStore.listSync();
                 },
                 download,
                 remove,
@@ -426,7 +614,10 @@
                 getPlayUrl,
                 getPlayUrlSync: (id) => {
                     const key = songId({ id });
-                    return key && blobUrls.has(key) ? blobUrls.get(key) : null;
+                    if (!key) return null;
+                    const nativeUrl = nativeProvider.getPlayUrl(key);
+                    if (nativeUrl) return nativeUrl;
+                    return blobUrls.has(key) ? blobUrls.get(key) : null;
                 },
                 resolvePlayUrl: async (track, fallbackUrl = null) => {
                     const key = songId(track);
@@ -441,9 +632,16 @@
                     return Boolean(key) && downloadedIds.has(key);
                 },
                 getMeta,
-                list: async () => (await readAllMeta().catch(() => []))
-                    .filter(Boolean)
-                    .sort((a, b) => String(b.savedAt || '').localeCompare(String(a.savedAt || ''))),
+                list: async () => {
+                    const idbList = await readAllMeta().catch(() => []);
+                    idbMeta.clear();
+                    idbList.forEach((meta) => {
+                        if (meta && meta.id) idbMeta.set(String(meta.id), meta);
+                    });
+                    rebuildIndex();
+                    return mergeMetadata(idbList);
+                },
+                listSync: () => mergeMetadata(Array.from(idbMeta.values())),
                 usage: () => ({
                     count: downloadedIds.size,
                     bytes: Array.from(downloadedSizes.values()).reduce((total, size) => total + (Number(size) || 0), 0)
@@ -473,9 +671,16 @@
                 clear: async () => {
                     inFlight.forEach((entry) => { try { entry.controller.abort(); } catch (_) {} });
                     inFlight.clear();
+                    if (nativeProvider.canDelete()) {
+                        const nativeIds = Array.from(nativeMeta.keys());
+                        for (const nativeId of nativeIds) {
+                            try { await nativeProvider.remove(nativeId); } catch (_) {}
+                        }
+                    }
+                    nativeMeta.clear();
+                    idbMeta.clear();
                     await clearRecords();
-                    downloadedIds.clear();
-                    downloadedSizes.clear();
+                    rebuildIndex();
                     progress.clear();
                     Array.from(blobUrls.keys()).forEach(releaseUrl);
                     notify();
@@ -485,10 +690,13 @@
                     listeners.add(listener);
                     return () => listeners.delete(listener);
                 },
-                supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
+                supported: () => Boolean(
+                    nativeProvider.canDownload()
+                    || (getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function')
+                ),
                 isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
                 releaseUrl,
-                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
+                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME, nativeProvider, idbProvider }
             };
 
             return offlineStore;
