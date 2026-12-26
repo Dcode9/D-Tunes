@@ -595,10 +595,10 @@ async function handleApi(req, res, url) {
       const type = url.searchParams.get('type') || PLAYLIST_TYPES.FOR_YOU;
       const limit = Number(url.searchParams.get('limit') || 25);
       const deps = await recommendationDeps(
-        { language: url.searchParams.get('language') },
+        {},
         { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs }
       );
-      const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
+      const songs = await getRecommendations(userId, { limit, playlistType: type }, deps);
       if (reqCtx.signal.aborted) return;
       return sendJson(res, 200, { songs: deduplicateSongs(songs) });
     } finally {
@@ -616,7 +616,6 @@ async function handleApi(req, res, url) {
         ...body,
         seedSongId: body.seedSongId || body.songId || params.get('seedSongId') || params.get('songId') || undefined,
         userId: body.userId || params.get('userId') || 'anonymous',
-        language: body.language || params.get('language') || undefined,
         limit: Number(body.limit || params.get('limit') || 10),
         currentQueueIds: toIdArray(body.currentQueueIds || params.getAll('currentQueueIds')),
         excludedSongIds: toIdArray(body.excludedSongIds || params.getAll('excludedSongIds')),
@@ -641,9 +640,8 @@ async function handleApi(req, res, url) {
     try {
       const seedSongId = url.searchParams.get('songId');
       const limit = Number(url.searchParams.get('limit') || 25);
-      const language = (url.searchParams.get('language') || '').trim() || undefined;
-      const deps = await recommendationDeps({ seedSongId, language }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
-      const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps);
+      const deps = await recommendationDeps({ seedSongId }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
+      const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId }, deps);
       if (reqCtx.signal.aborted) return;
       return sendJson(res, 200, { songs: deduplicateSongs(songs) });
     } finally {
@@ -658,9 +656,8 @@ async function handleApi(req, res, url) {
       const userId = await resolveUserId(req, url.searchParams.get('userId'));
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       const limit = Number(url.searchParams.get('limit') || 25);
-      const language = (url.searchParams.get('language') || '').trim() || undefined;
-      const deps = await recommendationDeps({ seedArtist, language }, { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
-      const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps);
+      const deps = await recommendationDeps({ seedArtist }, { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
+      const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist }, deps);
       if (reqCtx.signal.aborted) return;
       return sendJson(res, 200, { songs: deduplicateSongs(songs) });
     } finally {
@@ -676,10 +673,10 @@ async function handleApi(req, res, url) {
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       const limit = Number(url.searchParams.get('limit') || 25);
       const deps = await recommendationDeps(
-        { language: url.searchParams.get('language') },
+        {},
         { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs }
       );
-      const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
+      const songs = await getRecommendations(userId, { limit, playlistType: type }, deps);
       if (reqCtx.signal.aborted) return;
       return sendJson(res, 200, { songs: deduplicateSongs(songs) });
     } finally {
