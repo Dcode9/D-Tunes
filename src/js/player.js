@@ -284,6 +284,13 @@
                     typeof window.__dtunesIsOffline === 'function' &&
                     window.__dtunesIsOffline();
                 if (!offline) return false;
+                const trackId = track.saavn_id || track.id;
+                if (typeof window !== 'undefined' && window.offlineManager && typeof window.offlineManager.isDownloaded === 'function') {
+                    return !window.offlineManager.isDownloaded(trackId);
+                }
+                if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(trackId)) {
+                    return false;
+                }
                 if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
                 return !offlineStore.isDownloaded(track.saavn_id || track.id);
             } catch (_) {

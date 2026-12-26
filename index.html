@@ -1095,42 +1095,42 @@
         
                         <!-- ================= HOME VIEW ================= -->
         <div id="view-home" class="pb-12">
-            <!-- Offline Mode Notice (Windows Desktop only) -->
-            <div id="offline-mode-banner" class="hidden mx-4 md:mx-8 mb-6 p-4 rounded-2xl bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-500/20 mezzotint-surface flex items-center justify-between gap-4">
-                <div class="flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 flex-shrink-0">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 4.243a9 9 0 01-12.728 0m0 0l2.829-2.829m-2.829 2.829L3 21m2.829-15.536a9 9 0 0112.728 0M8.464 15.536a5 5 0 010-7.072m0 0l2.829 2.829M1 1l22 22"/></svg>
+            <!-- Offline Mode Notice (Cross-platform: Windows Desktop, Mobile Web, Desktop Web) -->
+            <div id="offline-mode-banner" class="hidden mx-4 md:mx-8 mb-6 p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-500/15 via-amber-950/20 to-zinc-950/90 border border-amber-500/25 mezzotint-surface flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div class="flex items-start sm:items-center gap-3.5">
+                    <div class="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 flex-shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                     </div>
-                    <div>
-                        <div class="text-sm font-bold text-white flex items-center gap-2">
+                    <div class="min-w-0">
+                        <div class="text-base sm:text-sm font-bold text-white flex flex-wrap items-center gap-2">
                             <span>Offline Mode</span>
-                            <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold uppercase tracking-wider">Windows Desktop</span>
+                            <span id="offline-mode-platform-badge" class="text-[11px] px-2.5 py-0.5 rounded-full border border-amber-400/25 bg-amber-400/10 text-amber-300 font-medium">Offline</span>
                         </div>
-                        <p class="text-xs text-neutral-400 mt-0.5">Showing downloaded songs &amp; cached music. Streaming requires an internet connection.</p>
+                        <p class="text-xs text-zinc-300/90 mt-1 leading-relaxed">Showing downloaded songs &amp; cached music. Streaming requires an internet connection.</p>
                     </div>
                 </div>
-                <button onclick="window.dtunesCheckConnection &amp;&amp; window.dtunesCheckConnection()" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 transition text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer flex-shrink-0">
+                <button onclick="window.dtunesCheckConnection &amp;&amp; window.dtunesCheckConnection()" class="self-start sm:self-auto px-3.5 py-1.5 rounded-full border border-white/15 bg-white/10 hover:bg-white/20 active:scale-95 transition text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer flex-shrink-0">
                     <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     <span>Check Connection</span>
                 </button>
             </div>
 
-            <!-- Downloaded Songs Section (Windows Desktop) -->
+            <!-- Downloaded Songs Section (All Supported Platforms) -->
             <section id="section-downloaded-songs" class="mb-12 hidden">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6">
-                    <div>
-                        <div class="flex items-center gap-2.5">
-                            <h2 class="text-xl md:text-2xl font-bold text-white tracking-tight">Downloaded Songs</h2>
-                            <span id="downloaded-songs-count" class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-semibold">0 songs</span>
+                <div class="flex flex-wrap items-start justify-between gap-3 px-4 md:px-8 mb-5">
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 class="text-lg md:text-2xl font-bold text-white tracking-tight">Downloaded Songs</h2>
+                            <span id="downloaded-songs-count" class="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-semibold">0 songs</span>
                         </div>
-                        <p class="text-xs text-gray-400 mt-1">Available for offline playback anytime without an internet connection.</p>
+                        <p id="downloaded-songs-storage" class="text-xs font-mono text-zinc-400 mt-1">Available for offline playback anytime without an internet connection.</p>
                     </div>
-                    <div class="flex items-center gap-2" id="downloaded-songs-actions">
+                    <div class="flex items-center gap-2 flex-shrink-0" id="downloaded-songs-actions">
                         <button onclick="window.dtunesPlayAllDownloaded &amp;&amp; window.dtunesPlayAllDownloaded(false)" class="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 active:scale-95 transition flex items-center gap-1.5 shadow-md cursor-pointer" title="Play All Downloaded">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                             <span>Play All</span>
                         </button>
-                        <button onclick="window.dtunesPlayAllDownloaded &amp;&amp; window.dtunesPlayAllDownloaded(true)" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold active:scale-95 transition flex items-center gap-1.5 shadow-sm cursor-pointer" title="Shuffle Downloaded">
+                        <button onclick="window.dtunesPlayAllDownloaded &amp;&amp; window.dtunesPlayAllDownloaded(true)" class="px-3.5 py-1.5 rounded-full border border-white/10 bg-white/10 hover:bg-white/20 text-white text-xs font-bold active:scale-95 transition flex items-center gap-1.5 shadow-sm cursor-pointer" title="Shuffle Downloaded">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h4l3 5m4 6l3 5h4M4 20h4l9-15h7"/></svg>
                             <span>Shuffle</span>
                         </button>

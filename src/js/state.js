@@ -1496,10 +1496,22 @@
                 if (ui.showToast) ui.showToast('Account data cleared and signed out', 'info');
             },
             init: async () => {
-                const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                if (isDesktop && typeof navigator !== 'undefined' && !navigator.onLine) {
+                const isOffline = (window.offlineManager && typeof window.offlineManager.isOffline === 'function')
+                    ? window.offlineManager.isOffline()
+                    : (typeof navigator !== 'undefined' && navigator.onLine === false);
+                if (isOffline) {
+                    const badge = (window.offlineManager && typeof window.offlineManager.getPlatformBadge === 'function')
+                        ? window.offlineManager.getPlatformBadge()
+                        : 'Offline';
                     cloudLibrary.updateUI();
-                    cloudLibrary.setStatus('Offline mode (Windows)');
+                    cloudLibrary.setStatus(`Offline mode (${badge})`);
+                    if (typeof window !== 'undefined' && !cloudLibrary._reconnectBound) {
+                        cloudLibrary._reconnectBound = true;
+                        window.addEventListener('dtunes:network-restored', () => {
+                            cloudLibrary._reconnectBound = false;
+                            cloudLibrary.init();
+                        }, { once: true });
+                    }
                     return;
                 }
                 if (!cloudLibrary.ready()) {
@@ -1537,9 +1549,14 @@
                 }
             },
             load: async () => {
-                const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                if (isDesktop && typeof navigator !== 'undefined' && !navigator.onLine) {
-                    cloudLibrary.setStatus('Offline mode (Windows)');
+                const isOffline = (window.offlineManager && typeof window.offlineManager.isOffline === 'function')
+                    ? window.offlineManager.isOffline()
+                    : (typeof navigator !== 'undefined' && navigator.onLine === false);
+                if (isOffline) {
+                    const badge = (window.offlineManager && typeof window.offlineManager.getPlatformBadge === 'function')
+                        ? window.offlineManager.getPlatformBadge()
+                        : 'Offline';
+                    cloudLibrary.setStatus(`Offline mode (${badge})`);
                     cloudLibrary.updateUI();
                     return;
                 }

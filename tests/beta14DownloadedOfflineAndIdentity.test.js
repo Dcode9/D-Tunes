@@ -6,9 +6,9 @@ const crypto = require('crypto');
 
 describe('Beta 1.4 Downloaded Songs, Artwork, Playback & Windows Control Center Identity', () => {
   const mainPath = path.join(__dirname, '..', 'main.js');
-  const desktopPath = path.join(__dirname, '..', 'src', 'js', 'desktop.js');
+  const offlineManagerPath = path.join(__dirname, '..', 'src', 'js', 'offline-manager.js');
   const mainContent = fs.readFileSync(mainPath, 'utf8');
-  const desktopContent = fs.readFileSync(desktopPath, 'utf8');
+  const offlineManagerContent = fs.readFileSync(offlineManagerPath, 'utf8');
 
   test('1. App identity: app.setName("D\'Tunes") and app.setAppUserModelId are configured', () => {
     assert.match(mainContent, /app\.setName\(\s*["']D'Tunes["']\s*\)/, "app.setName(\"D'Tunes\") must be set");
@@ -22,8 +22,8 @@ describe('Beta 1.4 Downloaded Songs, Artwork, Playback & Windows Control Center 
   });
 
   test('3. Downloaded songs shelf on Home view is strictly hidden when online', () => {
-    assert.match(desktopContent, /function\s+renderDownloadedSongsSection/, "renderDownloadedSongsSection must exist");
-    assert.match(desktopContent, /if\s*\(!isOffline\)\s*\{\s*(\/\/[^\n]*\n\s*)?section\.classList\.add\(['"]hidden['"]\);\s*return;/, "Downloaded section must be hidden when online");
+    assert.match(offlineManagerContent, /function\s+renderDownloadedSongsSection/, "renderDownloadedSongsSection must exist");
+    assert.match(offlineManagerContent, /if\s*\(!isOffline\)\s*\{\s*(\/\/[^\n]*\n\s*)?section\.classList\.add\(['"]hidden['"]\);\s*return;/, "Downloaded section must be hidden when online");
   });
 
   test('4. Stable hardware/user PBKDF2 offline key derivation (no ephemeral key loss)', () => {
@@ -41,7 +41,7 @@ describe('Beta 1.4 Downloaded Songs, Artwork, Playback & Windows Control Center 
   test('6. Dynamic image MIME detection and robust artwork extractor for variant arrays', () => {
     assert.match(mainContent, /function\s+detectImageMime/, "detectImageMime helper must exist");
     assert.match(mainContent, /function\s+extractArtworkUrl/, "extractArtworkUrl must handle variant arrays");
-    assert.match(desktopContent, /function\s+resolveArtUrl/, "resolveArtUrl in desktop.js must extract array variants");
+    assert.match(offlineManagerContent, /function\s+resolveArtUrl/, "resolveArtUrl in offline-manager.js must extract array variants");
   });
 
   test('7. End-to-end AES-256-GCM encryption/decryption with RFC 7233 partial content (206) streaming', () => {
