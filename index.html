@@ -33,118 +33,8 @@
     <meta name="theme-color" content="#050505">
     <link rel="manifest" href="manifest.json">
     
-    <!-- Immediate App / Desktop Auth Handoff Interceptor -->
-    <script>
-      (function() {
-        try {
-          var search = window.location.search || '';
-          var hash = window.location.hash ? window.location.hash.slice(1) : '';
-          var sParams = new URLSearchParams(search);
-          var hParams = new URLSearchParams(hash.startsWith('?') ? hash.slice(1) : hash);
-
-          var isAndroid = /Android/i.test(navigator.userAgent || '');
-          var isDesktopAuth = sParams.get('desktop_auth') === '1' || hParams.get('desktop_auth') === '1';
-
-          var dverseSession = sParams.get('dverse_session') || hParams.get('dverse_session');
-          var code = sParams.get('code') || hParams.get('code');
-          var accessToken = hParams.get('access_token') || sParams.get('access_token');
-          var refreshToken = hParams.get('refresh_token') || sParams.get('refresh_token');
-
-          if (dverseSession && (!accessToken || !refreshToken)) {
-            try {
-              var norm = String(dverseSession).replace(/-/g, '+').replace(/_/g, '/');
-              var pad = norm.padEnd(norm.length + ((4 - (norm.length % 4)) % 4), '=');
-              var dec = JSON.parse(decodeURIComponent(escape(atob(pad))));
-              if (dec && dec.access_token) {
-                accessToken = dec.access_token;
-                refreshToken = dec.refresh_token || refreshToken;
-              }
-            } catch (_) {}
-          }
-
-          var hasAuth = Boolean(code || (accessToken && refreshToken) || dverseSession);
-          if (hasAuth && (isAndroid || isDesktopAuth)) {
-            window.__STOP_DVERSE_WEB_APP__ = true;
-            try { sessionStorage.removeItem('dverse_desktop_auth'); } catch (_) {}
-
-            var all = new URLSearchParams();
-            if (code) all.set('code', code);
-            if (accessToken) all.set('access_token', accessToken);
-            if (refreshToken) all.set('refresh_token', refreshToken);
-            if (dverseSession) all.set('dverse_session', dverseSession);
-            var exp = hParams.get('expires_in') || sParams.get('expires_in');
-            if (exp) all.set('expires_in', exp);
-            var tt = hParams.get('token_type') || sParams.get('token_type');
-            if (tt) all.set('token_type', tt);
-
-            var qs = all.toString();
-            var dtunesUrl = 'dtunes://auth?' + qs;
-            var intentUrl = 'intent://auth?' + qs + '#Intent;scheme=dtunes;package=com.dcode9.dtunes;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end';
-            var primaryUrl = isAndroid ? intentUrl : dtunesUrl;
-
-            // Trigger immediately
-            try {
-              window.location.replace(primaryUrl);
-            } catch (_) {
-              try { window.location.href = dtunesUrl; } catch (__) {}
-            }
-
-            // Electron desktop post
-            if (code || (accessToken && refreshToken)) {
-              try {
-                fetch('http://127.0.0.1:49200/token', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(code ? { code: code } : { access_token: accessToken, refresh_token: refreshToken })
-                }).catch(function() {});
-              } catch (_) {}
-            }
-
-            // Immediately style body to hide web app and show clean handoff
-            var style = document.createElement('style');
-            style.textContent = 'body > *:not(#dtunes-app-handoff-screen) { display: none !important; } html, body { background: #09090b !important; margin: 0; padding: 0; min-height: 100vh; overflow: hidden; }';
-            document.head.appendChild(style);
-
-            function mountHandoffUI() {
-              if (document.getElementById('dtunes-app-handoff-screen')) return;
-              var d = document.createElement('div');
-              d.id = 'dtunes-app-handoff-screen';
-              d.style.cssText = 'position:fixed;inset:0;z-index:99999999;background:#09090b;display:flex;align-items:center;justify-content:center;padding:1.5rem;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#f4f4f5;cursor:pointer;';
-              d.innerHTML = '<div style="background:rgba(24,24,30,0.96);border:1px solid rgba(255,255,255,0.14);border-radius:1.75rem;padding:2.5rem 2rem;max-width:420px;width:100%;text-align:center;box-shadow:0 25px 50px -12px rgba(0,0,0,0.85);cursor:default;">' +
-                '<div style="width:64px;height:64px;border-radius:50%;background:rgba(34,211,238,0.15);color:#22d3ee;display:inline-flex;align-items:center;justify-content:center;font-size:30px;margin-bottom:1.5rem;border:1px solid rgba(34,211,238,0.35);">✓</div>' +
-                '<h1 style="font-size:1.35rem;font-weight:700;margin:0 0 0.5rem;color:#ffffff;">Signed In Successfully</h1>' +
-                '<p style="color:#a1a1aa;font-size:0.92rem;line-height:1.5;margin:0 0 1.75rem;">Returning to your D\'Tunes app…</p>' +
-                '<a id="dtunes-early-open-btn" href="' + primaryUrl + '" style="display:block;width:100%;box-sizing:border-box;background:#22d3ee;color:#09090b;font-weight:700;font-size:1rem;padding:0.9rem 1.5rem;border-radius:9999px;text-decoration:none;box-shadow:0 6px 24px rgba(34,211,238,0.35);cursor:pointer;">Open D\'Tunes App</a>' +
-                '<div style="margin-top:1.25rem;font-size:0.78rem;color:#71717a;">Tap anywhere on screen if the app doesn\'t open automatically.</div>' +
-                '</div>';
-              document.body.appendChild(d);
-
-              var btn = d.querySelector('#dtunes-early-open-btn');
-              if (btn) { try { btn.click(); } catch (_) {} }
-
-              function trigger() {
-                try { window.location.replace(primaryUrl); } catch (_) {
-                  try { window.location.href = dtunesUrl; } catch (__) {}
-                }
-              }
-              d.addEventListener('click', trigger);
-              d.addEventListener('touchend', trigger);
-              setTimeout(trigger, 300);
-              setTimeout(trigger, 800);
-              setTimeout(trigger, 1600);
-            }
-
-            if (document.readyState === 'loading') {
-              document.addEventListener('DOMContentLoaded', mountHandoffUI);
-            } else {
-              mountHandoffUI();
-            }
-          }
-        } catch (e) {
-          console.error('[DTunes Early Handoff Intercept Error]', e);
-        }
-      })();
-    </script>
+    <!-- Immediate App / Desktop Auth Handoff Interceptor & OS Detection -->
+    <script src="src/js/boot.js?v=1.5.6"></script>
     
     <!-- Preconnect & Non-Blocking Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -152,23 +42,10 @@
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
     <link rel="preload" href="dist/app.min.css?v=1.5.6" as="style">
     <link rel="preload" href="dist/app.min.js?v=1.5.7" as="script">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
-    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
     <link rel="stylesheet" href="dist/app.min.css?v=1.5.6">
-    <script>
-      (function () {
-        try {
-          var ua = navigator.userAgent || '';
-          var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-          var isAndroid = /Android/i.test(ua);
-          var preview = /[?&#]ios-glass/.test((location.search || '') + (location.hash || ''));
-          if (isIOS || preview) document.documentElement.setAttribute('data-os', 'ios');
-          else if (isAndroid) document.documentElement.setAttribute('data-os', 'android');
-        } catch (_) {}
-      })();
-    </script>
     <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.6">
 
 </head>
@@ -176,7 +53,7 @@
 <noscript><h1>D'Tunes</h1><p>Ad-free music with high-quality audio and custom recommendations. Vibe Mix on Windows and web; downloaded songs on Windows, coming to Android. D'Tunes needs JavaScript. <a href="/about/">About D'Tunes</a> | <a href="/download">Download</a></p></noscript>
 
     <!-- D'Tunes Optical Engine: Master Mezzotint Material Definitions -->
-    <svg id="dtunes-mezzotint-defs" class="absolute w-0 h-0 pointer-events-none" aria-hidden="true" style="position: absolute; width: 0; height: 0; overflow: hidden;">
+    <svg id="dtunes-mezzotint-defs" class="absolute w-0 h-0 pointer-events-none" aria-hidden="true">
         <defs>
             <filter id="dtunes-mezzotint-filter" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
                 <feGaussianBlur in="SourceGraphic" stdDeviation="4.675" result="diffused" />
@@ -196,14 +73,14 @@
             <h3 class="text-xl font-medium text-white mb-4 flex-shrink-0">Edit Profile</h3>
             <input type="text" id="edit-username-input" placeholder="Your Name" class="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 text-white mb-6 focus:outline-none focus:border-white/40 transition flex-shrink-0" autocomplete="off" maxlength="20">
             <div class="flex justify-end gap-3 pt-2">
-                <button onclick="ui.toggleProfileModal(false)" class="px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
-                <button onclick="ui.saveProfile()" class="px-6 py-2 rounded-lg bg-white text-black font-bold hover:scale-105 transition shadow-lg shadow-black/40">Save</button>
+                <button data-action="ui.toggleProfileModal" data-arg="false" class="px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
+                <button data-action="ui.saveProfile" class="px-6 py-2 rounded-lg bg-white text-black font-bold hover:scale-105 transition shadow-lg shadow-black/40">Save</button>
             </div>
         </div>
     </div>
 
     <!-- Playlist Creator Modal (D'UI Mezzotint Redesign) -->
-    <div id="playlist-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleModal(false)">
+    <div id="playlist-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleModal" data-arg="false" data-backdrop="1">
         <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[90dvh] overflow-hidden mx-3 md:mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="min-w-0">
@@ -211,11 +88,11 @@
                     <p class="text-[11px] text-zinc-400 mt-0.5">Design your cover and add tracks</p>
                 </div>
                 <div class="flex items-center gap-1.5 flex-shrink-0">
-                    <button type="button" onclick="ui.toggleModal(false); ui.toggleVibeMixModal(true);" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-white font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap">
+                    <button type="button" data-action="ui.switchCreateToVibeMix" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-white font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                         <span>Vibe Mix</span>
                     </button>
-                    <button type="button" onclick="ui.toggleModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Create Playlist">
+                    <button type="button" data-action="ui.toggleModal" data-arg="false" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Create Playlist">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
@@ -224,7 +101,7 @@
             <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 min-h-0 pr-0.5">
                 <!-- Live Cover Preview + Playlist Title -->
                 <div class="flex items-center gap-3.5 p-3 rounded-2xl bg-white/[0.03] border border-white/10">
-                    <div id="pl-cover-preview" class="w-16 h-16 rounded-2xl flex items-center justify-center text-white shadow-xl border border-white/15 overflow-hidden flex-shrink-0" style="background:#0ea5e9"></div>
+                    <div id="pl-cover-preview" class="w-16 h-16 rounded-2xl flex items-center justify-center text-white shadow-xl border border-white/15 overflow-hidden flex-shrink-0"></div>
                     <div class="flex-1 min-w-0">
                         <label for="new-playlist-name" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 block mb-1.5">Playlist Name</label>
                         <input type="text" id="new-playlist-name" placeholder="My Awesome Mix" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-4 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/40 transition" autocomplete="off">
@@ -271,14 +148,14 @@
             </div>
 
             <div class="flex items-center justify-end gap-2.5 border-t border-white/10 pt-4 mt-4 flex-shrink-0">
-                <button onclick="ui.toggleModal(false)" class="px-5 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-200 hover:text-white text-xs font-semibold transition active:scale-95">Cancel</button>
-                <button onclick="ui.createPlaylist()" class="px-6 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40">Create Playlist</button>
+                <button data-action="ui.toggleModal" data-arg="false" class="px-5 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-200 hover:text-white text-xs font-semibold transition active:scale-95">Cancel</button>
+                <button data-action="ui.createPlaylist" class="px-6 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40">Create Playlist</button>
             </div>
         </div>
     </div>
 
     <!-- VIBE MIX MODAL -->
-    <div id="vibe-mix-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleVibeMixModal(false)">
+    <div id="vibe-mix-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleVibeMixModal" data-arg="false" data-backdrop="1">
         <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
@@ -291,7 +168,7 @@
                         <p class="text-xs text-gray-400">Tell us a feeling, mood, or moment. We'll craft the soundtrack.</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleVibeMixModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Vibe Mix Modal">
+                <button data-action="ui.toggleVibeMixModal" data-arg="false" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Vibe Mix Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -308,12 +185,12 @@
                 <div>
                     <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2 block">Quick Vibes & Moods</span>
                     <div class="flex flex-wrap gap-2">
-                        <button type="button" onclick="ui.selectVibeChip('Cozy acoustic afternoon coffee', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Cozy Chill</button>
-                        <button type="button" onclick="ui.selectVibeChip('High energy workout motivation', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">High Energy</button>
-                        <button type="button" onclick="ui.selectVibeChip('Late night neon highway cruise', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Late Night</button>
-                        <button type="button" onclick="ui.selectVibeChip('Deep focus flow and ambient beats', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Deep Focus</button>
-                        <button type="button" onclick="ui.selectVibeChip('Musical Time Capsule: Forgotten favorites & deep cuts', true)" class="vibe-chip px-3 py-1.5 rounded-full bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-500/40 text-xs text-cyan-300 font-semibold transition cursor-pointer">Time Capsule</button>
-                        <button type="button" onclick="ui.selectVibeChip('Sunny coastal road trip anthems', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Road Trip</button>
+                        <button type="button" data-action="ui.selectVibeChip" data-arg="Cozy acoustic afternoon coffee" data-arg2="false" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Cozy Chill</button>
+                        <button type="button" data-action="ui.selectVibeChip" data-arg="High energy workout motivation" data-arg2="false" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">High Energy</button>
+                        <button type="button" data-action="ui.selectVibeChip" data-arg="Late night neon highway cruise" data-arg2="false" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Late Night</button>
+                        <button type="button" data-action="ui.selectVibeChip" data-arg="Deep focus flow and ambient beats" data-arg2="false" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Deep Focus</button>
+                        <button type="button" data-action="ui.selectVibeChip" data-arg="Musical Time Capsule: Forgotten favorites &amp; deep cuts" data-arg2="true" class="vibe-chip px-3 py-1.5 rounded-full bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-500/40 text-xs text-cyan-300 font-semibold transition cursor-pointer">Time Capsule</button>
+                        <button type="button" data-action="ui.selectVibeChip" data-arg="Sunny coastal road trip anthems" data-arg2="false" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Road Trip</button>
                     </div>
                 </div>
 
@@ -340,14 +217,14 @@
             <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <span class="text-[11px] text-gray-400">8–10 tracks curated</span>
-                    <button type="button" onclick="ui.toggleVibeMixModal(false); if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Vibe Mix Generator', contentSummary: 'Vibe Mix Prompt: ' + (document.getElementById('vibe-input')?.value || 'Prompt') })" class="text-[11px] text-amber-400/90 hover:text-amber-300 underline flex items-center gap-1 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
+                    <button type="button" data-action="ui.reportVibeMix" class="text-[11px] text-amber-400/90 hover:text-amber-300 underline flex items-center gap-1 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report AI Output</span>
                     </button>
                 </div>
                 <div class="flex items-center gap-2">
-                    <button type="button" onclick="ui.toggleVibeMixModal(false)" class="px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition">Cancel</button>
-                    <button type="button" id="btn-create-vibe-mix" onclick="ui.submitVibeMix()" class="px-6 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
+                    <button type="button" data-action="ui.toggleVibeMixModal" data-arg="false" class="px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition">Cancel</button>
+                    <button type="button" id="btn-create-vibe-mix" data-action="ui.submitVibeMix" class="px-6 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                         <span>Curate Vibe</span>
                     </button>
@@ -357,16 +234,16 @@
     </div>
 
     <!-- Playlist Selector Modal -->
-    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden" onclick="if(event.target === this) this.classList.add('hidden')">
+    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden" data-action="hide-self" data-backdrop="1">
         <div class="glass-panel p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-white/10">
             <h3 class="text-xl font-medium text-white mb-4" id="pl-sel-title">Add to Playlist</h3>
             <div id="playlist-selector-list" class="flex flex-col gap-2 max-h-60 overflow-y-auto custom-scrollbar mb-4"></div>
-            <button onclick="document.getElementById('playlist-selector-modal').classList.add('hidden')" class="w-full px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
+            <button data-action="hide-target" data-arg="playlist-selector-modal" class="w-full px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
         </div>
     </div>
 
     <!-- EQUALIZER MODAL -->
-    <div id="equalizer-modal" class="fixed inset-0 z-[310] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleEqualizerModal(false)">
+    <div id="equalizer-modal" class="fixed inset-0 z-[310] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleEqualizerModal" data-arg="false" data-backdrop="1">
         <div class="changelog-glass-card p-6 w-full max-w-2xl shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -379,8 +256,8 @@
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 flex-shrink-0">
-                    <button onclick="ui.resetEqualizer()" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white transition active:scale-95 whitespace-nowrap">Reset</button>
-                    <button onclick="ui.toggleEqualizerModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95 flex-shrink-0" aria-label="Close Equalizer">
+                    <button data-action="ui.resetEqualizer" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white transition active:scale-95 whitespace-nowrap">Reset</button>
+                    <button data-action="ui.toggleEqualizerModal" data-arg="false" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95 flex-shrink-0" aria-label="Close Equalizer">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
                 </div>
@@ -400,7 +277,7 @@
     </div>
 
     <!-- SPOTIFY IMPORT MODAL -->
-    <div id="spotify-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleSpotifyModal(false)">
+    <div id="spotify-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSpotifyModal" data-arg="false" data-backdrop="1">
         <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -412,7 +289,7 @@
                         <p class="text-xs text-gray-400">Paste any Spotify playlist, album, or track link</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleSpotifyModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Spotify Modal">
+                <button data-action="ui.toggleSpotifyModal" data-arg="false" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Spotify Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -423,11 +300,11 @@
                     <input type="text" id="sp-link-input" placeholder="https://open.spotify.com/playlist/... or Track - Artist" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-[#1DB954] transition placeholder-gray-500" autocomplete="off">
                 </div>
                 <div class="flex items-center justify-between gap-2">
-                    <button onclick="spotifyImporterWeb.pasteFromClipboard()" class="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition flex items-center gap-1.5">
+                    <button data-action="spotifyImporterWeb.pasteFromClipboard" class="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
                         Paste from clipboard
                     </button>
-                    <button id="btn-start-spotify-import" onclick="spotifyImporterWeb.startImport()" class="px-5 py-2 rounded-xl bg-[#1DB954] text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-[#1DB954]/25 flex items-center gap-1.5">
+                    <button id="btn-start-spotify-import" data-action="spotifyImporterWeb.startImport" class="px-5 py-2 rounded-xl bg-[#1DB954] text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-[#1DB954]/25 flex items-center gap-1.5">
                         <span>Import & Match</span>
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
                     </button>
@@ -448,11 +325,11 @@
 
             <!-- Bottom Actions -->
             <div id="sp-actions-bar" class="hidden justify-between items-center gap-3 border-t border-white/5 pt-4 mt-3 flex-shrink-0">
-                <button onclick="spotifyImporterWeb.playImported()" class="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-1.5">
+                <button data-action="spotifyImporterWeb.playImported" class="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-1.5">
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                     <span>Play Now</span>
                 </button>
-                <button onclick="spotifyImporterWeb.saveAsPlaylist()" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5">
+                <button data-action="spotifyImporterWeb.saveAsPlaylist" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                     <span>Save Playlist</span>
                 </button>
@@ -461,7 +338,7 @@
     </div>
 
     <!-- YOUTUBE MUSIC IMPORT MODAL -->
-    <div id="ytmusic-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleYtMusicModal(false)">
+    <div id="ytmusic-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleYtMusicModal" data-arg="false" data-backdrop="1">
         <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -473,7 +350,7 @@
                         <p class="text-xs text-gray-400">Connect your Google account (read-only YouTube access)</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleYtMusicModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close YouTube Music Modal">
+                <button data-action="ui.toggleYtMusicModal" data-arg="false" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close YouTube Music Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -493,7 +370,7 @@
                     </ol>
                 </div>
                 <div class="flex justify-end">
-                    <button type="button" onclick="ui.toggleYtMusicModal(false)" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Close</button>
+                    <button type="button" data-action="ui.toggleYtMusicModal" data-arg="false" class="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Close</button>
                 </div>
             </div>
 
@@ -508,7 +385,7 @@
                     </ul>
                     <p class="text-[11px] text-gray-400 pt-1">Uses Google's official read-only YouTube Data API v3. Your token stays in memory only and is never stored on D'Tunes servers. Note: Google's API does not expose listening history or dislikes.</p>
                 </div>
-                <button id="btn-ytm-connect" type="button" onclick="ytMusicImporter.connect()" class="w-full py-3 rounded-xl bg-[#FF0033] hover:bg-[#e0002d] text-white text-sm font-bold transition shadow-lg shadow-[#FF0033]/25 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50">
+                <button id="btn-ytm-connect" type="button" data-action="ytMusicImporter.connect" class="w-full py-3 rounded-xl bg-[#FF0033] hover:bg-[#e0002d] text-white text-sm font-bold transition shadow-lg shadow-[#FF0033]/25 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
                     <span>Connect YouTube Music</span>
                 </button>
@@ -527,7 +404,7 @@
                 <div class="flex flex-col gap-2 flex-shrink-0">
                     <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition cursor-pointer">
                         <div class="flex items-center gap-3 min-w-0">
-                            <input id="ytm-check-liked" type="checkbox" class="accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" onchange="ytMusicImporter.toggleLikedMusic(this.checked)">
+                            <input id="ytm-check-liked" type="checkbox" class="accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" data-change-action="ytMusicImporter.toggleLikedMusic">
                             <div class="min-w-0">
                                 <p class="text-xs font-semibold text-white">YT Music Liked (playlist)</p>
                                 <p id="ytm-liked-count" class="text-[11px] text-gray-400 truncate">0 music videos</p>
@@ -535,11 +412,11 @@
                         </div>
                     </label>
                     <label class="flex items-center gap-2 pl-9 text-[11px] text-gray-400 cursor-pointer select-none">
-                        <input id="ytm-include-nonmusic" type="checkbox" class="accent-[#FF0033] w-3.5 h-3.5 rounded" onchange="ytMusicImporter.toggleIncludeNonMusicLikes(this.checked)">
+                        <input id="ytm-include-nonmusic" type="checkbox" class="accent-[#FF0033] w-3.5 h-3.5 rounded" data-change-action="ytMusicImporter.toggleIncludeNonMusicLikes">
                         <span>Include non-music liked videos</span>
                     </label>
                     <label class="flex items-center gap-3 p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition cursor-pointer">
-                        <input id="ytm-check-subs" type="checkbox" class="accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" onchange="ytMusicImporter.toggleSubscriptions(this.checked)">
+                        <input id="ytm-check-subs" type="checkbox" class="accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" data-change-action="ytMusicImporter.toggleSubscriptions">
                         <div class="min-w-0">
                             <p class="text-xs font-semibold text-white">Subscribed Channels</p>
                             <p id="ytm-subs-count" class="text-[11px] text-gray-400 truncate">0 channels → matched to Liked Artists</p>
@@ -550,17 +427,17 @@
                 <div class="flex items-center justify-between pt-1 flex-shrink-0">
                     <p class="text-xs font-semibold text-gray-300">Playlists <span id="ytm-playlists-header-count" class="text-gray-500">(0)</span></p>
                     <div class="flex items-center gap-2 text-[11px]">
-                        <button type="button" onclick="ytMusicImporter.toggleAllPlaylists(true)" class="text-gray-400 hover:text-white transition cursor-pointer">Select all</button>
+                        <button type="button" data-action="ytMusicImporter.toggleAllPlaylists" data-arg="true" class="text-gray-400 hover:text-white transition cursor-pointer">Select all</button>
                         <span class="text-gray-600">•</span>
-                        <button type="button" onclick="ytMusicImporter.toggleAllPlaylists(false)" class="text-gray-400 hover:text-white transition cursor-pointer">Clear</button>
+                        <button type="button" data-action="ytMusicImporter.toggleAllPlaylists" data-arg="false" class="text-gray-400 hover:text-white transition cursor-pointer">Clear</button>
                     </div>
                 </div>
 
                 <div id="ytm-playlists-list" class="overflow-y-auto custom-scrollbar flex flex-col gap-1.5 flex-1 min-h-[100px] max-h-[240px] pr-1"></div>
 
                 <div class="flex items-center justify-end gap-2 pt-3 border-t border-white/5 flex-shrink-0">
-                    <button type="button" onclick="ui.toggleYtMusicModal(false)" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Cancel</button>
-                    <button id="btn-ytm-start-import" type="button" onclick="ytMusicImporter.startImport()" class="px-5 py-2.5 rounded-xl bg-[#FF0033] hover:bg-[#e0002d] text-white text-xs font-black transition shadow-lg shadow-[#FF0033]/25 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">Import Selected</button>
+                    <button type="button" data-action="ui.toggleYtMusicModal" data-arg="false" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Cancel</button>
+                    <button id="btn-ytm-start-import" type="button" data-action="ytMusicImporter.startImport" class="px-5 py-2.5 rounded-xl bg-[#FF0033] hover:bg-[#e0002d] text-white text-xs font-black transition shadow-lg shadow-[#FF0033]/25 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">Import Selected</button>
                 </div>
             </div>
 
@@ -587,15 +464,15 @@
                     <p id="ytm-done-sync" class="text-[11px] text-gray-400"></p>
                 </div>
                 <div class="flex items-center gap-3">
-                    <button type="button" onclick="ui.toggleYtMusicModal(false)" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Close</button>
-                    <button type="button" onclick="ytMusicImporter.openLibraryAfterDone()" class="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-[1.02] transition shadow-lg shadow-black/40 cursor-pointer">Open in Library</button>
+                    <button type="button" data-action="ui.toggleYtMusicModal" data-arg="false" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Close</button>
+                    <button type="button" data-action="ytMusicImporter.openLibraryAfterDone" class="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-[1.02] transition shadow-lg shadow-black/40 cursor-pointer">Open in Library</button>
                 </div>
             </div>
         </div>
     </div>
 
     <!-- SLEEP TIMER MODAL -->
-    <div id="sleep-timer-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleSleepTimerModal(false)">
+    <div id="sleep-timer-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSleepTimerModal" data-arg="false" data-backdrop="1">
         <div class="glass-panel p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-all flex flex-col mx-4">
             <div class="flex items-center justify-between gap-3 mb-4">
                 <div class="flex items-center gap-2.5">
@@ -607,7 +484,7 @@
                         <p class="text-xs text-gray-400">Fade out and pause playback</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleSleepTimerModal(false)" class="text-gray-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition">
+                <button data-action="ui.toggleSleepTimerModal" data-arg="false" class="text-gray-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -617,28 +494,28 @@
                     <span class="text-[10px] uppercase tracking-wider font-extrabold text-indigo-400">Active Timer</span>
                     <p id="sleep-timer-status-text" class="text-sm font-mono font-bold text-white">00:00 remaining</p>
                 </div>
-                <button onclick="sleepTimer.cancel()" class="text-xs px-3 py-1.5 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 font-bold transition">Cancel</button>
+                <button data-action="sleepTimer.cancel" class="text-xs px-3 py-1.5 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 font-bold transition">Cancel</button>
             </div>
 
             <div class="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 mb-2">Preset Times</div>
             <div class="grid grid-cols-3 gap-2 mb-4">
-                <button onclick="sleepTimer.start(5)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">5 min</button>
-                <button onclick="sleepTimer.start(15)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">15 min</button>
-                <button onclick="sleepTimer.start(30)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">30 min</button>
-                <button onclick="sleepTimer.start(45)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">45 min</button>
-                <button onclick="sleepTimer.start(60)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">60 min</button>
-                <button onclick="sleepTimer.start('end-of-track')" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">End of Track</button>
+                <button data-action="sleepTimer.start" data-arg="5" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">5 min</button>
+                <button data-action="sleepTimer.start" data-arg="15" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">15 min</button>
+                <button data-action="sleepTimer.start" data-arg="30" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">30 min</button>
+                <button data-action="sleepTimer.start" data-arg="45" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">45 min</button>
+                <button data-action="sleepTimer.start" data-arg="60" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">60 min</button>
+                <button data-action="sleepTimer.start" data-arg="end-of-track" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">End of Track</button>
             </div>
 
             <div class="flex items-center gap-2 pt-2 border-t border-white/10">
                 <input type="number" id="custom-timer-input" min="1" max="300" placeholder="Custom mins" class="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40">
-                <button onclick="const m = parseInt(document.getElementById('custom-timer-input').value); if(m > 0) sleepTimer.start(m);" class="px-4 py-2 rounded-xl bg-white text-black text-xs font-bold hover:scale-105 transition">Set</button>
+                <button data-action="sleepTimer.startCustom" class="px-4 py-2 rounded-xl bg-white text-black text-xs font-bold hover:scale-105 transition">Set</button>
             </div>
         </div>
     </div>
 
     <!-- PLAYLIST EDITOR MODAL -->
-    <div id="playlist-editor-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.togglePlaylistEditorModal(false)">
+    <div id="playlist-editor-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.togglePlaylistEditorModal" data-arg="false" data-backdrop="1">
         <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -650,7 +527,7 @@
                         <p class="text-xs text-gray-400">Customize title, cover, and songs</p>
                     </div>
                 </div>
-                <button onclick="ui.togglePlaylistEditorModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition">
+                <button data-action="ui.togglePlaylistEditorModal" data-arg="false" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -686,8 +563,8 @@
             </div>
 
             <div class="flex justify-end gap-3 border-t border-white/10 pt-4 mt-3 flex-shrink-0">
-                <button onclick="ui.togglePlaylistEditorModal(false)" class="px-4 py-2.5 rounded-full bg-white/8 border border-white/12 text-zinc-200 text-xs font-semibold hover:bg-white/20 transition">Cancel</button>
-                <button onclick="ui.savePlaylistEditorChanges()" class="px-6 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 transition shadow-lg shadow-black/40">Save Changes</button>
+                <button data-action="ui.togglePlaylistEditorModal" data-arg="false" class="px-4 py-2.5 rounded-full bg-white/8 border border-white/12 text-zinc-200 text-xs font-semibold hover:bg-white/20 transition">Cancel</button>
+                <button data-action="ui.savePlaylistEditorChanges" class="px-6 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 transition shadow-lg shadow-black/40">Save Changes</button>
             </div>
         </div>
     </div>
@@ -696,7 +573,7 @@
     <div id="toast-container" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[300] flex flex-col items-center gap-2 pointer-events-none transition-all duration-300"></div>
 
     <!-- CHANGELOG MODAL -->
-    <div id="changelog-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleChangelogModal(false)">
+    <div id="changelog-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleChangelogModal" data-arg="false" data-backdrop="1">
         <div class="changelog-glass-card p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 pb-4 border-b border-white/10 flex-shrink-0">
@@ -710,7 +587,7 @@
                         <p class="text-xs text-zinc-400 mt-0.5">What's new and release archives</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleChangelogModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Changelog">
+                <button data-action="ui.toggleChangelogModal" data-arg="false" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Changelog">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -877,7 +754,7 @@
 
             <!-- Footer -->
             <div class="flex justify-end gap-3 border-t border-white/10 pt-3 mt-1 flex-shrink-0">
-                <button onclick="ui.toggleChangelogModal(false)" class="px-5 py-2 rounded-xl bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition">Done</button>
+                <button data-action="ui.toggleChangelogModal" data-arg="false" class="px-5 py-2 rounded-xl bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition">Done</button>
             </div>
         </div>
     </div>
@@ -948,10 +825,10 @@
 
     <!-- TOP HEADER -->
     <header class="fixed top-0 left-0 right-0 z-[60] glass-panel md:rounded-full md:top-6 md:left-6 md:right-6 md:h-[58px] px-4 md:px-5 py-2 md:py-0 flex items-center justify-between gap-4">
-        <div id="app-logo" class="flex items-center gap-2.5 text-xl md:text-2xl font-bold text-white cursor-pointer w-auto flex-shrink-0 min-w-max relative z-50 pointer-events-auto" onclick="ui.goHome();">
+        <div id="app-logo" class="flex items-center gap-2.5 text-xl md:text-2xl font-bold text-white cursor-pointer w-auto flex-shrink-0 min-w-max relative z-50 pointer-events-auto" data-action="ui.goHome">
             <img id="app-logo-img" src="DTunes.svg" alt="D'Tunes logo" class="w-8 h-8 md:w-9 md:h-9 object-contain">
             <span class="text-base md:text-lg font-bold tracking-tight">D'Tunes</span>
-            <button onclick="event.stopPropagation(); ui.toggleChangelogModal(true);" class="beta-label hover:scale-105 active:scale-95 transition cursor-pointer" aria-label="D'Tunes beta version changelog">Beta 1.5</button>
+            <button data-action="ui.toggleChangelogModal" data-arg="true" data-stop="1" class="beta-label hover:scale-105 active:scale-95 transition cursor-pointer" aria-label="D'Tunes beta version changelog">Beta 1.5</button>
         </div>
 
         <!-- Desktop layout placeholder where search *would* be -->
@@ -960,19 +837,19 @@
         <!-- Account Area (Profile & Settings) -->
         <div id="header-account" class="relative flex items-center justify-end gap-2 w-auto md:w-56 flex-shrink-0">
             <!-- Sleep Timer Badge -->
-            <button id="sleep-timer-badge" onclick="ui.toggleSleepTimerModal(true)" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 text-xs font-mono font-bold hover:scale-105 active:scale-95 transition" title="Sleep Timer Active">
+            <button id="sleep-timer-badge" data-action="ui.toggleSleepTimerModal" data-arg="true" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 text-xs font-mono font-bold hover:scale-105 active:scale-95 transition" title="Sleep Timer Active">
                 <span>⏳</span>
                 <span id="sleep-timer-badge-text">00:00</span>
             </button>
 
-            <button id="dverse-header-auth-button" class="desktop-auth-button hidden rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-black shadow-md hover:bg-white/90 active:scale-95 transition" onclick="cloudLibrary.toggleAuth()">Sign in</button>
-            <button id="btn-header-avatar" class="header-avatar-btn overflow-hidden active:scale-95 transition cursor-pointer flex-shrink-0 flex items-center justify-center" onclick="ui.toggleProfileDropdown(event)" aria-label="Open profile menu">
-                <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23172329%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2236%22%20r%3D%2216%22%20fill%3D%22%23a5c8cd%22%2F%3E%3Cpath%20d%3D%22M20%2088c0-23%2013-34%2030-34s30%2011%2030%2034%22%20fill%3D%22%23a5c8cd%22%2F%3E%3C%2Fsvg%3E" id="header-avatar" class="w-full h-full object-cover rounded-full" referrerpolicy="no-referrer" onerror="this.onerror=null; if(window.ui?.avatarFallback) this.src=window.ui.avatarFallback();">
+            <button id="dverse-header-auth-button" class="desktop-auth-button hidden rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-black shadow-md hover:bg-white/90 active:scale-95 transition" data-action="cloudLibrary.toggleAuth">Sign in</button>
+            <button id="btn-header-avatar" class="header-avatar-btn overflow-hidden active:scale-95 transition cursor-pointer flex-shrink-0 flex items-center justify-center" data-action="ui.toggleProfileDropdown" aria-label="Open profile menu">
+                <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23172329%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2236%22%20r%3D%2216%22%20fill%3D%22%23a5c8cd%22%2F%3E%3Cpath%20d%3D%22M20%2088c0-23%2013-34%2030-34s30%2011%2030%2034%22%20fill%3D%22%23a5c8cd%22%2F%3E%3C%2Fsvg%3E" id="header-avatar" class="w-full h-full object-cover rounded-full" referrerpolicy="no-referrer" data-avatar-fallback="1">
             </button>
             
             <div id="profile-dropdown" class="hidden">
                 <!-- User Identity Card -->
-                <div class="p-3 mb-1.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between group cursor-pointer hover:bg-white/[0.08] transition" onclick="ui.toggleProfileModal(true); ui.closeProfileDropdown();" title="Edit Profile">
+                <div class="p-3 mb-1.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between group cursor-pointer hover:bg-white/[0.08] transition" data-action="ui.toggleProfileModal" data-arg="true" data-close-profile="1" title="Edit Profile">
                     <div class="flex items-center gap-2.5 min-w-0">
                         <div class="w-9 h-9 rounded-full bg-white/10 border border-white/15 overflow-hidden flex-shrink-0 flex items-center justify-center text-xs font-bold text-white">
                             <span id="dd-avatar-letter">G</span>
@@ -996,7 +873,7 @@
                         </div>
                         <span class="text-[10px] text-zinc-400 font-mono" id="dverse-account-status">Guest</span>
                     </div>
-                    <button id="dverse-auth-button" class="w-full rounded-xl bg-white text-black text-xs font-bold py-2 px-3 hover:bg-white/90 active:scale-[0.98] shadow-sm transition flex items-center justify-center gap-1.5" onclick="cloudLibrary.toggleAuth(); ui.closeProfileDropdown();">
+                    <button id="dverse-auth-button" class="w-full rounded-xl bg-white text-black text-xs font-bold py-2 px-3 hover:bg-white/90 active:scale-[0.98] shadow-sm transition flex items-center justify-center gap-1.5" data-action="cloudLibrary.toggleAuth" data-close-profile="1">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
                         <span>Sign in</span>
                     </button>
@@ -1004,50 +881,50 @@
 
                 <!-- Action Items Deck -->
                 <div class="flex flex-col gap-0.5">
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.toggleEqualizerModal(true); ui.closeProfileDropdown();">
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleEqualizerModal" data-arg="true" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><rect x="2" y="10" width="4" height="4" rx="1.5" fill="currentColor"/><rect x="10" y="5" width="4" height="4" rx="1.5" fill="currentColor"/><rect x="18" y="12" width="4" height="4" rx="1.5" fill="currentColor"/></svg>
                         </div>
                         <span>Equalizer</span>
                     </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.switchView('settings'); ui.closeProfileDropdown();">
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.switchView" data-arg="settings" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg>
                         </div>
                         <span>Settings</span>
                     </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.toggleSleepTimerModal(true); ui.closeProfileDropdown();">
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleSleepTimerModal" data-arg="true" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
                         </div>
                         <span>Sleep Timer</span>
                     </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.toggleSpotifyModal(true); ui.closeProfileDropdown();">
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleSpotifyModal" data-arg="true" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-[#1DB954] transition">
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                         </div>
                         <span>Import Spotify</span>
                     </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.toggleYtMusicModal(true); ui.closeProfileDropdown();">
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleYtMusicModal" data-arg="true" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-[#FF4E6B] transition">
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
                         </div>
                         <span>Import YT Music</span>
                     </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="ui.switchView('stats'); ui.closeProfileDropdown();">
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.switchView" data-arg="stats" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
                         </div>
                         <span>Stats</span>
                     </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-amber-500/10 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'General AI Output' }); ui.closeProfileDropdown();">
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-amber-500/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="aiReportManager.openReportModal" data-arg="General AI Output" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-400 transition">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         </div>
                         <span>Report AI Output</span>
                     </button>
                     <div class="h-px bg-white/10 my-1"></div>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-red-400 hover:bg-red-500/15 flex items-center gap-2.5 transition group active:scale-[0.98]" onclick="cloudLibrary.signOutAndPurgeAll(); ui.closeProfileDropdown();">
+                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-red-400 hover:bg-red-500/15 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="cloudLibrary.signOutAndPurgeAll" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-red-500/15 flex items-center justify-center text-red-400 transition">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
                         </div>
@@ -1065,14 +942,14 @@
         
         <div class="flex-1 flex justify-center w-full min-w-0 pointer-events-none" id="search-wrapper">
             <div id="search-shell" class="flex items-center gap-2 w-full max-w-2xl min-w-0 relative pointer-events-auto">
-                <button class="top-nav-btn control-icon-btn hidden md:flex" onclick="ui.switchView('home')" title="Home" aria-label="Go to Home">
+                <button class="top-nav-btn control-icon-btn hidden md:flex" data-action="ui.switchView" data-arg="home" title="Home" aria-label="Go to Home">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 13 20v-4.5a1 1 0 0 0-1-1 1 1 0 0 0-1 1V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 3 20v-9.5Z"/></svg>
                 </button>
                 
                 <div class="relative flex-1 flex items-center min-w-0">
                     <svg class="search-icon w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                     <input type="text" class="search-input" id="search-input" placeholder="Search and press Enter..." autocomplete="off">
-                    <button class="mobile-search-cancel" onclick="ui.closeMobileSearch({ clearQuickState: true, restoreOrigin: true })">Cancel</button>
+                    <button class="mobile-search-cancel" data-action="ui.closeMobileSearch" data-args='{"clearQuickState":true,"restoreOrigin":true}'>Cancel</button>
                     
                     <div class="search-dropdown-wrapper" id="search-dropdown">
                         <div class="search-blur-bg"></div>
@@ -1080,7 +957,7 @@
                     </div>
                 </div>
 
-                <button class="top-nav-btn control-icon-btn hidden md:flex" onclick="ui.scrollToLibrary()" title="Library" aria-label="Scroll to Library">
+                <button class="top-nav-btn control-icon-btn hidden md:flex" data-action="ui.scrollToLibrary" title="Library" aria-label="Scroll to Library">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
                 </button>
             </div>
@@ -1109,7 +986,7 @@
                         <p class="text-xs text-neutral-400 mt-0.5">Showing downloaded songs &amp; cached music. Streaming requires an internet connection.</p>
                     </div>
                 </div>
-                <button onclick="window.dtunesCheckConnection &amp;&amp; window.dtunesCheckConnection()" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 transition text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer flex-shrink-0">
+                <button data-action="dtunesCheckConnection" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 transition text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer flex-shrink-0">
                     <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     <span>Check Connection</span>
                 </button>
@@ -1126,11 +1003,11 @@
                         <p class="text-xs text-gray-400 mt-1">Available for offline playback anytime without an internet connection.</p>
                     </div>
                     <div class="flex items-center gap-2" id="downloaded-songs-actions">
-                        <button onclick="window.dtunesPlayAllDownloaded &amp;&amp; window.dtunesPlayAllDownloaded(false)" class="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 active:scale-95 transition flex items-center gap-1.5 shadow-md cursor-pointer" title="Play All Downloaded">
+                        <button data-action="dtunesPlayAllDownloaded" data-arg="false" class="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:scale-105 active:scale-95 transition flex items-center gap-1.5 shadow-md cursor-pointer" title="Play All Downloaded">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                             <span>Play All</span>
                         </button>
-                        <button onclick="window.dtunesPlayAllDownloaded &amp;&amp; window.dtunesPlayAllDownloaded(true)" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold active:scale-95 transition flex items-center gap-1.5 shadow-sm cursor-pointer" title="Shuffle Downloaded">
+                        <button data-action="dtunesPlayAllDownloaded" data-arg="true" class="px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold active:scale-95 transition flex items-center gap-1.5 shadow-sm cursor-pointer" title="Shuffle Downloaded">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4h4l3 5m4 6l3 5h4M4 20h4l9-15h7"/></svg>
                             <span>Shuffle</span>
                         </button>
@@ -1162,29 +1039,6 @@
                     </a>
                 </div>
             </div>
-            <script>
-            (function () {
-                try {
-                    var banner = document.getElementById('wrapped-2026-banner');
-                    if (!banner) return;
-                    var now = new Date();
-                    var params = new URLSearchParams(window.location.search || '');
-                    var forceShow = params.get('wrapped') === '1' || localStorage.getItem('dtunes_force_wrapped') === 'true';
-                    var dismissed = localStorage.getItem('dtunes_wrapped_2026_dismissed') === 'true';
-                    var inSeason = now >= new Date('2026-12-01T00:00:00+05:30') && now < new Date('2027-01-16T00:00:00+05:30');
-                    if ((inSeason && !dismissed) || forceShow) {
-                        banner.classList.remove('hidden');
-                    }
-                    var dismissBtn = document.getElementById('wrapped-2026-dismiss');
-                    if (dismissBtn) {
-                        dismissBtn.addEventListener('click', function () {
-                            banner.classList.add('hidden');
-                            try { localStorage.setItem('dtunes_wrapped_2026_dismissed', 'true'); } catch (_) {}
-                        });
-                    }
-                } catch (_) {}
-            })();
-            </script>
 
             <!-- AI Recommendation Engine Section -->
             <section id="section-ai-hub" class="mb-10">
@@ -1242,19 +1096,19 @@
                     
                     <!-- Quick Actions -->
                     <div class="flex items-center gap-2 flex-wrap flex-shrink-0">
-                        <button onclick="ui.toggleModal(true)" class="px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg flex items-center gap-1.5 cursor-pointer">
+                        <button data-action="ui.toggleModal" data-arg="true" class="px-4 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg flex items-center gap-1.5 cursor-pointer">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
                             <span>New Playlist</span>
                         </button>
-                        <button onclick="ui.toggleVibeMixModal(true)" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/15 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+                        <button data-action="ui.toggleVibeMixModal" data-arg="true" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/15 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                             <span>Vibe Mix</span>
                         </button>
-                        <button onclick="ui.toggleSpotifyModal(true)" class="px-3.5 py-2 rounded-full bg-[#1DB954]/15 hover:bg-[#1DB954]/25 text-[#1DB954] text-xs font-semibold border border-[#1DB954]/25 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+                        <button data-action="ui.toggleSpotifyModal" data-arg="true" class="px-3.5 py-2 rounded-full bg-[#1DB954]/15 hover:bg-[#1DB954]/25 text-[#1DB954] text-xs font-semibold border border-[#1DB954]/25 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                             <span>Import Spotify</span>
                         </button>
-                        <button onclick="ui.toggleYtMusicModal(true)" class="px-3.5 py-2 rounded-full bg-[#FF0033]/15 hover:bg-[#FF0033]/25 text-[#FF4E6B] text-xs font-semibold border border-[#FF0033]/25 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
+                        <button data-action="ui.toggleYtMusicModal" data-arg="true" class="px-3.5 py-2 rounded-full bg-[#FF0033]/15 hover:bg-[#FF0033]/25 text-[#FF4E6B] text-xs font-semibold border border-[#FF0033]/25 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
                             <span>Import YT Music</span>
                         </button>
@@ -1264,26 +1118,26 @@
                 <!-- 2. Segmented Navigation Bar & Live Search Filter -->
                 <div class="mt-6 pt-5 border-t border-white/10 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
                     <div class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-1 md:pb-0" id="library-nav-tabs">
-                        <button onclick="ui.switchLibraryTab('all')" class="library-filter-tab is-active" data-tab="all">
+                        <button data-action="ui.switchLibraryTab" data-arg="all" class="library-filter-tab is-active" data-tab="all">
                             <span>All</span>
                         </button>
-                        <button onclick="ui.switchLibraryTab('playlists')" class="library-filter-tab" data-tab="playlists">
+                        <button data-action="ui.switchLibraryTab" data-arg="playlists" class="library-filter-tab" data-tab="playlists">
                             <span>Playlists</span>
                             <span id="lib-count-playlists" class="lib-tab-badge">0</span>
                         </button>
-                        <button onclick="ui.switchLibraryTab('liked')" class="library-filter-tab" data-tab="liked">
+                        <button data-action="ui.switchLibraryTab" data-arg="liked" class="library-filter-tab" data-tab="liked">
                             <span>Liked Songs</span>
                             <span id="lib-count-liked" class="lib-tab-badge">0</span>
                         </button>
-                        <button onclick="ui.switchLibraryTab('artists')" class="library-filter-tab" data-tab="artists">
+                        <button data-action="ui.switchLibraryTab" data-arg="artists" class="library-filter-tab" data-tab="artists">
                             <span>Artists</span>
                             <span id="lib-count-artists" class="lib-tab-badge">0</span>
                         </button>
-                        <button onclick="ui.switchLibraryTab('downloads')" class="library-filter-tab" data-tab="downloads">
+                        <button data-action="ui.switchLibraryTab" data-arg="downloads" class="library-filter-tab" data-tab="downloads">
                             <span>Downloads</span>
                             <span id="lib-count-downloads" class="lib-tab-badge">0</span>
                         </button>
-                        <button onclick="ui.switchLibraryTab('history')" class="library-filter-tab" data-tab="history">
+                        <button data-action="ui.switchLibraryTab" data-arg="history" class="library-filter-tab" data-tab="history">
                             <span>History</span>
                         </button>
                     </div>
@@ -1291,7 +1145,7 @@
                     <!-- In-Library Filter -->
                     <div class="relative w-full md:w-64 flex-shrink-0">
                         <svg class="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                        <input type="text" id="library-filter-input" placeholder="Filter library..." oninput="ui.filterLibraryContent(this.value)" class="w-full bg-white/5 border border-white/10 rounded-full pl-9 pr-3.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40 transition">
+                        <input type="text" id="library-filter-input" placeholder="Filter library..." data-input-action="ui.filterLibraryContent" class="w-full bg-white/5 border border-white/10 rounded-full pl-9 pr-3.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/40 transition">
                     </div>
                 </div>
             </div>
@@ -1301,7 +1155,7 @@
                 <!-- Pinned Feature Cards Shelf -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4" id="library-featured-cards">
                     <!-- Liked Songs Featured Tile -->
-                    <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.switchLibraryTab('liked')">
+                    <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" data-action="ui.switchLibraryTab" data-arg="liked">
                         <div class="flex items-center justify-between">
                             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
                                 <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
@@ -1315,7 +1169,7 @@
                     </div>
 
                     <!-- Offline Downloads Tile -->
-                    <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.switchLibraryTab('downloads')">
+                    <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" data-action="ui.switchLibraryTab" data-arg="downloads">
                         <div class="flex items-center justify-between">
                             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
@@ -1329,7 +1183,7 @@
                     </div>
 
                     <!-- Vibe Mix Tile -->
-                    <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.toggleVibeMixModal(true)">
+                    <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" data-action="ui.toggleVibeMixModal" data-arg="true">
                         <div class="flex items-center justify-between">
                             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
@@ -1350,7 +1204,7 @@
                             <h2 class="text-lg font-bold text-white tracking-tight">Playlists</h2>
                             <span class="text-xs font-mono text-zinc-400" id="section-playlists-count"></span>
                         </div>
-                        <button onclick="ui.switchLibraryTab('playlists')" class="text-xs font-semibold text-zinc-400 hover:text-white transition">View all</button>
+                        <button data-action="ui.switchLibraryTab" data-arg="playlists" class="text-xs font-semibold text-zinc-400 hover:text-white transition">View all</button>
                     </div>
                     <div id="playlists-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"></div>
                 </section>
@@ -1362,7 +1216,7 @@
                             <h2 class="text-lg font-bold text-white tracking-tight">Liked Songs</h2>
                             <span class="text-xs font-mono text-zinc-400" id="section-liked-count"></span>
                         </div>
-                        <button onclick="ui.switchLibraryTab('liked')" class="text-xs font-semibold text-zinc-400 hover:text-white transition">View all</button>
+                        <button data-action="ui.switchLibraryTab" data-arg="liked" class="text-xs font-semibold text-zinc-400 hover:text-white transition">View all</button>
                     </div>
                     <div id="library-songs" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
                 </section>
@@ -1374,7 +1228,7 @@
                             <h2 class="text-lg font-bold text-white tracking-tight">Artists you follow</h2>
                             <span class="text-xs font-mono text-zinc-400" id="section-artists-count"></span>
                         </div>
-                        <button onclick="ui.switchLibraryTab('artists')" class="text-xs font-semibold text-zinc-400 hover:text-white transition">View all</button>
+                        <button data-action="ui.switchLibraryTab" data-arg="artists" class="text-xs font-semibold text-zinc-400 hover:text-white transition">View all</button>
                     </div>
                     <div id="library-liked-artists" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
                 </section>
@@ -1384,7 +1238,7 @@
             <div id="library-tab-content-playlists" class="library-tab-panel hidden flex flex-col gap-6">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xl font-bold text-white tracking-tight">All Playlists</h2>
-                    <button onclick="ui.toggleModal(true)" class="text-xs font-bold px-3 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition">+ New Playlist</button>
+                    <button data-action="ui.toggleModal" data-arg="true" class="text-xs font-bold px-3 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition">+ New Playlist</button>
                 </div>
                 <div id="full-playlists-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"></div>
             </div>
@@ -1392,7 +1246,7 @@
             <div id="library-tab-content-liked" class="library-tab-panel hidden flex flex-col gap-6">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xl font-bold text-white tracking-tight">All Liked Songs</h2>
-                    <button onclick="if(state.likedIds.length > 0) playContext('liked', '')" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
+                    <button data-action="playLiked" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                         <span>Play All</span>
                     </button>
@@ -1410,7 +1264,7 @@
             <div id="library-tab-content-downloads" class="library-tab-panel hidden flex flex-col gap-6">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xl font-bold text-white tracking-tight">Offline Downloads</h2>
-                    <button onclick="if(window.dtunesPlayAllDownloaded) dtunesPlayAllDownloaded(false)" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
+                    <button data-action="dtunesPlayAllDownloaded" data-arg="false" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                         <span>Play All Offline</span>
                     </button>
@@ -1421,7 +1275,7 @@
             <div id="library-tab-content-history" class="library-tab-panel hidden flex flex-col gap-6">
                 <div class="flex items-center justify-between">
                     <h2 class="text-xl font-bold text-white tracking-tight">Playback History</h2>
-                    <button onclick="player.clearHistory()" class="text-xs font-bold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white transition">Clear History</button>
+                    <button data-action="player.clearHistory" class="text-xs font-bold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white transition">Clear History</button>
                 </div>
                 <div id="library-history" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
             </div>
@@ -1432,7 +1286,7 @@
             <div id="search-view-header" class="flex items-center justify-between px-4 md:px-8 mb-4">
                 <h2 class="text-2xl md:text-3xl font-medium text-white" id="search-title">Search</h2>
                 <div class="flex items-center gap-3">
-                    <button id="btn-report-search" onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Search & AI Autocomplete' })" class="text-xs text-zinc-400 hover:text-white flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 transition hover:bg-white/10 cursor-pointer" title="Report issue with search output">
+                    <button id="btn-report-search" data-action="aiReportManager.openReportModal" data-arg="Search &amp; AI Autocomplete" class="text-xs text-zinc-400 hover:text-white flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 transition hover:bg-white/10 cursor-pointer" title="Report issue with search output">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report</span>
                     </button>
@@ -1441,10 +1295,10 @@
 
             <!-- Search Category Filter Pills -->
             <div id="search-filter-bar" class="flex items-center gap-2 px-4 md:px-8 mb-5 overflow-x-auto no-scrollbar">
-                <button type="button" class="search-filter-pill is-active" data-filter="all" onclick="searchManager.setFilter('all')">All</button>
-                <button type="button" class="search-filter-pill" data-filter="songs" onclick="searchManager.setFilter('songs')">Songs</button>
-                <button type="button" class="search-filter-pill" data-filter="albums" onclick="searchManager.setFilter('albums')">Albums</button>
-                <button type="button" class="search-filter-pill" data-filter="artists" onclick="searchManager.setFilter('artists')">Artists</button>
+                <button type="button" class="search-filter-pill is-active" data-filter="all" data-action="searchManager.setFilter" data-arg="all">All</button>
+                <button type="button" class="search-filter-pill" data-filter="songs" data-action="searchManager.setFilter" data-arg="songs">Songs</button>
+                <button type="button" class="search-filter-pill" data-filter="albums" data-action="searchManager.setFilter" data-arg="albums">Albums</button>
+                <button type="button" class="search-filter-pill" data-filter="artists" data-action="searchManager.setFilter" data-arg="artists">Artists</button>
             </div>
 
             <!-- Recent Searches Section -->
@@ -1454,7 +1308,7 @@
                         <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                         Recent Searches
                     </h3>
-                    <button id="btn-clear-search-history" onclick="searchManager.clearSearchHistory()" class="text-xs font-semibold text-zinc-400 hover:text-white active:scale-95 transition hidden px-2.5 py-1 rounded-full hover:bg-white/10">Clear History</button>
+                    <button id="btn-clear-search-history" data-action="searchManager.clearSearchHistory" class="text-xs font-semibold text-zinc-400 hover:text-white active:scale-95 transition hidden px-2.5 py-1 rounded-full hover:bg-white/10">Clear History</button>
                 </div>
                 <div id="search-history-list" class="flex flex-col gap-2"></div>
             </div>
@@ -1496,7 +1350,7 @@
             <div class="flex flex-col md:flex-row gap-8">
                 <div class="md:w-[30%] flex-shrink-0 md:sticky md:top-32 self-start h-auto md:max-h-[calc(100vh-10rem)] overflow-y-auto custom-scrollbar pb-8">
                     <div class="flex flex-col items-center md:items-start text-center md:text-left gap-4 hover-pause">
-                        <button class="self-start w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel hover:bg-white/10 flex items-center justify-center text-white transition mb-1 md:mb-2 active:scale-95" onclick="ui.switchView('library')" aria-label="Back to Library">
+                        <button class="self-start w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel hover:bg-white/10 flex items-center justify-center text-white transition mb-1 md:mb-2 active:scale-95" data-action="ui.switchView" data-arg="library" aria-label="Back to Library">
                             <svg class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                         </button>
                         <div id="pl-view-art" class="w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden">
@@ -1552,7 +1406,7 @@
                     <div class="album-hero-card p-5 md:p-6 flex flex-col items-center md:items-start text-center md:text-left gap-4 relative overflow-hidden">
                         <img id="album-hero-ambient" src="" class="album-hero-ambient-img" alt="" aria-hidden="true">
                         <div class="relative z-10 w-full flex items-center justify-between">
-                            <button class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 backdrop-blur-md flex items-center justify-center text-white transition active:scale-95" onclick="history.back() || ui.switchView('home')" aria-label="Go back">
+                            <button class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 backdrop-blur-md flex items-center justify-center text-white transition active:scale-95" data-action="history-back-or-home" aria-label="Go back">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                             </button>
                             <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold uppercase tracking-widest text-white/90">Album</span>
@@ -1646,7 +1500,7 @@
         </div>
 
         <!-- ================= SETTINGS VIEW ================= -->
-        <button id="btn-report-settings" onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Settings' })" class="hidden">Report Inappropriate AI Content</button>
+        <button id="btn-report-settings" data-action="aiReportManager.openReportModal" data-arg="Settings" class="hidden">Report Inappropriate AI Content</button>
         <div id="view-settings" class="hidden pb-12 px-4 md:px-8">
             <h2 class="text-2xl md:text-3xl font-bold text-white mb-8 tracking-tight relative z-20">Settings</h2>
             <div class="changelog-glass-card p-6 md:p-8 rounded-3xl max-w-2xl relative z-10 border border-white/10 flex flex-col gap-6">
@@ -1659,7 +1513,7 @@
                         </div>
                         <p id="dverse-settings-status" class="text-xs text-zinc-400">Sign in to sync history, library, likes, and playlists across devices.</p>
                     </div>
-                    <button id="dverse-settings-auth-button" onclick="cloudLibrary.toggleAuth()" class="flex-shrink-0 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black shadow-md hover:bg-white/90 active:scale-95 transition">Sign in</button>
+                    <button id="dverse-settings-auth-button" data-action="cloudLibrary.toggleAuth" class="flex-shrink-0 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black shadow-md hover:bg-white/90 active:scale-95 transition">Sign in</button>
                 </div>
 
                 <!-- Audio Quality -->
@@ -1670,7 +1524,7 @@
                             <p class="text-xs text-zinc-400">Default streaming bitrate (applied to next track).</p>
                         </div>
                     </div>
-                    <select id="setting-audio-quality" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-white/30 transition appearance-none cursor-pointer" onchange="ui.updateSettings('quality', this.value)">
+                    <select id="setting-audio-quality" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-white/30 transition appearance-none cursor-pointer" data-change-action="ui.updateSettings" data-arg="quality">
                         <option value="low" class="bg-zinc-900 text-white">Low (Data Saver • 96 kbps)</option>
                         <option value="medium" class="bg-zinc-900 text-white">Medium (Standard • 160 kbps)</option>
                         <option value="high" class="bg-zinc-900 text-white">High (Best Fidelity • 320 kbps)</option>
@@ -1684,7 +1538,7 @@
                             <h3 class="text-sm font-semibold text-white">Equalizer Console</h3>
                             <p class="text-xs text-zinc-400">10-band acoustic tone sculpting.</p>
                         </div>
-                        <button onclick="ui.resetEqualizer()" class="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white transition active:scale-95">Reset</button>
+                        <button data-action="ui.resetEqualizer" class="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white transition active:scale-95">Reset</button>
                     </div>
 
                     <!-- Presets in Settings View -->
@@ -1703,7 +1557,7 @@
                             <h3 class="text-sm font-semibold text-red-400 mb-0.5">Reset D'Tunes Cache</h3>
                             <p class="text-xs text-zinc-400">Clear cached playlists, playback history, queue, and preferences from this browser.</p>
                         </div>
-                        <button onclick="ui.clearAllData()" class="flex-shrink-0 rounded-xl border border-red-500/30 bg-red-500/20 px-4 py-2 text-xs font-bold text-red-300 hover:bg-red-500/30 active:scale-95 transition">Reset</button>
+                        <button data-action="ui.clearAllData" class="flex-shrink-0 rounded-xl border border-red-500/30 bg-red-500/20 px-4 py-2 text-xs font-bold text-red-300 hover:bg-red-500/30 active:scale-95 transition">Reset</button>
                     </div>
                 </div>
 
@@ -1712,11 +1566,11 @@
                     <h3 class="text-sm font-semibold text-white mb-1">Feedback & Compliance</h3>
                     <p class="text-xs text-zinc-400 mb-4">Report inappropriate AI-generated content or submit listener impressions.</p>
                     <div class="flex flex-wrap gap-3">
-                        <button onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Settings / App General' })" class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-2 cursor-pointer active:scale-95">
+                        <button data-action="aiReportManager.openReportModal" data-arg="Settings / App General" class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-2 cursor-pointer active:scale-95">
                             <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                             <span>Report Inappropriate Content</span>
                         </button>
-                        <button onclick="if(window.reviewsManager) window.reviewsManager.openSubmitModal()" class="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10 hover:border-white/30 transition flex items-center gap-2 cursor-pointer active:scale-95">
+                        <button data-action="reviewsManager.openSubmitModal" class="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10 hover:border-white/30 transition flex items-center gap-2 cursor-pointer active:scale-95">
                             <svg class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                             <span>Send Feedback</span>
                         </button>
@@ -1736,15 +1590,15 @@
                     <p class="text-sm text-gray-400 mt-1">Real ratings, listener thoughts, and verified community impressions.</p>
                 </div>
                 <div class="flex items-center gap-3 flex-wrap">
-                    <button onclick="if(window.reviewsManager) reviewsManager.openSubmitModal()" class="bg-white text-black px-5 py-2.5 rounded-full font-black text-sm hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
+                    <button data-action="reviewsManager.openSubmitModal" class="bg-white text-black px-5 py-2.5 rounded-full font-black text-sm hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                         <span>Write a Review</span>
                     </button>
-                    <button onclick="if(window.aiReportManager) aiReportManager.openReportModal({ feature: 'Community Hub' })" class="px-4 py-2.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-300 text-sm font-semibold hover:bg-amber-500/20 active:scale-95 transition flex items-center gap-2 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
+                    <button data-action="aiReportManager.openReportModal" data-arg="Community Hub" class="px-4 py-2.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-300 text-sm font-semibold hover:bg-amber-500/20 active:scale-95 transition flex items-center gap-2 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
                         <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report AI Output</span>
                     </button>
-                    <button onclick="if(window.reviewsManager) reviewsManager.fetchReviews(true)" class="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition" title="Refresh Reviews">
+                    <button data-action="reviewsManager.fetchReviews" data-arg="true" class="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition" title="Refresh Reviews">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     </button>
                 </div>
@@ -1783,10 +1637,10 @@
 
             <!-- Category Filter Tabs -->
             <div class="flex items-center gap-2 mb-6 overflow-x-auto custom-scrollbar pb-2" id="reviews-filter-tabs">
-                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('all')" class="reviews-tab-btn active px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/15 text-white cursor-pointer" data-category="all">All Reviews</button>
-                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('5star')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="5star">5-Star Favorites</button>
-                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('ai')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="ai">AI & Features</button>
-                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('general')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="general">General</button>
+                <button data-action="reviewsManager.setCategoryFilter" data-arg="all" class="reviews-tab-btn active px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/15 text-white cursor-pointer" data-category="all">All Reviews</button>
+                <button data-action="reviewsManager.setCategoryFilter" data-arg="5star" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="5star">5-Star Favorites</button>
+                <button data-action="reviewsManager.setCategoryFilter" data-arg="ai" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="ai">AI & Features</button>
+                <button data-action="reviewsManager.setCategoryFilter" data-arg="general" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="general">General</button>
             </div>
 
             <!-- Reviews Stream / Cards List -->
@@ -1801,16 +1655,16 @@
     <div id="player-footer" class="fixed bottom-6 left-6 right-6 z-50 flex flex-col items-end pointer-events-none gap-2 translate-y-[150%] opacity-0 transition-transform duration-700 ease-out">
         
         <div class="mobile-player-header hidden w-full flex items-center justify-between pt-1 pb-1 px-2">
-            <button class="mobile-collapse-btn text-gray-300 hover:text-white transition p-2 rounded-full bg-white/10 active:scale-95" onclick="ui.toggleMobilePlayer(false)" aria-label="Collapse player">
+            <button class="mobile-collapse-btn text-gray-300 hover:text-white transition p-2 rounded-full bg-white/10 active:scale-95" data-action="ui.toggleMobilePlayer" data-arg="false" aria-label="Collapse player">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/></svg>
             </button>
-            <div class="mobile-player-tabs segmented-tabs" role="tablist" aria-label="Player sections" style="--seg-count:3;">
-                <button id="m-tab-track" class="mobile-tab-btn is-active" role="tab" aria-selected="true" onclick="ui.switchMobilePlayerTab('track')">Playing</button>
-                <button id="m-tab-queue" class="mobile-tab-btn" role="tab" aria-selected="false" onclick="ui.switchMobilePlayerTab('queue')">Queue</button>
-                <button id="m-tab-history" class="mobile-tab-btn" role="tab" aria-selected="false" onclick="ui.switchMobilePlayerTab('history')">History</button>
-                <button id="m-tab-lyrics" class="mobile-tab-btn lyrics-unavailable" role="tab" aria-selected="false" onclick="ui.switchMobilePlayerTab('lyrics')">Lyrics</button>
+            <div class="mobile-player-tabs segmented-tabs" role="tablist" aria-label="Player sections">
+                <button id="m-tab-track" class="mobile-tab-btn is-active" role="tab" aria-selected="true" data-action="ui.switchMobilePlayerTab" data-arg="track">Playing</button>
+                <button id="m-tab-queue" class="mobile-tab-btn" role="tab" aria-selected="false" data-action="ui.switchMobilePlayerTab" data-arg="queue">Queue</button>
+                <button id="m-tab-history" class="mobile-tab-btn" role="tab" aria-selected="false" data-action="ui.switchMobilePlayerTab" data-arg="history">History</button>
+                <button id="m-tab-lyrics" class="mobile-tab-btn lyrics-unavailable" role="tab" aria-selected="false" data-action="ui.switchMobilePlayerTab" data-arg="lyrics">Lyrics</button>
             </div>
-            <button class="text-gray-300 hover:text-white transition p-2 rounded-full bg-white/10 active:scale-95 flex items-center justify-center" onclick="ui.toggleEqualizerModal(true)" aria-label="Open Equalizer">
+            <button class="text-gray-300 hover:text-white transition p-2 rounded-full bg-white/10 active:scale-95 flex items-center justify-center" data-action="ui.toggleEqualizerModal" data-arg="true" aria-label="Open Equalizer">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><rect x="2" y="10" width="4" height="4" rx="2" fill="currentColor"/><rect x="10" y="5" width="4" height="4" rx="2" fill="currentColor"/><rect x="18" y="12" width="4" height="4" rx="2" fill="currentColor"/></svg>
             </button>
         </div>
@@ -1824,17 +1678,17 @@
                 <!-- Active Area containing Now Playing and Up Next Morph Slot -->
                 <div id="player-active-area" class="order-1 w-full pointer-events-auto relative z-20">
                     <!-- 1. TOP ITEM: Current Song Info Island -->
-                    <div id="info-island" class="glass-panel rounded-full p-1.5 md:p-2 pr-4 flex flex-col shadow-2xl w-full border border-white/10 transition-all duration-400 group hover-pause" ondblclick="player.toggleLike()">
+                    <div id="info-island" class="glass-panel rounded-full p-1.5 md:p-2 pr-4 flex flex-col shadow-2xl w-full border border-white/10 transition-all duration-400 group hover-pause" data-dblclick-action="player.toggleLike">
                         
                         <!-- Compact Top Row -->
                         <div id="info-island-compact-row" class="flex items-center w-full">
-                            <button class="np-expand text-gray-400 hover:text-white hidden md:flex" id="btn-expand-queue" onclick="ui.toggleQueueExpandButton()" aria-label="Expand queue">
+                            <button class="np-expand text-gray-400 hover:text-white hidden md:flex" id="btn-expand-queue" data-action="ui.toggleQueueExpandButton" aria-label="Expand queue">
                                 <svg class="np-chevron" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
                             </button>
 
                             <div id="album-art-hit" class="np-art-hit">
                                 <div id="album-art-wrapper" class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-full overflow-hidden group/art">
-                                    <button id="btn-art-fullscreen" onclick="ui.toggleFullscreenPlayer(true); event.stopPropagation();" class="art-fullscreen-btn" title="Full Screen View (F)" aria-label="Enter Full Screen">
+                                    <button id="btn-art-fullscreen" data-action="ui.toggleFullscreenPlayer" data-arg="true" data-stop="1" class="art-fullscreen-btn" title="Full Screen View (F)" aria-label="Enter Full Screen">
                                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
                                     </button>
                                     <div id="album-art-glow"></div>
@@ -1855,34 +1709,34 @@
                             <div id="player-track-meta" class="flex items-center justify-between flex-1 min-w-0 ml-2">
                                 <div class="flex-1 min-w-0 flex flex-col justify-center">
                                     <div class="marquee-container w-full">
-                                        <h3 id="p-title" class="font-medium text-white text-sm marquee-text cursor-pointer hover:text-white transition-colors select-none" onclick="ui.toggleSongDetails(event)" title="Click to view song intel">Not Playing</h3>
+                                        <h3 id="p-title" class="font-medium text-white text-sm marquee-text cursor-pointer hover:text-white transition-colors select-none" data-action="ui.toggleSongDetails" title="Click to view song intel">Not Playing</h3>
                                     </div>
                                     <div class="marquee-container w-full mt-0.5">
                                         <p id="p-artist" class="text-xs text-gray-400 marquee-text">Select song</p>
                                     </div>
                                 </div>
                                 
-                                <button onclick="player.toggleLike(); event.stopPropagation();" id="p-like-btn" class="np-like w-9 h-9 rounded-full flex items-center justify-center active:scale-90 transition-transform text-gray-400 hover:text-white" disabled aria-label="Like song">
+                                <button data-action="player.toggleLike" data-stop="1" id="p-like-btn" class="np-like w-9 h-9 rounded-full flex items-center justify-center active:scale-90 transition-transform text-gray-400 hover:text-white" disabled aria-label="Like song">
                                     <svg class="heart-glyph w-[19px] h-[19px]" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.65a1.5 1.5 0 01-.96-.35C6.15 16.22 3 13.18 3 9.2 3 6.27 5.27 4 8.15 4c1.66 0 3.22.79 3.85 2.02C12.63 4.79 14.19 4 15.85 4 18.73 4 21 6.27 21 9.2c0 3.98-3.15 7.02-8.04 11.1a1.5 1.5 0 01-.96.35z"/></svg>
                                 </button>
                             </div>
 
                             <!-- Mobile Specific Play Button in Pill -->
-                            <button onclick="player.togglePlay(); event.stopPropagation();" class="md:hidden w-9 h-9 rounded-full bg-white text-black shadow-lg active:scale-90 transition-transform flex items-center justify-center ml-2.5 flex-shrink-0 z-30 relative" aria-label="Toggle playback">
+                            <button data-action="player.togglePlay" data-stop="1" class="md:hidden w-9 h-9 rounded-full bg-white text-black shadow-lg active:scale-90 transition-transform flex items-center justify-center ml-2.5 flex-shrink-0 z-30 relative" aria-label="Toggle playback">
                                 <span id="m-icon-play" class="flex items-center justify-center"><svg class="w-4 h-4 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 4.82c0-1.45 1.58-2.34 2.82-1.6l10.18 6.18c1.19.72 1.19 2.48 0 3.2l-10.18 6.18c-1.24.75-2.82-.15-2.82-1.6V4.82z"/></svg></span>
                                 <span id="m-icon-pause" class="hidden items-center justify-center"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4.2" height="15" rx="1.6"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.6"/></svg></span>
                             </button>
                         </div>
 
                         <!-- Expandable Solo Island Song Details Drawer -->
-                        <div id="song-details-drawer" class="w-full flex flex-col" ondblclick="event.stopPropagation()">
+                        <div id="song-details-drawer" class="w-full flex flex-col" data-dblclick-action="stop">
                             <div class="border-t border-white/10 pt-3 mt-1 flex flex-col gap-2 px-1 pb-1">
                                 <div class="flex items-center justify-between">
                                     <div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-white">
                                         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                                         <span>Song Intel</span>
                                     </div>
-                                    <button onclick="ui.toggleSongDetails(event)" class="text-gray-400 hover:text-white p-1 rounded-full hover:bg-white/10 transition" title="Close song details" aria-label="Close song details">
+                                    <button data-action="ui.toggleSongDetails" class="text-gray-400 hover:text-white p-1 rounded-full hover:bg-white/10 transition" title="Close song details" aria-label="Close song details">
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
                                     </button>
                                 </div>
@@ -1906,7 +1760,7 @@
                     <!-- Dedicated 10s Preview Slot for Morphing -->
                     <div id="queue-preview-slot" class="w-full hidden md:block">
                         <div id="up-next-label" class="text-[10px] text-gray-400 font-bold uppercase tracking-wider mb-1 pl-2 drop-shadow-md transition-opacity duration-300">Up Next</div>
-                        <div id="queue-preview-pill" class="np-pill cursor-pointer pointer-events-auto" onclick="player.triggerUpNextHandoff()"></div>
+                        <div id="queue-preview-pill" class="np-pill cursor-pointer pointer-events-auto" data-action="player.triggerUpNextHandoff"></div>
                     </div>
                 </div>
 
@@ -1915,21 +1769,21 @@
                     <div id="queue-full-content">
                         <div id="queue-tabs" class="queue-panel-head flex items-center justify-between gap-3 px-3.5 pt-3.5 pb-3 border-b border-white/5 flex-shrink-0 relative z-20">
                             <div id="queue-tab-switch" class="segmented-tabs queue-tab-switch" role="tablist" aria-label="Queue and history">
-                                <button id="tab-upnext" class="queue-tab-btn is-active" role="tab" aria-selected="true" aria-controls="queue-list" onclick="ui.switchQueueTab('upnext')">
+                                <button id="tab-upnext" class="queue-tab-btn is-active" role="tab" aria-selected="true" aria-controls="queue-list" data-action="ui.switchQueueTab" data-arg="upnext">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><path d="M9 7.5h11M9 12h11M9 16.5h7"/></svg>
                                     <span>Queue</span>
                                 </button>
-                                <button id="tab-history" class="queue-tab-btn" role="tab" aria-selected="false" aria-controls="history-list" onclick="ui.switchQueueTab('history')">
+                                <button id="tab-history" class="queue-tab-btn" role="tab" aria-selected="false" aria-controls="history-list" data-action="ui.switchQueueTab" data-arg="history">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><circle cx="14" cy="12" r="6"/><path d="M14 9v3l2 1.5"/></svg>
                                     <span>History</span>
                                 </button>
                             </div>
                             <div class="flex items-center gap-1 flex-shrink-0">
-                                <button id="btn-clear-queue" onclick="player.clearQueue(); event.stopPropagation();" class="queue-clear-btn" title="Clear queue" aria-label="Clear queue" disabled>
+                                <button id="btn-clear-queue" data-action="player.clearQueue" data-stop="1" class="queue-clear-btn" title="Clear queue" aria-label="Clear queue" disabled>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
                                     <span id="btn-clear-queue-label">Clear</span>
                                 </button>
-                                <button id="btn-clear-history" onclick="player.clearHistory(); event.stopPropagation();" class="queue-clear-btn hidden" title="Clear history" aria-label="Clear history">
+                                <button id="btn-clear-history" data-action="player.clearHistory" data-stop="1" class="queue-clear-btn hidden" title="Clear history" aria-label="Clear history">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
                                     <span>Clear</span>
                                 </button>
@@ -1956,7 +1810,7 @@
                                     <span class="w-1.5 h-1.5 rounded-full bg-white text-black animate-pulse"></span>
                                     Synced
                                 </span>
-                                <button onclick="ui.toggleSidebarLyrics(false); event.stopPropagation();" class="queue-clear-btn" title="Close lyrics" aria-label="Close lyrics">
+                                <button data-action="ui.toggleSidebarLyrics" data-arg="false" data-stop="1" class="queue-clear-btn" title="Close lyrics" aria-label="Close lyrics">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
                                     <span>Close</span>
                                 </button>
@@ -1981,13 +1835,13 @@
         <div class="w-full glass-panel rounded-full shadow-2xl flex items-center h-[58px] pointer-events-auto relative z-[50]" id="player-card">
             <!-- LEFT CONCENTRIC CONTROLS: Play (Concentric with bar's left circle), Shuffle, Repeat -->
             <div class="flex items-center flex-shrink-0" id="player-left-group">
-                <button onclick="player.togglePlay()" id="btn-play" class="btn-mezzotint-play is-paused" disabled aria-label="Play">
+                <button data-action="player.togglePlay" id="btn-play" class="btn-mezzotint-play is-paused" disabled aria-label="Play">
                     <svg class="pp-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                         <path class="pp-poly" fill="currentColor" d="M 7.00 7.40 C 7.00 6.20, 7.80 5.30, 8.90 6.00 C 10.20 6.80, 11.50 7.60, 12.00 8.00 C 12.00 10.50, 12.00 13.50, 12.00 16.00 C 11.50 16.40, 10.20 17.20, 8.90 18.00 C 7.80 18.70, 7.00 17.80, 7.00 16.60 C 7.00 13.50, 7.00 10.50, 7.00 7.40 Z M 12.00 8.00 C 13.20 8.80, 15.60 10.20, 17.50 11.20 C 18.80 11.80, 18.80 12.20, 17.50 12.80 C 15.60 13.80, 13.20 15.20, 12.00 16.00 C 12.00 16.00, 12.00 16.00, 12.00 16.00 C 12.00 12.00, 12.00 12.00, 12.00 8.00 C 12.00 8.00, 12.00 8.00, 12.00 8.00 Z"/>
                     </svg>
                 </button>
                 <div class="flex items-center gap-1 ml-1 mr-2">
-                    <button class="control-icon-btn btn-shuffle-anim p-2" onclick="player.toggleShuffle()" id="btn-shuffle" disabled title="Shuffle (S)" aria-label="Shuffle">
+                    <button class="control-icon-btn btn-shuffle-anim p-2" data-action="player.toggleShuffle" id="btn-shuffle" disabled title="Shuffle (S)" aria-label="Shuffle">
                         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M16 3h4.5a.5.5 0 0 1 .5.5V8"/>
                             <path d="M4 20l7.2-7.2m1.6-1.6L21 3.5"/>
@@ -1995,7 +1849,7 @@
                             <path d="M14.8 14.8l6.2 6.2M4 4l7.2 7.2"/>
                         </svg>
                     </button>
-                    <button class="control-icon-btn btn-repeat-anim p-2" onclick="player.toggleRepeat()" id="btn-repeat" disabled title="Repeat (R)" aria-label="Repeat">
+                    <button class="control-icon-btn btn-repeat-anim p-2" data-action="player.toggleRepeat" id="btn-repeat" disabled title="Repeat (R)" aria-label="Repeat">
                         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M17 2l3.5 3.5L17 9"/>
                             <path d="M3.5 11.5V9a4.5 4.5 0 0 1 4.5-4.5H20"/>
@@ -2011,7 +1865,7 @@
 
             <!-- CENTER SEEK ZONE: Prev, Waveform Seekbar, Next -->
             <div class="flex-1 flex items-center gap-2 px-2 min-w-0" id="player-center-group">
-                <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" onclick="player.prev()" id="btn-prev" disabled title="Previous Track (K)" aria-label="Previous">
+                <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" data-action="player.prev" id="btn-prev" disabled title="Previous Track (K)" aria-label="Previous">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
@@ -2023,11 +1877,11 @@
                     <div id="seek-tooltip">0:00</div>
                     <div id="seek-bar-track" class="slider-track-bg"></div>
                     <canvas id="visualizer-canvas"></canvas>
-                    <div id="seek-edge-marker" class="slider-rounded-edge" style="left: 0%;"></div>
+                    <div id="seek-edge-marker" class="slider-rounded-edge"></div>
                     <input type="range" id="seek-bar" value="0" step="any" disabled class="custom-slider-input" aria-label="Seek track">
                 </div>
 
-                <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" onclick="player.triggerUpNextHandoff ? player.triggerUpNextHandoff() : player.next()" id="btn-next" disabled title="Next Track (L)" aria-label="Next">
+                <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" data-action="player.triggerUpNextHandoff" id="btn-next" disabled title="Next Track (L)" aria-label="Next">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>
@@ -2040,7 +1894,7 @@
 
             <!-- RIGHT CONTROLS: Lyrics, EQ, Queue, Custom Volume Rocker -->
             <div class="flex items-center gap-1.5 flex-shrink-0 pl-1 pr-1" id="player-right-group">
-                <button onclick="ui.toggleSidebarLyrics()" id="btn-lyrics" class="control-icon-btn p-2 relative lyrics-unavailable" title="Lyrics (L)" aria-label="Lyrics">
+                <button data-action="ui.toggleSidebarLyrics" id="btn-lyrics" class="control-icon-btn p-2 relative lyrics-unavailable" title="Lyrics (L)" aria-label="Lyrics">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                         <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
@@ -2048,7 +1902,7 @@
                         <line x1="8" y1="22" x2="16" y2="22"/>
                     </svg>
                 </button>
-                <button onclick="ui.toggleEqualizerModal(true)" id="btn-equalizer" class="control-icon-btn p-2" title="Studio Equalizer & Bass Control (E)" aria-label="Equalizer">
+                <button data-action="ui.toggleEqualizerModal" data-arg="true" id="btn-equalizer" class="control-icon-btn p-2" title="Studio Equalizer & Bass Control (E)" aria-label="Equalizer">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/>
                         <rect x="2" y="10" width="4" height="4" rx="2" fill="currentColor"/>
@@ -2056,7 +1910,7 @@
                         <rect x="18" y="12" width="4" height="4" rx="2" fill="currentColor"/>
                     </svg>
                 </button>
-                <button onclick="ui.toggleQueueBarButton()" id="btn-queue-desktop" class="control-icon-btn p-2 relative hidden md:flex" title="Queue (Q)" aria-label="Queue">
+                <button data-action="ui.toggleQueueBarButton" id="btn-queue-desktop" class="control-icon-btn p-2 relative hidden md:flex" title="Queue (Q)" aria-label="Queue">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M4 6.5v11"/>
                         <path d="M9 7h11"/>
@@ -2067,7 +1921,7 @@
 
                 <!-- Custom Volume Rocker Slider (Identical shape/materials to seekbar) -->
                 <div class="hidden md:flex items-center gap-1.5 ml-1" id="volume-control-wrapper">
-                    <button class="control-icon-btn p-1.5 text-gray-400 hover:text-white" onclick="player.toggleMute ? player.toggleMute() : player.setVolume((audio.volume > 0) ? 0 : 0.8)" aria-label="Volume Mute Toggle" title="Volume">
+                    <button class="control-icon-btn p-1.5 text-gray-400 hover:text-white" data-action="player.toggleMute" aria-label="Volume Mute Toggle" title="Volume">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
                             <path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>
                             <path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>
@@ -2075,9 +1929,9 @@
                     </button>
                     <div id="volume-slider-container" class="custom-slider-container w-20 relative flex items-center h-[32px] cursor-pointer group">
                         <div id="volume-track" class="slider-track-bg"></div>
-                        <div id="volume-fill" class="slider-fill" style="width: 100%;"></div>
-                        <div id="volume-edge-marker" class="slider-rounded-edge" style="left: 100%;"></div>
-                        <input type="range" id="volume-slider" min="0" max="1" step="any" value="1" oninput="player.setVolume(this.value)" class="custom-slider-input" aria-label="Volume">
+                        <div id="volume-fill" class="slider-fill"></div>
+                        <div id="volume-edge-marker" class="slider-rounded-edge"></div>
+                        <input type="range" id="volume-slider" min="0" max="1" step="any" value="1" data-input-action="player.setVolume" class="custom-slider-input" aria-label="Volume">
                     </div>
                 </div>
                 <div id="ios-quality-badge" class="hidden text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white/10 text-gray-300 border border-white/15 ml-1">Hi-Fi</div>
@@ -2092,37 +1946,37 @@
         </div>
 
         <!-- Mobile Queue Button inside Expanded View -->
-        <button class="mobile-queue-btn hidden" onclick="ui.toggleQueue()">
+        <button class="mobile-queue-btn hidden" data-action="ui.toggleQueue">
             <span>Up Next & Queue</span>
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
         </button>
     </div>
 
     <!-- Mobile Bottom Nav -->
-    <nav id="mobile-nav" style="--nav-index:0;" class="fixed bottom-0 left-0 right-0 h-[64px] bg-[#050505]/95 mezzotint-surface border-t border-white/10 z-[100] flex md:hidden items-center justify-around pb-safe">
+    <nav id="mobile-nav" class="fixed bottom-0 left-0 right-0 h-[64px] bg-[#050505]/95 mezzotint-surface border-t border-white/10 z-[100] flex md:hidden items-center justify-around pb-safe">
         <span id="mobile-nav-indicator" aria-hidden="true"></span>
-        <button data-nav="home" class="flex flex-col items-center gap-1 p-2 text-white transition-colors" onclick="ui.switchView('home'); ui.closeMobileSearch();">
+        <button data-nav="home" class="flex flex-col items-center gap-1 p-2 text-white transition-colors" data-action="ui.switchView" data-arg="home" data-close-mobile-search="1">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10.6a2.4 2.4 0 01.95-1.92l5.6-4.2a2.4 2.4 0 012.9 0l5.6 4.2A2.4 2.4 0 0120 10.6V18a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 18v-7.4z"/><path d="M9.5 20.5v-5a2.5 2.5 0 015 0v5"/></svg>
             <span class="mobile-nav-label">Home</span>
         </button>
-        <button data-nav="search" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.openMobileSearch()">
+        <button data-nav="search" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.openMobileSearch">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.75"/><path d="M20 20l-4.2-4.2"/></svg>
             <span class="mobile-nav-label">Search</span>
         </button>
-        <button data-nav="library" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.scrollToLibrary()">
+        <button data-nav="library" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.scrollToLibrary">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M7.5 4.75h9"/><circle cx="10.25" cy="14.75" r="1.5"/><path d="M11.75 14.75v-3.75l3.25-.75"/></svg>
             <span class="mobile-nav-label">Library</span>
         </button>
-        <button data-nav="profile" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.switchView('settings'); ui.closeMobileSearch();">
+        <button data-nav="profile" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.switchView" data-arg="settings" data-close-mobile-search="1">
             <div class="w-6 h-6 rounded-full border-[1.8px] border-current flex items-center justify-center overflow-hidden shadow-sm">
-                <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23141418%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2237%22%20r%3D%2215%22%20fill%3D%22%23e4e4e7%22%2F%3E%3Cpath%20d%3D%22M22%2086c2-20%2013-30%2028-30s26%2010%2028%2030%22%20fill%3D%22%23e4e4e7%22%2F%3E%3C%2Fsvg%3E" id="mobile-nav-avatar" class="w-full h-full object-cover" referrerpolicy="no-referrer" onerror="this.onerror=null; if(window.ui?.avatarFallback) this.src=window.ui.avatarFallback();">
+                <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23141418%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2237%22%20r%3D%2215%22%20fill%3D%22%23e4e4e7%22%2F%3E%3Cpath%20d%3D%22M22%2086c2-20%2013-30%2028-30s26%2010%2028%2030%22%20fill%3D%22%23e4e4e7%22%2F%3E%3C%2Fsvg%3E" id="mobile-nav-avatar" class="w-full h-full object-cover" referrerpolicy="no-referrer" data-avatar-fallback="1">
             </div>
             <span class="mobile-nav-label">Settings</span>
         </button>
     </nav>
 
     <!-- AI SAFETY REPORT MODAL (Microsoft Store Policy 11.16) -->
-    <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" onclick="if(event.target === this) aiReportManager.closeReportModal()">
+    <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" data-action="aiReportManager.closeReportModal" data-backdrop="1">
         <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
@@ -2138,7 +1992,7 @@
                         <p class="text-xs text-gray-400">Report inappropriate, harmful, or problematic AI output for review.</p>
                     </div>
                 </div>
-                <button onclick="aiReportManager.closeReportModal()" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Report Modal">
+                <button data-action="aiReportManager.closeReportModal" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Report Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -2193,8 +2047,8 @@
             <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
                 <span class="text-[10px] text-gray-400">Reports are reviewed promptly by safety engineers.</span>
                 <div class="flex items-center gap-2">
-                    <button type="button" onclick="aiReportManager.closeReportModal()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
-                    <button type="button" id="btn-submit-ai-report" onclick="aiReportManager.submitReport()" class="px-5 py-2 rounded-xl bg-amber-500 text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-amber-500/25 flex items-center gap-1.5 cursor-pointer">
+                    <button type="button" data-action="aiReportManager.closeReportModal" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
+                    <button type="button" id="btn-submit-ai-report" data-action="aiReportManager.submitReport" class="px-5 py-2 rounded-xl bg-amber-500 text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-amber-500/25 flex items-center gap-1.5 cursor-pointer">
                         <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h2v-2h-2v2zm0-4h2V7h-2v6z"/></svg>
                         <span>Submit Safety Report</span>
                     </button>
@@ -2204,7 +2058,7 @@
     </div>
 
     <!-- SUBMIT REVIEW / FEEDBACK MODAL -->
-    <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" onclick="if(event.target === this) reviewsManager.closeSubmitModal()">
+    <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" data-action="reviewsManager.closeSubmitModal" data-backdrop="1">
         <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
@@ -2217,7 +2071,7 @@
                         <p class="text-xs text-gray-400">Share your listening experience, feature thoughts, or ratings.</p>
                     </div>
                 </div>
-                <button onclick="reviewsManager.closeSubmitModal()" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Review Modal">
+                <button data-action="reviewsManager.closeSubmitModal" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Review Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -2232,19 +2086,19 @@
                     <label class="text-xs font-bold text-gray-300 mb-1.5 block">Your Rating</label>
                     <div class="flex items-center gap-2">
                         <div id="review-star-selector" class="flex items-center gap-1">
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="1" onclick="reviewsManager.setSubmitRating(1)">
+                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="1" data-action="reviewsManager.setSubmitRating" data-arg="1">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="2" onclick="reviewsManager.setSubmitRating(2)">
+                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="2" data-action="reviewsManager.setSubmitRating" data-arg="2">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="3" onclick="reviewsManager.setSubmitRating(3)">
+                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="3" data-action="reviewsManager.setSubmitRating" data-arg="3">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="4" onclick="reviewsManager.setSubmitRating(4)">
+                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="4" data-action="reviewsManager.setSubmitRating" data-arg="4">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
-                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="5" onclick="reviewsManager.setSubmitRating(5)">
+                            <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="5" data-action="reviewsManager.setSubmitRating" data-arg="5">
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
                         </div>
@@ -2287,8 +2141,8 @@
             <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
                 <span class="text-[10px] text-gray-400">Published to the verified community stream.</span>
                 <div class="flex items-center gap-2">
-                    <button type="button" onclick="reviewsManager.closeSubmitModal()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
-                    <button type="button" id="btn-submit-review" onclick="reviewsManager.submitReview()" class="px-5 py-2 rounded-xl bg-white text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-1.5 cursor-pointer">
+                    <button type="button" data-action="reviewsManager.closeSubmitModal" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
+                    <button type="button" id="btn-submit-review" data-action="reviewsManager.submitReview" class="px-5 py-2 rounded-xl bg-white text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-1.5 cursor-pointer">
                         <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                         <span>Publish Review</span>
                     </button>
@@ -2297,7 +2151,7 @@
         </div>
     </div>
 
-    <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
+    <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="dist/app.min.js?v=1.5.6"></script>
@@ -2319,15 +2173,15 @@
 
                 <!-- Center Segmented Switcher: [Lyrics] [Split] [Queue] -->
                 <div id="fullscreen-mode-switcher" class="segmented-tabs fullscreen-tabs">
-                    <button id="fs-tab-lyrics" class="fs-tab-btn" onclick="ui.setFullscreenTab('lyrics')">
+                    <button id="fs-tab-lyrics" class="fs-tab-btn" data-action="ui.setFullscreenTab" data-arg="lyrics">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
                         <span>Lyrics</span>
                     </button>
-                    <button id="fs-tab-split" class="fs-tab-btn is-active" onclick="ui.setFullscreenTab('split')">
+                    <button id="fs-tab-split" class="fs-tab-btn is-active" data-action="ui.setFullscreenTab" data-arg="split">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
                         <span>Split</span>
                     </button>
-                    <button id="fs-tab-queue" class="fs-tab-btn" onclick="ui.setFullscreenTab('queue')">
+                    <button id="fs-tab-queue" class="fs-tab-btn" data-action="ui.setFullscreenTab" data-arg="queue">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5v13"/><path d="M9 7.5h11M9 12h11M9 16.5h7"/></svg>
                         <span>Queue</span>
                     </button>
@@ -2335,7 +2189,7 @@
 
                 <!-- Exit button -->
                 <div class="flex items-center gap-2">
-                    <button onclick="ui.toggleFullscreenPlayer(false)" class="fullscreen-exit-btn flex items-center gap-2 px-4 py-2 rounded-full bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10 font-sans text-xs font-semibold cursor-pointer transition active:scale-95 shadow-lg" title="Exit Full Screen (Esc)" aria-label="Exit Full Screen">
+                    <button data-action="ui.toggleFullscreenPlayer" data-arg="false" class="fullscreen-exit-btn flex items-center gap-2 px-4 py-2 rounded-full bg-black/60 hover:bg-black/90 text-zinc-300 hover:text-white border border-white/10 font-sans text-xs font-semibold cursor-pointer transition active:scale-95 shadow-lg" title="Exit Full Screen (Esc)" aria-label="Exit Full Screen">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
                         <span>Exit</span>
                     </button>
@@ -2382,17 +2236,17 @@
             <div class="fullscreen-footer w-full flex flex-col items-center gap-3.5 flex-shrink-0 z-10">
                 <div class="w-full max-w-4xl flex items-center gap-4">
                     <span id="fs-curr-time" class="text-xs font-mono text-zinc-400 w-10 text-right">0:00</span>
-                    <div id="fs-seek-bar-container" class="custom-slider-container flex-1 h-[36px] relative flex items-center cursor-pointer group" onclick="ui.handleFullscreenSeek(event)" onmousemove="ui.handleFullscreenSeekHover(event)" onmouseleave="ui.handleFullscreenSeekLeave()">
+                    <div id="fs-seek-bar-container" class="custom-slider-container flex-1 h-[36px] relative flex items-center cursor-pointer group" data-action="ui.handleFullscreenSeek"  >
                         <div id="fs-seek-tooltip" class="custom-seek-tooltip">0:00</div>
                         <div id="fs-seek-bar-track" class="slider-track-bg"></div>
                         <canvas id="fs-visualizer-canvas"></canvas>
-                        <div id="fs-seek-edge-marker" class="slider-rounded-edge" style="left: 0%;"></div>
+                        <div id="fs-seek-edge-marker" class="slider-rounded-edge"></div>
                     </div>
                     <span id="fs-dur-time" class="text-xs font-mono text-zinc-400 w-10">0:00</span>
                 </div>
 
                 <div class="flex items-center justify-center gap-7">
-                    <button onclick="player.toggleShuffle()" class="control-icon-btn btn-shuffle-anim p-2.5" id="fs-btn-shuffle" title="Shuffle (S)" aria-label="Shuffle">
+                    <button data-action="player.toggleShuffle" class="control-icon-btn btn-shuffle-anim p-2.5" id="fs-btn-shuffle" title="Shuffle (S)" aria-label="Shuffle">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M16 3h4.5a.5.5 0 0 1 .5.5V8"/>
                             <path d="M4 20l7.2-7.2m1.6-1.6L21 3.5"/>
@@ -2400,24 +2254,24 @@
                             <path d="M14.8 14.8l6.2 6.2M4 4l7.2 7.2"/>
                         </svg>
                     </button>
-                    <button onclick="player.prev()" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (K)" aria-label="Previous">
+                    <button data-action="player.prev" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (K)" aria-label="Previous">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                             <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
                         </svg>
                     </button>
-                    <button onclick="player.togglePlay()" id="fs-btn-play" class="btn-mezzotint-play fs-btn-mezzotint-play is-paused" aria-label="Play">
+                    <button data-action="player.togglePlay" id="fs-btn-play" class="btn-mezzotint-play fs-btn-mezzotint-play is-paused" aria-label="Play">
                         <svg class="pp-glyph" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
                             <path class="pp-poly" fill="currentColor" d="M 7.00 7.40 C 7.00 6.20, 7.80 5.30, 8.90 6.00 C 10.20 6.80, 11.50 7.60, 12.00 8.00 C 12.00 10.50, 12.00 13.50, 12.00 16.00 C 11.50 16.40, 10.20 17.20, 8.90 18.00 C 7.80 18.70, 7.00 17.80, 7.00 16.60 C 7.00 13.50, 7.00 10.50, 7.00 7.40 Z M 12.00 8.00 C 13.20 8.80, 15.60 10.20, 17.50 11.20 C 18.80 11.80, 18.80 12.20, 17.50 12.80 C 15.60 13.80, 13.20 15.20, 12.00 16.00 C 12.00 16.00, 12.00 16.00, 12.00 16.00 C 12.00 12.00, 12.00 12.00, 12.00 8.00 C 12.00 8.00, 12.00 8.00, 12.00 8.00 Z"/>
                         </svg>
                     </button>
-                    <button onclick="player.next()" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (L)" aria-label="Next">
+                    <button data-action="player.next" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (L)" aria-label="Next">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                             <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>
                         </svg>
                     </button>
-                    <button onclick="player.toggleRepeat()" class="control-icon-btn btn-repeat-anim p-2.5" id="fs-btn-repeat" title="Repeat (R)" aria-label="Repeat">
+                    <button data-action="player.toggleRepeat" class="control-icon-btn btn-repeat-anim p-2.5" id="fs-btn-repeat" title="Repeat (R)" aria-label="Repeat">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M17 2l3.5 3.5L17 9"/>
                             <path d="M3.5 11.5V9a4.5 4.5 0 0 1 4.5-4.5H20"/>

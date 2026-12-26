@@ -103,10 +103,11 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
 
     assert.ok(cm.includes("document.body.classList.add('mobile-context-open')"), 'context-menu.js must activate mobile bottom sheet backdrop');
 
+    const css = read('src/css/styles.css');
     assert.ok(html.includes('aria-label="Back to Library"'), 'Playlist view must expose a mobile-visible Back button');
     assert.ok(html.includes('aria-label="Go back"'), 'Album view must expose a mobile-visible Back button');
-    assert.ok(html.includes('style="--seg-count:3;"'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
-    assert.ok(sw.includes('dtunes-shell-v1.5.2-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
+    assert.ok(css.includes('--seg-count: 3;'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
+    assert.ok(sw.includes('dtunes-shell-v1.5.2-beta11') || sw.includes('dtunes-shell-v1.5.2-beta10') || sw.includes('dtunes-shell-v1.5.2-beta9') || sw.includes('dtunes-shell-v1.5.2-beta8') || sw.includes('dtunes-shell-v1.5.2-beta7') || sw.includes('dtunes-shell-v1.5.2-beta6') || sw.includes('dtunes-shell-v1.5.2-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
 });
 
 test('Mobile Motion & Search Cleanup: sliding dock pill, FLIP player morph & clean search header', () => {
@@ -144,11 +145,13 @@ test('Mobile Quick Search, Mezzotint Album View & Playlist Creator Redesign', ()
 
 test('Android mobile browsers receive the liquid glass mobile redesign', () => {
     const html = read('index.html');
+    const boot = read('src/js/boot.js');
     const glass = read('src/css/glass-ios.css');
     const sw = read('sw.js');
 
-    assert.ok(html.includes("var isAndroid = /Android/i.test(ua);"), 'index.html must detect Android user agents');
-    assert.ok(html.includes("document.documentElement.setAttribute('data-os', 'android')"), 'index.html must set data-os=android for Android browsers');
+    assert.ok(html.includes('src="src/js/boot.js'), 'index.html must load external boot.js');
+    assert.ok(boot.includes("var isAndroid = /Android/i.test(ua);"), 'boot.js must detect Android user agents');
+    assert.ok(boot.includes("document.documentElement.setAttribute('data-os', 'android')"), 'boot.js must set data-os=android for Android browsers');
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] header.glass-panel'), 'glass-ios.css must style floating header for Android mobile browsers');
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #mobile-nav'), 'glass-ios.css must style floating bottom dock for Android mobile browsers');
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #player-card'), 'glass-ios.css must style floating mini-player card for Android mobile browsers');

@@ -5680,3 +5680,147 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
         transform: none !important;
     }
 }
+
+/* === Strict CSP-safe component defaults (no inline style attributes) === */
+html.dtunes-handoff-active,
+html.dtunes-handoff-active body {
+    background: #09090b !important;
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    overflow: hidden;
+}
+html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
+    display: none !important;
+}
+.dtunes-handoff-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 99999999;
+    background: #09090b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #f4f4f5;
+    cursor: pointer;
+}
+.dtunes-handoff-card {
+    background: rgba(24, 24, 30, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 1.75rem;
+    padding: 2.5rem 2rem;
+    max-width: 420px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85);
+    cursor: default;
+}
+.dtunes-handoff-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: rgba(34, 211, 238, 0.15);
+    color: #22d3ee;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 30px;
+    margin-bottom: 1.5rem;
+    border: 1px solid rgba(34, 211, 238, 0.35);
+}
+.dtunes-handoff-title {
+    font-size: 1.35rem;
+    font-weight: 700;
+    margin: 0 0 0.5rem;
+    color: #ffffff;
+}
+.dtunes-handoff-desc {
+    color: #a1a1aa;
+    font-size: 0.92rem;
+    line-height: 1.5;
+    margin: 0 0 1.75rem;
+}
+.dtunes-handoff-btn {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    background: #22d3ee;
+    color: #09090b;
+    font-weight: 700;
+    font-size: 1rem;
+    padding: 0.9rem 1.5rem;
+    border-radius: 9999px;
+    text-decoration: none;
+    box-shadow: 0 6px 24px rgba(34, 211, 238, 0.35);
+    cursor: pointer;
+}
+.dtunes-handoff-hint {
+    margin-top: 1.25rem;
+    font-size: 0.78rem;
+    color: #71717a;
+}
+
+#dtunes-mezzotint-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+#pl-cover-preview {
+    background: #0ea5e9;
+}
+.mobile-player-tabs.segmented-tabs {
+    --seg-count: 3;
+}
+#mobile-nav {
+    --nav-index: 0;
+}
+#seek-edge-marker,
+#fs-seek-edge-marker {
+    left: 0%;
+}
+#volume-fill {
+    width: 100%;
+}
+#volume-edge-marker {
+    left: 100%;
+}
+#audio-el {
+    position: fixed;
+    top: -9999px;
+    left: -9999px;
+    opacity: 0.001;
+    pointer-events: none;
+}
+.swipe-reveal-zero {
+    width: 0px;
+}
+.eq-fill-default {
+    top: 50%;
+    height: 0;
+}
+.eq-marker-default {
+    top: 50%;
+}
+.eq-preset-custom {
+    pointer-events: none;
+}
+.queue-section-label--spaced {
+    margin-top: 12px;
+}
+.pl-icon-unrotate {
+    transform: rotate(-45deg);
+}
+.pl-shape-circle-frame {
+    border-radius: 50%;
+}
+.pl-shape-pill-frame {
+    border-radius: 9999px;
+    transform: rotate(45deg);
+}
+.pl-shape-rect-frame {
+    border-radius: 10px;
+}
+
