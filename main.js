@@ -1587,16 +1587,19 @@ function createWindow() {
   Menu.setApplicationMenu(null);
 
   const localIndexPath = path.join(__dirname, 'index.html');
-  const errorHtmlPath = path.join(__dirname, 'error.html');
+  const inlineErrorHtml = `data:text/html;charset=utf-8,${encodeURIComponent(
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><title>D\'Tunes Offline</title>' +
+    '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090b;color:#f4f4f5;font-family:system-ui,-apple-system,sans-serif;text-align:center;padding:24px;}' +
+    '.card{max-width:380px;padding:28px;border-radius:16px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);}' +
+    'h1{margin:0 0 8px;font-size:20px;}p{margin:0 0 18px;color:#a1a1aa;font-size:14px;line-height:1.5;}' +
+    'button{background:#fff;color:#09090b;border:none;border-radius:9999px;padding:10px 20px;font-weight:600;cursor:pointer;}</style></head>' +
+    '<body><div class="card"><h1>D\'Tunes is Offline</h1><p>Unable to reach tunes.d-verse.in. Check your internet connection and try again.</p>' +
+    '<button onclick="location.href=\'https://tunes.d-verse.in\'">Retry</button></div></body></html>'
+  )}`;
 
-  // Cold boot network check: if offline at start, immediately load local index.html
-  // without waiting 30 seconds for remote loadURL to time out.
-  if (!net.isOnline() && fs.existsSync(localIndexPath)) {
-    console.log('[Window] Cold boot offline: loading local index.html directly');
-    mainWindow.loadFile(localIndexPath);
-  } else {
-    mainWindow.loadURL(TARGET_URL);
-  }
+  // Always boot the web origin first so the active Service Worker in persist:dtunes_main
+  // can serve the cached shell immediately offline and preserve user storage.
+  mainWindow.loadURL(TARGET_URL);
 
   mainWindow.webContents.on('did-finish-load', () => {
     if (pendingAuthUrl) {
@@ -1610,14 +1613,17 @@ function createWindow() {
 
   mainWindow.on('show', () => updateThumbarButtons());
 
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (errorCode === -3) return; // Ignore aborted navigation
+    if (isMainFrame === false) return; // Ignore subframe failures
     console.warn(`[Window] did-fail-load: ${errorCode} (${errorDescription}) on ${validatedURL}`);
-    if (fs.existsSync(localIndexPath)) {
-      console.log('[Window] Loading local index.html for offline playback');
+    const isFileUrl = typeof validatedURL === 'string' && validatedURL.startsWith('file:');
+    if (!isFileUrl && fs.existsSync(localIndexPath)) {
+      console.log('[Window] Loading packaged local index.html for offline fallback');
       mainWindow.loadFile(localIndexPath);
-    } else if (fs.existsSync(errorHtmlPath)) {
-      mainWindow.loadFile(errorHtmlPath);
+    } else {
+      console.warn('[Window] Local fallback unavailable; loading inline offline error view');
+      mainWindow.loadURL(inlineErrorHtml);
     }
   });
 
@@ -1705,12 +1711,26 @@ function createWindow() {
       {
         label: 'Reload Page',
         accelerator: 'CmdOrCtrl+R',
-        click: () => mainWindow.webContents.reload()
+        click: () => {
+          if (!recoverWebOrigin()) {
+            mainWindow.webContents.reload();
+          }
+        }
       }
     ];
 
     const contextMenu = Menu.buildFromTemplate(musicMenuTemplate);
     contextMenu.popup();
+  });
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown') {
+      const isReloadKey = input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r');
+      if (isReloadKey && isWindowOnFileOrigin()) {
+        event.preventDefault();
+        recoverWebOrigin();
+      }
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -1864,6 +1884,29 @@ ipcMain.handle('offline-delete', (_event, id) => offlineManager.handleDeleteTrac
 ipcMain.on('system-volume-set', (_event, value) => winVolume.setVolume(value));
 ipcMain.handle('system-volume-get', () => winVolume.getVolume());
 ipcMain.handle('net-is-online', () => net.isOnline());
+ipcMain.on('app-recover-web-origin', () => {
+  recoverWebOrigin();
+});
+
+function isWindowOnFileOrigin() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents) return false;
+  try {
+    const currentUrl = mainWindow.webContents.getURL() || '';
+    return currentUrl.startsWith('file://');
+  } catch (_) {
+    return false;
+  }
+}
+
+function recoverWebOrigin() {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.webContents) return false;
+  if (isWindowOnFileOrigin()) {
+    console.log('[Window] Recovering web origin from file:// fallback ->', TARGET_URL);
+    mainWindow.loadURL(TARGET_URL);
+    return true;
+  }
+  return false;
+}
 
 // Forward system master volume changes (from hardware volume keys / taskbar)
 // to the renderer to keep the in-app volume slider in exact sync.
@@ -1882,6 +1925,14 @@ const netPollTimer = setInterval(() => {
       lastKnownNetState = cur;
       if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
         mainWindow.webContents.send('network-status-changed', cur);
+        if (cur && isWindowOnFileOrigin()) {
+          // Give the renderer a brief moment to show a reconnect toast, then navigate back to TARGET_URL.
+          setTimeout(() => {
+            if (net.isOnline() && isWindowOnFileOrigin()) {
+              recoverWebOrigin();
+            }
+          }, 1200);
+        }
       }
     }
   } catch (_) {}

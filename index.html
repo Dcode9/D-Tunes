@@ -180,7 +180,7 @@
         <defs>
             <filter id="dtunes-mezzotint-filter" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
                 <feGaussianBlur in="SourceGraphic" stdDeviation="4.675" result="diffused" />
-                <feImage href="/assets/mezzotint-grain.png?v=1.5.2" width="128" height="128" preserveAspectRatio="none" result="grainTile" />
+                <feImage href="assets/mezzotint-grain.png?v=1.5.2" width="128" height="128" preserveAspectRatio="none" result="grainTile" />
                 <feTile in="grainTile" result="inkGrain" />
                 <feDisplacementMap in="diffused" in2="inkGrain" scale="35.75" xChannelSelector="R" yChannelSelector="G" result="jittered" />
             </filter>
