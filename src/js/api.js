@@ -174,55 +174,72 @@
                     shouldCache: (res) => Boolean(res && (res.top || res.albums?.length || res.artists?.length))
                 });
             },
-            getTrending: async (limit = 25) => {
+            getTrending: async (limit = 25, filterKey = 'all') => {
                 if (typeof navigator !== 'undefined' && !navigator.onLine) return [];
                 if (isNetworkOffline()) return [];
-                const cacheKey = `trending:${limit}:${getQualityKey()}`;
+                const normalizedFilter = String(filterKey || 'all').trim().toLowerCase() || 'all';
+                const filterMap = {
+                    all: { playlists: ['1134548194', '47599074', '1261305331'], fallbackQuery: 'Latest Hindi Hits 2026' },
+                    hindi: { playlists: ['110858205', '47599074'], fallbackQuery: 'Trending Today Hindi' },
+                    english: { playlists: ['82914609', '1297282877'], fallbackQuery: 'Top English Hits 2026' },
+                    punjabi: { playlists: ['1134543272'], fallbackQuery: 'Top Punjabi Hits 2026' },
+                    tamil: { playlists: ['1134543511'], fallbackQuery: 'Top Tamil Hits 2026' },
+                    telugu: { playlists: ['1134543536'], fallbackQuery: 'Top Telugu Hits 2026' },
+                    chill: { playlists: [], fallbackQuery: 'Chill Lofi Acoustic Hits' },
+                    workout: { playlists: [], fallbackQuery: 'Workout Gym Energy Hits' },
+                    party: { playlists: [], fallbackQuery: 'Party Dance Bollywood Hits' }
+                };
+                const config = filterMap[normalizedFilter] || filterMap.all;
+                const effectiveFilter = filterMap[normalizedFilter] ? normalizedFilter : 'all';
+                const cacheKey = `trending:${effectiveFilter}:${limit}:${getQualityKey()}`;
 
                 return runCachedCoalesced(cacheKey, async () => {
-                    // Tier 1: Server-side daily LLM-curated trending endpoint (cached once/day in IST)
-                    try {
-                        const res = await fetch(`/api/catalog/trending?limit=${encodeURIComponent(limit)}`);
-                        if (res && res.ok) {
-                            const payload = await res.json();
-                            const list = payload?.data?.songs || payload?.songs || [];
-                            if (Array.isArray(list) && list.length > 0) {
-                                const normalized = list.map((s) => {
-                                    if (!s) return null;
-                                    const base = s.raw_metadata_json ? jiosaavnAPI.normalizeSong(s.raw_metadata_json) : null;
-                                    if (base && base.id) return base;
-                                    return {
-                                        id: s.id || s.saavn_id,
-                                        name: utils.decodeHtml(s.name || s.title || 'Unknown'),
-                                        artist: utils.decodeHtml(s.artist || s.primaryArtists || 'Unknown Artist'),
-                                        img: sanitizeImageUrl(s.img || s.image_url || FALLBACK_ART),
-                                        url: jiosaavnAPI.isStreamingUrl(s.url || s.play_url) ? (s.url || s.play_url) : null,
-                                        duration: s.duration || s.duration_seconds || 0,
-                                        source: 'jiosaavn'
-                                    };
-                                }).filter((s) => s && s.id);
-                                if (normalized.length > 0) {
-                                    return utils.deduplicateSongs(normalized).slice(0, limit);
+                    // Tier 1: Server-side daily LLM-curated trending endpoint (cached once/day in IST) for default 'all' filter
+                    if (effectiveFilter === 'all') {
+                        try {
+                            const res = await fetch(`/api/catalog/trending?limit=${encodeURIComponent(limit)}`);
+                            if (res && res.ok) {
+                                const payload = await res.json();
+                                const list = payload?.data?.songs || payload?.songs || [];
+                                if (Array.isArray(list) && list.length > 0) {
+                                    const normalized = list.map((s) => {
+                                        if (!s) return null;
+                                        const base = s.raw_metadata_json ? jiosaavnAPI.normalizeSong(s.raw_metadata_json) : null;
+                                        if (base && base.id) return base;
+                                        return {
+                                            id: s.id || s.saavn_id,
+                                            name: utils.decodeHtml(s.name || s.title || 'Unknown'),
+                                            artist: utils.decodeHtml(s.artist || s.primaryArtists || 'Unknown Artist'),
+                                            img: sanitizeImageUrl(s.img || s.image_url || FALLBACK_ART),
+                                            url: jiosaavnAPI.isStreamingUrl(s.url || s.play_url) ? (s.url || s.play_url) : null,
+                                            duration: s.duration || s.duration_seconds || 0,
+                                            source: 'jiosaavn'
+                                        };
+                                    }).filter((s) => s && s.id);
+                                    if (normalized.length > 0) {
+                                        return utils.deduplicateSongs(normalized).slice(0, limit);
+                                    }
                                 }
                             }
-                        }
-                    } catch (_) {}
+                        } catch (_) {}
+                    }
 
-                    // Tier 2: Direct live JioSaavn editorial charts fallback
-                    const primaryPlaylists = ['1134548194', '47599074', '1261305331'];
+                    // Tier 2: Direct live JioSaavn editorial / regional charts fallback
                     const allSongs = [];
-                    const results = await Promise.allSettled(
-                        primaryPlaylists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}&limit=30`))
-                    );
-                    for (const res of results) {
-                        if (res.status === 'fulfilled' && res.value?.data?.songs) {
-                            const songs = res.value.data.songs.map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                            allSongs.push(...songs);
+                    if (config.playlists.length > 0) {
+                        const results = await Promise.allSettled(
+                            config.playlists.map((plId) => jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/playlists?id=${plId}&limit=30`))
+                        );
+                        for (const res of results) {
+                            if (res.status === 'fulfilled' && res.value?.data?.songs) {
+                                const songs = res.value.data.songs.map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                                allSongs.push(...songs);
+                            }
                         }
                     }
                     if (allSongs.length < limit) {
                         try {
-                            const fallback = await jiosaavnAPI.searchSongs('Latest Hindi Hits 2026', limit);
+                            const fallback = await jiosaavnAPI.searchSongs(config.fallbackQuery, limit);
                             allSongs.push(...fallback);
                         } catch (e) {}
                     }

@@ -1453,38 +1453,32 @@
                 ui.switchView('home');
 
                 // Immediately purge and hide personalized shelves on the homepage
-                document.getElementById('section-for-you')?.classList.add('hidden');
-                document.getElementById('for-you-actions')?.classList.add('hidden');
-                const forYouGrid = document.getElementById('for-you-grid');
-                if (forYouGrid) forYouGrid.innerHTML = '';
-
-                document.getElementById('section-quick-picks')?.classList.add('hidden');
-                const quickPicksGrid = document.getElementById('quick-picks-grid');
-                if (quickPicksGrid) quickPicksGrid.innerHTML = '';
-
                 document.getElementById('section-recent')?.classList.add('hidden');
                 const recentGrid = document.getElementById('recent-grid');
                 if (recentGrid) recentGrid.innerHTML = '';
 
-                const aiContainer = document.getElementById('ai-hub-container');
-                if (aiContainer) {
-                    aiContainer.innerHTML = `
-                        <div class="pt-2 animate-fade-in px-4 md:px-8">
-                            <div class="p-6 md:p-8 rounded-2xl glass-panel border border-white/10 flex flex-col md:flex-row items-center justify-between gap-6 bg-gradient-to-r from-purple-900/30 via-black/40 to-emerald-900/30">
-                                <div class="max-w-xl">
-                                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white text-xs font-semibold mb-3">
-                                        <span>Daily Mixes</span>
+                if (window.aiHome && typeof window.aiHome.renderAIHome === 'function') {
+                    window.aiHome.renderAIHome();
+                } else {
+                    const aiContainer = document.getElementById('ai-hub-container');
+                    if (aiContainer) {
+                        aiContainer.innerHTML = `
+                            <div class="mx-4 md:mx-8 animate-fade-in">
+                                <div data-daily-mixes-signin-strip="true" class="px-4 py-2 rounded-xl bg-[#121212]/90 border border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+                                    <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+                                        <span class="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/10 text-zinc-200 text-[11px] font-bold tracking-wide shrink-0">Daily Mixes</span>
+                                        <span class="text-xs sm:text-sm text-neutral-300 font-medium truncate">Sign in to unlock personalized daily mixes tuned to your taste.</span>
                                     </div>
-                                    <h2 class="text-2xl md:text-3xl font-black text-white tracking-tight">Your Music, Tailored For You</h2>
-                                    <p class="text-sm text-neutral-300 mt-2 leading-relaxed">Sign in to unlock personalized daily mixes based on your listening history, favorite tracks, and custom playlists.</p>
+                                    <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="px-3.5 py-1.5 rounded-full bg-white text-black font-semibold text-xs hover:bg-neutral-200 active:scale-95 transition shrink-0 cursor-pointer">
+                                        Sign In for Daily Mixes
+                                    </button>
                                 </div>
-                                <button onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="px-6 py-3 rounded-full bg-[var(--accent-color)] text-black font-bold text-sm hover:scale-105 active:scale-95 transition shadow-lg flex-shrink-0 cursor-pointer flex items-center gap-2">
-                                    <span>Sign In to D-Tunes</span>
-                                    <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
-                                </button>
                             </div>
-                        </div>
-                    `;
+                        `;
+                    }
+                }
+                if (window.aiHome && typeof window.aiHome.renderQuickAccessGrid === 'function') {
+                    window.aiHome.renderQuickAccessGrid();
                 }
 
                 state.discoverMixes = {};
