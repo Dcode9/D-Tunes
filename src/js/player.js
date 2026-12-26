@@ -84,9 +84,11 @@
             if (!nextTrack?.id || state.nextTrackPreloadId === nextTrack.id) return;
             state.nextTrackPreloadId = nextTrack.id;
             try {
-                const offlineUrl = (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextTrack.id))
-                    ? await offlineStore.getPlayUrl(nextTrack.id).catch(() => null)
-                    : null;
+                const offlineUrl = (typeof offlineAdapter !== 'undefined' && offlineAdapter && typeof offlineAdapter.isDownloaded === 'function' && offlineAdapter.isDownloaded(nextTrack.id))
+                    ? await offlineAdapter.getPlayUrl(nextTrack.id).catch(() => null)
+                    : ((typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(nextTrack.id))
+                        ? await offlineStore.getPlayUrl(nextTrack.id).catch(() => null)
+                        : null);
                 const freshDetails = nextTrack.url || offlineUrl ? null : await jiosaavnAPI.getSong(nextTrack.id);
                 const playUrl = offlineUrl || freshDetails?.url || nextTrack.url;
                 if (!playUrl || state.nextTrackPreloadId !== nextTrack.id) return;
@@ -176,7 +178,10 @@
             const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                 ? window.__dtunesIsOffline()
                 : (typeof navigator !== 'undefined' && !navigator.onLine);
-            const isDownloadedNow = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+            const isDownloadedNow = Boolean(
+                (typeof offlineAdapter !== 'undefined' && offlineAdapter && typeof offlineAdapter.isDownloaded === 'function' && offlineAdapter.isDownloaded(state.currentTrack.id)) ||
+                (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id))
+            );
 
             if (isOfflineNow && !isDownloadedNow) {
                 // If offline and current track is an online stream, stop retries and pause gracefully
@@ -207,8 +212,13 @@
 
             try {
                 // Attempt 0: an offline copy is always preferred over the network
-                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(state.currentTrack.id)) {
-                    const offlineUrl = await offlineStore.getPlayUrl(state.currentTrack.id).catch(() => null);
+                if (
+                    (typeof offlineAdapter !== 'undefined' && offlineAdapter && typeof offlineAdapter.isDownloaded === 'function' && offlineAdapter.isDownloaded(state.currentTrack.id)) ||
+                    (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(state.currentTrack.id))
+                ) {
+                    const offlineUrl = (typeof offlineAdapter !== 'undefined' && offlineAdapter && typeof offlineAdapter.getPlayUrl === 'function')
+                        ? await offlineAdapter.getPlayUrl(state.currentTrack.id).catch(() => null)
+                        : await offlineStore.getPlayUrl(state.currentTrack.id).catch(() => null);
                     if (offlineUrl) {
                         audio.crossOrigin = 'anonymous';
                         audio.src = offlineUrl;
@@ -284,6 +294,13 @@
                     typeof window.__dtunesIsOffline === 'function' &&
                     window.__dtunesIsOffline();
                 if (!offline) return false;
+                const trackId = track.saavn_id || track.id;
+                if (typeof offlineAdapter !== 'undefined' && offlineAdapter && typeof offlineAdapter.isDownloaded === 'function' && offlineAdapter.isDownloaded(trackId)) {
+                    return false;
+                }
+                if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(trackId)) {
+                    return false;
+                }
                 if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
                 return !offlineStore.isDownloaded(track.saavn_id || track.id);
             } catch (_) {
@@ -523,8 +540,14 @@
                 try {
                     // Offline copies play instantly and need no network round-trip
                     const offlineId = track.saavn_id || track.id;
-                    if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId)) {
-                        const offlineUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
+                    if (
+                        (typeof offlineAdapter !== 'undefined' && offlineAdapter && typeof offlineAdapter.isDownloaded === 'function' && offlineAdapter.isDownloaded(offlineId)) ||
+                        (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId))
+                    ) {
+                        const offlineUrl = (typeof offlineAdapter !== 'undefined' && offlineAdapter && typeof offlineAdapter.getPlayUrl === 'function')
+                            ? await offlineAdapter.getPlayUrl(offlineId).catch(() => null)
+                            : await offlineStore.getPlayUrl(offlineId).catch(() => null);
+                        if (currentRequestId !== playRequestId) return;
                         if (offlineUrl) {
                             await setupAndStartPlayback(offlineUrl);
                             return;
@@ -1128,7 +1151,10 @@
                         const isOffline = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                             ? window.__dtunesIsOffline()
                             : (typeof navigator !== 'undefined' && !navigator.onLine);
-                        const isDownloaded = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+                        const isDownloaded = Boolean(
+                            (typeof offlineAdapter !== 'undefined' && offlineAdapter && typeof offlineAdapter.isDownloaded === 'function' && offlineAdapter.isDownloaded(state.currentTrack.id)) ||
+                            (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id))
+                        );
                         if (isOffline && !isDownloaded) {
                             const pausedTime = Math.max(0, audio.currentTime || 0);
                             audio.pause();
