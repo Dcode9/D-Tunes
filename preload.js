@@ -1,9 +1,28 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+function resolveAppVersion() {
+  const argPrefix = '--dtunes-app-version=';
+  if (typeof process !== 'undefined' && Array.isArray(process.argv)) {
+    const match = process.argv.find((arg) => typeof arg === 'string' && arg.startsWith(argPrefix));
+    if (match) return match.slice(argPrefix.length);
+  }
+  try {
+    const pkg = require('./package.json');
+    if (pkg && pkg.version) return pkg.version;
+  } catch (_) {}
+  try {
+    const ipcVersion = ipcRenderer.sendSync('app-get-version');
+    if (ipcVersion) return ipcVersion;
+  } catch (_) {}
+  return '0.0.0';
+}
+
+const APP_VERSION = resolveAppVersion();
+
 contextBridge.exposeInMainWorld('electronAPI', {
   isDesktopApp: true,
   platform: 'windows',
-  version: '1.4.5',
+  version: APP_VERSION,
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),
   closeWindow: () => ipcRenderer.send('window-close'),

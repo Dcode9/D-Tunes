@@ -10,3 +10,9 @@ browserless-automation/
 *.mp4
 
 data/
+
+# Desktop packaging outputs & generated icons
+release/
+dist_store/
+assets/icon.ico
+assets/icon.png

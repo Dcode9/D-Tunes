@@ -5,6 +5,7 @@ const http = require('http');
 const url = require('url');
 const crypto = require('crypto');
 const winVolume = require('./winVolume');
+const { version: PKG_VERSION } = require('./package.json');
 
 const TARGET_URL = 'https://tunes.d-verse.in';
 const MODERN_CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -1576,6 +1577,7 @@ function createWindow() {
     show: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: [`--dtunes-app-version=${(typeof app.getVersion === 'function' && app.getVersion()) || PKG_VERSION}`],
       session: ses,
       nodeIntegration: false,
       contextIsolation: true,
@@ -1587,7 +1589,6 @@ function createWindow() {
   Menu.setApplicationMenu(null);
 
   const localIndexPath = path.join(__dirname, 'index.html');
-  const errorHtmlPath = path.join(__dirname, 'error.html');
 
   // Cold boot network check: if offline at start, immediately load local index.html
   // without waiting 30 seconds for remote loadURL to time out.
@@ -1616,8 +1617,6 @@ function createWindow() {
     if (fs.existsSync(localIndexPath)) {
       console.log('[Window] Loading local index.html for offline playback');
       mainWindow.loadFile(localIndexPath);
-    } else if (fs.existsSync(errorHtmlPath)) {
-      mainWindow.loadFile(errorHtmlPath);
     }
   });
 
