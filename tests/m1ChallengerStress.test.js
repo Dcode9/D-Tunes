@@ -196,9 +196,9 @@ test('CHALLENGER M1: Adversarial Stress Test Suite', async (t) => {
         currentFetchImpl = async () => { throw new Error('Network Offline'); };
         context.window.jiosaavnAPI = {
             searchSongs: async (q, limit) => [
-                { id: 'fallback_1', name: 'Fallback Track', artist: 'Offline Artist', duration: 120 }
+                { id: 'fallback_1', name: 'Fallback Track', artist: 'Offline Artist', duration: 120, url: 'https://cdn.example.com/fallback_1.mp4' }
             ],
-            getSong: async (id) => ({ id, name: 'Offline Song', artist: 'Artist X' }),
+            getSong: async (id) => ({ id, name: 'Offline Song', artist: 'Artist X', url: 'https://cdn.example.com/seed.mp4' }),
             getTrending: async () => []
         };
         const offlineRes = await recClient.fetchPlaylist('similar', { songId: 'fallback_seed' });

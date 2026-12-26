@@ -118,7 +118,7 @@
                     try {
                         const fetchCount = limit <= 3 ? 5 : Math.min(limit * 2, 24);
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
-                        const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                        const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(s => s && jiosaavnAPI.isStreamingUrl(s.url));
                         return utils.deduplicateSongs(songs).slice(0, limit);
                     } catch (e) { return []; }
                 }, {
@@ -200,7 +200,7 @@
                                         duration: s.duration || s.duration_seconds || 0,
                                         source: 'jiosaavn'
                                     };
-                                }).filter((s) => s && s.id);
+                                }).filter((s) => s && s.id && jiosaavnAPI.isStreamingUrl(s.url));
                                 if (normalized.length > 0) {
                                     return utils.deduplicateSongs(normalized).slice(0, limit);
                                 }
@@ -216,7 +216,7 @@
                     );
                     for (const res of results) {
                         if (res.status === 'fulfilled' && res.value?.data?.songs) {
-                            const songs = res.value.data.songs.map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                            const songs = res.value.data.songs.map(jiosaavnAPI.normalizeSong).filter(s => s && jiosaavnAPI.isStreamingUrl(s.url));
                             allSongs.push(...songs);
                         }
                     }
@@ -241,7 +241,7 @@
                     try {
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/songs/${encodeURIComponent(id)}/suggestions`);
                         const list = Array.isArray(data.data) ? data.data : (data.data?.results || []);
-                        const songs = list.map(jiosaavnAPI.normalizeSong).filter(s => s && String(s.id) !== String(id));
+                        const songs = list.map(jiosaavnAPI.normalizeSong).filter(s => s && String(s.id) !== String(id) && jiosaavnAPI.isStreamingUrl(s.url));
                         return utils.deduplicateSongs(songs).slice(0, limit);
                     } catch (e) { return []; }
                 }, {
@@ -277,7 +277,7 @@
                             return {
                                 id: data.data.id, name: utils.decodeHtml(data.data.name || data.data.title),
                                 img: sanitizeImageUrl(data.data.image?.[2]?.url || data.data.image?.[1]?.url || FALLBACK_ART),
-                                songs: (data.data.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean)
+                                songs: (data.data.songs || []).map(jiosaavnAPI.normalizeSong).filter(s => s && jiosaavnAPI.isStreamingUrl(s.url))
                             };
                         }
                         return null;
@@ -288,14 +288,40 @@
                 });
             },
             normalizeSong: (song) => {
-                if (!song) return null; let bestUrl = null; const dUrls = song.downloadUrl || [];
-                
-                if(dUrls.length > 0) {
-                    if (state.quality === 'low') bestUrl = dUrls[0].url; 
-                    else if (state.quality === 'medium') bestUrl = dUrls[Math.floor(dUrls.length/2)].url; 
-                    else bestUrl = dUrls[dUrls.length - 1].url; 
+                if (!song) return null;
+                const dUrls = Array.isArray(song.downloadUrl) ? song.downloadUrl : [];
+                const readUrl = (item) => (item && typeof item === 'object' ? (item.url || item.link || null) : null);
+                let bestUrl = null;
+
+                if (dUrls.length > 0) {
+                    const quality = getQualityKey();
+                    const preferredIdx = quality === 'low'
+                        ? 0
+                        : (quality === 'medium' ? Math.floor(dUrls.length / 2) : dUrls.length - 1);
+
+                    const preferredCandidate = readUrl(dUrls[preferredIdx]);
+                    if (jiosaavnAPI.isStreamingUrl(preferredCandidate)) {
+                        bestUrl = preferredCandidate;
+                    } else if (quality === 'low') {
+                        for (let i = 0; i < dUrls.length; i += 1) {
+                            const fallbackCandidate = readUrl(dUrls[i]);
+                            if (jiosaavnAPI.isStreamingUrl(fallbackCandidate)) {
+                                bestUrl = fallbackCandidate;
+                                break;
+                            }
+                        }
+                    } else {
+                        for (let i = dUrls.length - 1; i >= 0; i -= 1) {
+                            const fallbackCandidate = readUrl(dUrls[i]);
+                            if (jiosaavnAPI.isStreamingUrl(fallbackCandidate)) {
+                                bestUrl = fallbackCandidate;
+                                break;
+                            }
+                        }
+                    }
+                } else if (jiosaavnAPI.isStreamingUrl(song.play_url)) {
+                    bestUrl = song.play_url;
                 }
-                
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
                 return {
@@ -306,7 +332,7 @@
                     source: 'jiosaavn'
                 };
             },
-            isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://')))
+            isStreamingUrl: (url) => typeof url === 'string' && (url.startsWith('http://') || url.startsWith('https://'))
         };
 
 
