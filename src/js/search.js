@@ -741,6 +741,8 @@
                 const preferredLanguageSelect = document.getElementById('preferred-language-select');
                 if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
                 document.getElementById('setting-audio-quality').value = state.quality;
+                const characterShortcutsToggle = document.getElementById('setting-character-shortcuts');
+                if (characterShortcutsToggle) characterShortcutsToggle.checked = state.characterShortcutsEnabled !== false;
                 ui.renderEqualizerSettings();
                 
                 ui.renderPlaylists(); ui.renderLibraryLists();

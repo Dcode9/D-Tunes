@@ -155,6 +155,7 @@
             username: safeStorage.get('username', 'Guest User'),
             avatarUrl: safeStorage.get('avatarUrl', ''),
             quality: safeStorage.get('audioQuality', 'high'),
+            characterShortcutsEnabled: safeStorage.get('characterShortcutsEnabled', 'true') !== 'false',
             equalizer: normalizeEqualizerSettings(safeStorage.getJSON('equalizerSettings', {})),
             forYouSongs: [],
             quickPicks: [],
@@ -1369,6 +1370,9 @@
                 state.playlistStyles = {};
                 state.username = 'Guest User';
                 state.avatarUrl = '';
+                state.characterShortcutsEnabled = true;
+                const shortcutsToggle = document.getElementById('setting-character-shortcuts');
+                if (shortcutsToggle) shortcutsToggle.checked = true;
                 state.forYouSongs = [];
                 state.quickPicks = [];
                 state.discoverMixes = {};
@@ -1397,7 +1401,7 @@
                     'likedIds', 'libraryIds', 'likedArtists', 'playlists', 'playlistStyles',
                     'playHistory', 'artistPlayCounts', 'recentSearches', 'searchHistory', 'username', 'avatarUrl',
                     'songStore', 'dtunes_tester_streak', 'savedQueue', 'savedUserQueue', 'lastActiveTrack', 'lastTrackIndex',
-                    'playbackState', 'equalizerSettings', 'audioQuality', 'preferredLanguage',
+                    'playbackState', 'equalizerSettings', 'audioQuality', 'characterShortcutsEnabled', 'preferredLanguage',
                     'dverse_session_cache', 'dverse_tokens_cookie', 'dverse_auth_tokens',
                     'dverse_supabase_auth_token', 'sb-supabase-auth-token', 'dislikedSongs',
                     'dtunes_ai_playlists_cache_v2', 'dverse_auth_return_to', 'dverse.auth.returnTo',

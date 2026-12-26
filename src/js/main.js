@@ -900,9 +900,22 @@
             });
 
             // Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)
+            const SINGLE_CHAR_SHORTCUTS = new Set(['a', 'd', 'j', 'k', 'l', 'f', 'q', 'e', '/', 'm']);
             document.addEventListener('keydown', (e) => {
-                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
-                const key = e.key.toLowerCase();
+                const target = e.target;
+                const tagName = target && target.tagName ? target.tagName.toUpperCase() : '';
+                if (
+                    e.isComposing ||
+                    tagName === 'INPUT' ||
+                    tagName === 'TEXTAREA' ||
+                    tagName === 'SELECT' ||
+                    target?.isContentEditable ||
+                    (typeof target?.closest === 'function' && target.closest('[contenteditable="true"]'))
+                ) return;
+                if (e.ctrlKey || e.metaKey || e.altKey) return;
+                const key = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+                if (!key) return;
+                if (state.characterShortcutsEnabled === false && SINGLE_CHAR_SHORTCUTS.has(key)) return;
                 switch(key) {
                     case ' ':
                         e.preventDefault();
