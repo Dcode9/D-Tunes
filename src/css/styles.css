@@ -5680,3 +5680,178 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
         transform: none !important;
     }
 }
+/* ============================================================
+   CURATED HOME SHELF TEMPLATES (Mezzotint Glass Borderless)
+   ============================================================ */
+.home-spotlight-card {
+    background: var(--mezzotint-bg, rgba(16, 16, 22, 0.76));
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: var(--mezzotint-shadow, 0 20px 50px -12px rgba(0, 0, 0, 0.7)), inset 0 1px 0 var(--mezzotint-ridge, rgba(255, 255, 255, 0.12));
+}
+
+.home-glass-pill {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.home-glass-pill:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.home-shelf-toggle-btn {
+    padding: 0.35rem 0.75rem;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.04);
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.home-shelf-toggle-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.home-mix-card {
+    flex-basis: 176px;
+    width: 176px;
+}
+
+@media (min-width: 768px) {
+    .home-mix-card {
+        flex-basis: calc((100% - (3 * 1rem)) / 4);
+        width: auto;
+    }
+}
+
+@media (min-width: 1024px) {
+    .home-mix-card {
+        flex-basis: calc((100% - (4 * 1rem)) / 5);
+        width: auto;
+    }
+}
+
+.home-mix-play-btn {
+    position: absolute;
+    right: 0.65rem;
+    bottom: 0.65rem;
+    z-index: 4;
+    width: 40px;
+    height: 40px;
+    border-radius: 9999px;
+    background: #ffffff;
+    color: #050505;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    transform: translateY(6px) scale(0.92);
+    transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    cursor: pointer;
+}
+
+.home-mix-card:hover .home-mix-play-btn,
+.home-mix-card:focus-within .home-mix-play-btn,
+.home-mix-play-btn:focus-visible {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.home-mix-play-btn:hover {
+    transform: translateY(0) scale(1.07);
+}
+
+.home-mix-quick-actions {
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+.home-mix-card:hover .home-mix-quick-actions,
+.home-mix-card:focus-within .home-mix-quick-actions {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .home-mix-play-btn,
+    .home-mix-quick-actions {
+        opacity: 0.95;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.home-artist-card {
+    flex-basis: 156px;
+    width: 156px;
+}
+
+@media (min-width: 768px) {
+    .home-artist-card {
+        flex-basis: calc((100% - (3 * 1rem)) / 4);
+        width: auto;
+    }
+}
+
+@media (min-width: 1024px) {
+    .home-artist-card {
+        flex-basis: calc((100% - (5 * 1rem)) / 6);
+        width: auto;
+    }
+}
+
+.home-artist-avatar {
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.home-artist-card:hover .artist-card-play-btn,
+.home-artist-card:focus-within .artist-card-play-btn {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+/* Show All Responsive Grid Expansion */
+.horizontal-scroll.home-shelf-expanded {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    overflow-x: visible;
+    cursor: default;
+    padding-left: 1rem;
+    padding-right: 1rem;
+}
+
+@media (min-width: 640px) {
+    .horizontal-scroll.home-shelf-expanded {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 768px) {
+    .horizontal-scroll.home-shelf-expanded {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        padding-left: 2rem;
+        padding-right: 2rem;
+    }
+}
+
+@media (min-width: 1024px) {
+    .horizontal-scroll.home-shelf-expanded {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .horizontal-scroll.home-artists-grid.home-shelf-expanded {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+}
+
+.horizontal-scroll.home-shelf-expanded > .scroll-card,
+.horizontal-scroll.home-shelf-expanded > .home-mix-card,
+.horizontal-scroll.home-shelf-expanded > .home-artist-card {
+    flex-basis: auto;
+    width: 100%;
+    min-width: 0;
+}
+
+.is-shelf-expanded .row-blur-left,
+.is-shelf-expanded .row-blur-right,
+.is-shelf-expanded .shelf-nav-btn {
+    display: none !important;
+}
