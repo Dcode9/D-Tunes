@@ -3811,6 +3811,24 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 .np-action-btn:active {
     transform: scale(0.92);
 }
+.np-action-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+    pointer-events: auto;
+}
+.np-action-btn:disabled:hover,
+.np-action-btn:disabled:active {
+    background: transparent;
+    color: rgba(255, 255, 255, 0.45);
+    transform: none;
+}
+.np-action-btn:focus-visible,
+.queue-drag-handle:focus-visible {
+    outline: 2px solid var(--accent-color, #ffffff);
+    outline-offset: 2px;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.14);
+}
 
 /* Context Menu Redesign */
 #context-menu {

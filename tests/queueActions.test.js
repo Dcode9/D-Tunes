@@ -376,3 +376,321 @@ test('R5: Queue & Media Actions Suite', async (t) => {
     });
 
 });
+
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function loadQueueUiHarness(initialState = {}) {
+    const uiSource = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui.js'), 'utf8');
+    const focused = [];
+    let primeCalls = 0;
+    let saveCalls = 0;
+    let storeSeq = 0;
+
+    const state = {
+        userQueue: initialState.userQueue ? [...initialState.userQueue] : [],
+        queue: initialState.queue ? [...initialState.queue] : [],
+        idx: initialState.idx ?? 0,
+        shuffle: Boolean(initialState.shuffle),
+        shuffledOrder: initialState.shuffledOrder ? [...initialState.shuffledOrder] : [],
+        shufflePointer: initialState.shufflePointer ?? 0,
+        fullscreenMode: false,
+        currentTrack: null
+    };
+
+    function parseRenderedRows(html) {
+        const rows = [];
+        const chunks = html.split('<div class="queue-reorder-row').slice(1);
+        for (const chunk of chunks) {
+            const fullChunk = '<div class="queue-reorder-row' + chunk;
+            const headerMatch = fullChunk.match(/data-queue-section="([^"]+)"[^>]*data-queue-index="(\d+)"/);
+            if (!headerMatch) continue;
+            const [, section, indexStr] = headerMatch;
+            const body = fullChunk;
+            const makeBtn = (selectorClass) => {
+                const btnRegex = new RegExp(`<button[^>]*class="[^"]*${selectorClass}[^"]*"[^>]*>`, 'i');
+                const btnMatch = body.match(btnRegex);
+                if (!btnMatch) return null;
+                const tag = btnMatch[0];
+                const disabled = /\sdisabled(?:\s|>|=)/.test(tag);
+                const ariaMatch = tag.match(/aria-label="([^"]*)"/);
+                const btn = {
+                    className: selectorClass,
+                    disabled,
+                    ariaLabel: ariaMatch ? ariaMatch[1] : '',
+                    focus() {
+                        focused.push({ section, index: Number(indexStr), selector: `.${selectorClass}` });
+                    },
+                    closest(sel) {
+                        if (sel === `.${selectorClass}`) return btn;
+                        if (sel === '.queue-reorder-row') return row;
+                        return null;
+                    }
+                };
+                return btn;
+            };
+
+            const row = {
+                dataset: { queueSection: section, queueIndex: indexStr },
+                buttons: {},
+                querySelector(sel) {
+                    const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+                    return this.buttons[cls] || null;
+                }
+            };
+            row.buttons['queue-drag-handle'] = makeBtn('queue-drag-handle');
+            row.buttons['queue-move-up'] = makeBtn('queue-move-up');
+            row.buttons['queue-move-down'] = makeBtn('queue-move-down');
+            rows.push(row);
+        }
+        return rows;
+    }
+
+    const listeners = new Map();
+    let parsedRows = [];
+    const queueListEl = {
+        id: 'queue-list',
+        _innerHTML: '',
+        get innerHTML() { return this._innerHTML; },
+        set innerHTML(val) {
+            this._innerHTML = String(val || '');
+            parsedRows = parseRenderedRows(this._innerHTML);
+        },
+        querySelector(selector) {
+            const m = selector.match(/data-queue-section="([^"]+)"\]\[data-queue-index="(\d+)"/);
+            if (m) {
+                return parsedRows.find(r => r.dataset.queueSection === m[1] && r.dataset.queueIndex === m[2]) || null;
+            }
+            return null;
+        },
+        querySelectorAll(selector) {
+            const m = selector.match(/data-queue-section="([^"]+)"/);
+            if (m) return parsedRows.filter(r => r.dataset.queueSection === m[1]);
+            return parsedRows;
+        },
+        addEventListener(type, fn) {
+            if (!listeners.has(type)) listeners.set(type, []);
+            listeners.get(type).push(fn);
+        },
+        removeEventListener(type, fn) {
+            if (!listeners.has(type) || !fn) return;
+            const list = listeners.get(type);
+            const idx = list.indexOf(fn);
+            if (idx !== -1) list.splice(idx, 1);
+        },
+        dispatchEvent(evt) {
+            const list = listeners.get(evt.type) || [];
+            for (const fn of list) fn(evt);
+        }
+    };
+
+    const statusEl = { id: 'queue-reorder-status', textContent: '' };
+    const clearBtn = { id: 'btn-clear-queue', disabled: false };
+
+    const document = {
+        getElementById(id) {
+            if (id === 'queue-list') return queueListEl;
+            if (id === 'queue-reorder-status') return statusEl;
+            if (id === 'btn-clear-queue') return clearBtn;
+            return null;
+        }
+    };
+
+    const sandbox = {
+        console,
+        document,
+        window: { addEventListener() {}, removeEventListener() {} },
+        setTimeout,
+        clearTimeout,
+        state,
+        FALLBACK_ART: 'fallback.png',
+        songStore: {
+            add(song) { return `s_${++storeSeq}_${song.id || 'x'}`; }
+        },
+        utils: {
+            escapeHtml: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
+            escapeJs: (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"),
+            formatRelativeTime: () => 'just now'
+        },
+        updateMarquees: () => {},
+        primeNextTrack: () => { primeCalls++; },
+        generateShuffledQueue: () => {
+            state.shuffledOrder = state.queue.map((_, i) => i);
+            state.shufflePointer = 0;
+        },
+        persist: {
+            save: () => { saveCalls++; }
+        },
+        player: { isLiked: () => false },
+        offlineStore: { isDownloaded: () => false }
+    };
+
+    const ui = vm.runInNewContext(`${uiSource}\n;ui;`, sandbox);
+    ui.adjustQueueMaxHeight = () => {};
+    ui.updateAlbumCarouselPeeks = () => {};
+    ui.isOfflineUnavailable = () => false;
+
+    return {
+        ui,
+        state,
+        queueListEl,
+        statusEl,
+        focused,
+        getRows: () => parsedRows,
+        getCounts: () => ({ primeCalls, saveCalls })
+    };
+}
+
+test('Queue Reordering: Move Buttons & Keyboard Accessibility', async (t) => {
+    await t.test('moveQueueItem reorders manual queue up and down, restores focus, and announces status', () => {
+        const harness = loadQueueUiHarness({
+            userQueue: [
+                { id: 'm1', name: 'Alpha', artist: 'Artist A' },
+                { id: 'm2', name: 'Beta', artist: 'Artist B' },
+                { id: 'm3', name: 'Gamma', artist: 'Artist C' }
+            ]
+        });
+        harness.ui.renderQueue();
+
+        // Move middle track (Beta) down to index 2 (bottom edge -> .queue-move-down becomes disabled)
+        const movedDown = harness.ui.moveQueueItem('manual', 1, 1, '.queue-move-down');
+        assert.equal(movedDown, true);
+        assert.deepEqual(harness.state.userQueue.map(s => s.id), ['m1', 'm3', 'm2']);
+        assert.equal(harness.statusEl.textContent, 'Moved Beta to position 3 of 3');
+        // Because .queue-move-down is disabled at the last index, focus falls back to .queue-move-up
+        assert.deepEqual(harness.focused.at(-1), { section: 'manual', index: 2, selector: '.queue-move-up' });
+
+        // Move Beta back up to index 1 (middle -> .queue-move-up remains enabled)
+        const movedUp = harness.ui.moveQueueItem('manual', 2, -1, '.queue-move-up');
+        assert.equal(movedUp, true);
+        assert.deepEqual(harness.state.userQueue.map(s => s.id), ['m1', 'm2', 'm3']);
+        assert.deepEqual(harness.focused.at(-1), { section: 'manual', index: 1, selector: '.queue-move-up' });
+        assert.equal(harness.statusEl.textContent, 'Moved Beta to position 2 of 3');
+        assert.equal(harness.getCounts().primeCalls, 2);
+        assert.equal(harness.getCounts().saveCalls, 2);
+    });
+
+    await t.test('moveQueueItem edge focus fallback when moving to top boundary (index 0)', () => {
+        const harness = loadQueueUiHarness({
+            userQueue: [
+                { id: 'm1', name: 'First', artist: 'A' },
+                { id: 'm2', name: 'Second', artist: 'B' }
+            ]
+        });
+        harness.ui.renderQueue();
+
+        const moved = harness.ui.moveQueueItem('manual', 1, -1, '.queue-move-up');
+        assert.equal(moved, true);
+        assert.deepEqual(harness.state.userQueue.map(s => s.id), ['m2', 'm1']);
+        // At index 0, .queue-move-up is disabled so focus falls back to .queue-move-down
+        assert.deepEqual(harness.focused.at(-1), { section: 'manual', index: 0, selector: '.queue-move-down' });
+    });
+
+    await t.test('moveQueueItem respects boundary guards for manual and auto sections', () => {
+        const harness = loadQueueUiHarness({
+            userQueue: [
+                { id: 'm1', name: 'Only Manual', artist: 'A' }
+            ],
+            queue: [
+                { id: 'now', name: 'Now Playing', artist: 'N' },
+                { id: 'a1', name: 'Auto 1', artist: 'A1' },
+                { id: 'a2', name: 'Auto 2', artist: 'A2' }
+            ],
+            idx: 0,
+            shuffle: false
+        });
+        harness.ui.renderQueue();
+
+        assert.equal(harness.ui.moveQueueItem('manual', 0, -1, '.queue-move-up'), false);
+        assert.equal(harness.ui.moveQueueItem('manual', 0, 1, '.queue-move-down'), false);
+        assert.equal(harness.ui.moveQueueItem('auto', 0, -1, '.queue-move-up'), false);
+        assert.equal(harness.ui.moveQueueItem('auto', 1, 1, '.queue-move-down'), false);
+        assert.equal(harness.ui.moveQueueItem('unknown', 0, 1), false);
+        assert.equal(harness.getCounts().saveCalls, 0);
+
+        // Valid auto move
+        assert.equal(harness.ui.moveQueueItem('auto', 1, -1, '.queue-move-up'), true);
+        assert.deepEqual(harness.state.queue.map(s => s.id), ['now', 'a2', 'a1']);
+        assert.equal(harness.statusEl.textContent, 'Moved Auto 2 to position 1 of 2');
+    });
+
+    await t.test('moveQueueItem blocks auto reordering when shuffle is enabled and disables auto move buttons', () => {
+        const harness = loadQueueUiHarness({
+            userQueue: [
+                { id: 'm1', name: 'Manual 1', artist: 'M1' },
+                { id: 'm2', name: 'Manual 2', artist: 'M2' }
+            ],
+            queue: [
+                { id: 'now', name: 'Now Playing', artist: 'N' },
+                { id: 'a1', name: 'Auto 1', artist: 'A1' },
+                { id: 'a2', name: 'Auto 2', artist: 'A2' }
+            ],
+            idx: 0,
+            shuffle: true,
+            shuffledOrder: [0, 1, 2],
+            shufflePointer: 0
+        });
+        harness.ui.renderQueue();
+
+        const autoRows = harness.getRows().filter(r => r.dataset.queueSection === 'auto');
+        assert.equal(autoRows.length, 2);
+        for (const row of autoRows) {
+            assert.equal(row.querySelector('.queue-move-up').disabled, true);
+            assert.equal(row.querySelector('.queue-move-down').disabled, true);
+        }
+
+        assert.equal(harness.ui.moveQueueItem('auto', 0, 1, '.queue-move-down'), false);
+        assert.deepEqual(harness.state.queue.map(s => s.id), ['now', 'a1', 'a2']);
+
+        // Manual queue still reorders normally while shuffle is active
+        assert.equal(harness.ui.moveQueueItem('manual', 0, 1, '.queue-move-down'), true);
+        assert.deepEqual(harness.state.userQueue.map(s => s.id), ['m2', 'm1']);
+    });
+
+    await t.test('delegated keydown ArrowUp/ArrowDown on .queue-drag-handle reorders and keeps focus on handle', () => {
+        const harness = loadQueueUiHarness({
+            userQueue: [
+                { id: 'm1', name: 'Track One', artist: 'A' },
+                { id: 'm2', name: 'Track Two', artist: 'B' },
+                { id: 'm3', name: 'Track Three', artist: 'C' }
+            ]
+        });
+        harness.ui.renderQueue();
+
+        const row0 = harness.getRows()[0];
+        const handle0 = row0.querySelector('.queue-drag-handle');
+        let prevented = false;
+        let stopped = false;
+
+        harness.queueListEl.dispatchEvent({
+            type: 'keydown',
+            key: 'ArrowDown',
+            target: handle0,
+            preventDefault() { prevented = true; },
+            stopPropagation() { stopped = true; }
+        });
+
+        assert.equal(prevented, true);
+        assert.equal(stopped, true);
+        assert.deepEqual(harness.state.userQueue.map(s => s.id), ['m2', 'm1', 'm3']);
+        assert.deepEqual(harness.focused.at(-1), { section: 'manual', index: 1, selector: '.queue-drag-handle' });
+        assert.equal(harness.statusEl.textContent, 'Moved Track One to position 2 of 3');
+    });
+
+    await t.test('createPlayerListPill renders Move Up and Move Down buttons when reorder metadata is provided', () => {
+        const harness = loadQueueUiHarness();
+        const html = harness.ui.createPlayerListPill(
+            { id: 'p1', name: 'Test Song', artist: 'Test Artist', img: 'x.jpg' },
+            null,
+            'queue',
+            { section: 'manual', index: 0, length: 2 }
+        );
+        assert.ok(html.includes('queue-move-up'));
+        assert.ok(html.includes('queue-move-down'));
+        assert.ok(html.includes('aria-label="Move Test Song up"'));
+        assert.ok(html.includes('aria-label="Move Test Song down"'));
+        assert.ok(/queue-move-up[^>]*disabled/.test(html));
+        assert.ok(!/queue-move-down[^>]*disabled/.test(html));
+    });
+});
