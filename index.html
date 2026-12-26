@@ -615,7 +615,7 @@
             <div id="sleep-timer-status-box" class="hidden mb-4 p-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-between">
                 <div>
                     <span class="text-[10px] uppercase tracking-wider font-extrabold text-indigo-400">Active Timer</span>
-                    <p id="sleep-timer-status-text" class="text-sm font-mono font-bold text-white">00:00 remaining</p>
+                    <p id="sleep-timer-status-text" role="timer" class="text-sm font-mono font-bold text-white">00:00 remaining</p>
                 </div>
                 <button onclick="sleepTimer.cancel()" class="text-xs px-3 py-1.5 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 font-bold transition">Cancel</button>
             </div>
@@ -962,7 +962,7 @@
             <!-- Sleep Timer Badge -->
             <button id="sleep-timer-badge" onclick="ui.toggleSleepTimerModal(true)" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 text-xs font-mono font-bold hover:scale-105 active:scale-95 transition" title="Sleep Timer Active">
                 <span>⏳</span>
-                <span id="sleep-timer-badge-text">00:00</span>
+                <span id="sleep-timer-badge-text" role="timer">00:00</span>
             </button>
 
             <button id="dverse-header-auth-button" class="desktop-auth-button hidden rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-black shadow-md hover:bg-white/90 active:scale-95 transition" onclick="cloudLibrary.toggleAuth()">Sign in</button>

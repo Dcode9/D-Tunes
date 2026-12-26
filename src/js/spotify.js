@@ -260,6 +260,9 @@
                 actionsBar.classList.add('hidden');
                 listEl.innerHTML = '';
                 if (spinner) spinner.classList.remove('hidden');
+                if (window.announcer) {
+                    window.announcer.announce('Extracting tracks from input...', { politeness: 'polite', key: 'spotify-import-status' });
+                }
 
                 const extracted = await spotifyImporterWeb.extractTracksFromInput(raw);
                 spotifyImporterWeb.playlistTitle = extracted.title || 'Imported Playlist';
@@ -271,9 +274,22 @@
                         ? 'Could not extract tracks from this Spotify link. Please ensure the playlist is public and try again.'
                         : 'No tracks could be found. Please enter song titles (e.g. "Song - Artist").';
                     listEl.innerHTML = `<div class="text-xs text-red-400 py-4 text-center px-4 font-semibold">${failMsg}</div>`;
+                    if (window.announcer) {
+                        window.announcer.announce(failMsg, { politeness: 'assertive', key: 'spotify-import-error' });
+                    }
                     if (btn) btn.disabled = false;
                     if (spinner) spinner.classList.add('hidden');
                     return;
+                }
+
+                if (window.announcer) {
+                    if (typeof window.announcer.resetThrottle === 'function') {
+                        window.announcer.resetThrottle('spotify-import-progress');
+                    }
+                    window.announcer.announce(
+                        `Matching ${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}...`,
+                        { politeness: 'polite', key: 'spotify-import-progress' }
+                    );
                 }
 
                 spotifyImporterWeb.matchedSongs = [];
@@ -327,14 +343,29 @@
                             }
                         }
                         processedCount++;
-                        if (counterEl) counterEl.textContent = `Matching ${processedCount} / ${tracks.length} tracks...`;
+                        const progressMsg = `Matching ${processedCount} / ${tracks.length} tracks...`;
+                        if (counterEl) counterEl.textContent = progressMsg;
+                        if (window.announcer && processedCount < tracks.length) {
+                            window.announcer.announce(
+                                `Matching ${processedCount} of ${tracks.length} tracks`,
+                                { politeness: 'polite', key: 'spotify-import-progress', throttleMs: 2500 }
+                            );
+                        }
                     }
                 };
 
                 await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => matchWorker()));
                 spotifyImporterWeb.matchedSongs = matchedResults.filter(Boolean);
 
-                if (counterEl) counterEl.textContent = `Matched ${matchedCount} of ${tracks.length} tracks`;
+                const completionMsg = `Matched ${matchedCount} of ${tracks.length} tracks`;
+                if (counterEl) counterEl.textContent = completionMsg;
+                if (window.announcer) {
+                    window.announcer.announce(completionMsg, {
+                        politeness: 'polite',
+                        key: 'spotify-import-progress',
+                        force: true
+                    });
+                }
                 if (spinner) spinner.classList.add('hidden');
                 if (btn) btn.disabled = false;
                 actionsBar.classList.remove('hidden');
