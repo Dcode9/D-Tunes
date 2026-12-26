@@ -2321,15 +2321,20 @@
                 if (state.repeat === 0) {
                     btn.classList.remove('active-state');
                     btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-                    btn.title = "Repeat Off";
+                    btn.title = "Repeat Off (R)";
                 } else if (state.repeat === 1) {
                     btn.classList.add('active-state');
                     btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-                    btn.title = "Repeat All";
+                    btn.title = "Repeat All (R)";
                 } else {
                     btn.classList.add('active-state');
                     btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><text x="12" y="15" font-size="8" font-weight="bold" fill="currentColor" stroke="none" text-anchor="middle">1</text></svg>`;
-                    btn.title = "Repeat One";
+                    btn.title = "Repeat One (R)";
+                }
+                const fsBtn = document.getElementById('fs-btn-repeat');
+                if (fsBtn) {
+                    fsBtn.classList.toggle('active-state', state.repeat !== 0);
+                    fsBtn.title = btn.title;
                 }
                 audio.loop = (state.repeat === 2);
             },
@@ -2338,10 +2343,15 @@
                 if (!btn) return;
                 if (state.shuffle) {
                     btn.classList.add('active-state');
-                    btn.title = "Shuffle On";
+                    btn.title = "Shuffle On (S)";
                 } else {
                     btn.classList.remove('active-state');
-                    btn.title = "Shuffle Off";
+                    btn.title = "Shuffle Off (S)";
+                }
+                const fsBtn = document.getElementById('fs-btn-shuffle');
+                if (fsBtn) {
+                    fsBtn.classList.toggle('active-state', !!state.shuffle);
+                    fsBtn.title = btn.title;
                 }
             },
             updateMetadata: (track, options = {}) => {

@@ -901,7 +901,10 @@
 
             // Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)
             document.addEventListener('keydown', (e) => {
-                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+                if (e.ctrlKey || e.metaKey || e.altKey) return;
+                const target = e.target;
+                if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+                if (!e.key) return;
                 const key = e.key.toLowerCase();
                 switch(key) {
                     case ' ':
@@ -939,13 +942,14 @@
                             ui.toggleSidebarLyrics();
                         }
                         break;
+                    case 's':
+                        player.toggleShuffle();
+                        break;
+                    case 'r':
+                        player.toggleRepeat();
+                        break;
                     case 'f':
                         ui.toggleFullscreenPlayer();
-                        break;
-                    case 'escape':
-                        if (state.fullscreenMode) {
-                            ui.toggleFullscreenPlayer(false);
-                        }
                         break;
                     case 'q':
                         ui.toggleQueueBarButton();
@@ -964,13 +968,39 @@
                     case 'm':
                         player.setVolume((Number.isFinite(window.dtunesVolume) ? window.dtunesVolume : audio.volume) > 0 ? 0 : 0.8);
                         break;
-                    case 'escape':
-                        ui.toggleLyricsModal(false);
-                        ui.toggleEqualizerModal(false);
-                        if (document.body.classList.contains('mobile-player-open')) ui.toggleMobilePlayer(false);
-                        if (state.songDetailsExpanded) { ui.toggleSongDetails(); return; }
-                        if (state.queueExpanded && !deviceMode.isMobileUI()) ui.toggleQueue(false);
+                    case 'escape': {
+                        if (state.fullscreenMode) {
+                            ui.toggleFullscreenPlayer(false);
+                            break;
+                        }
+                        const lyricsModal = document.getElementById('lyrics-modal');
+                        if (lyricsModal && !lyricsModal.classList.contains('hidden')) {
+                            ui.toggleLyricsModal(false);
+                            break;
+                        }
+                        const eqModal = document.getElementById('equalizer-modal');
+                        if (eqModal && !eqModal.classList.contains('hidden')) {
+                            ui.toggleEqualizerModal(false);
+                            break;
+                        }
+                        const searchDropdown = document.getElementById('search-dropdown');
+                        if (searchDropdown && searchDropdown.classList.contains('active')) {
+                            break;
+                        }
+                        if (document.body.classList.contains('mobile-player-open')) {
+                            ui.toggleMobilePlayer(false);
+                            break;
+                        }
+                        if (state.songDetailsExpanded) {
+                            ui.toggleSongDetails();
+                            break;
+                        }
+                        if (state.queueExpanded && !deviceMode.isMobileUI()) {
+                            ui.toggleQueue(false);
+                            break;
+                        }
                         break;
+                    }
                     case 'mediaplaypause':
                         player.togglePlay();
                         break;
