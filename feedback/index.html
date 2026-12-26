@@ -73,12 +73,19 @@
 
     .form-group { margin-bottom: 1.75rem; }
 
-    label {
+    .form-fieldset {
+      border: 0;
+      padding: 0;
+      margin: 0 0 1.75rem;
+    }
+
+    label, .form-label, legend.form-label {
       display: block;
       font-size: 0.98rem;
       font-weight: 600;
       color: #fff;
       margin-bottom: 0.6rem;
+      padding: 0;
     }
 
     .sublabel {
@@ -97,11 +104,23 @@
     }
 
     .star {
+      background: none;
+      border: none;
+      padding: 0;
+      margin: 0;
+      line-height: 1;
+      font-family: inherit;
       font-size: 2rem;
       color: rgba(255, 255, 255, 0.18);
       cursor: pointer;
       transition: transform 0.15s ease, color 0.15s ease;
       user-select: none;
+    }
+
+    .star:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-radius: 6px;
     }
 
     .star:hover, .star.active {
@@ -124,7 +143,22 @@
       margin-top: 0.4rem;
     }
 
-    .chip-radio { display: none; }
+    .chip-radio {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .chip-radio:focus-visible + .chip-label {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
 
     .chip-label {
       display: flex;
@@ -308,20 +342,20 @@
         <form id="feedbackForm">
           <!-- Overall Rating -->
           <div class="form-group">
-            <label>Overall Experience</label>
-            <div class="star-rating" id="starRating">
-              <span class="star" data-value="1">&#9733;</span>
-              <span class="star" data-value="2">&#9733;</span>
-              <span class="star" data-value="3">&#9733;</span>
-              <span class="star" data-value="4">&#9733;</span>
-              <span class="star" data-value="5">&#9733;</span>
+            <p class="form-label" id="overall-experience-label" style="margin-top:0;">Overall Experience</p>
+            <div class="star-rating" id="starRating" role="group" aria-labelledby="overall-experience-label">
+              <button type="button" class="star" data-value="1" aria-label="Rate 1 out of 5 stars" aria-pressed="false"><span aria-hidden="true">&#9733;</span></button>
+              <button type="button" class="star" data-value="2" aria-label="Rate 2 out of 5 stars" aria-pressed="false"><span aria-hidden="true">&#9733;</span></button>
+              <button type="button" class="star" data-value="3" aria-label="Rate 3 out of 5 stars" aria-pressed="false"><span aria-hidden="true">&#9733;</span></button>
+              <button type="button" class="star" data-value="4" aria-label="Rate 4 out of 5 stars" aria-pressed="false"><span aria-hidden="true">&#9733;</span></button>
+              <button type="button" class="star" data-value="5" aria-label="Rate 5 out of 5 stars" aria-pressed="true"><span aria-hidden="true">&#9733;</span></button>
               <span class="rating-label" id="ratingLabel">Excellent (5/5)</span>
             </div>
           </div>
 
           <!-- Category Selection -->
-          <div class="form-group">
-            <label>Category</label>
+          <fieldset class="form-group form-fieldset">
+            <legend class="form-label">Category</legend>
             <div class="chips-grid">
               <input type="radio" name="category" value="general" id="cat-general" class="chip-radio" checked>
               <label for="cat-general" class="chip-label">General</label>
@@ -338,7 +372,7 @@
               <input type="radio" name="category" value="wear_os" id="cat-wear" class="chip-radio">
               <label for="cat-wear" class="chip-label">⌚ Wear OS Watch</label>
             </div>
-          </div>
+          </fieldset>
 
           <!-- Feedback Message -->
           <div class="form-group">
@@ -399,12 +433,13 @@
 
     function updateStars(val) {
       stars.forEach(star => {
-        const starVal = parseInt(star.getAttribute('data-value'));
+        const starVal = parseInt(star.getAttribute('data-value'), 10);
         if (starVal <= val) {
           star.classList.add('active');
         } else {
           star.classList.remove('active');
         }
+        star.setAttribute('aria-pressed', starVal === selectedRating ? 'true' : 'false');
       });
       ratingLabel.textContent = ratingTexts[val] || `${val}/5`;
     }

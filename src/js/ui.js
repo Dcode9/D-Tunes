@@ -551,39 +551,125 @@
                     if (statusEl) statusEl.classList.add('hidden');
                 }
             },
+            getCoverColorLabel: (color) => {
+                if (typeof PLAYLIST_COVER_COLOR_LABELS !== 'undefined' && PLAYLIST_COVER_COLOR_LABELS[color]) {
+                    return PLAYLIST_COVER_COLOR_LABELS[color];
+                }
+                return color;
+            },
+            getCoverIconLabel: (iconKey) => {
+                if (typeof PLAYLIST_COVER_ICON_LABELS !== 'undefined' && PLAYLIST_COVER_ICON_LABELS[iconKey]) {
+                    return PLAYLIST_COVER_ICON_LABELS[iconKey];
+                }
+                return iconKey;
+            },
+            renderPlaylistCoverPickers: ({
+                colorEl,
+                iconEl,
+                shapeEl,
+                selectedColor,
+                selectedIcon,
+                selectedShape,
+                shapes = PLAYLIST_COVER_SHAPES,
+                colorClass,
+                iconClass,
+                shapeClass,
+                onSelectColor,
+                onSelectIcon,
+                onSelectShape,
+                colorLabelId,
+                iconLabelId,
+                shapeLabelId
+            }) => {
+                const ensureAriaHiddenSvg = (svgMarkup) => {
+                    if (!svgMarkup || svgMarkup.includes('aria-hidden=')) return svgMarkup;
+                    return svgMarkup.replace('<svg ', '<svg aria-hidden="true" ');
+                };
+
+                if (colorEl) {
+                    if (colorLabelId) {
+                        colorEl.setAttribute('role', 'group');
+                        colorEl.setAttribute('aria-labelledby', colorLabelId);
+                    }
+                    colorEl.innerHTML = PLAYLIST_COVER_COLORS.map((color) => {
+                        const isSelected = selectedColor === color;
+                        const label = ui.getCoverColorLabel(color);
+                        return `<button type="button" data-color="${color}" aria-label="Cover color: ${label}" aria-pressed="${isSelected ? 'true' : 'false'}" class="${colorClass(isSelected)}" style="background-color: ${color};"></button>`;
+                    }).join('');
+                    colorEl.querySelectorAll('button').forEach((btn) => {
+                        btn.onclick = () => onSelectColor && onSelectColor(btn.dataset.color);
+                    });
+                }
+
+                if (iconEl) {
+                    if (iconLabelId) {
+                        iconEl.setAttribute('role', 'group');
+                        iconEl.setAttribute('aria-labelledby', iconLabelId);
+                    }
+                    iconEl.innerHTML = Object.entries(PLAYLIST_COVER_ICONS).map(([key, svg]) => {
+                        const isSelected = selectedIcon === key;
+                        const label = ui.getCoverIconLabel(key);
+                        return `<button type="button" data-icon="${key}" aria-label="Cover icon: ${label}" aria-pressed="${isSelected ? 'true' : 'false'}" class="${iconClass(isSelected)}">${ensureAriaHiddenSvg(svg)}</button>`;
+                    }).join('');
+                    iconEl.querySelectorAll('button').forEach((btn) => {
+                        btn.onclick = () => onSelectIcon && onSelectIcon(btn.dataset.icon);
+                    });
+                }
+
+                if (shapeEl) {
+                    if (shapeLabelId) {
+                        shapeEl.setAttribute('role', 'group');
+                        shapeEl.setAttribute('aria-labelledby', shapeLabelId);
+                    }
+                    shapeEl.innerHTML = shapes.map((shape) => {
+                        const isSelected = selectedShape === shape;
+                        return `<button type="button" data-shape="${shape}" aria-pressed="${isSelected ? 'true' : 'false'}" class="${shapeClass(isSelected)}">${shape}</button>`;
+                    }).join('');
+                    shapeEl.querySelectorAll('button').forEach((btn) => {
+                        btn.onclick = () => onSelectShape && onSelectShape(btn.dataset.shape);
+                    });
+                }
+            },
+            updatePlaylistCoverPickerSelection: (containerSelector, dataAttr, selectedValue, classForState) => {
+                document.querySelectorAll(`${containerSelector} button`).forEach((btn) => {
+                    const value = btn.dataset ? btn.dataset[dataAttr] : btn.getAttribute(`data-${dataAttr}`);
+                    const isSelected = value === selectedValue;
+                    btn.className = classForState(isSelected);
+                    btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+                });
+            },
             initPlaylistCoverControls: () => {
                 const colorEl = document.getElementById('pl-color-picker');
                 const iconEl = document.getElementById('pl-icon-picker');
                 const shapeEl = document.getElementById('pl-shape-picker');
                 if (!colorEl || !iconEl || !shapeEl) return;
 
-                colorEl.innerHTML = PLAYLIST_COVER_COLORS.map((color) => `
-                    <button type="button" data-color="${color}" class="w-8 h-8 rounded-full border-2 ${playlistCoverDraft.color === color ? 'border-white scale-110' : 'border-transparent'} transition" style="background:${color}"></button>
-                `).join('');
-                iconEl.innerHTML = Object.keys(PLAYLIST_COVER_ICONS).map((name) => `
-                    <button type="button" data-icon="${name}" class="w-10 h-10 rounded-xl flex items-center justify-center ${playlistCoverDraft.icon === name ? 'bg-white text-black font-bold' : 'bg-white/10 text-white'} transition">${PLAYLIST_COVER_ICONS[name]}</button>
-                `).join('');
-                shapeEl.innerHTML = PLAYLIST_COVER_SHAPES.map((shape) => `
-                    <button type="button" data-shape="${shape}" class="px-3 py-1.5 rounded-full text-xs font-bold ${playlistCoverDraft.shape === shape ? 'bg-white text-black font-bold' : 'bg-white/10 text-gray-200'} transition">${shape}</button>
-                `).join('');
-
-                colorEl.querySelectorAll('button').forEach((btn) => {
-                    btn.onclick = () => {
-                        playlistCoverDraft.color = btn.dataset.color;
+                ui.renderPlaylistCoverPickers({
+                    colorEl,
+                    iconEl,
+                    shapeEl,
+                    selectedColor: playlistCoverDraft.color,
+                    selectedIcon: playlistCoverDraft.icon,
+                    selectedShape: playlistCoverDraft.shape,
+                    shapes: PLAYLIST_COVER_SHAPES,
+                    colorLabelId: 'pl-color-label',
+                    iconLabelId: 'pl-icon-label',
+                    shapeLabelId: 'pl-shape-label',
+                    colorClass: (selected) => `w-8 h-8 rounded-full border-2 ${selected ? 'border-white scale-110' : 'border-transparent'} transition`,
+                    iconClass: (selected) => `w-10 h-10 rounded-xl flex items-center justify-center ${selected ? 'bg-white text-black font-bold' : 'bg-white/10 text-white'} transition`,
+                    shapeClass: (selected) => `px-3 py-1.5 rounded-full text-xs font-bold ${selected ? 'bg-white text-black font-bold' : 'bg-white/10 text-gray-200'} transition`,
+                    onSelectColor: (color) => {
+                        playlistCoverDraft.color = color;
                         ui.initPlaylistCoverControls();
-                    };
-                });
-                iconEl.querySelectorAll('button').forEach((btn) => {
-                    btn.onclick = () => {
-                        playlistCoverDraft.icon = btn.dataset.icon;
+                    },
+                    onSelectIcon: (icon) => {
+                        playlistCoverDraft.icon = icon;
                         ui.initPlaylistCoverControls();
-                    };
-                });
-                shapeEl.querySelectorAll('button').forEach((btn) => {
-                    btn.onclick = () => {
-                        playlistCoverDraft.shape = btn.dataset.shape;
+                    },
+                    onSelectShape: (shape) => {
+                        playlistCoverDraft.shape = shape;
                         ui.initPlaylistCoverControls();
-                    };
+                    }
                 });
 
                 const params = document.getElementById('pl-shape-params');
@@ -918,7 +1004,7 @@
                     area.classList.remove('hidden');
                     list.innerHTML = stagedPlaylistSongs.map(song => `
                         <div class="flex items-center gap-3 p-2 bg-white/5 rounded-lg border border-white/5">
-                            <img src="${song.img}" class="w-8 h-8 rounded-md object-cover" loading="lazy" decoding="async">
+                            <img src="${song.img}" alt="" class="w-8 h-8 rounded-md object-cover" loading="lazy" decoding="async">
                             <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p></div>
                         </div>
                     `).join('');
@@ -1053,59 +1139,55 @@
                 const countLabel = document.getElementById('edit-pl-song-count');
                 if (countLabel) countLabel.textContent = `${ui.editingPlaylistSongs.length} tracks`;
 
-                // Render Colors
-                const colorPicker = document.getElementById('edit-pl-color-picker');
-                if (colorPicker) {
-                    colorPicker.innerHTML = PLAYLIST_COVER_COLORS.map(c => `
-                        <button type="button" class="w-8 h-8 rounded-full border-2 transition ${ui.editingPlaylistStyle.color === c ? 'border-white scale-110 shadow-lg' : 'border-transparent opacity-75 hover:opacity-100'}" style="background-color: ${c};" onclick="ui.selectEditingColor('${c}')"></button>
-                    `).join('');
-                }
-
-                // Render Icons
-                const iconPicker = document.getElementById('edit-pl-icon-picker');
-                if (iconPicker) {
-                    iconPicker.innerHTML = Object.entries(PLAYLIST_COVER_ICONS).map(([key, svg]) => `
-                        <button type="button" class="p-2.5 rounded-xl border transition ${ui.editingPlaylistStyle.icon === key ? 'border-[var(--accent-color)] bg-white/15 text-white' : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}" onclick="ui.selectEditingIcon('${key}')">
-                            ${svg}
-                        </button>
-                    `).join('');
-                }
-
-                // Render Shapes
-                const shapePicker = document.getElementById('edit-pl-shape-picker');
-                if (shapePicker) {
-                    const shapes = ['SmoothRect', 'Circle', 'Star', 'Diamond', 'RotatedPill'];
-                    shapePicker.innerHTML = shapes.map(s => `
-                        <button type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold border transition ${ui.editingPlaylistStyle.shape === s ? 'border-[var(--accent-color)] bg-white/15 text-white' : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}" onclick="ui.selectEditingShape('${s}')">
-                            ${s}
-                        </button>
-                    `).join('');
-                }
+                // Render Color, Icon, and Shape Pickers using shared accessible helper
+                ui.renderPlaylistCoverPickers({
+                    colorEl: document.getElementById('edit-pl-color-picker'),
+                    iconEl: document.getElementById('edit-pl-icon-picker'),
+                    shapeEl: document.getElementById('edit-pl-shape-picker'),
+                    selectedColor: ui.editingPlaylistStyle.color,
+                    selectedIcon: ui.editingPlaylistStyle.icon,
+                    selectedShape: ui.editingPlaylistStyle.shape,
+                    shapes: ['SmoothRect', 'Circle', 'Star', 'Diamond', 'RotatedPill'],
+                    colorLabelId: 'edit-pl-color-label',
+                    iconLabelId: 'edit-pl-icon-label',
+                    shapeLabelId: 'edit-pl-shape-label',
+                    colorClass: (selected) => `w-8 h-8 rounded-full border-2 transition ${selected ? 'border-white scale-110 shadow-lg' : 'border-transparent opacity-75 hover:opacity-100'}`,
+                    iconClass: (selected) => `p-2.5 rounded-xl border transition ${selected ? 'border-[var(--accent-color)] bg-white/15 text-white' : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}`,
+                    shapeClass: (selected) => `px-3 py-1.5 rounded-xl text-xs font-bold border transition ${selected ? 'border-[var(--accent-color)] bg-white/15 text-white' : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}`,
+                    onSelectColor: (c) => ui.selectEditingColor(c),
+                    onSelectIcon: (k) => ui.selectEditingIcon(k),
+                    onSelectShape: (s) => ui.selectEditingShape(s)
+                });
 
                 ui.renderEditingSongsList();
                 ui.togglePlaylistEditorModal(true);
             },
             selectEditingColor: (color) => {
                 ui.editingPlaylistStyle.color = color;
-                document.querySelectorAll('#edit-pl-color-picker button').forEach((btn, i) => {
-                    const c = PLAYLIST_COVER_COLORS[i];
-                    btn.className = `w-8 h-8 rounded-full border-2 transition ${color === c ? 'border-white scale-110 shadow-lg' : 'border-transparent opacity-75 hover:opacity-100'}`;
-                });
+                ui.updatePlaylistCoverPickerSelection(
+                    '#edit-pl-color-picker',
+                    'color',
+                    color,
+                    (selected) => `w-8 h-8 rounded-full border-2 transition ${selected ? 'border-white scale-110 shadow-lg' : 'border-transparent opacity-75 hover:opacity-100'}`
+                );
             },
             selectEditingIcon: (iconKey) => {
                 ui.editingPlaylistStyle.icon = iconKey;
-                document.querySelectorAll('#edit-pl-icon-picker button').forEach((btn, i) => {
-                    const k = Object.keys(PLAYLIST_COVER_ICONS)[i];
-                    btn.className = `p-2.5 rounded-xl border transition ${iconKey === k ? 'border-[var(--accent-color)] bg-white/15 text-white' : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}`;
-                });
+                ui.updatePlaylistCoverPickerSelection(
+                    '#edit-pl-icon-picker',
+                    'icon',
+                    iconKey,
+                    (selected) => `p-2.5 rounded-xl border transition ${selected ? 'border-[var(--accent-color)] bg-white/15 text-white' : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}`
+                );
             },
             selectEditingShape: (shape) => {
                 ui.editingPlaylistStyle.shape = shape;
-                const shapes = ['SmoothRect', 'Circle', 'Star', 'Diamond', 'RotatedPill'];
-                document.querySelectorAll('#edit-pl-shape-picker button').forEach((btn, i) => {
-                    const s = shapes[i];
-                    btn.className = `px-3 py-1.5 rounded-xl text-xs font-bold border transition ${shape === s ? 'border-[var(--accent-color)] bg-white/15 text-white' : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}`;
-                });
+                ui.updatePlaylistCoverPickerSelection(
+                    '#edit-pl-shape-picker',
+                    'shape',
+                    shape,
+                    (selected) => `px-3 py-1.5 rounded-xl text-xs font-bold border transition ${selected ? 'border-[var(--accent-color)] bg-white/15 text-white' : 'border-white/10 bg-white/5 text-gray-400 hover:text-white'}`
+                );
             },
             renderEditingSongsList: () => {
                 const listEl = document.getElementById('edit-pl-songs-list');
@@ -1120,7 +1202,7 @@
 
                 listEl.innerHTML = ui.editingPlaylistSongs.map((song, index) => `
                     <div class="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5 gap-2">
-                        <img src="${song.img}" class="w-8 h-8 rounded-lg object-cover flex-shrink-0" loading="lazy" decoding="async">
+                        <img src="${song.img}" alt="" class="w-8 h-8 rounded-lg object-cover flex-shrink-0" loading="lazy" decoding="async">
                         <div class="flex-1 min-w-0">
                             <p class="text-xs font-bold text-white truncate">${utils.escapeHtml(song.name)}</p>
                             <p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p>
@@ -1412,7 +1494,7 @@
                                 return `
                                 <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
                                     <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
-                                        <img src="${albImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
+                                        <img src="${albImg}" alt="" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
                                         <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
                                             <span class="bg-white text-black font-bold p-3 rounded-full shadow-xl transform scale-75 group-hover:scale-100 transition"><svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
                                         </div>
@@ -1803,9 +1885,9 @@
                 return `
                 <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
                     <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
-                        <img src="${artist.img || FALLBACK_ART}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artist.img || FALLBACK_ART)}', type: 'artist' })" title="Unlike artist">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                        <img src="${artist.img || FALLBACK_ART}" alt="" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
+                        <button type="button" class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artist.img || FALLBACK_ART)}', type: 'artist' })" title="Unlike artist" aria-label="Unlike ${utils.escapeHtml(artist.name || 'artist')}">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                         </button>
                     </div>
                     <div class="min-w-0"><div class="marquee-container"><h4 class="text-sm font-bold text-white marquee-text">${utils.escapeHtml(artist.name)}</h4></div><p class="text-xs text-gray-400">Artist</p></div>
@@ -1988,7 +2070,7 @@
                 ` : '';
                 return `
                     <div class="w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 shadow-md border border-white/20 ml-1 relative">
-                        <img src="${song.img}" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
+                        <img src="${song.img}" alt="" onerror="this.src='${FALLBACK_ART}'" class="w-full h-full object-cover" decoding="async" loading="lazy">
                         ${isCurrent ? `<div class="absolute inset-0 bg-black/45 flex items-center justify-center">${eqMarkup}</div>` : ''}
                     </div>
                     <div class="flex-1 min-w-0 flex flex-col justify-center ml-3">
@@ -2100,7 +2182,7 @@
                     <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
                         <div class="flex items-center gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden cursor-not-allowed">
-                                <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
+                                <img src="${song.img}" alt="" class="w-full h-full object-cover" decoding="async" loading="lazy">
                             </div>
                             <div class="flex-1 min-w-0 flex flex-col justify-center cursor-not-allowed">
                                 <div class="marquee-container w-full"><h4 class="text-gray-400 font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
@@ -2130,8 +2212,8 @@
                     </div>
                     <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-md overflow-hidden" onclick="playSongById('${storeId}')">
-                            <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
-                            <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+                            <img src="${song.img}" alt="" class="w-full h-full object-cover" decoding="async" loading="lazy">
+                            <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>
                         </div>
                         <div class="flex-1 min-w-0 cursor-pointer flex flex-col justify-center" onclick="playSongById('${storeId}')">
                             <div class="marquee-container w-full"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
@@ -2147,13 +2229,14 @@
             },
             createForYouCard: (song) => {
                 const storeId = songStore.add(song);
+                const escapedSongName = utils.escapeHtml(song.name || 'song');
                 if (ui.isOfflineUnavailable(song)) {
                     return `
                     <div class="for-you-card glass-panel rounded-3xl overflow-hidden relative flex-shrink-0 w-64 h-80 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
-                        <img src="${song.img}" class="absolute inset-0 w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
+                        <img src="${song.img}" alt="" class="absolute inset-0 w-full h-full object-cover" decoding="async" loading="lazy">
                         <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent"></div>
                         <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 cursor-not-allowed">
-                            <svg class="w-6 h-6 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
+                            <svg class="w-6 h-6 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>
                             <span class="px-2 py-1 rounded-full bg-black/60 border border-white/20 text-[9px] font-bold uppercase tracking-wide text-white/85">Not downloaded</span>
                         </div>
                         <div class="absolute bottom-0 left-0 right-0 p-5">
@@ -2164,10 +2247,10 @@
                 }
                 return `
                 <div class="for-you-card glass-panel rounded-3xl overflow-hidden relative flex-shrink-0 w-64 h-80 group cursor-pointer hover-pause" onclick="playSongById('${storeId}')">
-                    <img src="${song.img}" class="absolute inset-0 w-full h-full object-cover transition duration-700 group-hover:scale-110" decoding="async" loading="lazy" decoding="async">
+                    <img src="${song.img}" alt="" class="absolute inset-0 w-full h-full object-cover transition duration-700 group-hover:scale-110" decoding="async" loading="lazy">
                     <div class="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent"></div>
-                    <button class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white text-black font-bold flex items-center justify-center shadow-xl opacity-95 group-hover:scale-110 transition" onclick="event.stopPropagation(); playSongById('${storeId}')">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <button type="button" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white text-black font-bold flex items-center justify-center shadow-xl opacity-95 group-hover:scale-110 transition" aria-label="Play ${escapedSongName}" onclick="event.stopPropagation(); playSongById('${storeId}')">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
                     </button>
                     <div class="absolute bottom-0 left-0 right-0 p-5">
                         <div class="inline-flex px-2 py-1 rounded-full bg-white/10 text-[10px] uppercase tracking-wider text-white mb-3">For You</div>
@@ -2179,24 +2262,25 @@
             createDiscoverCard: (mix) => {
                 const songs = mix.songs || [];
                 const imgs = songs.map(s => s.img).filter(Boolean).slice(0, 3);
+                const escapedMixTitle = utils.escapeHtml(mix.title || 'mix');
                 
                 let collageHtml = '';
                 if (imgs.length >= 3) {
                     collageHtml = `
                     <div class="absolute top-4 right-4 w-28 h-28 pointer-events-none">
-                        <img src="${imgs[0]}" decoding="async" class="absolute top-0 right-0 w-16 h-16 rounded-xl object-cover shadow-2xl border border-white/20 transform rotate-6 z-10" loading="lazy" decoding="async">
-                        <img src="${imgs[1]}" decoding="async" class="absolute top-3 right-5 w-14 h-14 rounded-xl object-cover shadow-2xl border border-white/20 transform -rotate-12 z-20" loading="lazy" decoding="async">
-                        <img src="${imgs[2]}" decoding="async" class="absolute top-7 right-2 w-14 h-14 rounded-xl object-cover shadow-2xl border border-white/20 transform rotate-3 z-30" loading="lazy" decoding="async">
+                        <img src="${imgs[0]}" alt="" decoding="async" class="absolute top-0 right-0 w-16 h-16 rounded-xl object-cover shadow-2xl border border-white/20 transform rotate-6 z-10" loading="lazy">
+                        <img src="${imgs[1]}" alt="" decoding="async" class="absolute top-3 right-5 w-14 h-14 rounded-xl object-cover shadow-2xl border border-white/20 transform -rotate-12 z-20" loading="lazy">
+                        <img src="${imgs[2]}" alt="" decoding="async" class="absolute top-7 right-2 w-14 h-14 rounded-xl object-cover shadow-2xl border border-white/20 transform rotate-3 z-30" loading="lazy">
                     </div>`;
                 } else if (imgs.length > 0) {
                     collageHtml = `
                     <div class="absolute top-4 right-4 w-24 h-24 pointer-events-none">
-                        <img src="${imgs[0]}" decoding="async" class="w-full h-full rounded-2xl object-cover shadow-2xl border border-white/20 transform rotate-3" loading="lazy" decoding="async">
+                        <img src="${imgs[0]}" alt="" decoding="async" class="w-full h-full rounded-2xl object-cover shadow-2xl border border-white/20 transform rotate-3" loading="lazy">
                     </div>`;
                 } else {
                     collageHtml = `
                     <div class="absolute top-5 right-5 w-20 h-20 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/10 pointer-events-none">
-                        <svg class="w-10 h-10 text-white/70" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+                        <svg class="w-10 h-10 text-white/70" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
                     </div>`;
                 }
 
@@ -2207,8 +2291,8 @@
                     
                     ${collageHtml}
                     
-                    <button class="absolute bottom-5 right-5 w-12 h-12 rounded-full bg-white text-black font-bold flex items-center justify-center shadow-2xl opacity-90 group-hover:scale-110 transition z-30" onclick="event.stopPropagation(); homeView.playDiscoverMix('${mix.key}')">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <button type="button" class="absolute bottom-5 right-5 w-12 h-12 rounded-full bg-white text-black font-bold flex items-center justify-center shadow-2xl opacity-90 group-hover:scale-110 transition z-30" aria-label="Play ${escapedMixTitle}" onclick="event.stopPropagation(); homeView.playDiscoverMix('${mix.key}')">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
                     </button>
                     
                     <div class="absolute bottom-0 left-0 right-16 p-5 z-20 pointer-events-none">
@@ -2226,15 +2310,15 @@
                 let inner = '';
                 if (imgs.length >= 4) {
                     inner = `<div class="grid grid-cols-2 gap-1 w-full h-full p-1.5">
-                        <img src="${imgs[0]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
-                        <img src="${imgs[1]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
-                        <img src="${imgs[2]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
-                        <img src="${imgs[3]}" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[0]}" alt="" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[1]}" alt="" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[2]}" alt="" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
+                        <img src="${imgs[3]}" alt="" class="w-full h-full object-cover rounded" loading="lazy" decoding="async">
                     </div>`;
                 } else if (imgs.length > 0) {
-                    inner = `<img src="${imgs[0]}" class="w-full h-full object-cover" loading="lazy" decoding="async">`;
+                    inner = `<img src="${imgs[0]}" alt="" class="w-full h-full object-cover" loading="lazy" decoding="async">`;
                 } else {
-                    inner = `<div class="w-full h-full flex items-center justify-center text-white/80"><svg class="w-16 h-16" fill="currentColor" viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>`;
+                    inner = `<div class="w-full h-full flex items-center justify-center text-white/80"><svg class="w-16 h-16" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>`;
                 }
                 return `<div class="w-full h-full ${mix.gradientBg || 'bg-gradient-to-br from-zinc-800/80 to-zinc-950'} relative flex items-center justify-center overflow-hidden">
                     <div class="absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.25),transparent_75%)] pointer-events-none"></div>
@@ -3798,7 +3882,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (typeof document === 'undefined') return;
                 const stars = document.querySelectorAll('#review-star-selector .star-btn');
                 stars.forEach(btn => {
-                    const val = parseInt(btn.dataset.value);
+                    const val = parseInt(btn.dataset.value, 10);
                     if (val <= rating) {
                         btn.classList.add('text-amber-400');
                         btn.classList.remove('text-gray-600');
@@ -3806,6 +3890,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                         btn.classList.remove('text-amber-400');
                         btn.classList.add('text-gray-600');
                     }
+                    btn.setAttribute('aria-pressed', val === rating ? 'true' : 'false');
                 });
                 const ratingLabel = document.getElementById('review-rating-label');
                 const labels = { 1: '1/5 - Poor', 2: '2/5 - Fair', 3: '3/5 - Good', 4: '4/5 - Very Good', 5: '5/5 - Outstanding!' };
