@@ -641,7 +641,11 @@
             },
             toggleSpotifyModal: (show) => {
                 const modal = document.getElementById('spotify-modal');
+                if (!modal) return;
                 if (show) {
+                    if (window.spotifyImporterWeb && typeof window.spotifyImporterWeb.resetModalState === 'function') {
+                        window.spotifyImporterWeb.resetModalState();
+                    }
                     modal.classList.remove('hidden');
                     const input = document.getElementById('sp-link-input');
                     if (input) {
@@ -651,6 +655,9 @@
                     document.getElementById('sp-match-section')?.classList.add('hidden');
                     document.getElementById('sp-actions-bar')?.classList.add('hidden');
                 } else {
+                    if (window.spotifyImporterWeb && typeof window.spotifyImporterWeb.cancelImport === 'function') {
+                        window.spotifyImporterWeb.cancelImport({ silent: true });
+                    }
                     modal.classList.add('hidden');
                 }
             },
