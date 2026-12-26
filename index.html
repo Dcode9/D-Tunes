@@ -1696,6 +1696,25 @@
                     <div id="eq-bands" class="eq-bands" aria-label="Equalizer"></div>
                 </div>
 
+                <!-- Hidden Tracks Section -->
+                <div id="settings-hidden-tracks-section" class="border-t border-white/10 pt-6">
+                    <div class="flex items-center justify-between gap-3 mb-3">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <h3 class="text-sm font-semibold text-white">Hidden Tracks</h3>
+                                <span id="settings-hidden-tracks-count" class="inline-flex items-center rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] font-semibold text-zinc-300">0</span>
+                            </div>
+                            <p class="text-xs text-zinc-400 mt-0.5">Songs you chose not to be recommended. Synced across your signed-in devices.</p>
+                        </div>
+                        <button type="button" id="settings-clear-hidden-tracks" onclick="player.clearDislikedSongs()" class="hidden flex-shrink-0 text-xs font-semibold px-3.5 py-1.5 rounded-full border border-white/15 bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white transition active:scale-95 cursor-pointer">Clear All</button>
+                    </div>
+                    <div id="settings-hidden-tracks-list" class="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1" aria-label="Hidden Tracks">
+                        <div class="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-xs text-zinc-400">
+                            No hidden tracks yet. Choose "Don't recommend this" from any track menu to hide a song.
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Reset Data Card -->
                 <div class="border-t border-white/10 pt-6">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-red-500/20 bg-red-500/5 p-4">
