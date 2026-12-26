@@ -16,6 +16,23 @@
             --album-art-gradient: conic-gradient(from 0deg, #434343, #000000, #434343);
             --mobile-keyboard-offset: 0px;
             --mobile-keyboard-lift: 0px;
+            --surface-canvas: #000000;
+            --surface-base: #0c0c0f;
+            --surface-card: #121214;
+            --surface-elevated: #16161a;
+            --surface-hover: #1c1c22;
+            --surface-control: #141416;
+            --surface-control-hover: #1c1c20;
+            --surface-modal: rgba(16, 16, 20, 0.94);
+            --surface-row-hover: rgba(255, 255, 255, 0.06);
+            --surface-ambient-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.85);
+            --surface-hover-shadow: 0 24px 48px -10px rgba(0, 0, 0, 0.95), 0 0 32px -8px rgba(255, 255, 255, 0.08);
+            --control-border: rgba(255, 255, 255, 0.08);
+            --control-border-hover: rgba(255, 255, 255, 0.24);
+            --control-border-focus: #7cc0ff;
+            --slider-track: rgba(255, 255, 255, 0.40);
+            --slider-track-hover: rgba(255, 255, 255, 0.56);
+            --slider-zero-line: rgba(255, 255, 255, 0.45);
         }
 
         html {
@@ -39,6 +56,26 @@
         }
 
         ::selection { background: rgba(34, 211, 238, 0.28); color: #fff; }
+
+        /* --- Shared Interactive Form Controls (WCAG 2.2 SC 1.4.11) --- */
+        .dt-control {
+            background-color: var(--surface-control);
+            border: 1px solid var(--control-border);
+            transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .dt-control:hover:not(:disabled) {
+            background-color: var(--surface-control-hover);
+            border-color: var(--control-border-hover);
+        }
+        .dt-control:focus {
+            background-color: var(--surface-control-hover);
+            border-color: var(--control-border-focus);
+            box-shadow: 0 0 0 3px rgba(124, 192, 255, 0.25);
+        }
+        .dt-control:focus-visible {
+            outline: 2px solid var(--control-border-focus);
+            outline-offset: 2px;
+        }
 
         :focus-visible {
             outline: 2px solid rgba(34, 211, 238, 0.55);
@@ -70,7 +107,7 @@
         .desktop-auth-button.hidden { display: none !important; }
         @media (min-width: 768px) { .desktop-auth-button:not(.hidden) { display: inline-flex; } }
 
-        .accent-panel { border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); }
+        .accent-panel { border: none; background: var(--surface-elevated); }
 
         .beta-label {
             display: inline-flex;
@@ -78,9 +115,9 @@
             height: 22px;
             padding: 0 8px;
             border-radius: 9999px;
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            background: rgba(255, 255, 255, 0.08);
-            color: rgba(255, 255, 255, 0.85);
+            border: none;
+            background: #18181b;
+            color: rgba(255, 255, 255, 0.78);
             font-size: 10px;
             font-weight: 700;
             font-family: var(--font-mono, ui-monospace, monospace);
@@ -273,12 +310,12 @@
             /* Graceful fallback for engines without SVG backdrop filters. */
             --dtunes-optical-filter: blur(var(--dtunes-optical-diffusion));
 
-            --mezzotint-bg: rgba(12, 12, 16, 0.74);
-            --mezzotint-bg-card: rgba(10, 10, 14, 0.78);
-            --mezzotint-bg-hover: rgba(18, 18, 24, 0.82);
-            --mezzotint-border: rgba(255, 255, 255, 0.16);
-            --mezzotint-ridge: rgba(255, 255, 255, 0.32);
-            --mezzotint-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
+            --mezzotint-bg: rgba(18, 18, 22, 0.86);
+            --mezzotint-bg-card: var(--surface-card);
+            --mezzotint-bg-hover: var(--surface-hover);
+            --mezzotint-border: transparent;
+            --mezzotint-ridge: transparent;
+            --mezzotint-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.84);
 
             /* High-density procedural ink grain texture (0.70 density, baseFrequency 0.875) */
             --mezzotint-grain-overlay: url("/assets/mezzotint-grain.png?v=1.8.1");
@@ -297,8 +334,8 @@
             background: var(--mezzotint-bg);
             backdrop-filter: var(--dtunes-optical-filter);
             -webkit-backdrop-filter: var(--dtunes-optical-filter);
-            border: 1px solid var(--mezzotint-border);
-            box-shadow: var(--mezzotint-shadow), inset 0 1px 0 var(--mezzotint-ridge);
+            border: none;
+            box-shadow: var(--mezzotint-shadow);
             transform: translateZ(0);
             backface-visibility: hidden;
             overflow: hidden;
@@ -752,17 +789,17 @@
             border-radius: 1.25rem !important;
             position: relative;
             overflow: hidden;
-            background: rgba(14, 14, 18, 0.65) !important;
-            border: 1px solid rgba(255, 255, 255, 0.08) !important;
-            box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-            transition: border-color 0.24s ease, box-shadow 0.26s ease, transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+            background: var(--surface-card) !important;
+            border: none;
+            box-shadow: var(--surface-ambient-shadow);
+            transition: background-color 0.24s ease, box-shadow 0.26s ease, filter 0.24s ease, transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
         }
         @media (min-width: 768px) { .scroll-card { flex-basis: calc((100% - (4 * 1rem)) / 4.5); } }
         @media (min-width: 1024px) { .scroll-card { flex-basis: calc((100% - (6 * 1rem)) / 6.5); } }
 
         .scroll-card:hover {
-            box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-            border-color: rgba(255, 255, 255, 0.22) !important;
+            background: var(--surface-hover) !important;
+            box-shadow: var(--surface-hover-shadow);
             transform: none !important;
         }
         .scroll-card:active {
@@ -963,8 +1000,8 @@
         }
 
         .search-input {
-            background: rgba(0, 0, 0, 0.44);
-            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: var(--surface-control);
+            border: 1px solid transparent;
             border-radius: 9999px;
             height: 38px;
             padding: 0 1rem 0 2.4rem;
@@ -972,21 +1009,25 @@
             color: #ffffff;
             font-size: 0.82rem;
             letter-spacing: -0.01em;
-            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
             transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
         }
         .search-input::placeholder {
             color: rgba(255, 255, 255, 0.38);
         }
         .search-input:hover {
-            border-color: rgba(255, 255, 255, 0.18);
-            background: rgba(0, 0, 0, 0.54);
+            border-color: var(--control-border-hover);
+            background: var(--surface-control-hover);
         }
         .search-input:focus {
             outline: none;
-            border-color: rgba(255, 255, 255, 0.32);
-            background: rgba(0, 0, 0, 0.78);
-            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08), inset 0 1px 2px rgba(0, 0, 0, 0.5);
+            border-color: var(--control-border-focus);
+            background: var(--surface-control-hover);
+            box-shadow: 0 0 0 3px rgba(124, 192, 255, 0.25), inset 0 1px 2px rgba(0, 0, 0, 0.4);
+        }
+        .search-input:focus-visible {
+            outline: 2px solid var(--control-border-focus);
+            outline-offset: 2px;
         }
         .search-icon {
             position: absolute;
@@ -2097,8 +2138,23 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-positioner {
     z-index: 2;
     width: 100%;
     will-change: transform;
-    background: rgba(18, 18, 18, 0.95);
+    background: transparent;
     transform: translate3d(var(--swipe-card-x, 0px), 0, 0) !important;
+    transition: background-color 0.18s ease;
+}
+
+.dt-track-row {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    transition: background-color 0.18s ease;
+}
+.dt-track-row:hover {
+    background: var(--surface-row-hover);
+}
+
+.swipe-song.is-swiping .swipe-song-card {
+    background: var(--surface-card);
 }
 
 .swipe-song.is-swiping .swipe-song-card,
@@ -3755,10 +3811,10 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 
 /* Changelog Modal Mezzotint Glass */
 #changelog-modal .changelog-glass-card {
-    background: rgba(12, 12, 16, 0.94);
+    background: var(--surface-modal);
     backdrop-filter: var(--dtunes-optical-filter);
     -webkit-backdrop-filter: var(--dtunes-optical-filter);
-    border: 1px solid var(--mezzotint-border);
+    border: none;
     box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.85);
     border-radius: 1.5rem;
     position: relative;
@@ -3973,16 +4029,17 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     transition: all 0.18s ease;
 }
 .library-featured-tile {
-    background: var(--mezzotint-bg);
+    background: var(--surface-card);
     backdrop-filter: var(--dtunes-optical-filter);
     -webkit-backdrop-filter: var(--dtunes-optical-filter);
-    border: 1px solid var(--mezzotint-border);
-    transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    border: none;
+    box-shadow: var(--surface-ambient-shadow);
+    transition: background-color 0.22s ease, box-shadow 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .library-featured-tile:hover {
     transform: translateY(-2px);
-    border-color: rgba(255, 255, 255, 0.22);
-    box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.7);
+    background: var(--surface-hover);
+    box-shadow: var(--surface-hover-shadow);
 }
 
 /* Search Filter Segmented Tabs */
@@ -4029,19 +4086,34 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 .scroll-card.sc-card {
     padding: var(--sc-bezel) var(--sc-bezel) 0 !important;
     border-radius: var(--dtunes-card-radius) !important;
-    background: #0a0a0e !important;
-    border: 1px solid rgba(255, 255, 255, 0.10) !important;
-    box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.7) !important;
+    background: var(--surface-card) !important;
+    border: none;
+    box-shadow: var(--surface-ambient-shadow);
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     transform: none !important;
     backface-visibility: visible;
     isolation: isolate;
     contain: layout paint style;
-    transition: border-color 0.24s ease;
+    transition: box-shadow 0.24s ease, filter 0.24s ease, background-color 0.24s ease;
 }
-.scroll-card.sc-card:hover { border-color: rgba(255, 255, 255, 0.24) !important; }
+.scroll-card.sc-card:hover {
+    box-shadow: var(--surface-hover-shadow);
+    filter: brightness(1.06);
+}
+.scroll-card.sc-card.is-playing {
+    box-shadow: 0 0 28px -4px rgba(255, 255, 255, 0.20), var(--surface-ambient-shadow);
+}
+.scroll-card.sc-card.is-playing:hover {
+    box-shadow: 0 0 34px -4px rgba(255, 255, 255, 0.28), var(--surface-hover-shadow);
+    filter: brightness(1.08);
+}
 .scroll-card.sc-card::before, .scroll-card.sc-card::after { content: none; }
+.scroll-card.sc-card.sc-mix-card .sc-meta {
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.6rem 0.75rem 0.75rem 0.75rem;
+}
 
 /* --------------------------------------------------------------------------
    The art fills the card. Only the BOTTOM extends: a progressive focus falloff
@@ -5369,11 +5441,11 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
 
 /* 2. Mezzotint Modal Card (Playlist Creator & Playlist Editor) */
 .mezzotint-modal-card {
-    background: rgba(12, 12, 16, 0.94);
+    background: var(--surface-modal);
     backdrop-filter: var(--dtunes-optical-filter);
     -webkit-backdrop-filter: var(--dtunes-optical-filter);
-    border: 1px solid var(--mezzotint-border);
-    box-shadow: 0 28px 70px -14px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    border: none;
+    box-shadow: 0 28px 70px -14px rgba(0, 0, 0, 0.9);
     border-radius: 1.75rem;
     position: relative;
     overflow: hidden;
@@ -5400,9 +5472,9 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
 /* 3. Mezzotint Editorial Album Hero Card (Desktop & Mobile) */
 .album-hero-card {
     border-radius: 1.75rem;
-    background: rgba(12, 12, 16, 0.88);
-    border: 1px solid var(--mezzotint-border);
-    box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    background: var(--surface-modal);
+    border: none;
+    box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.88);
     isolation: isolate;
 }
 .album-hero-card::before {

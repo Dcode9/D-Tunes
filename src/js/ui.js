@@ -1410,16 +1410,19 @@
                                 const albImg = alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : FALLBACK_ART;
                                 const albId = utils.escapeJs(alb.id || alb.albumId || '');
                                 return `
-                                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="ui.openAlbum('${albId}')">
-                                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
-                                        <img src="${albImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                                        <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition">
-                                            <span class="bg-white text-black font-bold p-3 rounded-full shadow-xl transform scale-75 group-hover:scale-100 transition"><svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
-                                        </div>
+                                <div class="scroll-card sc-card hover-pause group relative flex flex-col w-full cursor-pointer overflow-hidden" onclick="ui.openAlbum('${albId}')">
+                                    <div class="sc-bg" aria-hidden="true">
+                                        <img src="${albImg}" class="sc-l0" alt="" loading="lazy" decoding="async">
                                     </div>
-                                    <div class="w-full min-w-0 flex-1">
-                                        <div class="marquee-container w-full"><h4 class="font-bold text-white text-xs marquee-text">${utils.escapeHtml(alb.name || alb.title || 'Album')}</h4></div>
-                                        <p class="text-[11px] text-gray-400 mt-1">${alb.year ? alb.year : 'Album'}</p>
+                                    <div class="sc-art">
+                                        <img src="${albImg}" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
+                                        <span class="sc-play" aria-hidden="true"></span>
+                                    </div>
+                                    <div class="sc-meta">
+                                        <div class="min-w-0 flex-1">
+                                            <div class="marquee-container w-full"><h4 class="sc-title marquee-text">${utils.escapeHtml(alb.name || alb.title || 'Album')}</h4></div>
+                                            <p class="sc-artist mt-0.5">${alb.year ? utils.escapeHtml(alb.year) : 'Album'}</p>
+                                        </div>
                                     </div>
                                 </div>`;
                             }).join('');
@@ -1555,12 +1558,12 @@
             },
             libraryEmptyState: ({ icon, title, message, actionLabel = '', action = '', wrapClass = '' }) => {
                 const actionHtml = action ? `
-                    <button onclick="${action}" class="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-gray-200 hover:text-white transition cursor-pointer">
+                    <button onclick="${action}" class="mt-1 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-bold text-gray-200 hover:text-white transition cursor-pointer">
                         ${actionLabel}
                     </button>` : '';
                 return `
-                <div class="flex flex-col items-center text-center gap-2 px-5 py-8 rounded-2xl border border-dashed border-white/10 bg-white/[0.02] ${wrapClass}">
-                    <div class="w-11 h-11 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-gray-400">
+                <div class="flex flex-col items-center text-center gap-2 px-5 py-8 rounded-2xl bg-[#121214] ${wrapClass}">
+                    <div class="w-11 h-11 rounded-2xl bg-white/[0.06] flex items-center justify-center text-gray-400">
                         ${icon}
                     </div>
                     <p class="text-sm font-bold text-gray-200 mt-1">${title}</p>
@@ -1801,14 +1804,23 @@
             createArtistCard: (artist) => {
                 const id = utils.escapeJs(artist.id || artist.name);
                 return `
-                <div class="scroll-card glass-panel p-3 rounded-xl transition hover-pause group relative flex flex-col w-full cursor-pointer" onclick="playContext('artist', '${id}')">
-                    <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-gray-800 shadow-md">
-                        <img src="${artist.img || FALLBACK_ART}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
-                        <button class="absolute top-2 right-2 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artist.img || FALLBACK_ART)}', type: 'artist' })" title="Unlike artist">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-                        </button>
+                <div class="scroll-card sc-card hover-pause group relative flex flex-col w-full cursor-pointer overflow-hidden" onclick="playContext('artist', '${id}')">
+                    <div class="sc-bg" aria-hidden="true">
+                        <img src="${artist.img || FALLBACK_ART}" class="sc-l0" alt="" loading="lazy" decoding="async">
                     </div>
-                    <div class="min-w-0"><div class="marquee-container"><h4 class="text-sm font-bold text-white marquee-text">${utils.escapeHtml(artist.name)}</h4></div><p class="text-xs text-gray-400">Artist</p></div>
+                    <button type="button" class="absolute top-2.5 right-2.5 z-10 p-2 rounded-full bg-red-500 text-white shadow-lg" onclick="event.stopPropagation(); ui.toggleArtistLike({ id: '${id}', name: '${utils.escapeJs(artist.name)}', artist: '${utils.escapeJs(artist.artist || 'Artist')}', img: '${utils.escapeJs(artist.img || FALLBACK_ART)}', type: 'artist' })" title="Unlike artist" aria-label="Unlike artist">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                    </button>
+                    <div class="sc-art">
+                        <img src="${artist.img || FALLBACK_ART}" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
+                        <span class="sc-play" aria-hidden="true"></span>
+                    </div>
+                    <div class="sc-meta">
+                        <div class="min-w-0 flex-1">
+                            <div class="marquee-container w-full"><h4 class="sc-title marquee-text">${utils.escapeHtml(artist.name)}</h4></div>
+                            <p class="sc-artist mt-0.5">Artist</p>
+                        </div>
+                    </div>
                 </div>`;
             },
             toggleArtistLike: (artist) => {
@@ -2000,7 +2012,7 @@
             renderCompactSwipePreview: () => {
                 const prev = document.getElementById('compact-swipe-prev');
                 const next = document.getElementById('compact-swipe-next');
-                const render = (song, label) => song ? `<div class="mobile-swipe-preview-card glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 bg-[#121212]/90"><span class="mobile-swipe-label">${label}</span>${ui.createSongPillInner(song)}</div>` : '';
+                const render = (song, label) => song ? `<div class="mobile-swipe-preview-card rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full bg-[#121214]/95"><span class="mobile-swipe-label">${label}</span>${ui.createSongPillInner(song)}</div>` : '';
                 if (prev) prev.innerHTML = render(getPreviousTrack(), 'Previous');
                 if (next) next.innerHTML = render(getUpcomingTrack(), 'Next');
                 updateMarquees();
@@ -2050,8 +2062,8 @@
                 const storeId = songStore.add(song);
                 if (ui.isOfflineUnavailable(song)) {
                     return `
-                    <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
-                        <div class="glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 bg-[#121212]/95 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
+                    <div class="relative overflow-hidden rounded-2xl mb-1 flex-shrink-0 w-full" data-store-id="${storeId}">
+                        <div class="dt-track-row rounded-2xl p-2 pr-4 flex items-center w-full opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             ${ui.createSongPillInner(song)}
                             ${ui.notDownloadedBadge('ml-2')}
                         </div>
@@ -2075,7 +2087,7 @@
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 transition-colors bg-[#121212]/95 cursor-pointer relative z-10" onclick="${clickHandlerStr}" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                    <div class="swipe-song-card dt-track-row rounded-2xl p-2 pr-4 flex items-center w-full hover:bg-white/[0.06] transition-colors cursor-pointer relative z-10" onclick="${clickHandlerStr}" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         ${ui.createSongPillInner(song)}
                         ${timeBadge}
                         <div class="flex items-center gap-0.5 ml-auto mr-1 flex-shrink-0" onclick="event.stopPropagation()">
@@ -2097,8 +2109,8 @@
                 const removeBtnHtml = contextPlaylistName ? `<button class="p-2 text-red-400 hover:text-red-500 rounded-full hover:bg-red-500/10 hidden md:block" title="Remove" onclick="event.stopPropagation(); ui.removeSongFromPlaylist('${utils.escapeJs(contextPlaylistName)}', '${utils.escapeJs(song.id)}')"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : '';
                 if (ui.isOfflineUnavailable(song)) {
                     return `
-                    <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
-                        <div class="flex items-center gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
+                    <div class="relative overflow-hidden rounded-2xl mb-1 flex-shrink-0 w-full" data-store-id="${storeId}">
+                        <div class="dt-track-row flex items-center gap-3 md:gap-4 p-2 rounded-2xl w-full opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
                             <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden cursor-not-allowed">
                                 <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             </div>
@@ -2128,7 +2140,7 @@
                             <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
+                    <div class="swipe-song-card dt-track-row flex items-center gap-3 md:gap-4 p-2 rounded-2xl hover:bg-white/[0.06] transition-colors relative z-10 w-full" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')">
                         <div class="relative w-12 h-12 flex-shrink-0 cursor-pointer rounded-md overflow-hidden" onclick="playSongById('${storeId}')">
                             <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
                             <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
