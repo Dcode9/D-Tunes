@@ -217,3 +217,15 @@ test('Offline downloads: cancellation aborts cleanly and stores nothing', async 
     assert.equal(await store._internals.readTrack('cancel-me'), null);
     assert.equal(store.getProgress('cancel-me').status, 'cancelled');
 });
+
+test('Offline downloads: vercel.json and streamProxy expose ETag in Access-Control-Expose-Headers', () => {
+    const vercelConfig = JSON.parse(read(path.join(ROOT, 'vercel.json')));
+    const apiRule = (vercelConfig.headers || []).find((rule) => rule.source === '/api/(.*)');
+    assert.ok(apiRule, 'vercel.json must configure /api/(.*) headers');
+    const exposeHeader = apiRule.headers.find((h) => h.key.toLowerCase() === 'access-control-expose-headers');
+    assert.ok(exposeHeader, 'vercel.json must configure Access-Control-Expose-Headers');
+    assert.match(exposeHeader.value, /\bETag\b/);
+
+    const streamProxySrc = read(path.join(ROOT, 'lib', 'streamProxy.js'));
+    assert.match(streamProxySrc, /'access-control-expose-headers':\s*'[^']*\bETag\b[^']*'/);
+});

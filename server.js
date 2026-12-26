@@ -1,4 +1,5 @@
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
@@ -96,6 +97,16 @@ const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
 const refreshRateLimitByIp = new Map();
 
+const DEFAULT_PROBE_RATE_LIMIT_MAX = 5;
+const DEFAULT_PROBE_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_PROBE_RATE_LIMIT_IPS = 1000;
+const probeRateLimitByIp = new Map();
+
+const DEFAULT_STREAM_HEALTH_RATE_LIMIT_MAX = 20;
+const DEFAULT_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_STREAM_HEALTH_RATE_LIMIT_IPS = 1000;
+const streamHealthRateLimitByIp = new Map();
+
 function isRefreshableCatalogSongPath(pathname) {
   return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
 }
@@ -104,18 +115,6 @@ function isRefreshRequested(searchParams) {
   if (!searchParams || typeof searchParams.get !== 'function') return false;
   const val = searchParams.get('refresh');
   return val === '1' || val === 'true';
-}
-
-function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  const realIp = req && req.headers && req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
-  }
-  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
 function getRefreshRateLimitConfig() {
@@ -153,6 +152,171 @@ function checkRefreshRateLimit(req, nowMs = Date.now()) {
   }
   refreshRateLimitByIp.set(ip, entry);
   return { allowed: entry.count <= max };
+}
+
+function getProbeRateLimitConfig() {
+  const rawMax = process.env.JIOSAAVN_PROBE_RATE_LIMIT_MAX;
+  const rawWindow = process.env.JIOSAAVN_PROBE_RATE_LIMIT_WINDOW_MS;
+  let max = DEFAULT_PROBE_RATE_LIMIT_MAX;
+  if (rawMax !== undefined && String(rawMax).trim() !== '') {
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) max = parsedMax;
+  }
+  let windowMs = DEFAULT_PROBE_RATE_LIMIT_WINDOW_MS;
+  if (rawWindow !== undefined && String(rawWindow).trim() !== '') {
+    const parsedWindow = Number(rawWindow);
+    if (Number.isFinite(parsedWindow) && parsedWindow > 0) windowMs = parsedWindow;
+  }
+  return { max, windowMs };
+}
+
+function checkProbeRateLimit(req, nowMs = Date.now()) {
+  const { max, windowMs } = getProbeRateLimitConfig();
+  if (max === 0) return { allowed: true };
+  const ip = getClientIp(req);
+  const existing = probeRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (probeRateLimitByIp.has(ip)) {
+    probeRateLimitByIp.delete(ip);
+  } else if (probeRateLimitByIp.size >= MAX_PROBE_RATE_LIMIT_IPS) {
+    const oldestIp = probeRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) probeRateLimitByIp.delete(oldestIp);
+  }
+  probeRateLimitByIp.set(ip, entry);
+  return { allowed: entry.count <= max };
+}
+
+function resetProbeRateLimit() {
+  probeRateLimitByIp.clear();
+}
+
+function getStreamHealthRateLimitConfig() {
+  const rawMax = process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_MAX;
+  const rawWindow = process.env.DTUNES_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS;
+  let max = DEFAULT_STREAM_HEALTH_RATE_LIMIT_MAX;
+  if (rawMax !== undefined && String(rawMax).trim() !== '') {
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) max = parsedMax;
+  }
+  let windowMs = DEFAULT_STREAM_HEALTH_RATE_LIMIT_WINDOW_MS;
+  if (rawWindow !== undefined && String(rawWindow).trim() !== '') {
+    const parsedWindow = Number(rawWindow);
+    if (Number.isFinite(parsedWindow) && parsedWindow > 0) windowMs = parsedWindow;
+  }
+  return { max, windowMs };
+}
+
+function checkStreamHealthRateLimit(req, nowMs = Date.now()) {
+  const { max, windowMs } = getStreamHealthRateLimitConfig();
+  if (max === 0) return { allowed: true, retryAfterSec: 0 };
+  const ip = getClientIp(req);
+  const existing = streamHealthRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (streamHealthRateLimitByIp.has(ip)) {
+    streamHealthRateLimitByIp.delete(ip);
+  } else if (streamHealthRateLimitByIp.size >= MAX_STREAM_HEALTH_RATE_LIMIT_IPS) {
+    const oldestIp = streamHealthRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) streamHealthRateLimitByIp.delete(oldestIp);
+  }
+  streamHealthRateLimitByIp.set(ip, entry);
+  const allowed = entry.count <= max;
+  const retryAfterSec = allowed ? 0 : Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+  return { allowed, retryAfterSec };
+}
+
+function isPublicHealthProbeAllowed() {
+  const raw = String(process.env.DTUNES_ALLOW_PUBLIC_HEALTH_PROBE || '').trim().toLowerCase();
+  return raw === '1' || raw === 'true';
+}
+
+function extractDiagnosticsToken(req) {
+  const headers = (req && req.headers) || {};
+  const headerToken = headers['x-diagnostics-token'] || headers['X-Diagnostics-Token'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    return headerToken.trim();
+  }
+  const authHeader = headers.authorization || headers.Authorization;
+  if (typeof authHeader === 'string') {
+    const match = authHeader.trim().match(/^Bearer\s+(.+)$/i);
+    if (match && match[1] && match[1].trim()) {
+      return match[1].trim();
+    }
+  }
+  return null;
+}
+
+function constantTimeEqualStrings(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function checkDiagnosticsAuth(req) {
+  const expected = typeof process.env.DTUNES_DIAGNOSTICS_TOKEN === 'string'
+    ? process.env.DTUNES_DIAGNOSTICS_TOKEN.trim()
+    : '';
+  const configured = expected.length > 0;
+  const provided = extractDiagnosticsToken(req);
+  if (!configured) {
+    return { configured: false, provided: Boolean(provided), authenticated: false };
+  }
+  if (!provided) {
+    return { configured: true, provided: false, authenticated: false };
+  }
+  return {
+    configured: true,
+    provided: true,
+    authenticated: constantTimeEqualStrings(provided, expected),
+  };
+}
+
+function redactProbeReport(report) {
+  return {
+    success: Boolean(report && report.success),
+    status: report && report.status ? report.status : 'unhealthy',
+    healthyCount: Number(report && report.healthyCount) || 0,
+    totalMirrors: Number(report && report.totalMirrors) || 0,
+    checkedAt: report && report.checkedAt ? report.checkedAt : new Date().toISOString(),
+    mirrors: Array.isArray(report && report.mirrors)
+      ? report.mirrors.map((mirror) => ({
+          adapter: mirror.adapter,
+          ok: Boolean(mirror.ok),
+          latencyMs: mirror.latencyMs,
+        }))
+      : [],
+  };
+}
+
+function redactCatalogHealth(report) {
+  return {
+    success: Boolean(report && report.success),
+    status: report && report.status ? report.status : 'unhealthy',
+    healthyCount: Number(report && report.healthyCount) || 0,
+    totalMirrors: Number(report && report.totalMirrors) || 0,
+    checkedAt: report && report.checkedAt ? report.checkedAt : new Date().toISOString(),
+    mirrors: Array.isArray(report && report.mirrors)
+      ? report.mirrors.map((mirror) => ({
+          adapter: mirror.adapter,
+          isOpen: Boolean(mirror.isOpen),
+          consecutiveFailures: mirror.consecutiveFailures,
+          cooldownUntil: mirror.cooldownUntil,
+          lastErrorType: mirror.lastErrorType,
+          lastFailureAt: mirror.lastFailureAt,
+          lastSuccessAt: mirror.lastSuccessAt,
+        }))
+      : [],
+  };
 }
 
 function isPublicCacheableCatalogPath(pathname, searchParams) {
@@ -327,20 +491,84 @@ async function sendJson(res, status, body, req = res._dtunesReq, pathname = res.
   }
 }
 
+function normalizeIp(value) {
+  if (typeof value !== 'string') return '';
+  let ip = value.trim().toLowerCase();
+  if (!ip) return '';
+  const mappedIpv4 = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (mappedIpv4) {
+    ip = mappedIpv4[1];
+  }
+  return ip.slice(0, 64);
+}
+
+function parseTrustedProxies(raw) {
+  const trusted = new Set();
+  if (typeof raw !== 'string' || !raw.trim()) return trusted;
+  for (const part of raw.split(',')) {
+    const normalized = normalizeIp(part);
+    if (normalized) trusted.add(normalized);
+  }
+  return trusted;
+}
+
+function getHeaderString(req, name) {
+  const raw = req && req.headers && req.headers[name];
+  if (Array.isArray(raw)) return raw.join(',');
+  return typeof raw === 'string' ? raw : '';
+}
+
 function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim().slice(0, 64);
+  if (process.env.VERCEL === '1') {
+    const vercelForwarded = getHeaderString(req, 'x-vercel-forwarded-for');
+    if (vercelForwarded) {
+      for (const part of vercelForwarded.split(',')) {
+        const normalized = normalizeIp(part);
+        if (normalized) return normalized;
+      }
+    }
   }
-  const remote = req && req.socket && req.socket.remoteAddress;
-  if (typeof remote === 'string' && remote.trim()) {
-    return remote.trim().slice(0, 64);
+
+  const remote = normalizeIp(req && req.socket && req.socket.remoteAddress);
+  if (remote) {
+    const trustedProxies = parseTrustedProxies(process.env.DTUNES_TRUSTED_PROXIES);
+    if (trustedProxies.has(remote)) {
+      const forwarded = getHeaderString(req, 'x-forwarded-for');
+      if (forwarded) {
+        const entries = forwarded.split(',').map(normalizeIp).filter(Boolean);
+        for (let i = entries.length - 1; i >= 0; i -= 1) {
+          if (!trustedProxies.has(entries[i])) {
+            return entries[i];
+          }
+        }
+      }
+    }
+    return remote;
   }
+
   return 'unknown';
 }
 
-function sendCurationJson(res, status, body) {
-  return sendJson(res, status, body, res._dtunesReq, res._dtunesPathname, res._dtunesSearchParams, aiResponseHeaders(body));
+function sendCurationJson(res, status, body, extraHeaders = null) {
+  const aiHeaders = aiResponseHeaders(body);
+  const merged = (aiHeaders || extraHeaders)
+    ? { ...(aiHeaders || {}), ...(extraHeaders || {}) }
+    : null;
+  return sendJson(res, status, body, res._dtunesReq, res._dtunesPathname, res._dtunesSearchParams, merged);
+}
+
+function sendRateLimitedCuration(res, result) {
+  const retryAfter = Number.isFinite(result && result.retryAfterSeconds) && result.retryAfterSeconds > 0
+    ? Math.ceil(result.retryAfterSeconds)
+    : 60;
+  const payload = {
+    ...(result && typeof result === 'object' ? result : {}),
+    error: 'Too many requests',
+    degraded: true,
+    fallbackReason: (result && result.fallbackReason) || 'rate_limited',
+  };
+  delete payload.rateLimited;
+  return sendCurationJson(res, 429, payload, { 'retry-after': String(retryAfter) });
 }
 
 function bearerToken(req) {
@@ -354,7 +582,44 @@ async function resolveUserId(req, supplied) {
   if (isAuthRequired()) {
     return verifySupabaseJwt(getAuthorizationHeader(req));
   }
-  return normalizeUserId(supplied);
+  const normalized = normalizeUserId(supplied);
+  if (normalized === 'anonymous') {
+    const authHeader = getAuthorizationHeader(req);
+    if (authHeader) {
+      const verified = await verifySupabaseJwt(authHeader);
+      if (verified) return verified;
+    }
+  }
+  return normalized;
+}
+
+function getQueryExclusions(params) {
+  return {
+    excludedSongIds: toIdArray(params.getAll('excludedSongIds')),
+    dislikedSongIds: toIdArray(params.getAll('dislikedSongIds')),
+    currentQueueIds: toIdArray(params.getAll('currentQueueIds')),
+    negativeTitles: toIdArray(params.getAll('negativeTitles')),
+  };
+}
+
+async function handleRecommendationCuration(req, res, payload = {}) {
+  const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
+  try {
+    const userId = await resolveUserId(req, payload.userId);
+    if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+    const result = await buildRecommendations(
+      { ...payload, userId },
+      {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      }
+    );
+    if (reqCtx.signal.aborted) return;
+    return sendJson(res, 200, result);
+  } finally {
+    reqCtx.cleanup();
+  }
 }
 
 function bodyTooLargeError() {
@@ -452,6 +717,19 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/telemetry/stream-health') {
+    const rateLimit = checkStreamHealthRateLimit(req);
+    if (!rateLimit.allowed) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many telemetry requests' },
+        req,
+        url.pathname,
+        url,
+        { 'retry-after': String(rateLimit.retryAfterSec) }
+      );
+    }
     const declaredLength = Number(req.headers && req.headers['content-length']);
     if (Number.isFinite(declaredLength) && declaredLength > STREAM_HEALTH_MAX_BODY_BYTES) {
       if (typeof req.resume === 'function') req.resume();
@@ -501,23 +779,8 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/recommendations') {
-    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
-    try {
-      const body = await parseBodyAllowInvalid(req);
-      if (reqCtx.signal.aborted) return;
-      const userId = await resolveUserId(req, body.userId);
-      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-      body.userId = userId;
-      const result = await buildRecommendations(body, {
-        accessToken: bearerToken(req),
-        signal: reqCtx.signal,
-        deadlineMs: reqCtx.deadlineMs,
-      });
-      if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, result);
-    } finally {
-      reqCtx.cleanup();
-    }
+    const body = await parseBodyAllowInvalid(req);
+    return handleRecommendationCuration(req, res, body);
   }
 
   if (req.method === 'POST' && url.pathname === '/api/music/mixes') {
@@ -528,12 +791,17 @@ async function handleApi(req, res, url) {
       const userId = await resolveUserId(req, body.userId);
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       body.userId = userId;
+      const callerKey = isAuthRequired() ? `user:${userId}` : `ip:${getClientIp(req)}`;
       const result = await buildMixes(body, {
         accessToken: bearerToken(req),
+        callerKey,
         signal: reqCtx.signal,
         deadlineMs: reqCtx.deadlineMs,
       });
       if (reqCtx.signal.aborted) return;
+      if (result && result.rateLimited) {
+        return sendRateLimitedCuration(res, result);
+      }
       return sendCurationJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
@@ -548,12 +816,17 @@ async function handleApi(req, res, url) {
       const userId = await resolveUserId(req, body.userId);
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       body.userId = userId;
+      const callerKey = isAuthRequired() ? `user:${userId}` : `ip:${getClientIp(req)}`;
       const result = await buildVibeMix(body, {
         accessToken: bearerToken(req),
+        callerKey,
         signal: reqCtx.signal,
         deadlineMs: reqCtx.deadlineMs,
       });
       if (reqCtx.signal.aborted) return;
+      if (result && result.rateLimited) {
+        return sendRateLimitedCuration(res, result);
+      }
       return sendCurationJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
@@ -588,22 +861,15 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/recommendations') {
-    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
-    try {
-      const userId = await resolveUserId(req, url.searchParams.get('userId'));
-      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-      const type = url.searchParams.get('type') || PLAYLIST_TYPES.FOR_YOU;
-      const limit = Number(url.searchParams.get('limit') || 25);
-      const deps = await recommendationDeps(
-        { language: url.searchParams.get('language') },
-        { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs }
-      );
-      const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
-      if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
-    } finally {
-      reqCtx.cleanup();
-    }
+    return handleRecommendationCuration(req, res, {
+      userId: url.searchParams.get('userId'),
+      type: url.searchParams.get('type') || PLAYLIST_TYPES.FOR_YOU,
+      limit: Number(url.searchParams.get('limit') || 25),
+      language: (url.searchParams.get('language') || '').trim() || undefined,
+      seedSongId: url.searchParams.get('seedSongId') || url.searchParams.get('songId') || undefined,
+      seedArtist: url.searchParams.get('seedArtist') || url.searchParams.get('artist') || undefined,
+      ...getQueryExclusions(url.searchParams),
+    });
   }
 
   if ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/api/music/autoplay') {
@@ -624,12 +890,17 @@ async function handleApi(req, res, url) {
       const userId = await resolveUserId(req, normalized.userId);
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       normalized.userId = userId;
+      const callerKey = isAuthRequired() ? `user:${userId}` : `ip:${getClientIp(req)}`;
       const result = await buildAutoplay(normalized, {
         accessToken: bearerToken(req),
+        callerKey,
         signal: reqCtx.signal,
         deadlineMs: reqCtx.deadlineMs,
       });
       if (reqCtx.signal.aborted) return;
+      if (result && result.rateLimited) {
+        return sendRateLimitedCuration(res, result);
+      }
       return sendCurationJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
@@ -637,54 +908,37 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/similar') {
-    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
-    try {
-      const seedSongId = url.searchParams.get('songId');
-      const limit = Number(url.searchParams.get('limit') || 25);
-      const language = (url.searchParams.get('language') || '').trim() || undefined;
-      const deps = await recommendationDeps({ seedSongId, language }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
-      const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps);
-      if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
-    } finally {
-      reqCtx.cleanup();
-    }
+    return handleRecommendationCuration(req, res, {
+      userId: url.searchParams.get('userId'),
+      type: PLAYLIST_TYPES.SIMILAR,
+      seedSongId: url.searchParams.get('songId') || url.searchParams.get('seedSongId') || undefined,
+      limit: Number(url.searchParams.get('limit') || 25),
+      language: (url.searchParams.get('language') || '').trim() || undefined,
+      ...getQueryExclusions(url.searchParams),
+    });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/artist-radio') {
-    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
-    try {
-      const seedArtist = url.searchParams.get('artist');
-      const userId = await resolveUserId(req, url.searchParams.get('userId'));
-      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-      const limit = Number(url.searchParams.get('limit') || 25);
-      const language = (url.searchParams.get('language') || '').trim() || undefined;
-      const deps = await recommendationDeps({ seedArtist, language }, { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
-      const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps);
-      if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
-    } finally {
-      reqCtx.cleanup();
-    }
+    return handleRecommendationCuration(req, res, {
+      userId: url.searchParams.get('userId'),
+      type: PLAYLIST_TYPES.ARTIST_RADIO,
+      seedArtist: url.searchParams.get('artist') || url.searchParams.get('seedArtist') || undefined,
+      limit: Number(url.searchParams.get('limit') || 25),
+      language: (url.searchParams.get('language') || '').trim() || undefined,
+      ...getQueryExclusions(url.searchParams),
+    });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/playlist') {
-    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
-    try {
-      const type = url.searchParams.get('type') || PLAYLIST_TYPES.LATE_NIGHT;
-      const userId = await resolveUserId(req, url.searchParams.get('userId'));
-      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
-      const limit = Number(url.searchParams.get('limit') || 25);
-      const deps = await recommendationDeps(
-        { language: url.searchParams.get('language') },
-        { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs }
-      );
-      const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
-      if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
-    } finally {
-      reqCtx.cleanup();
-    }
+    return handleRecommendationCuration(req, res, {
+      userId: url.searchParams.get('userId'),
+      type: url.searchParams.get('type') || PLAYLIST_TYPES.LATE_NIGHT,
+      limit: Number(url.searchParams.get('limit') || 25),
+      language: (url.searchParams.get('language') || '').trim() || undefined,
+      seedSongId: url.searchParams.get('seedSongId') || url.searchParams.get('songId') || undefined,
+      seedArtist: url.searchParams.get('seedArtist') || url.searchParams.get('artist') || undefined,
+      ...getQueryExclusions(url.searchParams),
+    });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/lyrics') {
@@ -807,9 +1061,38 @@ async function handleApi(req, res, url) {
       }
       return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
     }
-    const result = await trackCatalogService.registerCatalogTracks(body);
-    const { status, ...payload } = result;
-    return sendJson(res, status || (result.ok ? 200 : 500), payload);
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        controller.abort(new Error('Client disconnected'));
+      }
+    };
+    if (typeof res.on === 'function') {
+      res.on('close', onClose);
+    }
+    const deadlineMs = Number(process.env.TRACK_REGISTER_DEADLINE_MS) > 0
+      ? Number(process.env.TRACK_REGISTER_DEADLINE_MS)
+      : 20000;
+    const deadlineTimer = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        controller.abort(new Error('Track registration deadline exceeded'));
+      }
+    }, deadlineMs);
+    try {
+      const result = await trackCatalogService.registerCatalogTracks(body, {
+        signal: controller.signal,
+      });
+      if (res.writableEnded) return;
+      const { status, ...payload } = result;
+      return sendJson(res, status || (result.ok ? 200 : 500), payload);
+    } finally {
+      clearTimeout(deadlineTimer);
+      if (typeof res.off === 'function') {
+        res.off('close', onClose);
+      } else if (typeof res.removeListener === 'function') {
+        res.removeListener('close', onClose);
+      }
+    }
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/catalog/')) {
@@ -825,12 +1108,34 @@ async function handleApi(req, res, url) {
     const signal = controller.signal;
     try {
       if (url.pathname === '/api/catalog/health') {
+        const auth = checkDiagnosticsAuth(req);
         const shouldProbe = url.searchParams.get('probe') === '1' || url.searchParams.get('probe') === 'true';
         if (shouldProbe) {
-          const probeReport = await saavnClient.probeMirrors();
-          return sendJson(res, probeReport.healthyCount > 0 ? 200 : 503, probeReport);
+          if (!auth.authenticated) {
+            if (auth.configured) {
+              return sendJson(
+                res,
+                auth.provided ? 403 : 401,
+                {
+                  success: false,
+                  error: auth.provided ? 'Invalid diagnostics token' : 'Diagnostics authentication required',
+                }
+              );
+            }
+            if (!isPublicHealthProbeAllowed()) {
+              return sendJson(res, 403, { success: false, error: 'Live catalog probing is disabled' });
+            }
+            if (!checkProbeRateLimit(req).allowed) {
+              return sendJson(res, 429, { success: false, error: 'Too many probe requests' });
+            }
+          }
+          const probeReport = await saavnClient.probeMirrors({ signal });
+          if (signal.aborted || res.writableEnded) return;
+          const payload = auth.authenticated ? probeReport : redactProbeReport(probeReport);
+          return sendJson(res, probeReport.healthyCount > 0 ? 200 : 503, payload);
         }
-        return sendJson(res, 200, saavnClient.getCatalogHealth());
+        const healthReport = saavnClient.getCatalogHealth();
+        return sendJson(res, 200, auth.authenticated ? healthReport : redactCatalogHealth(healthReport));
       }
 
       if (url.pathname === '/api/catalog/search/songs') {
@@ -1162,4 +1467,8 @@ const apiHandler = async (req, res) => {
 apiHandler.sendJson = sendJson;
 apiHandler.apiCacheControl = apiCacheControl;
 apiHandler.createAppServer = createAppServer;
+apiHandler.getClientIp = getClientIp;
+apiHandler.resetProbeRateLimit = resetProbeRateLimit;
+apiHandler.checkStreamHealthRateLimit = checkStreamHealthRateLimit;
+apiHandler.resetStreamHealthRateLimit = () => streamHealthRateLimitByIp.clear();
 module.exports = apiHandler;

@@ -26,6 +26,7 @@ const {
   validateFeedbackBody,
   isAuthRequired,
   verifySupabaseJwt,
+  clearJwtVerificationCache,
 } = require('../lib/apiSecurity');
 
 const serverHandler = require('../server');
@@ -233,60 +234,76 @@ test('isAuthRequired is opt-in through DTUNES_REQUIRE_AUTH', () => {
 });
 
 test('verifySupabaseJwt calls the Supabase user endpoint with the bearer token', async () => {
-  const fetchImpl = fakeFetchFactory(jsonResponse({ id: 'user-123' }));
+  clearJwtVerificationCache();
+  try {
+    const fetchImpl = fakeFetchFactory(jsonResponse({ id: 'user-123' }));
 
-  const userId = await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, {
-    fetch: fetchImpl,
-    supabaseUrl: 'https://project.supabase.co/',
-    apikey: 'anon-key',
-  });
+    const userId = await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, {
+      fetch: fetchImpl,
+      supabaseUrl: 'https://project.supabase.co/',
+      apikey: 'anon-key',
+    });
 
-  assert.equal(userId, 'user-123');
-  assert.equal(fetchImpl.tracker.calls.length, 1);
-  assert.equal(fetchImpl.tracker.calls[0].url, 'https://project.supabase.co/auth/v1/user');
-  assert.equal(fetchImpl.tracker.calls[0].init.method, 'GET');
-  assert.equal(fetchImpl.tracker.calls[0].init.headers.Authorization, `Bearer ${VALID_TOKEN}`);
-  assert.equal(fetchImpl.tracker.calls[0].init.headers.apikey, 'anon-key');
+    assert.equal(userId, 'user-123');
+    assert.equal(fetchImpl.tracker.calls.length, 1);
+    assert.equal(fetchImpl.tracker.calls[0].url, 'https://project.supabase.co/auth/v1/user');
+    assert.equal(fetchImpl.tracker.calls[0].init.method, 'GET');
+    assert.equal(fetchImpl.tracker.calls[0].init.headers.Authorization, `Bearer ${VALID_TOKEN}`);
+    assert.equal(fetchImpl.tracker.calls[0].init.headers.apikey, 'anon-key');
+  } finally {
+    clearJwtVerificationCache();
+  }
 });
 
 test('verifySupabaseJwt returns null for missing or malformed authorization headers', async () => {
-  const fetchImpl = fakeFetchFactory(jsonResponse({ id: 'user-123' }));
-  const options = { fetch: fetchImpl, supabaseUrl: 'https://project.supabase.co' };
+  clearJwtVerificationCache();
+  try {
+    const fetchImpl = fakeFetchFactory(jsonResponse({ id: 'user-123' }));
+    const options = { fetch: fetchImpl, supabaseUrl: 'https://project.supabase.co' };
 
-  assert.equal(await verifySupabaseJwt(undefined, options), null);
-  assert.equal(await verifySupabaseJwt('', options), null);
-  assert.equal(await verifySupabaseJwt('Basic abc', options), null);
-  assert.equal(await verifySupabaseJwt('Bearer short', options), null);
-  assert.equal(await verifySupabaseJwt(`Bearer ${'a'.repeat(9000)}`, options), null);
-  assert.equal(await verifySupabaseJwt({ token: VALID_TOKEN }, options), null);
-  assert.equal(fetchImpl.tracker.calls.length, 0);
+    assert.equal(await verifySupabaseJwt(undefined, options), null);
+    assert.equal(await verifySupabaseJwt('', options), null);
+    assert.equal(await verifySupabaseJwt('Basic abc', options), null);
+    assert.equal(await verifySupabaseJwt('Bearer short', options), null);
+    assert.equal(await verifySupabaseJwt(`Bearer ${'a'.repeat(9000)}`, options), null);
+    assert.equal(await verifySupabaseJwt({ token: VALID_TOKEN }, options), null);
+    assert.equal(fetchImpl.tracker.calls.length, 0);
+  } finally {
+    clearJwtVerificationCache();
+  }
 });
 
 test('verifySupabaseJwt returns null when Supabase is unavailable or rejects the token', async () => {
-  const options = { supabaseUrl: 'https://project.supabase.co' };
+  clearJwtVerificationCache();
+  try {
+    const options = { supabaseUrl: 'https://project.supabase.co' };
 
-  assert.equal(
-    await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...options, fetch: fakeFetchFactory(jsonResponse({ id: 'u1' }, false)) }),
-    null
-  );
-  assert.equal(
-    await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...options, fetch: fakeFetchFactory(new Error('network down')) }),
-    null
-  );
-  assert.equal(
-    await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, {
-      ...options,
-      fetch: fakeFetchFactory({ ok: true, json: async () => { throw new Error('bad json'); } }),
-    }),
-    null
-  );
-  assert.equal(
-    await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...options, fetch: fakeFetchFactory(jsonResponse({ id: 42 })) }),
-    null
-  );
+    assert.equal(
+      await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...options, fetch: fakeFetchFactory(jsonResponse({ id: 'u1' }, false)) }),
+      null
+    );
+    assert.equal(
+      await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...options, fetch: fakeFetchFactory(new Error('network down')) }),
+      null
+    );
+    assert.equal(
+      await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, {
+        ...options,
+        fetch: fakeFetchFactory({ ok: true, json: async () => { throw new Error('bad json'); } }),
+      }),
+      null
+    );
+    assert.equal(
+      await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...options, fetch: fakeFetchFactory(jsonResponse({ id: 42 })) }),
+      null
+    );
+  } finally {
+    clearJwtVerificationCache();
+  }
 });
 
 test('verifySupabaseJwt returns null without SUPABASE_URL and never logs the token', async () => {
+  clearJwtVerificationCache();
   const previousUrl = process.env.SUPABASE_URL;
   const previousLog = console.log;
   const previousWarn = console.warn;
@@ -311,6 +328,253 @@ test('verifySupabaseJwt returns null without SUPABASE_URL and never logs the tok
     console.error = previousError;
     if (previousUrl === undefined) delete process.env.SUPABASE_URL;
     else process.env.SUPABASE_URL = previousUrl;
+    clearJwtVerificationCache();
+  }
+});
+
+function makeFakeJwt(payloadObj, signature = 'c2lnbmF0dXJlLXBhcnQ') {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+  return `${header}.${payload}.${signature}`;
+}
+
+test('verifySupabaseJwt caches positive verifications within TTL and re-verifies after expiry', async () => {
+  clearJwtVerificationCache();
+  try {
+    let nowMs = 1_700_000_000_000;
+    const fetchImpl = fakeFetchFactory(jsonResponse({ id: 'user-cache-1' }));
+    const options = {
+      fetch: fetchImpl,
+      supabaseUrl: 'https://project.supabase.co',
+      apikey: 'anon-key',
+      cacheTtlMs: 60_000,
+      now: () => nowMs,
+    };
+
+    assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, options), 'user-cache-1');
+    assert.equal(fetchImpl.tracker.calls.length, 1);
+
+    // Within TTL -> served from cache without another remote call
+    nowMs += 30_000;
+    assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, options), 'user-cache-1');
+    assert.equal(fetchImpl.tracker.calls.length, 1);
+
+    // At exact expiry boundary -> cache entry expired, re-verifies remotely
+    nowMs += 30_000;
+    assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, options), 'user-cache-1');
+    assert.equal(fetchImpl.tracker.calls.length, 2);
+  } finally {
+    clearJwtVerificationCache();
+  }
+});
+
+test('verifySupabaseJwt coalesces concurrent in-flight requests for the same token', async () => {
+  clearJwtVerificationCache();
+  try {
+    let resolveFetch;
+    let callCount = 0;
+    const fetchImpl = async () => {
+      callCount += 1;
+      return new Promise((resolve) => {
+        resolveFetch = () => resolve(jsonResponse({ id: 'user-coalesced-1' }));
+      });
+    };
+    const options = {
+      fetch: fetchImpl,
+      supabaseUrl: 'https://project.supabase.co',
+      apikey: 'anon-key',
+    };
+
+    const pending = Array.from({ length: 10 }, () => verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, options));
+    // Yield a microtask so all calls reach the in-flight map
+    await Promise.resolve();
+    assert.equal(callCount, 1);
+
+    resolveFetch();
+    const results = await Promise.all(pending);
+    assert.deepEqual(results, Array(10).fill('user-coalesced-1'));
+    assert.equal(callCount, 1);
+  } finally {
+    clearJwtVerificationCache();
+  }
+});
+
+test('verifySupabaseJwt never caches HTTP errors, network failures, or anonymous IDs and clears in-flight on failure', async () => {
+  clearJwtVerificationCache();
+  try {
+    const baseOptions = {
+      supabaseUrl: 'https://project.supabase.co',
+      apikey: 'anon-key',
+    };
+
+    // Concurrent HTTP 401 failure clears in-flight entry in finally
+    let resolveFail;
+    let failCalls = 0;
+    const failingFetch = async () => {
+      failCalls += 1;
+      return new Promise((resolve) => {
+        resolveFail = () => resolve(jsonResponse({ error: 'invalid' }, false));
+      });
+    };
+    const failBatch = [
+      verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...baseOptions, fetch: failingFetch }),
+      verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...baseOptions, fetch: failingFetch }),
+    ];
+    await Promise.resolve();
+    assert.equal(failCalls, 1);
+    resolveFail();
+    assert.deepEqual(await Promise.all(failBatch), [null, null]);
+
+    // Subsequent network failure is also not cached
+    const networkFetch = fakeFetchFactory(new Error('ETIMEDOUT'));
+    assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...baseOptions, fetch: networkFetch }), null);
+    assert.equal(networkFetch.tracker.calls.length, 1);
+
+    // Anonymous user ID is never cached
+    const anonFetch = fakeFetchFactory(jsonResponse({ id: 'anonymous' }));
+    assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...baseOptions, fetch: anonFetch }), null);
+    assert.equal(anonFetch.tracker.calls.length, 1);
+
+    // Immediate retry with a healthy response succeeds on the very next call
+    const okFetch = fakeFetchFactory(jsonResponse({ id: 'user-recovered' }));
+    assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { ...baseOptions, fetch: okFetch }), 'user-recovered');
+    assert.equal(okFetch.tracker.calls.length, 1);
+  } finally {
+    clearJwtVerificationCache();
+  }
+});
+
+test('verifySupabaseJwt clamps cache TTL to JWT exp claim and never caches already-expired tokens', async () => {
+  clearJwtVerificationCache();
+  try {
+    let nowMs = 1_700_000_000_000;
+    const nowSec = Math.floor(nowMs / 1000);
+
+    // Token expiring in 10 seconds (< 60s default TTL)
+    const shortLivedToken = makeFakeJwt({ sub: 'user-short', exp: nowSec + 10 });
+    const shortFetch = fakeFetchFactory(jsonResponse({ id: 'user-short' }));
+    const shortOpts = {
+      fetch: shortFetch,
+      supabaseUrl: 'https://project.supabase.co',
+      cacheTtlMs: 60_000,
+      now: () => nowMs,
+    };
+
+    assert.equal(await verifySupabaseJwt(`Bearer ${shortLivedToken}`, shortOpts), 'user-short');
+    assert.equal(shortFetch.tracker.calls.length, 1);
+
+    nowMs += 9_000;
+    assert.equal(await verifySupabaseJwt(`Bearer ${shortLivedToken}`, shortOpts), 'user-short');
+    assert.equal(shortFetch.tracker.calls.length, 1);
+
+    // Past exp (10s), even though 60s default TTL has not elapsed -> must re-verify
+    nowMs += 1_000;
+    assert.equal(await verifySupabaseJwt(`Bearer ${shortLivedToken}`, shortOpts), 'user-short');
+    assert.equal(shortFetch.tracker.calls.length, 2);
+
+    // Token already expired at verification time -> returned for this call, never cached
+    const expiredToken = makeFakeJwt({ sub: 'user-expired', exp: nowSec - 5 });
+    const expiredFetch = fakeFetchFactory(jsonResponse({ id: 'user-expired' }));
+    const expiredOpts = {
+      fetch: expiredFetch,
+      supabaseUrl: 'https://project.supabase.co',
+      cacheTtlMs: 60_000,
+      now: () => nowMs,
+    };
+
+    assert.equal(await verifySupabaseJwt(`Bearer ${expiredToken}`, expiredOpts), 'user-expired');
+    assert.equal(await verifySupabaseJwt(`Bearer ${expiredToken}`, expiredOpts), 'user-expired');
+    assert.equal(expiredFetch.tracker.calls.length, 2);
+  } finally {
+    clearJwtVerificationCache();
+  }
+});
+
+test('verifySupabaseJwt enforces bounded LRU eviction at maxCacheEntries', async () => {
+  clearJwtVerificationCache();
+  try {
+    const tokenA = makeFakeJwt({ sub: 'user-a' }, 'sig-a-0123456789');
+    const tokenB = makeFakeJwt({ sub: 'user-b' }, 'sig-b-0123456789');
+    const tokenC = makeFakeJwt({ sub: 'user-c' }, 'sig-c-0123456789');
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      calls.push(init.headers.Authorization);
+      if (init.headers.Authorization.includes(tokenA)) return jsonResponse({ id: 'user-a' });
+      if (init.headers.Authorization.includes(tokenB)) return jsonResponse({ id: 'user-b' });
+      return jsonResponse({ id: 'user-c' });
+    };
+    const options = {
+      fetch: fetchImpl,
+      supabaseUrl: 'https://project.supabase.co',
+      maxCacheEntries: 2,
+      now: 1_700_000_000_000,
+    };
+
+    // Populate A, then B (cache order: [A, B])
+    assert.equal(await verifySupabaseJwt(`Bearer ${tokenA}`, options), 'user-a');
+    assert.equal(await verifySupabaseJwt(`Bearer ${tokenB}`, options), 'user-b');
+    assert.equal(calls.length, 2);
+
+    // Touch A so B becomes least-recently-used (cache order: [B, A])
+    assert.equal(await verifySupabaseJwt(`Bearer ${tokenA}`, options), 'user-a');
+    assert.equal(calls.length, 2);
+
+    // Insert C -> evicts B (cache order: [A, C])
+    assert.equal(await verifySupabaseJwt(`Bearer ${tokenC}`, options), 'user-c');
+    assert.equal(calls.length, 3);
+
+    // A is still cached (hit), B was evicted (miss)
+    assert.equal(await verifySupabaseJwt(`Bearer ${tokenA}`, options), 'user-a');
+    assert.equal(calls.length, 3);
+    assert.equal(await verifySupabaseJwt(`Bearer ${tokenB}`, options), 'user-b');
+    assert.equal(calls.length, 4);
+  } finally {
+    clearJwtVerificationCache();
+  }
+});
+
+test('verifySupabaseJwt isolates cache entries by baseUrl and never logs tokens during cache operations', async () => {
+  clearJwtVerificationCache();
+  const previousLog = console.log;
+  const previousWarn = console.warn;
+  const previousError = console.error;
+  const logs = [];
+  const capture = (...args) => logs.push(args.join(' '));
+
+  try {
+    console.log = capture;
+    console.warn = capture;
+    console.error = capture;
+
+    const secretToken = makeFakeJwt({ sub: 'user-iso' }, 'secret-signature-9876543210');
+    const fetchA = fakeFetchFactory(jsonResponse({ id: 'user-project-a' }));
+    const fetchB = fakeFetchFactory(jsonResponse({ id: 'user-project-b' }));
+
+    assert.equal(
+      await verifySupabaseJwt(`Bearer ${secretToken}`, { fetch: fetchA, supabaseUrl: 'https://project-a.supabase.co/' }),
+      'user-project-a'
+    );
+    // Same baseUrl without trailing slash hits project-a cache
+    assert.equal(
+      await verifySupabaseJwt(`Bearer ${secretToken}`, { fetch: fetchA, supabaseUrl: 'https://project-a.supabase.co' }),
+      'user-project-a'
+    );
+    assert.equal(fetchA.tracker.calls.length, 1);
+
+    // Different baseUrl must NOT reuse project-a's cached entry
+    assert.equal(
+      await verifySupabaseJwt(`Bearer ${secretToken}`, { fetch: fetchB, supabaseUrl: 'https://project-b.supabase.co' }),
+      'user-project-b'
+    );
+    assert.equal(fetchB.tracker.calls.length, 1);
+
+    // Verify zero token leakage in logs
+    assert.equal(logs.some((line) => line.includes(secretToken)), false);
+  } finally {
+    console.log = previousLog;
+    console.warn = previousWarn;
+    console.error = previousError;
+    clearJwtVerificationCache();
   }
 });
 
