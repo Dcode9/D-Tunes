@@ -466,6 +466,8 @@
                             audio.currentTime = timeSec;
                             currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
                             document.getElementById('seek-bar').value = timeSec;
+                            const fsSb = document.getElementById('fs-seek-bar');
+                            if (fsSb) fsSb.value = timeSec;
                             audio.removeEventListener('loadedmetadata', onMetaLoad);
                         });
                     } else if (track.id) {
@@ -480,6 +482,8 @@
                                         audio.currentTime = timeSec;
                                         currentProgress = audio.duration ? audio.currentTime / audio.duration : 0;
                                         document.getElementById('seek-bar').value = timeSec;
+                                        const fsSb = document.getElementById('fs-seek-bar');
+                                        if (fsSb) fsSb.value = timeSec;
                                         audio.removeEventListener('loadedmetadata', onMetaLoad);
                                     });
                                 }
