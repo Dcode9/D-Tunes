@@ -67,8 +67,17 @@
 
         const getQualityKey = () => (typeof state !== 'undefined' && state && state.quality) ? state.quality : 'high';
 
+        const createAbortError = () => {
+            const err = new Error('Aborted');
+            err.name = 'AbortError';
+            return err;
+        };
+
         const jiosaavnAPI = {
-            fetchWithRetry: async (url, retries = 3) => {
+            fetchWithRetry: async (url, retries = 3, externalSignal = null) => {
+                if (externalSignal && externalSignal.aborted) {
+                    throw createAbortError();
+                }
                 if (typeof navigator !== 'undefined' && !navigator.onLine) {
                     throw new Error('Offline');
                 }
@@ -78,26 +87,43 @@
                 let apiSwitchAttempts = JIOSAAVN_API_ENDPOINTS.length;
                 while (apiSwitchAttempts > 0) {
                     for (let i = 0; i < retries; i++) {
+                        if (externalSignal && externalSignal.aborted) {
+                            throw createAbortError();
+                        }
                         if (isNetworkOffline()) {
                             throw new Error('Offline');
                         }
                         let timeoutId = null;
+                        let onExternalAbort = null;
                         try {
                             const currentUrl = url.replace(/https:\/\/[^\/]+\/api/, JIOSAAVN_API);
                             let fetchSignal;
                             if (typeof AbortController !== 'undefined') {
                                 const controller = new AbortController();
                                 timeoutId = setTimeout(() => controller.abort(), 4000);
+                                if (externalSignal) {
+                                    onExternalAbort = () => controller.abort();
+                                    if (externalSignal.aborted) {
+                                        controller.abort();
+                                    } else {
+                                        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+                                    }
+                                }
                                 fetchSignal = controller.signal;
                             }
                             const response = await fetch(currentUrl, fetchSignal ? { signal: fetchSignal } : undefined);
                             if (timeoutId) clearTimeout(timeoutId);
+                            if (externalSignal && onExternalAbort) externalSignal.removeEventListener('abort', onExternalAbort);
                             if (!response.ok) throw new Error(`HTTP ${response.status}`);
                             const data = await response.json();
                             if (data.success === false) throw new Error(data.message);
                             return data;
                         } catch (error) {
                             if (timeoutId) clearTimeout(timeoutId);
+                            if (externalSignal && onExternalAbort) externalSignal.removeEventListener('abort', onExternalAbort);
+                            if (externalSignal && externalSignal.aborted) {
+                                throw createAbortError();
+                            }
                             if (isNetworkOffline()) {
                                 throw error;
                             }
@@ -108,11 +134,29 @@
                     if (apiSwitchAttempts > 0 && apiSwitchAttempts < JIOSAAVN_API_ENDPOINTS.length) continue; break;
                 }
             },
-            searchSongs: async (query, limit = 20) => {
+            searchSongs: async (query, limit = 20, options = {}) => {
+                const signal = options && options.signal ? options.signal : null;
+                if (signal && signal.aborted) throw createAbortError();
                 if (isNetworkOffline()) return [];
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return [];
                 const cacheKey = `searchSongs:${normalizedQ}:${limit}:${getQualityKey()}`;
+
+                if (signal) {
+                    const cached = apiCache.get(cacheKey);
+                    if (cached !== undefined) return cached;
+                    const fetchCount = limit <= 3 ? 5 : Math.min(limit * 2, 24);
+                    const data = await jiosaavnAPI.fetchWithRetry(
+                        `${JIOSAAVN_API}/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`,
+                        3,
+                        signal
+                    );
+                    if (signal.aborted) throw createAbortError();
+                    const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    const deduped = utils.deduplicateSongs(songs).slice(0, limit);
+                    if (deduped.length > 0) apiCache.set(cacheKey, deduped, API_TTL_DEFAULT_MS);
+                    return deduped;
+                }
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
