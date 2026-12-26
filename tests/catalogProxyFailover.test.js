@@ -288,7 +288,13 @@ test('Server /api/catalog/* routes: failover, edge caching, and ?refresh=1 cache
       }));
       return;
     }
-    res.end(JSON.stringify({ success: true, data: { results: [{ id: 'm1', name: 'Mirror 1 Result' }], songs: [{ id: 'm1', name: 'Mirror 1 Song' }] } }));
+    res.end(JSON.stringify({
+      success: true,
+      data: {
+        results: [{ id: 'm1', name: 'Mirror 1 Result', downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/m1.mp4' }] }],
+        songs: [{ id: 'm1', name: 'Mirror 1 Song', downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/m1.mp4' }] }],
+      },
+    }));
   });
 
   const mirror2 = await startMockUpstream((req, res) => {
@@ -308,7 +314,12 @@ test('Server /api/catalog/* routes: failover, edge caching, and ?refresh=1 cache
       }));
       return;
     }
-    res.end(JSON.stringify({ success: true, data: { results: [{ id: 'm2', name: 'Mirror 2 Result' }] } }));
+    res.end(JSON.stringify({
+      success: true,
+      data: {
+        results: [{ id: 'm2', name: 'Mirror 2 Result', downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/m2.mp4' }] }],
+      },
+    }));
   });
 
   try {
@@ -319,7 +330,7 @@ test('Server /api/catalog/* routes: failover, edge caching, and ?refresh=1 cache
     await serverHandler({ method: 'GET', url: '/api/catalog/songs/failover-song', headers: { host: 'localhost:3000' } }, res1);
     assert.equal(res1.status, 200);
     assert.equal(res1.json().data[0].name, 'Recovered From Secondary');
-    assert.match(res1.headers['cache-control'], /s-maxage=86400/);
+    assert.match(res1.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/);
 
     // 2. /api/catalog/songs/:id normal fetch hits mirror1, then ?refresh=1 bypasses cache, prefers mirror2, and is uncached
     saavnClient.clearCache();
@@ -330,7 +341,7 @@ test('Server /api/catalog/* routes: failover, edge caching, and ?refresh=1 cache
     await vercelApiHandler({ method: 'GET', url: '/api/catalog/songs/refresh-song', headers: { host: 'tunes.d-verse.in' } }, resNormal);
     assert.equal(resNormal.status, 200);
     assert.equal(resNormal.json().data[0].downloadUrl[0].url, 'https://aac.saavncdn.com/mirror1.mp4');
-    assert.match(resNormal.headers['cache-control'], /s-maxage=86400/);
+    assert.match(resNormal.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/);
 
     const resRefresh = createMockRes();
     await vercelApiHandler({ method: 'GET', url: '/api/catalog/songs/refresh-song?refresh=1', headers: { host: 'tunes.d-verse.in' } }, resRefresh);
@@ -353,7 +364,7 @@ test('Server /api/catalog/* routes: failover, edge caching, and ?refresh=1 cache
       const r = createMockRes();
       await vercelApiHandler({ method: 'GET', url: p, headers: { host: 'tunes.d-verse.in' } }, r);
       assert.equal(r.status, 200, `Expected 200 for ${p}`);
-      assert.match(r.headers['cache-control'], /s-maxage=86400/, `Expected edge cache header for ${p}`);
+      assert.match(r.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/, `Expected edge cache header for ${p}`);
     }
   } finally {
     await mirror1.close();
@@ -1289,7 +1300,13 @@ test('Server /api/catalog/*: scopes ?refresh=1 cache bypass to /api/catalog/song
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ success: true, data: { results: [{ id: 's1', name: 'Demo' }], songs: [{ id: 's1', name: 'Demo' }] } }));
+    res.end(JSON.stringify({
+      success: true,
+      data: {
+        results: [{ id: 's1', name: 'Demo', downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/s1.mp4' }] }],
+        songs: [{ id: 's1', name: 'Demo', downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/s1.mp4' }] }],
+      },
+    }));
   });
 
   try {
@@ -1302,7 +1319,8 @@ test('Server /api/catalog/*: scopes ?refresh=1 cache bypass to /api/catalog/song
         await serverHandler({
           method: 'GET',
           url: '/api/catalog/songs/burst-song?refresh=1',
-          headers: { host: 'localhost:3000', 'x-forwarded-for': '198.51.100.10' },
+          headers: { host: 'localhost:3000' },
+          socket: { remoteAddress: '198.51.100.10' },
         }, res);
         return res;
       })
@@ -1324,28 +1342,29 @@ test('Server /api/catalog/*: scopes ?refresh=1 cache bypass to /api/catalog/song
       const serverRes = createMockRes();
       await serverHandler({ method: 'GET', url: p, headers: { host: 'localhost:3000' } }, serverRes);
       assert.equal(serverRes.status, 200, `Expected 200 for ${p} on server.js`);
-      assert.match(serverRes.headers['cache-control'], /s-maxage=86400/, `Expected public edge cache header for ${p} on server.js`);
+      assert.match(serverRes.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/, `Expected public edge cache header for ${p} on server.js`);
 
       const vercelRes = createMockRes();
       await vercelApiHandler({ method: 'GET', url: p, headers: { host: 'tunes.d-verse.in' } }, vercelRes);
       assert.equal(vercelRes.status, 200, `Expected 200 for ${p} on api/index.js`);
-      assert.match(vercelRes.headers['cache-control'], /s-maxage=86400/, `Expected public edge cache header for ${p} on api/index.js`);
+      assert.match(vercelRes.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/, `Expected public edge cache header for ${p} on api/index.js`);
     }
 
-    // 3. Per-IP refresh rate limit returns 429 when exceeded
+    // 3. Per-IP refresh rate limit returns 429 when exceeded (ignoring spoofed X-Forwarded-For)
     process.env.JIOSAAVN_REFRESH_RATE_LIMIT_MAX = '2';
-    const ipHeaders = { host: 'localhost:3000', 'x-forwarded-for': '203.0.113.42' };
+    const ipHeaders = { host: 'localhost:3000' };
+    const clientSocket = { remoteAddress: '203.0.113.42' };
 
     const rl1 = createMockRes();
-    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl1);
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: { ...ipHeaders, 'x-forwarded-for': '203.0.113.101' }, socket: clientSocket }, rl1);
     assert.equal(rl1.status, 200);
 
     const rl2 = createMockRes();
-    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl2);
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: { ...ipHeaders, 'x-forwarded-for': '203.0.113.102' }, socket: clientSocket }, rl2);
     assert.equal(rl2.status, 200);
 
     const rl3 = createMockRes();
-    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: ipHeaders }, rl3);
+    await serverHandler({ method: 'GET', url: '/api/catalog/songs/burst-song?refresh=1', headers: { ...ipHeaders, 'x-forwarded-for': '203.0.113.103' }, socket: clientSocket }, rl3);
     assert.equal(rl3.status, 429, 'Exceeding per-IP refresh rate limit must return 429');
     assert.equal(rl3.headers['cache-control'], 'no-store, private');
   } finally {
@@ -1988,4 +2007,190 @@ test('Server /api/catalog/health: reports mirror registry and circuit breaker st
   assert.equal(body.mirrors[0].adapter, 'v2');
   assert.equal(body.mirrors[1].adapter, 'v1');
 });
+
+test('Client api.js: routes catalog requests through /api/catalog/* first, falls back to direct mirrors, supports ?refresh=1, and enforces stream-proxy allowlist + unplayable filtering', async () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const apiSrc = fs.readFileSync(path.join(__dirname, '..', 'src/js/api.js'), 'utf8');
+
+  const fetchCalls = [];
+  let proxyFailOnce = false;
+  let songVersion = 1;
+  let offline = false;
+
+  const mockFetch = async (url) => {
+    fetchCalls.push(url);
+    if (proxyFailOnce && url.includes('/api/catalog/')) {
+      return { ok: false, status: 502, json: async () => ({ success: false }) };
+    }
+    if (url.includes('/songs/song-refresh')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: [{
+            id: 'song-refresh',
+            name: `Refresh Song v${songVersion}`,
+            artists: { primary: [{ name: 'Artist' }] },
+            duration: 200,
+            image: [{ quality: '500x500', url: 'https://c.saavncdn.com/img.jpg' }],
+            downloadUrl: [{ quality: '320kbps', url: `https://aac.saavncdn.com/v${songVersion}.mp4` }],
+          }],
+        }),
+      };
+    }
+    if (url.includes('/search/songs')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            results: [
+              {
+                id: 'good-fallback',
+                name: 'Fallback Bitrate',
+                artists: { primary: [{ name: 'Artist A' }] },
+                downloadUrl: [
+                  { quality: '96kbps', url: 'https://aac.saavncdn.com/good96.mp4' },
+                  { quality: '320kbps', url: 'https://www.jiosaavn.com/song/not-audio' },
+                ],
+              },
+              {
+                id: 'bad-unplayable',
+                name: 'No Stream',
+                artists: { primary: [{ name: 'Artist B' }] },
+                downloadUrl: [{ quality: '320kbps', url: 'https://www.jiosaavn.com/song/webpage-only' }],
+              },
+            ],
+          },
+        }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ success: true, data: {} }) };
+  };
+
+  const sandbox = {
+    window: {
+      location: { protocol: 'https:', origin: 'https://tunes.d-verse.in' },
+      __dtunesIsOffline: () => offline,
+    },
+    navigator: { onLine: true },
+    fetch: mockFetch,
+    URL,
+    URLSearchParams,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    console: { log() {}, warn() {}, error() {} },
+    FALLBACK_ART: '',
+    sanitizeImageUrl: (u) => u || '',
+    utils: {
+      decodeHtml: (s) => String(s || ''),
+      deduplicateSongs: (arr) => Array.isArray(arr) ? arr : [],
+    },
+    document: { createElement: () => ({ innerHTML: '', value: '' }) },
+  };
+  sandbox.window.window = sandbox.window;
+  sandbox.globalThis = sandbox;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(apiSrc, ctx, { filename: 'src/js/api.js' });
+  const api = sandbox.window.jiosaavnAPI;
+
+  // 1. Proxy-first routing + normalizeSong bitrate fallback & unplayable drop
+  const results = await api.searchSongs('test');
+  assert.equal(fetchCalls[0], 'https://tunes.d-verse.in/api/catalog/search/songs?query=test&limit=24');
+  assert.equal(results.length, 1, 'Unplayable tracks must be filtered out');
+  assert.equal(results[0].id, 'good-fallback');
+  assert.equal(results[0].url, 'https://aac.saavncdn.com/good96.mp4', 'Should fall back to playable lower bitrate');
+
+  // 2. Fallback to direct mirror on proxy 502
+  fetchCalls.length = 0;
+  proxyFailOnce = true;
+  const fallbackResults = await api.searchSongs('fallback-query');
+  assert.equal(fallbackResults.length, 1);
+  assert.ok(fetchCalls[0].startsWith('https://tunes.d-verse.in/api/catalog/search/songs'));
+  assert.ok(fetchCalls.some((u) => !u.includes('/api/catalog/')), 'Must fall back to direct mirror after proxy 502');
+  proxyFailOnce = false;
+
+  // 3. getSong caches normal call, ?refresh=1 bypasses cache and overwrites with fresh URL
+  fetchCalls.length = 0;
+  const firstSong = await api.getSong('song-refresh');
+  assert.equal(firstSong.url, 'https://aac.saavncdn.com/v1.mp4');
+  assert.equal(fetchCalls[0], 'https://tunes.d-verse.in/api/catalog/songs/song-refresh');
+
+  songVersion = 2;
+  const cachedSong = await api.getSong('song-refresh');
+  assert.equal(cachedSong.url, 'https://aac.saavncdn.com/v1.mp4', 'Normal getSong should serve from apiCache');
+
+  const refreshedSong = await api.getSong('song-refresh', { refresh: true });
+  assert.equal(refreshedSong.url, 'https://aac.saavncdn.com/v2.mp4', 'refresh: true must bypass apiCache');
+  assert.ok(fetchCalls.some((u) => u === 'https://tunes.d-verse.in/api/catalog/songs/song-refresh?refresh=1'));
+
+  const updatedCacheSong = await api.getSong('song-refresh');
+  assert.equal(updatedCacheSong.url, 'https://aac.saavncdn.com/v2.mp4', 'Successful refresh must overwrite apiCache');
+
+  // 4. Offline short-circuit
+  offline = true;
+  fetchCalls.length = 0;
+  const offlineSong = await api.getSong('offline-song-id');
+  assert.equal(offlineSong, null);
+  assert.equal(fetchCalls.length, 0, 'Offline catalog call must short-circuit without network fetches');
+  offline = false;
+
+  // 5. Stream-proxy allowlist
+  assert.equal(
+    api.getStreamProxyUrl('https://aac.saavncdn.com/track.mp4'),
+    'https://tunes.d-verse.in/api/catalog/stream-proxy?url=https%3A%2F%2Faac.saavncdn.com%2Ftrack.mp4'
+  );
+  assert.equal(api.getStreamProxyUrl('https://stream.example.com/audio.mp3'), null);
+  assert.equal(api.getStreamProxyUrl('blob:https://tunes.d-verse.in/123'), null);
+});
+
+test('saavnClient & server/api: filters unplayable songs from list helpers and enforces short TTLs + no-store on empty similar payload', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+
+  const mockFetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      success: true,
+      data: {
+        results: [
+          { id: 'playable-1', name: 'Playable', downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/p1.mp4' }] },
+          { id: 'empty-url', name: 'Empty', downloadUrl: [] },
+          { id: 'webpage-url', name: 'Webpage', downloadUrl: [{ quality: '320kbps', url: 'https://www.jiosaavn.com/song/foo' }] },
+        ],
+      },
+    }),
+  });
+
+  const songs = await saavnClient.searchSongs('mix', 10, {
+    endpoints: ['https://filter.test/api'],
+    fetchImpl: mockFetch,
+  });
+  assert.deepEqual(songs.map((s) => s.id), ['playable-1'], 'saavnClient.searchSongs must filter out unplayable tracks');
+
+  // Verify /api/music/lyrics retains 7-day public cache while /api/music/similar uses short TTL
+  assert.equal(
+    serverHandler.apiCacheControl({ method: 'GET', url: '/api/music/lyrics?track=Test', headers: {} }, '/api/music/lyrics', 200),
+    'public, s-maxage=86400, stale-while-revalidate=604800'
+  );
+  assert.equal(
+    vercelApiHandler.resolveApiCacheControl('GET', '/api/music/lyrics', 200, { url: '/api/music/lyrics?track=Test', headers: {} }),
+    'public, s-maxage=86400, stale-while-revalidate=604800'
+  );
+  assert.equal(
+    serverHandler.apiCacheControl({ method: 'GET', url: '/api/music/similar?songId=abc', headers: {} }, '/api/music/similar', 200),
+    'public, s-maxage=300, stale-while-revalidate=600'
+  );
+  assert.equal(
+    vercelApiHandler.resolveApiCacheControl('GET', '/api/music/similar', 200, { url: '/api/music/similar?songId=abc', headers: {} }),
+    'public, s-maxage=300, stale-while-revalidate=600'
+  );
+});
+
 

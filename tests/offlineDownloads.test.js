@@ -42,7 +42,9 @@ function loadOfflineStore(options = {}) {
         RegExp,
         Boolean,
         isNaN,
-        parseInt
+        parseInt,
+        encodeURIComponent,
+        ...(options.globals || {})
     };
     sandbox.window = sandbox;
     const context = vm.createContext(sandbox);
@@ -93,9 +95,11 @@ test('Offline downloads: module, encryption contract and app wiring exist', () =
 
     const index = read(indexPath);
     const buildScript = read(path.join(ROOT, 'scripts', 'build-web.mjs'));
+    const manifest = JSON.parse(read(path.join(ROOT, 'dist', 'asset-manifest.json')));
+    const bundledAppRel = manifest.assets['app.min.js'].replace(/^\/+/, '');
     const loadedDirectly = index.includes('src/js/offline.js') && index.indexOf('src/js/offline.js') < index.indexOf('src/js/player.js');
-    const loadedBundled = index.includes('dist/app.min.js') && buildScript.includes('src/js/offline.js') && buildScript.indexOf('src/js/offline.js') < buildScript.indexOf('src/js/player.js');
-    assert.ok(loadedDirectly || loadedBundled, 'index.html must load src/js/offline.js before src/js/player.js (directly or via dist/app.min.js)');
+    const loadedBundled = index.includes(bundledAppRel) && buildScript.includes('src/js/offline.js') && buildScript.indexOf('src/js/offline.js') < buildScript.indexOf('src/js/player.js');
+    assert.ok(loadedDirectly || loadedBundled, `index.html must load src/js/offline.js before src/js/player.js (directly or via ${bundledAppRel})`);
     assert.ok(index.includes('id="cm-download"'), 'context menu must expose the download action');
     assert.ok(index.includes('id="library-downloads"'), 'Library must expose the Offline Downloads list');
     assert.ok(index.includes('Offline Downloads'), 'Library must label the Offline Downloads section');
@@ -217,3 +221,280 @@ test('Offline downloads: cancellation aborts cleanly and stores nothing', async 
     assert.equal(await store._internals.readTrack('cancel-me'), null);
     assert.equal(store.getProgress('cancel-me').status, 'cancelled');
 });
+
+test('Offline downloads: falls back to /api/catalog/stream-proxy on direct CORS/network failure', async () => {
+    const plain = new Uint8Array(2048).map((_, i) => (i * 13) % 251);
+    const seenUrls = [];
+    const store = loadOfflineStore({
+        fetch: async (url) => {
+            seenUrls.push(String(url));
+            if (String(url).startsWith('https://')) {
+                throw new TypeError('Failed to fetch (CORS)');
+            }
+            return bufferResponse(plain);
+        }
+    });
+    await store.init();
+
+    await store.download({ id: 'proxy-1', name: 'Proxy Track', url: 'https://aac.saavncdn.com/871/proxy_320.mp4' });
+    assert.equal(seenUrls.length, 2, 'must attempt direct fetch first then proxy fallback');
+    assert.equal(seenUrls[0], 'https://aac.saavncdn.com/871/proxy_320.mp4');
+    assert.equal(
+        seenUrls[1],
+        '/api/catalog/stream-proxy?url=' + encodeURIComponent('https://aac.saavncdn.com/871/proxy_320.mp4')
+    );
+
+    const record = await store._internals.readTrack('proxy-1');
+    const decrypted = new Uint8Array(await store._internals.decryptBytes(record.iv, record.bytes));
+    assert.deepEqual(Array.from(decrypted), Array.from(plain));
+});
+
+test('Offline downloads: reassembles multi-chunk HTTP 206 responses (>2 MiB) with Range and If-Range headers and unified progress', async () => {
+    const CHUNK_SIZE = 2 * 1024 * 1024;
+    const TOTAL = 3 * 1024 * 1024; // 3 MiB -> 2 chunks
+    const fullAudio = new Uint8Array(TOTAL);
+    for (let i = 0; i < TOTAL; i++) fullAudio[i] = (i * 31 + 7) & 0xff;
+
+    const requests = [];
+    const store = loadOfflineStore({
+        fetch: async (url, init = {}) => {
+            requests.push({ url: String(url), headers: init.headers || {} });
+            // Simulate direct CDN CORS failure -> proxy returns 206 chunks
+            if (String(url).startsWith('https://')) {
+                throw new TypeError('CORS blocked');
+            }
+            const rangeHeader = (init.headers && init.headers.Range) || '';
+            const match = /^bytes=(\d+)-/.exec(rangeHeader);
+            const start = match ? Number(match[1]) : 0;
+            const end = Math.min(start + CHUNK_SIZE - 1, TOTAL - 1);
+            const slice = fullAudio.slice(start, end + 1);
+            return {
+                ok: true,
+                status: 206,
+                headers: {
+                    get: (name) => {
+                        const k = String(name).toLowerCase();
+                        if (k === 'content-range') return `bytes ${start}-${end}/${TOTAL}`;
+                        if (k === 'content-length') return String(slice.byteLength);
+                        if (k === 'etag') return '"v1-etag"';
+                        return null;
+                    }
+                },
+                arrayBuffer: async () => slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength)
+            };
+        }
+    });
+    await store.init();
+
+    const statuses = [];
+    store.onChange(() => {
+        const job = store.getProgress('chunked-3mb');
+        if (job) statuses.push(`${job.status}:${job.received}/${job.total}`);
+    });
+
+    await store.download({ id: 'chunked-3mb', name: 'Big Track', url: 'https://aac.saavncdn.com/big_320.mp4' });
+
+    // First direct attempt + 2 proxy chunk requests (second chunk goes directly to proxy without re-probing CDN)
+    const proxyReqs = requests.filter((r) => r.url.startsWith('/api/catalog/stream-proxy?url='));
+    assert.equal(proxyReqs.length, 2, 'must issue 2 sequential proxy chunk requests for 3 MiB');
+    assert.equal(proxyReqs[1].headers.Range, `bytes=${CHUNK_SIZE}-`);
+    assert.equal(proxyReqs[1].headers['If-Range'], '"v1-etag"');
+
+    // Progress stays in 'downloading' across chunks and only hits 'encrypting' after merge
+    const firstEncryptIdx = statuses.findIndex((s) => s.startsWith('encrypting:'));
+    const lastDownloadIdx = statuses.reduce((acc, s, i) => (s.startsWith('downloading:') ? i : acc), -1);
+    assert.ok(firstEncryptIdx > lastDownloadIdx && lastDownloadIdx >= 0, 'encrypting must occur only after all chunks finish downloading');
+
+    const record = await store._internals.readTrack('chunked-3mb');
+    const decrypted = new Uint8Array(await store._internals.decryptBytes(record.iv, record.bytes));
+    assert.equal(decrypted.byteLength, TOTAL);
+    assert.deepEqual(Array.from(decrypted.slice(0, 64)), Array.from(fullAudio.slice(0, 64)));
+    assert.deepEqual(Array.from(decrypted.slice(CHUNK_SIZE - 32, CHUNK_SIZE + 32)), Array.from(fullAudio.slice(CHUNK_SIZE - 32, CHUNK_SIZE + 32)));
+    assert.deepEqual(Array.from(decrypted.slice(TOTAL - 64)), Array.from(fullAudio.slice(TOTAL - 64)));
+});
+
+test('Offline downloads: HTTP 206 reassembly rejects missing/malformed/wildcard Content-Range, unexpected 200 follow-up, and zero-byte chunks', async () => {
+    const make206 = (contentRange, bytes = new Uint8Array(16).fill(1)) => ({
+        ok: true,
+        status: 206,
+        headers: { get: (k) => (String(k).toLowerCase() === 'content-range' ? contentRange : null) },
+        arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    });
+
+    // Missing Content-Range
+    let store = loadOfflineStore({ fetch: async () => make206(null) });
+    await store.init();
+    await assert.rejects(() => store.download({ id: 'bad-1', url: 'https://aac.saavncdn.com/a.mp4' }), /Content-Range/);
+
+    // Wildcard total (*)
+    store = loadOfflineStore({ fetch: async () => make206('bytes 0-15/*') });
+    await store.init();
+    await assert.rejects(() => store.download({ id: 'bad-2', url: 'https://aac.saavncdn.com/a.mp4' }), /unknown total|Content-Range/i);
+
+    // Unexpected 200 on follow-up chunk
+    let calls = 0;
+    store = loadOfflineStore({
+        fetch: async () => {
+            calls += 1;
+            if (calls === 1) return make206('bytes 0-15/32', new Uint8Array(16).fill(5));
+            return bufferResponse(new Uint8Array(32).fill(5));
+        }
+    });
+    await store.init();
+    await assert.rejects(() => store.download({ id: 'bad-3', url: 'https://aac.saavncdn.com/a.mp4' }), /HTTP 206|200/);
+
+    // Zero-byte chunk
+    store = loadOfflineStore({ fetch: async () => make206('bytes 0-15/32', new Uint8Array(0)) });
+    await store.init();
+    await assert.rejects(() => store.download({ id: 'bad-4', url: 'https://aac.saavncdn.com/a.mp4' }), /empty chunk/i);
+});
+
+test('Offline downloads: offlineStore unifies Windows native desktop downloads across isDownloaded, getPlayUrl, list, usage, and remove', async () => {
+    let nativePresent = true;
+    const removedNative = [];
+    const store = loadOfflineStore({
+        globals: {
+            dtunesIsOfflineTrack: (id) => nativePresent && String(id) === 'nat-1',
+            dtunesOfflineUrl: (id) => (nativePresent && String(id) === 'nat-1' ? 'dtunes-media://offline/nat-1' : null),
+            dtunesOfflineList: () => (nativePresent ? [{ id: 'nat-1', title: 'Native Track', artist: 'Native Artist', size: 4096, downloadedAt: 500 }] : []),
+            electronAPI: {
+                isDesktopApp: true,
+                deleteOfflineTrack: async (id) => {
+                    removedNative.push(String(id));
+                    if (String(id) === 'nat-1') nativePresent = false;
+                }
+            }
+        }
+    });
+    await store.init();
+
+    assert.equal(store.isDownloaded('nat-1'), true);
+    assert.equal(store.isDownloaded({ saavn_id: 'nat-1' }), true);
+    assert.equal(store.getPlayUrlSync('nat-1'), 'dtunes-media://offline/nat-1');
+    assert.equal(await store.getPlayUrl('nat-1'), 'dtunes-media://offline/nat-1');
+    assert.equal(await store.resolvePlayUrl({ id: 'nat-1', url: 'https://cdn/nat-1.mp4' }), 'dtunes-media://offline/nat-1');
+
+    const listed = await store.list();
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].id, 'nat-1');
+    assert.equal(listed[0].name, 'Native Track');
+    assert.equal(store.usage().count, 1);
+    assert.equal(store.usage().bytes, 4096);
+
+    await store.remove('nat-1');
+    assert.deepEqual(removedNative, ['nat-1']);
+    assert.equal(store.isDownloaded('nat-1'), false);
+    assert.equal(store.usage().count, 0);
+});
+
+test('Offline downloads: persists artwork blobs and synced lyrics in v2 stores, tolerates artwork/lyrics errors, and cleans up on remove/clear', async () => {
+    const offlineSrc = read(offlinePath);
+    assert.match(offlineSrc, /DB_VERSION\s*=\s*2/, 'offlineStore must bump DB_VERSION to 2');
+    assert.match(offlineSrc, /ARTWORK_STORE\s*=\s*'artwork'/, 'offlineStore must define artwork store');
+    assert.match(offlineSrc, /LYRICS_STORE\s*=\s*'lyrics'/, 'offlineStore must define lyrics store');
+
+    const audioBytes = new Uint8Array(1024).fill(7);
+    const artBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    const revoked = [];
+    let blobSeq = 0;
+
+    const syncedSample = {
+        track: 'Starlight',
+        artist: 'Muse',
+        syncedLyrics: '[00:01.00] Far away\n[00:05.00] This ship is taking me far away',
+        plainLyrics: 'Far away\nThis ship is taking me far away',
+        instrumental: false,
+        parsedLines: [
+            { time: 1, text: 'Far away' },
+            { time: 5, text: 'This ship is taking me far away' }
+        ]
+    };
+
+    const store = loadOfflineStore({
+        fetch: async (url) => {
+            if (String(url).includes('art-ok.jpg')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: (h) => (String(h).toLowerCase() === 'content-type' ? 'image/jpeg' : String(artBytes.byteLength)) },
+                    arrayBuffer: async () => artBytes.buffer.slice(0)
+                };
+            }
+            if (String(url).includes('art-html.jpg')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: (h) => (String(h).toLowerCase() === 'content-type' ? 'text/html' : '12') },
+                    arrayBuffer: async () => new Uint8Array(12).buffer
+                };
+            }
+            if (String(url).includes('art-fail.jpg')) {
+                throw new Error('artwork network failure');
+            }
+            return bufferResponse(audioBytes);
+        },
+        globals: {
+            URL: {
+                createObjectURL: (blob) => `blob:https://tunes.d-verse.in/obj-${++blobSeq}-${blob.type}`,
+                revokeObjectURL: (u) => revoked.push(u)
+            },
+            lyricsManager: {
+                fetchLyricsData: async (song) => (song.id === 's-art-ok' ? syncedSample : null)
+            }
+        }
+    });
+
+    await store.init();
+    await store.download({
+        id: 's-art-ok',
+        name: 'Starlight',
+        artist: 'Muse',
+        img: 'https://c.saavncdn.com/art-ok.jpg',
+        url: 'https://aac.saavncdn.com/starlight.mp4'
+    });
+
+    const artUrl = await store.getArtworkUrl('s-art-ok');
+    assert.ok(artUrl && artUrl.startsWith('blob:https://tunes.d-verse.in/'), 'cached artwork must resolve to blob URL');
+    assert.equal(await store.getArtworkUrl('s-art-ok'), artUrl, 'repeated getArtworkUrl reuses cached blob URL');
+
+    const savedLyrics = await store.getLyrics('s-art-ok');
+    assert.equal(savedLyrics.syncedLyrics, syncedSample.syncedLyrics);
+    assert.equal(savedLyrics.parsedLines.length, 2);
+
+    // Non-image or failing artwork must NOT fail audio download
+    await store.download({
+        id: 's-art-html',
+        name: 'Bad Art Type',
+        artist: 'A',
+        img: 'https://c.saavncdn.com/art-html.jpg',
+        url: 'https://aac.saavncdn.com/bad-type.mp4'
+    });
+    assert.equal(store.isDownloaded('s-art-html'), true);
+    assert.equal(await store.getArtworkUrl('s-art-html'), null, 'non-image response must not be cached as artwork');
+
+    await store.download({
+        id: 's-art-fail',
+        name: 'Failed Art',
+        artist: 'A',
+        img: 'https://c.saavncdn.com/art-fail.jpg',
+        url: 'https://aac.saavncdn.com/fail-art.mp4'
+    });
+    assert.equal(store.isDownloaded('s-art-fail'), true);
+    assert.equal(await store.getArtworkUrl('s-art-fail'), null);
+
+    // Lazy lyrics backfill via saveLyrics
+    const saved = await store.saveLyrics('s-art-fail', { plainLyrics: 'Backfilled line', instrumental: false });
+    assert.equal(saved, true);
+    assert.equal((await store.getLyrics('s-art-fail')).plainLyrics, 'Backfilled line');
+
+    // remove() revokes artwork blob URL and deletes artwork & lyrics records
+    await store.remove('s-art-ok');
+    assert.ok(revoked.includes(artUrl), 'remove must revoke artwork blob URL');
+    assert.equal(await store.getArtworkUrl('s-art-ok'), null);
+    assert.equal(await store.getLyrics('s-art-ok'), null);
+
+    // clear() wipes remaining lyrics records
+    await store.clear();
+    assert.equal(await store.getLyrics('s-art-fail'), null);
+});
+

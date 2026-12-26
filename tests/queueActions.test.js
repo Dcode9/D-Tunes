@@ -376,3 +376,528 @@ test('R5: Queue & Media Actions Suite', async (t) => {
     });
 
 });
+
+// ============================================================================
+// REAL-SOURCE INTEGRATION TESTS: Context-aware playback & Spotify-parity queue
+// ============================================================================
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function makeSong(id, name, artist = 'Test Artist', duration = 200) {
+    return {
+        id: String(id),
+        name: name || `Track ${id}`,
+        title: name || `Track ${id}`,
+        artist,
+        duration,
+        img: `https://example.com/${id}.jpg`,
+        url: `https://example.com/${id}.mp4`
+    };
+}
+
+function loadRealQueueRuntime({ offline = false, downloadedIds = [] } = {}) {
+    const ROOT = path.resolve(__dirname, '..');
+    const env = createTestEnvironment();
+    const { document, window, localStorage, sessionStorage, navigator, audio } = env;
+
+    // Ensure required DOM elements exist with safe defaults
+    const audioEl = audio;
+    audioEl.setAttribute = () => {};
+    audioEl.removeAttribute = () => {};
+    document.elements.set('audio-el', audioEl);
+
+    const clearBtn = document.getElementById('btn-clear-queue');
+    clearBtn.disabled = true;
+    document.getElementById('btn-clear-queue-label');
+    document.getElementById('queue-list');
+    document.getElementById('history-list');
+    document.getElementById('fullscreen-queue-list');
+    document.getElementById('fullscreen-queue-count');
+    document.getElementById('playlist-songs-list');
+    document.getElementById('album-songs-list');
+    document.getElementById('artist-top-songs-list');
+    document.getElementById('queue-wrapper');
+    document.getElementById('view-search').classList.add('hidden');
+    document.getElementById('view-home').classList.add('hidden');
+    document.getElementById('view-playlist').classList.add('hidden');
+
+    const toasts = [];
+    const mediaStateCalls = [];
+    const downloadedSet = new Set(downloadedIds.map(String));
+
+    window.__dtunesIsOffline = () => offline;
+    window.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
+
+    const sandbox = {
+        console,
+        window,
+        document,
+        localStorage,
+        sessionStorage,
+        navigator,
+        Audio: function () {
+            return {
+                crossOrigin: '',
+                preload: '',
+                src: '',
+                setAttribute: () => {},
+                load: () => {}
+            };
+        },
+        setTimeout: (fn, ms, ...args) => {
+            const t = setTimeout(fn, ms, ...args);
+            if (t && typeof t.unref === 'function') t.unref();
+            return t;
+        },
+        clearTimeout,
+        setInterval: (fn, ms, ...args) => {
+            const t = setInterval(fn, ms, ...args);
+            if (t && typeof t.unref === 'function') t.unref();
+            return t;
+        },
+        clearInterval,
+        requestAnimationFrame: (cb) => {
+            const t = setTimeout(cb, 0);
+            if (t && typeof t.unref === 'function') t.unref();
+            return t;
+        },
+        cancelAnimationFrame: (id) => clearTimeout(id),
+        URLSearchParams,
+        FALLBACK_ART: 'DTunes.svg',
+        JIOSAAVN_API: 'https://api.example.test',
+        currentProgress: 0,
+        isAudioContextInitialized: true,
+        audioContext: { state: 'running', resume: () => Promise.resolve() },
+        setupAudioContext: () => {},
+        applyEqualizer: () => {},
+        updateMarquees: () => {},
+        sanitizeImageUrl: (u) => u || 'DTunes.svg',
+        renderPlaylistCoverMarkup: () => '<div>cover</div>',
+        desktop: {
+            sendMediaState: () => mediaStateCalls.push(Date.now())
+        },
+        offlineStore: {
+            isDownloaded: (id) => downloadedSet.has(String(id)),
+            getPlayUrl: async (id) => downloadedSet.has(String(id)) ? `blob:offline/${id}` : null
+        },
+        jiosaavnAPI: {
+            isStreamingUrl: (u) => typeof u === 'string' && u.startsWith('http'),
+            getSong: async (id) => makeSong(id, `Fetched ${id}`),
+            searchSongs: async () => [],
+            normalizeSong: (s) => makeSong(s.id, s.name || s.title, s.artist || 'Artist', s.duration || 210),
+            fetchWithRetry: async (url) => {
+                if (url.includes('/albums?id=')) {
+                    return {
+                        data: {
+                            id: 'alb_1',
+                            name: 'Midnight Drive',
+                            artist: 'Synthwave Collective',
+                            year: '2025',
+                            image: 'https://example.com/alb.jpg',
+                            songs: [
+                                makeSong('a1', 'Drive One'),
+                                makeSong('a2', 'Drive Two'),
+                                makeSong('a3', 'Drive Three'),
+                                makeSong('a4', 'Drive Four')
+                            ]
+                        }
+                    };
+                }
+                if (url.includes('/artists?id=')) {
+                    return {
+                        data: {
+                            id: 'art_1',
+                            name: 'The Midnight',
+                            fanCount: 500000,
+                            image: 'https://example.com/art.jpg',
+                            topSongs: [
+                                makeSong('t1', 'Sunset'),
+                                makeSong('t2', 'Vampires'),
+                                makeSong('t3', 'Jason'),
+                                makeSong('t4', 'Days of Thunder')
+                            ],
+                            topAlbums: []
+                        }
+                    };
+                }
+                return { data: {} };
+            }
+        },
+        cloudLibrary: {
+            schedulePlaybackSave: () => {},
+            setLiked: () => {},
+            setLibrary: () => {},
+            savePlaylist: () => {},
+            deletePlaylist: () => {}
+        },
+        homeView: {
+            renderRecentlyPlayed: () => {},
+            autoplayNextIntelligentTracks: async () => false
+        },
+        searchManager: {
+            addToRecentSearches: () => {}
+        }
+    };
+    sandbox.globalThis = sandbox;
+    sandbox.self = sandbox;
+
+    vm.createContext(sandbox);
+    for (const rel of ['src/js/utils.js', 'src/js/state.js', 'src/js/player.js', 'src/js/ui.js', 'src/js/csp-handlers.js']) {
+        const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+        vm.runInContext(src, sandbox, { filename: rel });
+    }
+    const bindings = vm.runInContext('({ state, persist, player, ui, songStore })', sandbox);
+    // Capture toasts cleanly
+    bindings.ui.showToast = (msg, type = 'info') => toasts.push({ msg, type });
+    bindings.ui.switchView = () => {};
+    bindings.ui.adjustQueueMaxHeight = () => {};
+    bindings.ui.updateMetadata = () => {};
+    bindings.ui.setPlayerLoading = () => {};
+    bindings.ui.updatePlayBtn = () => {};
+    bindings.ui.enableControls = () => {};
+    bindings.ui.updateShuffleBtn = () => {};
+
+    return {
+        ...bindings,
+        document,
+        window,
+        localStorage,
+        audio,
+        toasts,
+        mediaStateCalls,
+        setOffline: (val) => { offline = Boolean(val); }
+    };
+}
+
+test('Context-aware playback and Spotify-parity queue management', async (t) => {
+    await t.test('Playlist, Album, Artist, and Generated Mix track rows load full collection context from clicked index N', async () => {
+        const rt = loadRealQueueRuntime();
+
+        // 1. Playlist
+        const plSongs = [makeSong('p1', 'Midnight City'), makeSong('p2', 'Nightcall'), makeSong('p3', 'Resonance'), makeSong('p4', 'Sunset')];
+        rt.state.playlists['Late Night Synth'] = plSongs;
+        await rt.ui.openPlaylist('Late Night Synth');
+        const plHtml = rt.document.getElementById('playlist-songs-list').innerHTML;
+        assert.ok(plHtml.includes('data-action="player.playFromCollection"'), 'Playlist rows must bind player.playFromCollection');
+        assert.ok(!plHtml.includes('onclick='), 'Playlist rows must not include inline onclick');
+
+        rt.player.playFromCollection('playlist:Late Night Synth', 1);
+        assert.equal(rt.state.currentTrack.id, 'p2');
+        assert.equal(rt.state.idx, 1);
+        assert.equal(rt.state.queue.length, 4);
+        assert.equal(rt.state.queueContextName, 'Late Night Synth');
+        assert.ok(rt.document.getElementById('queue-list').innerHTML.includes('Next from: Late Night Synth'));
+
+        rt.player.next();
+        assert.equal(rt.state.currentTrack.id, 'p3');
+        assert.equal(rt.state.idx, 2);
+
+        // 2. Album
+        await rt.ui.openAlbum('alb_1');
+        const albHtml = rt.document.getElementById('album-songs-list').innerHTML;
+        assert.ok(albHtml.includes('data-action="player.playFromCollection"'));
+        rt.player.playFromCollection('album:alb_1', 2);
+        assert.equal(rt.state.currentTrack.id, 'a3');
+        assert.equal(rt.state.idx, 2);
+        assert.equal(rt.state.queue.length, 4);
+        assert.equal(rt.state.queueContextName, 'Midnight Drive');
+        assert.ok(rt.document.getElementById('queue-list').innerHTML.includes('Next from: Midnight Drive'));
+
+        // 3. Artist top songs
+        await rt.ui.openArtist('art_1', 'The Midnight');
+        const artHtml = rt.document.getElementById('artist-top-songs-list').innerHTML;
+        assert.ok(artHtml.includes('data-action="player.playFromCollection"'));
+        rt.player.playFromCollection('artist:art_1', 1);
+        assert.equal(rt.state.currentTrack.id, 't2');
+        assert.equal(rt.state.idx, 1);
+        assert.equal(rt.state.queue.length, 4);
+        assert.equal(rt.state.queueContextName, 'The Midnight');
+
+        // 4. Generated mix
+        const mixSongs = [makeSong('m1', 'Mix 1'), makeSong('m2', 'Mix 2'), makeSong('m3', 'Mix 3')];
+        rt.ui.openGeneratedPlaylist('Daily Synth Mix', mixSongs);
+        const mixHtml = rt.document.getElementById('playlist-songs-list').innerHTML;
+        assert.ok(mixHtml.includes('data-action="player.playFromCollection"'));
+        rt.player.playFromCollection('generated:Daily Synth Mix', 1);
+        assert.equal(rt.state.currentTrack.id, 'm2');
+        assert.equal(rt.state.idx, 1);
+        assert.equal(rt.state.queueContextName, 'Daily Synth Mix');
+    });
+
+    await t.test('Collection click with shuffle enabled anchors shuffledOrder at clicked track N', () => {
+        const rt = loadRealQueueRuntime();
+        rt.state.shuffle = true;
+        const songs = Array.from({ length: 8 }, (_, i) => makeSong(`s${i}`, `Song ${i}`));
+
+        rt.player.playCollection(songs, 3, 'Shuffled Mix');
+        assert.equal(rt.state.currentTrack.id, 's3');
+        assert.equal(rt.state.idx, 3);
+        assert.equal(rt.state.shufflePointer, 0);
+        assert.equal(rt.state.shuffledOrder.length, 8);
+        assert.equal(rt.state.shuffledOrder[0], 3, 'Clicked track index must anchor shuffledOrder[0]');
+
+        const expectedNextIdx = rt.state.shuffledOrder[1];
+        rt.player.next();
+        assert.equal(rt.state.currentTrack.id, `s${expectedNextIdx}`);
+        assert.equal(rt.state.shufflePointer, 1);
+    });
+
+    await t.test('Clicking Queued by you item K splices 0..K, preserves collection context, and never replays K', () => {
+        const rt = loadRealQueueRuntime();
+        const colSongs = [makeSong('c0', 'Col 0'), makeSong('c1', 'Col 1'), makeSong('c2', 'Col 2')];
+        rt.player.playCollection(colSongs, 0, 'My Album');
+        rt.state.userQueue = [makeSong('u0', 'User 0'), makeSong('u1', 'User 1'), makeSong('u2', 'User 2')];
+        rt.ui.renderQueue();
+
+        const queueHtml = rt.document.getElementById('queue-list').innerHTML;
+        assert.ok(queueHtml.includes('data-action="player.playFromQueue" data-arg="manual" data-arg2="1"'));
+
+        // Click index 1 ('u1') in Queued by you
+        rt.player.playFromQueue('manual', 1);
+        assert.equal(rt.state.currentTrack.id, 'u1');
+        assert.deepEqual(rt.state.userQueue.map(s => s.id), ['u2'], 'Indices 0..1 must be spliced from userQueue');
+        assert.equal(rt.state.idx, 0, 'Underlying collection idx must remain intact');
+        assert.equal(rt.state.queueContextName, 'My Album');
+
+        // Next plays remaining userQueue ('u2'), then continues collection ('c1'), never replaying 'u1'
+        rt.player.next();
+        assert.equal(rt.state.currentTrack.id, 'u2');
+        rt.player.next();
+        assert.equal(rt.state.currentTrack.id, 'c1');
+    });
+
+    await t.test('Clicking Next from item K clears userQueue, advances sequential or shuffled pointer, and never replays K', () => {
+        const rt = loadRealQueueRuntime();
+        const colSongs = [makeSong('c0'), makeSong('c1'), makeSong('c2'), makeSong('c3'), makeSong('c4')];
+        rt.player.playCollection(colSongs, 0, 'Album A');
+        rt.state.userQueue = [makeSong('u0'), makeSong('u1')];
+
+        // Sequential jump to upcoming index 2 ('c3')
+        rt.player.playFromQueue('auto', 2);
+        assert.equal(rt.state.currentTrack.id, 'c3');
+        assert.equal(rt.state.userQueue.length, 0, 'Jumping to Next from must clear skipped userQueue');
+        assert.equal(rt.state.idx, 3);
+        rt.player.next();
+        assert.equal(rt.state.currentTrack.id, 'c4', 'Next must advance past clicked track without replaying it');
+
+        // Shuffled jump to upcoming index 1
+        rt.state.shuffle = true;
+        rt.player.playCollection(colSongs, 0, 'Album A');
+        rt.state.shuffledOrder = [0, 4, 2, 1, 3];
+        rt.state.shufflePointer = 0;
+        rt.state.userQueue = [makeSong('u9')];
+
+        rt.player.playFromQueue('auto', 1); // shuffledOrder[0 + 1 + 1] = 2 ('c2')
+        assert.equal(rt.state.currentTrack.id, 'c2');
+        assert.equal(rt.state.userQueue.length, 0);
+        assert.equal(rt.state.shufflePointer, 2);
+        assert.equal(rt.state.idx, 2);
+        rt.player.next();
+        assert.equal(rt.state.currentTrack.id, 'c1', 'Next must follow shuffledOrder[3] = 1');
+    });
+
+    await t.test('Fullscreen queue reflects active shuffledOrder and binds player.playFromQueue', () => {
+        const rt = loadRealQueueRuntime();
+        const songs = [makeSong('f0', 'Zero'), makeSong('f1', 'One'), makeSong('f2', 'Two'), makeSong('f3', 'Three')];
+        rt.state.shuffle = true;
+        rt.player.playCollection(songs, 0, 'Night Drive');
+        rt.state.shuffledOrder = [0, 3, 1, 2];
+        rt.state.shufflePointer = 0;
+        rt.state.userQueue = [makeSong('fm0', 'Manual Zero')];
+
+        rt.ui.updateFullscreenQueue();
+        const fsHtml = rt.document.getElementById('fullscreen-queue-list').innerHTML;
+        assert.ok(fsHtml.includes('data-action="player.playFromQueue" data-arg="manual" data-arg2="0"'));
+        assert.ok(fsHtml.includes('data-action="player.playFromQueue" data-arg="auto" data-arg2="0"'));
+        assert.ok(fsHtml.includes('Next from: Night Drive'));
+
+        const posThree = fsHtml.indexOf('Three');
+        const posOne = fsHtml.indexOf('One');
+        const posTwo = fsHtml.indexOf('Two');
+        assert.ok(posThree > 0 && posOne > posThree && posTwo > posOne, 'Fullscreen queue must render tracks in shuffledOrder [3, 1, 2]');
+    });
+
+    await t.test('Shuffle-mode reordering updates shuffledOrder without resetting playback', () => {
+        const rt = loadRealQueueRuntime();
+        const songs = [makeSong('r0'), makeSong('r1'), makeSong('r2'), makeSong('r3')];
+        rt.state.shuffle = true;
+        rt.player.playCollection(songs, 0, 'Shuffle Reorder');
+        rt.state.shuffledOrder = [0, 1, 2, 3];
+        rt.state.shufflePointer = 0;
+
+        // Move upcoming index 2 (queue idx 3 -> 'r3') to upcoming index 0
+        const ok = rt.ui.reorderQueueItem('auto', 2, 'auto', 0);
+        assert.equal(ok, true);
+        assert.deepEqual(rt.state.shuffledOrder, [0, 3, 1, 2]);
+        assert.equal(rt.state.currentTrack.id, 'r0', 'Current track must not reset');
+        assert.equal(rt.state.shufflePointer, 0);
+        assert.equal(rt.player.getUpcomingTrack().id, 'r3');
+        rt.player.next();
+        assert.equal(rt.state.currentTrack.id, 'r3');
+    });
+
+    await t.test('Cross-section drag promotion (auto -> manual) and demotion (manual -> auto) work in sequential and shuffle modes', () => {
+        const rt = loadRealQueueRuntime();
+        const songs = [makeSong('x0'), makeSong('x1'), makeSong('x2'), makeSong('x3')];
+
+        // Sequential: promote auto[1] ('x2') into manual[0]
+        rt.player.playCollection(songs, 0, 'Cross Test');
+        rt.state.userQueue = [makeSong('m0')];
+        assert.equal(rt.ui.reorderQueueItem('auto', 1, 'manual', 0), true);
+        assert.deepEqual(Array.from(rt.state.userQueue, s => s.id), ['x2', 'm0']);
+        assert.deepEqual(Array.from(rt.state.queue, s => s.id), ['x0', 'x1', 'x3']);
+
+        // Sequential: demote manual[1] ('m0') into auto[1]
+        assert.equal(rt.ui.reorderQueueItem('manual', 1, 'auto', 1), true);
+        assert.deepEqual(Array.from(rt.state.userQueue, s => s.id), ['x2']);
+        assert.deepEqual(Array.from(rt.state.queue, s => s.id), ['x0', 'x1', 'm0', 'x3']);
+
+        // Shuffle mode: promote auto[0] into manual[0] when origIdx < state.idx
+        rt.state.shuffle = true;
+        rt.player.playCollection([makeSong('y0'), makeSong('y1'), makeSong('y2'), makeSong('y3')], 2, 'Shuffle Cross');
+        rt.state.shuffledOrder = [2, 0, 3, 1];
+        rt.state.shufflePointer = 0;
+        rt.state.userQueue = [];
+
+        assert.equal(rt.ui.reorderQueueItem('auto', 0, 'manual', 0), true);
+        assert.deepEqual(rt.state.userQueue.map(s => s.id), ['y0']);
+        assert.equal(rt.state.queue[rt.state.idx].id, 'y2', 'state.idx must stay aligned with currently playing track');
+        assert.equal(rt.state.queue[rt.state.shuffledOrder[0]].id, 'y2');
+
+        // Shuffle mode: demote manual[0] ('y0') into auto[1]
+        assert.equal(rt.ui.reorderQueueItem('manual', 0, 'auto', 1), true);
+        assert.equal(rt.state.userQueue.length, 0);
+        const upcomingIds = rt.state.shuffledOrder.slice(rt.state.shufflePointer + 1).map(i => rt.state.queue[i].id);
+        assert.equal(upcomingIds[1], 'y0');
+    });
+
+    await t.test('Sidebar queue removes 10-track cap (shows up to 50) and exposes working Show more pagination', () => {
+        const rt = loadRealQueueRuntime();
+
+        // 40-track playlist -> 39 upcoming rows, no Show more
+        const songs40 = Array.from({ length: 40 }, (_, i) => makeSong(`q40_${i}`, `Track ${i}`));
+        rt.player.playCollection(songs40, 0, 'Forty Track List');
+        const html40 = rt.document.getElementById('queue-list').innerHTML;
+        const autoRowCount40 = (html40.match(/data-queue-section="auto"/g) || []).length;
+        assert.equal(autoRowCount40, 39, '40-track playlist must show all 39 upcoming tracks, not capped at 10');
+        assert.ok(!html40.includes('data-action="ui.showMoreQueue"'));
+
+        // 75-track playlist -> 50 upcoming rows + Show more (24 remaining)
+        const songs75 = Array.from({ length: 75 }, (_, i) => makeSong(`q75_${i}`, `Long Track ${i}`));
+        rt.player.playCollection(songs75, 0, 'Mega Playlist');
+        const html75 = rt.document.getElementById('queue-list').innerHTML;
+        const autoRowCount75 = (html75.match(/data-queue-section="auto"/g) || []).length;
+        assert.equal(autoRowCount75, 50, '75-track playlist must show 50 upcoming tracks initially');
+        assert.ok(html75.includes('data-action="ui.showMoreQueue"'));
+        assert.ok(html75.includes('Show more (24 remaining)'));
+
+        // Expand via ui.showMoreQueue()
+        rt.ui.showMoreQueue();
+        const htmlExpanded = rt.document.getElementById('queue-list').innerHTML;
+        const autoRowCountExpanded = (htmlExpanded.match(/data-queue-section="auto"/g) || []).length;
+        assert.equal(autoRowCountExpanded, 74, 'Show more must reveal remaining tracks');
+        assert.ok(!htmlExpanded.includes('data-action="ui.showMoreQueue"'));
+    });
+
+    await t.test('player.clearQueue clears only userQueue, preserves collection context, and disables clear button when userQueue is empty', () => {
+        const rt = loadRealQueueRuntime();
+        const songs = [makeSong('k0'), makeSong('k1'), makeSong('k2'), makeSong('k3')];
+        rt.state.shuffle = true;
+        rt.player.playCollection(songs, 1, 'Late Night Synth');
+        const orderBefore = [...rt.state.shuffledOrder];
+
+        // No userQueue -> clear button must be disabled even though Next from has 3 tracks
+        assert.equal(rt.document.getElementById('btn-clear-queue').disabled, true);
+
+        // Add user-queued tracks -> clear button becomes enabled
+        rt.state.userQueue = [makeSong('u1'), makeSong('u2')];
+        rt.ui.renderQueue();
+        assert.equal(rt.document.getElementById('btn-clear-queue').disabled, false);
+
+        // Clear queue -> only userQueue emptied; collection queue, idx, shuffledOrder, contextName preserved
+        rt.player.clearQueue();
+        assert.equal(rt.state.userQueue.length, 0);
+        assert.equal(rt.state.queue.length, 4);
+        assert.equal(rt.state.idx, 1);
+        assert.deepEqual(Array.from(rt.state.shuffledOrder), orderBefore);
+        assert.equal(rt.state.queueContextName, 'Late Night Synth');
+        assert.equal(rt.document.getElementById('btn-clear-queue').disabled, true);
+    });
+
+    await t.test('Offline gating blocks un-downloaded track clicks without mutating queue state and persist remains backward-compatible', () => {
+        const rt = loadRealQueueRuntime({ offline: true, downloadedIds: ['ok_1'] });
+        const initialQueue = [makeSong('ok_1', 'Downloaded')];
+        rt.state.queue = [...initialQueue];
+        rt.state.idx = 0;
+        rt.state.userQueue = [makeSong('blocked_u', 'Not Downloaded User')];
+
+        const colResult = rt.player.playCollection([makeSong('blocked_c', 'Not Downloaded Col')], 0, 'Blocked Album');
+        assert.equal(colResult, false);
+        assert.equal(rt.state.queue.length, 1);
+        assert.equal(rt.state.queue[0].id, 'ok_1');
+
+        const queueResult = rt.player.playFromQueue('manual', 0);
+        assert.equal(queueResult, false);
+        assert.equal(rt.state.userQueue.length, 1, 'Blocked offline queue item must not be consumed');
+        assert.ok(rt.toasts.some(t => t.type === 'warning'));
+
+        // Persistence round-trip compatibility
+        rt.setOffline(false);
+        rt.player.playCollection([makeSong('s1'), makeSong('s2')], 0, 'Road Trip');
+        const snap = rt.persist.snapshot();
+        assert.equal(snap.schema, 2);
+        assert.equal(snap.queue.length, 2);
+        assert.equal(snap.q.length, 2);
+        assert.equal(snap.idx, 0);
+        assert.equal(snap.index, 0);
+        assert.equal(snap.queueContextName, 'Road Trip');
+
+        rt.state.queueContextName = '';
+        rt.persist.apply(snap);
+        assert.equal(rt.state.queueContextName, 'Road Trip');
+        assert.equal(rt.state.queue.length, 2);
+    });
+
+    await t.test('WCAG 2.5.7: ui.moveQueueItem reorders within and across manual/auto sections, respects boundaries, and announces changes', () => {
+        const rt = loadRealQueueRuntime();
+        rt.state.queue = [makeSong('cur', 'Current'), makeSong('a0', 'Auto Zero'), makeSong('a1', 'Auto One')];
+        rt.state.idx = 0;
+        rt.state.userQueue = [makeSong('m0', 'Manual Zero'), makeSong('m1', 'Manual One')];
+        rt.ui.renderQueue();
+
+        // First manual row has Move Up disabled; last auto row has Move Down disabled
+        const initialHtml = rt.document.getElementById('queue-list').innerHTML;
+        assert.ok(initialHtml.includes('data-queue-move="up" data-action="ui.moveQueueItem" data-arg="manual" data-arg2="0" data-arg3="-1" data-stop="1" title="Move up" aria-label="Move Manual Zero up in queue" disabled'));
+        assert.ok(initialHtml.includes('data-queue-move="down" data-action="ui.moveQueueItem" data-arg="auto" data-arg2="1" data-arg3="1" data-stop="1" title="Move down" aria-label="Move Auto One down in queue" disabled'));
+
+        // Boundary no-ops return false
+        assert.equal(rt.ui.moveQueueItem('manual', 0, -1), false);
+        assert.equal(rt.ui.moveQueueItem('auto', 1, 1), false);
+
+        // Move manual[1] up -> manual[0]
+        assert.equal(rt.ui.moveQueueItem('manual', 1, -1), true);
+        assert.deepEqual(rt.state.userQueue.map(s => s.id), ['m1', 'm0']);
+
+        // Cross-section: Move manual[1] ('m0') down -> promotes/demotes to auto[0]
+        assert.equal(rt.ui.moveQueueItem('manual', 1, 1), true);
+        assert.deepEqual(rt.state.userQueue.map(s => s.id), ['m1']);
+        assert.deepEqual(rt.state.queue.slice(1).map(s => s.id), ['m0', 'a0', 'a1']);
+
+        // Cross-section: Move auto[0] ('m0') up -> promotes back to end of manual
+        assert.equal(rt.ui.moveQueueItem('auto', 0, -1), true);
+        assert.deepEqual(rt.state.userQueue.map(s => s.id), ['m1', 'm0']);
+        assert.deepEqual(rt.state.queue.slice(1).map(s => s.id), ['a0', 'a1']);
+
+        // Move auto[0] ('a0') down -> auto[1]
+        assert.equal(rt.ui.moveQueueItem('auto', 0, 1), true);
+        assert.deepEqual(rt.state.queue.slice(1).map(s => s.id), ['a1', 'a0']);
+
+        // Live-region status element updates when present
+        const statusEl = rt.document.getElementById('queue-reorder-status');
+        if (statusEl) {
+            assert.ok(statusEl.textContent.includes('Auto Zero'));
+        }
+    });
+});
+

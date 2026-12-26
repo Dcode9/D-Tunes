@@ -193,12 +193,14 @@ test('jsonStore.shouldUseRemote requires non-empty accessToken in production and
     assert.equal(fetchCalls, 0);
     assert.equal(localSnapshot.profile.user_id, TEST_UUID);
 
-    // Valid accessToken -> queries PostgREST and hydrates remote taste profile
+    // Valid accessToken -> attempts RPC first, then falls back to 4 PostgREST table queries when mock returns []
+    store.clearTasteCache();
     const remoteSnapshot = await store.getRecommendationTasteData(TEST_UUID, { hours: 24 }, { accessToken: TOKEN_1 });
-    assert.equal(fetchCalls, 3);
+    assert.equal(fetchCalls, 5);
     assert.ok(remoteSnapshot.profile.artist_scores_json['Remote Artist'] > 0);
     assert.ok(remoteSnapshot.profile.language_scores_json.Hindi > 0);
   } finally {
+    store.clearTasteCache();
     globalThis.fetch = origFetch;
     if (prevRemote === undefined) delete process.env.DTUNES_REMOTE_TASTE;
     else process.env.DTUNES_REMOTE_TASTE = prevRemote;
@@ -294,6 +296,7 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
 
     // With valid Bearer token -> all 7 return 200 or 201
     for (const ep of endpoints) {
+      store.clearTasteCache();
       const beforeCalls = postgrestCalls.length;
       const res = await invokeHandler(serverHandler, {
         method: ep.method,
@@ -314,6 +317,7 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
       }
     }
   } finally {
+    store.clearTasteCache();
     globalThis.fetch = origFetch;
     if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
@@ -332,7 +336,7 @@ test('server routes enforce DTUNES_REQUIRE_AUTH=1 and hydrate remote taste on pl
 
 test('artist-radio returns private no-store cache headers when authenticated or personalized in server.js and api/index.js', async () => {
   const PRIVATE = 'no-store, private';
-  const PUBLIC = 'public, s-maxage=86400, stale-while-revalidate=604800';
+  const PUBLIC = 'public, s-maxage=300, stale-while-revalidate=600';
 
   // Direct helper checks: server.js
   assert.equal(
@@ -375,7 +379,25 @@ test('artist-radio returns private no-store cache headers when authenticated or 
   const origFetch = globalThis.fetch;
   try {
     delete process.env.DTUNES_REQUIRE_AUTH;
-    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ data: { results: [] } }) });
+    let returnEmpty = false;
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          results: returnEmpty
+            ? []
+            : [{
+                id: 'radio-1',
+                name: 'Radio Track',
+                primaryArtists: 'Arijit',
+                duration: 210,
+                image: [{ quality: '500x500', url: 'https://c.saavncdn.com/r1.jpg' }],
+                downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/r1.mp4' }],
+              }],
+        },
+      }),
+    });
 
     const anonRes = await invokeHandler(vercelApiHandler, {
       method: 'GET',
@@ -383,6 +405,25 @@ test('artist-radio returns private no-store cache headers when authenticated or 
     });
     assert.equal(anonRes.status, 200);
     assert.equal(anonRes.headers['cache-control'], PUBLIC);
+
+    returnEmpty = true;
+    require('../lib/saavnClient').clearCache();
+    const origGetLocalCandidates = store.getLocalCandidates;
+    store.getLocalCandidates = () => [];
+    let emptyAnonRes;
+    try {
+      emptyAnonRes = await invokeHandler(vercelApiHandler, {
+        method: 'GET',
+        url: '/api/music/artist-radio?artist=UnknownEmptyArtist999',
+      });
+    } finally {
+      store.getLocalCandidates = origGetLocalCandidates;
+      returnEmpty = false;
+      require('../lib/saavnClient').clearCache();
+    }
+    assert.equal(emptyAnonRes.status, 200);
+    assert.deepEqual(emptyAnonRes.json.songs, []);
+    assert.equal(emptyAnonRes.headers['cache-control'], PRIVATE);
 
     const authRes = await invokeHandler(vercelApiHandler, {
       method: 'GET',

@@ -49,14 +49,16 @@ alter default privileges in schema public
 alter default privileges in schema public
   grant usage, select on sequences to anon, authenticated, service_role;
 
--- 2. Apply migrations 005 through 009.
+-- 2. Apply migrations 005 through 009, 013, and 017 in sequence.
 \i db/migrations/005_cloud_sync_schema.sql
 \i db/migrations/006_api_persistence.sql
 \i db/migrations/007_mix_feedback.sql
 \i db/migrations/008_harden_dtunes_tracks_rls.sql
+\i db/migrations/009_cloud_sync_hardening.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+\i db/migrations/017_fix_atomic_sync_rpcs_rls.sql
 
--- 3. Simulate a pre-009 state (open INSERT policy + INSERT grant) and verify migration 009 revokes it.
+-- 3. Simulate a pre-013 state (open INSERT policy + INSERT grant) and verify migration 013 revokes it.
 do $$
 begin
   if not exists (
@@ -73,9 +75,10 @@ end $$;
 
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 
--- 4. Verify idempotency: re-running 013 and 005 must succeed and not recreate the INSERT policy.
+-- 4. Verify idempotency: re-running 013, 005, and 017 must succeed and not recreate the INSERT policy.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/005_cloud_sync_schema.sql
+\i db/migrations/017_fix_atomic_sync_rpcs_rls.sql
 
 -- 5. Verify policy metadata on public.dtunes_tracks.
 do $$
@@ -197,5 +200,150 @@ begin;
   exception
     when insufficient_privilege then
       null;
+  end $$;
+commit;
+
+-- 9. Verify atomic sync RPCs (save_playlist_atomic, upsert_playback_state_atomic) remain
+--    SECURITY INVOKER, work for authenticated users with service_role-registered tracks,
+--    and roll back cleanly on unregistered tracks without wiping existing playlist items.
+do $$
+declare
+  save_definer boolean;
+  pb_definer boolean;
+begin
+  select p.prosecdef into save_definer
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'save_playlist_atomic';
+  if save_definer is distinct from false then
+    raise exception 'Expected save_playlist_atomic to remain SECURITY INVOKER';
+  end if;
+
+  select p.prosecdef into pb_definer
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'upsert_playback_state_atomic';
+  if pb_definer is distinct from false then
+    raise exception 'Expected upsert_playback_state_atomic to remain SECURITY INVOKER';
+  end if;
+
+  if not has_function_privilege('authenticated', 'public.save_playlist_atomic(text, jsonb, jsonb, uuid)', 'execute') then
+    raise exception 'Expected authenticated to have EXECUTE on public.save_playlist_atomic';
+  end if;
+  if has_function_privilege('anon', 'public.save_playlist_atomic(text, jsonb, jsonb, uuid)', 'execute') then
+    raise exception 'Expected anon NOT to have EXECUTE on public.save_playlist_atomic';
+  end if;
+  if not has_function_privilege('authenticated', 'public.upsert_playback_state_atomic(jsonb, jsonb, timestamptz)', 'execute') then
+    raise exception 'Expected authenticated to have EXECUTE on public.upsert_playback_state_atomic';
+  end if;
+  if has_function_privilege('anon', 'public.upsert_playback_state_atomic(jsonb, jsonb, timestamptz)', 'execute') then
+    raise exception 'Expected anon NOT to have EXECUTE on public.upsert_playback_state_atomic';
+  end if;
+end $$;
+
+insert into auth.users (id)
+values ('11111111-2222-4333-8444-555555555555')
+on conflict (id) do nothing;
+
+begin;
+  set local role service_role;
+  insert into public.dtunes_tracks (id, title, artist, album, source)
+  values ('server-track-2', 'Canonical Title 2', 'Canonical Artist 2', 'Canonical Album 2', 'jiosaavn')
+  on conflict (id) do nothing;
+commit;
+
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  do $$
+  declare
+    saved_pl public.dtunes_playlists;
+    item_count integer;
+    saved_pb public.dtunes_playback_state;
+    cleared_pb public.dtunes_playback_state;
+  begin
+    -- save_playlist_atomic succeeds for registered tracks and deduplicates track IDs.
+    select * into saved_pl
+    from public.save_playlist_atomic(
+      'RLS Atomic Playlist',
+      '[
+        {"id": "server-track-1", "title": "Ignored Client Title"},
+        {"id": "server-track-2", "title": "Ignored Client Title 2"},
+        {"id": "jiosaavn://server-track-1", "title": "Duplicate Ignored"}
+      ]'::jsonb,
+      '{"color": "#7c3aed"}'::jsonb,
+      null
+    );
+
+    if saved_pl.id is null or saved_pl.name <> 'RLS Atomic Playlist' then
+      raise exception 'save_playlist_atomic returned unexpected playlist row';
+    end if;
+
+    select count(*) into item_count
+    from public.dtunes_playlist_items
+    where playlist_id = saved_pl.id
+      and user_id = '11111111-2222-4333-8444-555555555555'::uuid;
+    if item_count <> 2 then
+      raise exception 'Expected 2 playlist items after save_playlist_atomic, got %', item_count;
+    end if;
+
+    -- Calling save_playlist_atomic with an unregistered track fails with 23503 and rolls back,
+    -- preserving all existing dtunes_playlist_items rows.
+    begin
+      perform public.save_playlist_atomic(
+        'RLS Atomic Playlist',
+        '[{"id": "server-track-1"}, {"id": "unregistered-track-999"}]'::jsonb,
+        null,
+        saved_pl.id
+      );
+      raise exception 'Expected save_playlist_atomic with unregistered track to fail with 23503';
+    exception
+      when foreign_key_violation then
+        null;
+    end;
+
+    select count(*) into item_count
+    from public.dtunes_playlist_items
+    where playlist_id = saved_pl.id
+      and user_id = '11111111-2222-4333-8444-555555555555'::uuid;
+    if item_count <> 2 then
+      raise exception 'Expected rollback to preserve 2 existing playlist items, got %', item_count;
+    end if;
+
+    -- upsert_playback_state_atomic succeeds for a registered track without 42501.
+    select * into saved_pb
+    from public.upsert_playback_state_atomic(
+      '{"id": "jiosaavn://server-track-1", "title": "Client Title"}'::jsonb,
+      '{"positionMs": 42000, "playing": true}'::jsonb,
+      '2026-12-20T00:00:00Z'::timestamptz
+    );
+    if saved_pb.track_id <> 'server-track-1' or (saved_pb.playback_state->>'positionMs')::integer <> 42000 then
+      raise exception 'upsert_playback_state_atomic returned unexpected row';
+    end if;
+
+    -- upsert_playback_state_atomic with an unregistered track fails with 23503 (never inserts into dtunes_tracks).
+    begin
+      perform public.upsert_playback_state_atomic(
+        '{"id": "unregistered-track-999"}'::jsonb,
+        '{"positionMs": 1000}'::jsonb,
+        '2026-12-20T00:01:00Z'::timestamptz
+      );
+      raise exception 'Expected upsert_playback_state_atomic with unregistered track to fail with 23503';
+    exception
+      when foreign_key_violation then
+        null;
+    end;
+
+    -- upsert_playback_state_atomic with null track clears track_id cleanly.
+    select * into cleared_pb
+    from public.upsert_playback_state_atomic(
+      null,
+      '{"positionMs": 0, "playing": false}'::jsonb,
+      '2026-12-20T00:02:00Z'::timestamptz
+    );
+    if cleared_pb.track_id is not null then
+      raise exception 'Expected null track_id after clearing playback state, got %', cleared_pb.track_id;
+    end if;
   end $$;
 commit;

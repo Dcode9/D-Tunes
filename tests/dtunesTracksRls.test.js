@@ -88,9 +88,14 @@ test('SQL policy verification script 009 asserts direct authenticated INSERT fai
 
   assert.match(sql, /\\i db\/migrations\/005_cloud_sync_schema\.sql/);
   assert.match(sql, /\\i db\/migrations\/008_harden_dtunes_tracks_rls\.sql/);
+  assert.match(sql, /\\i db\/migrations\/009_cloud_sync_hardening\.sql/);
   assert.match(sql, /\\i db\/migrations\/013_restrict_dtunes_tracks_inserts\.sql/);
+  assert.match(sql, /\\i db\/migrations\/017_fix_atomic_sync_rpcs_rls\.sql/);
   assert.match(sql, /set local role service_role/i);
   assert.match(sql, /set local role authenticated/i);
   assert.match(sql, /insert into public\.dtunes_tracks \(id, title\)\s*values \('test-id', 'test'\)/i);
   assert.match(sql, /when insufficient_privilege then/i);
+  assert.match(sql, /public\.save_playlist_atomic\(/i);
+  assert.match(sql, /public\.upsert_playback_state_atomic\(/i);
+  assert.match(sql, /when foreign_key_violation then/i);
 });

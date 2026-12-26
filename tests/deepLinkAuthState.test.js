@@ -284,4 +284,285 @@ describe('Electron Deep-Link Active Login State Enforcement', () => {
     }
   });
 
+  function createDeepLinkWebSandbox({
+    origin = 'https://tunes.d-verse.in',
+    pathname = '/auth.html',
+    search = '',
+    hash = '',
+    userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    initialSessionStorage = {},
+    supabase = null
+  } = {}) {
+    const navigatedUrls = [];
+    const store = new Map(Object.entries(initialSessionStorage));
+    const sessionStorage = {
+      getItem: (k) => (store.has(String(k)) ? store.get(String(k)) : null),
+      setItem: (k, v) => { store.set(String(k), String(v)); },
+      removeItem: (k) => { store.delete(String(k)); }
+    };
+    const localStorage = {
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {}
+    };
+
+    const makeEl = (id = '') => {
+      const children = [];
+      const classes = new Set();
+      return {
+        id,
+        className: '',
+        href: '',
+        textContent: '',
+        hidden: false,
+        style: {},
+        parentElement: null,
+        children,
+        classList: {
+          add: (...names) => names.forEach((n) => classes.add(n)),
+          remove: (...names) => names.forEach((n) => classes.delete(n)),
+          contains: (n) => classes.has(n)
+        },
+        appendChild(c) { c.parentElement = this; children.push(c); return c; },
+        removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); c.parentElement = null; return c; },
+        remove() { if (this.parentElement) this.parentElement.removeChild(this); },
+        addEventListener() {},
+        click() {},
+        contains(t) { return t === this || children.some((c) => c.contains(t)); },
+        querySelector(sel) {
+          for (const c of children) {
+            if (sel.startsWith('#') && c.id === sel.slice(1)) return c;
+            if (sel.startsWith('.') && (c.className.split(/\s+/).includes(sel.slice(1)) || c.classList.contains(sel.slice(1)))) return c;
+            const nested = c.querySelector(sel);
+            if (nested) return nested;
+          }
+          return null;
+        }
+      };
+    };
+
+    const body = makeEl('body');
+    const byId = new Map();
+    for (const id of ['card', 'icon', 'title', 'desc', 'open-app-btn', 'continue-web-btn', 'hint']) {
+      const el = makeEl(id);
+      byId.set(id, el);
+      body.appendChild(el);
+    }
+
+    const document = {
+      title: "D'Tunes",
+      cookie: '',
+      readyState: 'complete',
+      visibilityState: 'visible',
+      body,
+      documentElement: makeEl('html'),
+      getElementById: (id) => byId.get(id) || body.querySelector(`#${id}`),
+      querySelector: (sel) => body.querySelector(sel),
+      createElement: () => makeEl(),
+      addEventListener() {}
+    };
+
+    let currentHref = `${origin}${pathname}${search}${hash}`;
+    const location = {
+      origin,
+      protocol: new URL(origin).protocol,
+      hostname: new URL(origin).hostname,
+      pathname,
+      search,
+      hash,
+      get href() { return currentHref; },
+      set href(val) {
+        currentHref = String(val);
+        navigatedUrls.push(currentHref);
+      },
+      replace(val) {
+        currentHref = String(val);
+        navigatedUrls.push(currentHref);
+      }
+    };
+
+    const history = {
+      replaceState(_s, _t, nextUrl) {
+        if (typeof nextUrl === 'string') {
+          const parsed = new URL(nextUrl, origin);
+          location.pathname = parsed.pathname;
+          location.search = parsed.search;
+          location.hash = parsed.hash;
+        }
+      }
+    };
+
+    const windowObj = {
+      location,
+      history,
+      document,
+      navigator: { userAgent },
+      sessionStorage,
+      localStorage,
+      URL,
+      URLSearchParams,
+      TextEncoder,
+      TextDecoder,
+      atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+      btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+      fetch: async () => ({ ok: false, status: 500 }),
+      setTimeout: () => 1,
+      clearTimeout: () => {},
+      addEventListener: () => {},
+      dispatchEvent: () => true,
+      CustomEvent: class CustomEvent {
+        constructor(type, init = {}) {
+          this.type = type;
+          this.detail = init.detail;
+        }
+      },
+      console,
+      supabase
+    };
+    windowObj.window = windowObj;
+    windowObj.self = windowObj;
+    windowObj.globalThis = windowObj;
+
+    return { windowObj, document, sessionStorage, navigatedUrls };
+  }
+
+  test('Cross-boundary contract: auth.html (/src/js/auth-page.js) builds dtunes://auth with state accepted once by handleDeepLinkAuth and rejected on replay', async () => {
+    const ctx = loadMainWithWindow();
+    const authPageJs = fs.readFileSync(path.resolve(__dirname, '..', 'src/js/auth-page.js'), 'utf8');
+    try {
+      const state = ctx.handleExternalGoogleAuth('https://tunes.d-verse.in/auth.html?start=1&desktop_auth=1');
+      const sandbox = createDeepLinkWebSandbox({
+        pathname: '/auth.html',
+        search: '?desktop_auth=1&code=dl_authpage_pkce_code',
+        initialSessionStorage: { dverse_desktop_state: state }
+      });
+      sandbox.windowObj.supabase = {
+        createClient: () => ({
+          auth: {
+            exchangeCodeForSession: async () => ({
+              data: {
+                session: {
+                  access_token: 'dl_authpage_at',
+                  refresh_token: 'dl_authpage_rt',
+                  expires_in: 3600,
+                  token_type: 'bearer',
+                  user: { id: 'u-dl', email: 'dl@d-verse.in' }
+                }
+              },
+              error: null
+            })
+          }
+        })
+      };
+
+      vm.runInNewContext(authPageJs, sandbox.windowObj);
+      await new Promise((r) => setTimeout(r, 10));
+
+      const deepLinkUrl = sandbox.navigatedUrls.find((u) => u.startsWith('dtunes://auth')) ||
+        sandbox.document.getElementById('open-app-btn').href;
+      assert.ok(deepLinkUrl.startsWith('dtunes://auth'), 'auth-page.js must build dtunes://auth URL');
+      assert.ok(deepLinkUrl.includes(`state=${encodeURIComponent(state)}`), 'dtunes://auth URL must carry desktop state');
+
+      assert.strictEqual(ctx.handleDeepLinkAuth(deepLinkUrl), true, 'main.js must accept auth-page.js deep link once');
+      assert.strictEqual(ctx.executedScripts.length, 1);
+      assert.ok(ctx.executedScripts[0].includes('dl_authpage_at'));
+
+      // Replay must be rejected
+      assert.strictEqual(ctx.handleDeepLinkAuth(deepLinkUrl), false, 'Replay of auth-page.js deep link must be rejected');
+      assert.strictEqual(ctx.executedScripts.length, 1);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  test('Cross-boundary contract: auth/index.html (/auth/auth.js) builds dtunes://auth with state accepted once by handleDeepLinkAuth and rejected on replay', () => {
+    const ctx = loadMainWithWindow();
+    const authJs = fs.readFileSync(path.resolve(__dirname, '..', 'auth/auth.js'), 'utf8');
+    try {
+      const state = ctx.handleExternalGoogleAuth();
+      const sandbox = createDeepLinkWebSandbox({
+        pathname: '/auth/',
+        search: '?code=dl_authindex_code',
+        initialSessionStorage: { dverse_desktop_state: state }
+      });
+
+      vm.runInNewContext(authJs, sandbox.windowObj);
+
+      const deepLinkUrl = sandbox.navigatedUrls.find((u) => u.startsWith('dtunes://auth')) ||
+        sandbox.document.getElementById('open-app-btn').href;
+      assert.ok(deepLinkUrl.startsWith('dtunes://auth'), 'auth/auth.js must build dtunes://auth URL');
+      assert.ok(deepLinkUrl.includes(`state=${encodeURIComponent(state)}`), 'dtunes://auth URL must carry desktop state');
+
+      assert.strictEqual(ctx.handleDeepLinkAuth(deepLinkUrl), true, 'main.js must accept auth/auth.js deep link once');
+      assert.strictEqual(ctx.executedScripts.length, 1);
+      assert.ok(ctx.executedScripts[0].includes('dl_authindex_code'));
+
+      assert.strictEqual(ctx.handleDeepLinkAuth(deepLinkUrl), false, 'Replay of auth/auth.js deep link must be rejected');
+      assert.strictEqual(ctx.executedScripts.length, 1);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
+  test('Cross-boundary contract: src/js/dverseClient.js builds dtunes://auth with state accepted once by handleDeepLinkAuth and rejected on replay', async () => {
+    const ctx = loadMainWithWindow();
+    const dverseClientJs = fs.readFileSync(path.resolve(__dirname, '..', 'src/js/dverseClient.js'), 'utf8');
+    try {
+      // 1. checkImmediateDesktopAuthHandoff path
+      const state1 = ctx.handleExternalGoogleAuth();
+      const immSandbox = createDeepLinkWebSandbox({
+        pathname: '/',
+        search: `?desktop_auth=1&code=dl_dverse_imm_code&state=${encodeURIComponent(state1)}`
+      });
+      vm.runInNewContext(dverseClientJs, immSandbox.windowObj);
+
+      const deepLink1 = immSandbox.navigatedUrls.find((u) => u.startsWith('dtunes://auth'));
+      assert.ok(deepLink1, 'dverseClient immediate handoff must build dtunes://auth URL');
+      assert.strictEqual(ctx.handleDeepLinkAuth(deepLink1), true, 'main.js must accept immediate handoff deep link once');
+      assert.strictEqual(ctx.executedScripts.length, 1);
+      assert.ok(ctx.executedScripts[0].includes('dl_dverse_imm_code'));
+      assert.strictEqual(ctx.handleDeepLinkAuth(deepLink1), false, 'Replay must be rejected');
+      assert.strictEqual(ctx.executedScripts.length, 1);
+
+      // 2. handleDesktopHandoffIfRequested path (state recovered from sessionStorage)
+      const state2 = ctx.handleExternalGoogleAuth();
+      const sessSandbox = createDeepLinkWebSandbox({
+        pathname: '/',
+        search: '?desktop_auth=1',
+        initialSessionStorage: { dverse_desktop_state: state2 },
+        supabase: {
+          createClient: () => ({
+            auth: {
+              getSession: async () => ({
+                data: {
+                  session: {
+                    access_token: 'dl_dverse_sess_at',
+                    refresh_token: 'dl_dverse_sess_rt',
+                    expires_in: 3600,
+                    token_type: 'bearer',
+                    user: { id: 'u2', email: 'u2@d-verse.in' }
+                  }
+                },
+                error: null
+              }),
+              onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } })
+            }
+          })
+        }
+      });
+      vm.runInNewContext(dverseClientJs, sessSandbox.windowObj);
+      await sessSandbox.windowObj.dverse.getSession();
+
+      const deepLink2 = sessSandbox.navigatedUrls.find((u) => u.startsWith('dtunes://auth'));
+      assert.ok(deepLink2, 'dverseClient session handoff must build dtunes://auth URL');
+      assert.strictEqual(ctx.handleDeepLinkAuth(deepLink2), true, 'main.js must accept session handoff deep link once');
+      assert.strictEqual(ctx.executedScripts.length, 2);
+      assert.ok(ctx.executedScripts[1].includes('dl_dverse_sess_at'));
+      assert.strictEqual(ctx.handleDeepLinkAuth(deepLink2), false, 'Replay must be rejected');
+      assert.strictEqual(ctx.executedScripts.length, 2);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+
 });

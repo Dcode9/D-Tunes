@@ -1,5 +1,8 @@
 {
   "version": 2,
+  "installCommand": "npm install --include=dev",
+  "buildCommand": "npm run build:web",
+  "outputDirectory": ".",
   "functions": {
     "api/index.js": {
       "maxDuration": 30
@@ -27,6 +30,26 @@
       "destination": "/wrapped/index.html"
     },
     {
+      "source": "/playlist/:token",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/mix/:token",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/song/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/album/:id",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/artist/:id",
+      "destination": "/index.html"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/index.js"
     }
@@ -37,7 +60,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https: dtunes-media:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://www.googleapis.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com https://jiosaavn-api-taupe-phi.vercel.app https://lrclib.net https://ai.d-verse.in https://tunes.d-verse.in https://d-verse.in https://www.d-verse.in https://saavncdn.com https://c.saavncdn.com https://*.saavncdn.com https://cdnsrv.jio.com https://*.cdnsrv.jio.com https://jiocdn.com https://*.jiocdn.com https://www.cloudflare.com https://open.spotify.com https://api.spotify.com https://accounts.spotify.com https://api.allorigins.win https://api.codetabs.com https://corsproxy.io https://raw.githubusercontent.com http://127.0.0.1:49200; frame-src 'self' https://accounts.google.com https://d-verse.in https://www.d-verse.in; worker-src 'self' blob:; manifest-src 'self'"
+          "value": "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' https://cdn.jsdelivr.net https://accounts.google.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https: dtunes-media:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://accounts.google.com https://www.googleapis.com https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com https://jiosaavn-api-taupe-phi.vercel.app https://lrclib.net https://ai.d-verse.in https://tunes.d-verse.in https://d-verse.in https://www.d-verse.in https://saavncdn.com https://c.saavncdn.com https://*.saavncdn.com https://cdnsrv.jio.com https://*.cdnsrv.jio.com https://jiocdn.com https://*.jiocdn.com https://www.cloudflare.com https://open.spotify.com https://api.spotify.com https://accounts.spotify.com https://raw.githubusercontent.com http://127.0.0.1:49200; frame-src 'self' https://accounts.google.com https://d-verse.in https://www.d-verse.in; worker-src 'self' blob:; manifest-src 'self'"
         },
         {
           "key": "X-Frame-Options",
@@ -70,7 +93,133 @@
       "headers": [
         {
           "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/dist/(.*\\.[a-f0-9]{8,}\\.min\\.js)",
+      "headers": [
+        {
+          "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/dist/(.*\\.[a-f0-9]{8,}\\.min\\.css)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(.*\\.html)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/about",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/download",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/wrapped",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/wrapped/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/auth",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/playlist/:token",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/mix/:token",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/song/:id",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/album/:id",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/artist/:id",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
         }
       ]
     },

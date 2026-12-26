@@ -21,16 +21,73 @@
                 document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
                 document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); menu.classList.add('hidden'); };
                 document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); menu.classList.add('hidden'); };
+                const cmSaveAlbum = document.getElementById('cm-save-album');
+                if (cmSaveAlbum) {
+                    cmSaveAlbum.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        menu.classList.add('hidden');
+                        if (!s) return;
+                        const albumId = String(s.albumId || s.album_id || '').trim();
+                        if (!albumId || typeof ui === 'undefined' || typeof ui.toggleAlbumSave !== 'function') return;
+                        ui.toggleAlbumSave({
+                            id: albumId,
+                            title: s.album || s.name || s.title || 'Album',
+                            name: s.album || s.name || s.title || 'Album',
+                            artist: s.artist || '',
+                            img: s.img || s.image || '',
+                            year: s.year ? String(s.year) : '',
+                            type: 'album'
+                        });
+                    };
+                }
+                const cmCopyLink = document.getElementById('cm-copy-link');
+                if (cmCopyLink) {
+                    cmCopyLink.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        closeMenu();
+                        if (s && typeof shareManager !== 'undefined' && typeof shareManager.shareSong === 'function') {
+                            shareManager.shareSong(s);
+                        }
+                    };
+                }
                 const cmDownload = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (cmDownload) {
                     cmDownload.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
                         menu.classList.add('hidden');
                         if (!s) return;
-                        if (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.id)) {
-                            if (window.dtunesDeleteOffline) window.dtunesDeleteOffline(s.id);
+                        const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
+                        const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
+                        const canOfflineDownload = isDesktop || Boolean(facade && typeof facade.isPlatformSupported === 'function' && facade.isPlatformSupported());
+                        if (!canOfflineDownload) return;
+                        const isSaved = facade && typeof facade.isAvailable === 'function'
+                            ? facade.isAvailable(s)
+                            : Boolean((window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(s.saavn_id || s.id))
+                                || (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(s.saavn_id || s.id)));
+                        if (isSaved) {
+                            if (facade && typeof facade.remove === 'function') {
+                                facade.remove(s).then((removed) => {
+                                    if (removed && typeof ui !== 'undefined' && ui.showToast) ui.showToast('Removed offline download');
+                                }).catch(() => {
+                                    if (typeof ui !== 'undefined' && ui.showToast) ui.showToast('Could not remove offline download', 'error');
+                                });
+                            } else if (window.dtunesDeleteOffline) {
+                                window.dtunesDeleteOffline(s.saavn_id || s.id);
+                            } else if (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.remove) {
+                                offlineStore.remove(s.saavn_id || s.id);
+                            }
+                        } else if (facade && typeof facade.download === 'function') {
+                            if (typeof ui !== 'undefined' && ui.showToast) ui.showToast(`Downloading "${s.name || s.title || 'track'}"...`);
+                            facade.download(s).then(() => {
+                                if (typeof ui !== 'undefined' && ui.showToast) ui.showToast(`Saved "${s.name || s.title || 'track'}" for offline`, 'success');
+                            }).catch((err) => {
+                                const msg = err && err.message ? err.message : 'Download failed';
+                                if (!/cancel|abort/i.test(msg) && typeof ui !== 'undefined' && ui.showToast) ui.showToast(msg, 'error');
+                            });
                         } else if (window.dtunesDownloadTrack) {
                             window.dtunesDownloadTrack(s);
+                        } else if (typeof ui !== 'undefined' && typeof ui.toggleOfflineDownload === 'function') {
+                            ui.toggleOfflineDownload(s);
                         }
                     };
                 }
@@ -61,6 +118,30 @@
                 if (cmPlNext) cmPlNext.onclick = () => { player.addPlaylistNext(ctxMenu.activePlaylistName); };
                 const cmPlQueue = document.getElementById('cm-pl-add-queue');
                 if (cmPlQueue) cmPlQueue.onclick = () => { player.addPlaylistToQueue(ctxMenu.activePlaylistName); };
+                const cmPlDownload = document.getElementById('cm-pl-download');
+                if (cmPlDownload) {
+                    cmPlDownload.onclick = () => {
+                        const plName = ctxMenu.activePlaylistName;
+                        closeMenu();
+                        if (!plName) return;
+                        const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
+                        const canOffline = Boolean(facade && typeof facade.isPlatformSupported === 'function' && facade.isPlatformSupported());
+                        if (!canOffline) return;
+                        if (typeof ui !== 'undefined' && typeof ui.togglePlaylistDownload === 'function') {
+                            ui.togglePlaylistDownload(plName);
+                        }
+                    };
+                }
+                const cmPlCopyLink = document.getElementById('cm-pl-copy-link');
+                if (cmPlCopyLink) {
+                    cmPlCopyLink.onclick = () => {
+                        const plName = ctxMenu.activePlaylistName;
+                        closeMenu();
+                        if (plName && typeof shareManager !== 'undefined' && typeof shareManager.copyPlaylistLink === 'function') {
+                            shareManager.copyPlaylistLink(plName);
+                        }
+                    };
+                }
                 const cmPlEdit = document.getElementById('cm-pl-edit');
                 if (cmPlEdit) cmPlEdit.onclick = () => { ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
                 document.getElementById('cm-pl-delete').onclick = () => { ui.deletePlaylist(ctxMenu.activePlaylistName); };
@@ -72,16 +153,38 @@
                 const libraryLabel = document.getElementById('cm-add-library-label');
                 if (likeLabel && song) likeLabel.textContent = player.isLiked(song.id) ? 'Unlike song' : 'Like song';
                 if (libraryLabel && song) libraryLabel.textContent = player.isInLibrary(song.id) ? 'Remove from Library' : 'Add to Library';
+                const saveAlbumBtn = document.getElementById('cm-save-album');
+                const saveAlbumLabel = document.getElementById('cm-save-album-label');
+                if (saveAlbumBtn) {
+                    const albumId = String(song?.albumId || song?.album_id || '').trim();
+                    const hasAlbum = Boolean(albumId);
+                    saveAlbumBtn.classList.toggle('hidden', !hasAlbum);
+                    saveAlbumBtn.style.display = hasAlbum ? '' : 'none';
+                    if (saveAlbumLabel && hasAlbum) {
+                        const isSaved = typeof ui !== 'undefined' && typeof ui.isAlbumSaved === 'function' && ui.isAlbumSaved(albumId);
+                        saveAlbumLabel.textContent = isSaved ? 'Remove Saved Album' : 'Save Album';
+                    }
+                }
                 const downloadBtn = document.getElementById('cm-download') || document.getElementById('cm-download-song');
                 if (downloadBtn) {
                     const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
-                    downloadBtn.classList.toggle('hidden', !isDesktop);
-                    downloadBtn.style.display = isDesktop ? '' : 'none';
-                    const label = document.getElementById('cm-download-label') || document.getElementById('cm-download-song-label');
-                    if (label && song) {
-                        label.textContent = (window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.id))
-                            ? 'Remove offline download'
-                            : 'Download for offline';
+                    const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
+                    const canOfflineDownload = isDesktop || Boolean(facade && typeof facade.isPlatformSupported === 'function' && facade.isPlatformSupported());
+                    downloadBtn.classList.toggle('hidden', !canOfflineDownload);
+                    downloadBtn.style.display = canOfflineDownload ? '' : 'none';
+                    if (canOfflineDownload && song && typeof ui !== 'undefined' && typeof ui.updateDownloadContextLabel === 'function') {
+                        ui.updateDownloadContextLabel(song);
+                    } else {
+                        const label = document.getElementById('cm-download-label') || document.getElementById('cm-download-song-label');
+                        if (label && song) {
+                            const isSaved = facade && typeof facade.isAvailable === 'function'
+                                ? facade.isAvailable(song)
+                                : Boolean((window.dtunesIsOfflineTrack && window.dtunesIsOfflineTrack(song.saavn_id || song.id))
+                                    || (typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(song.saavn_id || song.id)));
+                            label.textContent = isSaved
+                                ? 'Remove offline download'
+                                : 'Download for offline';
+                        }
                     }
                 }
                 const triggerEl = event && (event.currentTarget || event.target);
@@ -118,6 +221,30 @@
             },
             showPlaylist: (event, playlistName) => {
                 ctxMenu.activePlaylistName = playlistName; const menu = document.getElementById('context-menu');
+                const cmPlDownload = document.getElementById('cm-pl-download');
+                if (cmPlDownload) {
+                    const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
+                    const canOffline = Boolean(facade && typeof facade.isPlatformSupported === 'function' && facade.isPlatformSupported());
+                    cmPlDownload.classList.toggle('hidden', !canOffline);
+                    cmPlDownload.style.display = canOffline ? '' : 'none';
+                    if (canOffline && playlistName) {
+                        const label = document.getElementById('cm-pl-download-label');
+                        const col = facade?.collectionOffline || window.collectionOffline || null;
+                        if (label && col && typeof col.getState === 'function') {
+                            const songs = playlistName === 'Liked Songs'
+                                ? (Array.isArray(state?.likedIds) ? state.likedIds.filter((s) => s && typeof s === 'object') : [])
+                                : (Array.isArray(state?.playlists?.[playlistName]) ? state.playlists[playlistName] : []);
+                            const st = col.getState(`playlist:${playlistName}`, songs);
+                            if (st.status === 'downloading') {
+                                label.textContent = `Downloading ${st.completed}/${st.total}...`;
+                            } else if (st.pinned) {
+                                label.textContent = 'Remove offline download';
+                            } else {
+                                label.textContent = 'Download for offline';
+                            }
+                        }
+                    }
+                }
                 document.getElementById('cm-song-options').classList.add('hidden'); document.getElementById('cm-playlist-options').classList.remove('hidden');
                 menu.classList.remove('hidden');
                 if (typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI()) {
@@ -140,7 +267,7 @@
                 const modal = document.getElementById('playlist-selector-modal'); const list = document.getElementById('playlist-selector-list');
                 let html = '';
                 Object.keys(state.playlists).forEach(name => {
-                    html += `<button class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" onclick="ui.addSongToPlaylist('${utils.escapeJs(name)}')">${utils.escapeHtml(name)}</button>`;
+                    html += `<button class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" data-action="ui.addSongToPlaylist" data-arg="${utils.escapeHtml(name)}">${utils.escapeHtml(name)}</button>`;
                 });
                 if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet.</p>';
                 list.innerHTML = html; modal.classList.remove('hidden');

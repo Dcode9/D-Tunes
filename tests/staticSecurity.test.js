@@ -109,6 +109,8 @@ function assertBlocked(res, label) {
 }
 
 test('serveStatic serves allowlisted public routes and blocks repository internals', async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'dist', 'asset-manifest.json'), 'utf8'));
+  const appJsRoute = manifest.assets['app.min.js'];
   const srv = await startServer(path.join(REPO_ROOT, 'server.js'), REPO_ROOT);
   try {
     const allowedRoutes = [
@@ -120,7 +122,8 @@ test('serveStatic serves allowlisted public routes and blocks repository interna
       '/wrapped/',
       '/about',
       '/about/',
-      '/dist/app.min.js',
+      appJsRoute,
+      '/dist/asset-manifest.json',
       '/manifest.json',
       '/.well-known/assetlinks.json',
     ];
@@ -129,6 +132,23 @@ test('serveStatic serves allowlisted public routes and blocks repository interna
       const res = await rawRequest(srv.port, 'GET', route);
       assert.equal(res.status, 200, `expected 200 for ${route}, got ${res.status}`);
     }
+
+    const hashedRes = await rawRequest(srv.port, 'GET', appJsRoute);
+    assert.equal(hashedRes.headers['cache-control'], 'public, max-age=31536000, immutable',
+      'Content-hashed /dist/ bundles must be served with 1-year immutable Cache-Control');
+
+    const manifestRes = await rawRequest(srv.port, 'GET', '/dist/asset-manifest.json');
+    assert.equal(manifestRes.headers['cache-control'], 'no-cache',
+      'dist/asset-manifest.json must be served with no-cache');
+
+    const htmlRes = await rawRequest(srv.port, 'GET', '/');
+    assert.equal(htmlRes.headers['cache-control'], 'no-cache',
+      'HTML entrypoints must be served with no-cache');
+
+    const swRes = await rawRequest(srv.port, 'GET', '/sw.js');
+    assert.equal(swRes.status, 200);
+    assert.equal(swRes.headers['cache-control'], 'no-cache, no-store, must-revalidate',
+      '/sw.js must be served with no-cache, no-store, must-revalidate');
 
     const blockedRoutes = [
       '/server.js',
@@ -165,6 +185,7 @@ test('serveStatic blocks sibling prefix traversal, symlinks, dotfiles, user data
   fs.writeFileSync(path.join(appRoot, 'index.html'), '<!doctype html><title>ok</title>');
   fs.mkdirSync(path.join(appRoot, 'dist'), { recursive: true });
   fs.writeFileSync(path.join(appRoot, 'dist', 'app.min.js'), 'console.log("ok");');
+  fs.writeFileSync(path.join(appRoot, 'dist', 'app.deadbeef.min.js'), 'console.log("hashed");');
   fs.mkdirSync(path.join(appRoot, '.well-known'), { recursive: true });
   fs.writeFileSync(path.join(appRoot, '.well-known', 'assetlinks.json'), '[]');
 
@@ -185,9 +206,16 @@ test('serveStatic blocks sibling prefix traversal, symlinks, dotfiles, user data
 
   const srv = await startServer(path.join(appRoot, 'server.js'), appRoot);
   try {
-    // Legitimate assets still work
+    // Legitimate assets still work and enforce scoped cache headers
     assert.equal((await rawRequest(srv.port, 'GET', '/')).status, 200);
-    assert.equal((await rawRequest(srv.port, 'GET', '/dist/app.min.js')).status, 200);
+    const unhashedDist = await rawRequest(srv.port, 'GET', '/dist/app.min.js');
+    assert.equal(unhashedDist.status, 200);
+    assert.equal(unhashedDist.headers['cache-control'], 'no-cache',
+      'Unhashed /dist/ files must never receive immutable Cache-Control');
+    const hashedDist = await rawRequest(srv.port, 'GET', '/dist/app.deadbeef.min.js');
+    assert.equal(hashedDist.status, 200);
+    assert.equal(hashedDist.headers['cache-control'], 'public, max-age=31536000, immutable',
+      'Hashed /dist/ bundles must receive immutable Cache-Control');
     assert.equal((await rawRequest(srv.port, 'GET', '/.well-known/assetlinks.json')).status, 200);
 
     // Core security verification checks
