@@ -6,11 +6,16 @@
         // IndexedDB are useless outside of this origin — only D'Tunes can play them.
         const offlineStore = (() => {
             const DB_NAME = 'dtunes-offline';
-            const DB_VERSION = 1;
+            const DB_VERSION = 2;
             const TRACK_STORE = 'tracks';
             const META_STORE = 'meta';
+            const OUTBOX_STORE = 'outbox';
             const MASTER_KEY_ID = 'master-key';
             const META_PREFIX = 'meta:';
+            const OUTBOX_LS_KEY = 'dtunes_offline_outbox_v1';
+            const OUTBOX_MAX_ITEMS = 500;
+            const OUTBOX_BASE_BACKOFF_MS = 2000;
+            const OUTBOX_MAX_BACKOFF_MS = 5 * 60 * 1000;
             const AUDIO_MIME = 'audio/mp4';
             const IV_BYTES = 12;
             const MAX_TRACK_BYTES = 200 * 1024 * 1024;
@@ -79,6 +84,12 @@
                         const db = request.result;
                         if (!db.objectStoreNames.contains(TRACK_STORE)) db.createObjectStore(TRACK_STORE, { keyPath: 'id' });
                         if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE);
+                        if (!db.objectStoreNames.contains(OUTBOX_STORE)) {
+                            const outbox = db.createObjectStore(OUTBOX_STORE, { keyPath: 'id' });
+                            outbox.createIndex('createdAt', 'createdAt', { unique: false });
+                            outbox.createIndex('coalesceKey', 'coalesceKey', { unique: false });
+                            outbox.createIndex('userId', 'userId', { unique: false });
+                        }
                     };
                     request.onsuccess = () => resolve(request.result);
                     request.onerror = () => { memoryOnly = true; resolve(null); };
@@ -219,18 +230,31 @@
                 });
             };
 
-            const metaFromSong = (song, size, savedAt) => ({
-                id: songId(song),
-                name: song.name || song.title || 'Unknown',
-                artist: song.artist || 'Unknown Artist',
-                img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
-                duration: Number(song.duration) || 0,
-                quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
-                size: Number(size) || 0,
-                mime: AUDIO_MIME,
-                savedAt,
-                source: 'offline'
-            });
+            const metaFromSong = (song, size, savedAt) => {
+                const album = (song && song.album && typeof song.album === 'object')
+                    ? String(song.album.name || song.album.title || '')
+                    : String((song && (song.album || song.albumName || song.album_name)) || '');
+                const artist = song.artist || song.primary_artists || song.primaryArtists || 'Unknown Artist';
+                const name = song.name || song.title || 'Unknown';
+                return {
+                    id: songId(song),
+                    name,
+                    title: song.title || name,
+                    artist,
+                    primary_artists: song.primary_artists || song.primaryArtists || artist,
+                    featured_artists: song.featured_artists || song.featuredArtists || '',
+                    album,
+                    language: song.language || '',
+                    year: song.year ?? song.releaseYear ?? null,
+                    img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
+                    duration: Number(song.duration) || 0,
+                    quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
+                    size: Number(size) || 0,
+                    mime: AUDIO_MIME,
+                    savedAt,
+                    source: 'offline'
+                };
+            };
 
             const blobUrlFor = (id, bytes, mime) => {
                 if (blobUrls.has(id)) return blobUrls.get(id);
@@ -488,10 +512,439 @@
                 supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
                 isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
                 releaseUrl,
-                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
+                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME, dbVersion: DB_VERSION, openDb, outboxStoreName: OUTBOX_STORE }
             };
 
+            // ============================================
+            // PERSISTENT OFFLINE MUTATION OUTBOX
+            // ============================================
+            // Shares the dtunes-offline IndexedDB database (v2 `outbox` store) and
+            // falls back to bounded localStorage when IndexedDB is unavailable.
+            const offlineOutbox = (() => {
+                let memoryOutbox = [];
+                let seqCounter = 0;
+                let activeFlush = null;
+                let pendingFlushAfterActive = false;
+                let retryTimer = null;
+                let writeChain = Promise.resolve();
+                const outboxListeners = new Set();
+
+                const runSerialized = (fn) => {
+                    const next = writeChain.then(fn, fn);
+                    writeChain = next.catch(() => {});
+                    return next;
+                };
+
+                const isOfflineNow = () => {
+                    try {
+                        if (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline()) return true;
+                        if (typeof window !== 'undefined' && window.dtunesNetwork && typeof window.dtunesNetwork.isOffline === 'function' && window.dtunesNetwork.isOffline()) return true;
+                        return typeof navigator !== 'undefined' && navigator.onLine === false;
+                    } catch (_) {
+                        return false;
+                    }
+                };
+
+                const nextId = (prefix = 'mut') => {
+                    try {
+                        const c = getCrypto();
+                        if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+                    } catch (_) {}
+                    seqCounter += 1;
+                    return `${prefix}_${Date.now()}_${seqCounter}_${Math.random().toString(16).slice(2, 10)}`;
+                };
+
+                const sortFifo = (items) => items.slice().sort((a, b) => {
+                    const dt = (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+                    if (dt !== 0) return dt;
+                    return (Number(a.seq) || 0) - (Number(b.seq) || 0);
+                });
+
+                const readFallbackItems = () => {
+                    try {
+                        if (typeof localStorage !== 'undefined' && localStorage) {
+                            const raw = localStorage.getItem(OUTBOX_LS_KEY);
+                            if (raw) {
+                                const parsed = JSON.parse(raw);
+                                if (Array.isArray(parsed)) {
+                                    memoryOutbox = parsed;
+                                    return parsed;
+                                }
+                            }
+                        }
+                    } catch (_) {}
+                    return memoryOutbox.slice();
+                };
+
+                const writeFallbackItems = (items) => {
+                    const bounded = sortFifo(items).slice(-OUTBOX_MAX_ITEMS);
+                    memoryOutbox = bounded;
+                    try {
+                        if (typeof localStorage !== 'undefined' && localStorage) {
+                            localStorage.setItem(OUTBOX_LS_KEY, JSON.stringify(bounded));
+                        }
+                    } catch (_) {}
+                    return bounded;
+                };
+
+                const readAllEntries = async () => {
+                    await writeChain;
+                    const db = await openDb();
+                    if (!db || !db.objectStoreNames || !db.objectStoreNames.contains(OUTBOX_STORE)) {
+                        return sortFifo(readFallbackItems());
+                    }
+                    const tx = db.transaction(OUTBOX_STORE, 'readonly');
+                    const rows = await requestToPromise(tx.objectStore(OUTBOX_STORE).getAll());
+                    return sortFifo(Array.isArray(rows) ? rows : []);
+                };
+
+                const putEntry = (entry, coalesceKey = null) => runSerialized(async () => {
+                    const db = await openDb();
+                    if (!db || !db.objectStoreNames || !db.objectStoreNames.contains(OUTBOX_STORE)) {
+                        const current = readFallbackItems().filter((item) => {
+                            if (item.id === entry.id) return false;
+                            if (coalesceKey && item.coalesceKey === coalesceKey) return false;
+                            return true;
+                        });
+                        current.push(entry);
+                        writeFallbackItems(current);
+                        return entry;
+                    }
+                    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+                    const store = tx.objectStore(OUTBOX_STORE);
+                    if (coalesceKey) {
+                        const all = await requestToPromise(store.getAll());
+                        for (const existing of (Array.isArray(all) ? all : [])) {
+                            if (existing && existing.coalesceKey === coalesceKey && existing.id !== entry.id) {
+                                store.delete(existing.id);
+                            }
+                        }
+                    }
+                    store.put(entry);
+                    await txDone(tx);
+                    return entry;
+                });
+
+                const deleteEntry = (id) => runSerialized(async () => {
+                    const db = await openDb();
+                    if (!db || !db.objectStoreNames || !db.objectStoreNames.contains(OUTBOX_STORE)) {
+                        const current = readFallbackItems().filter((item) => item.id !== id);
+                        writeFallbackItems(current);
+                        return;
+                    }
+                    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+                    tx.objectStore(OUTBOX_STORE).delete(id);
+                    await txDone(tx);
+                });
+
+                const clearEntries = (predicate = null) => runSerialized(async () => {
+                    const db = await openDb();
+                    if (!db || !db.objectStoreNames || !db.objectStoreNames.contains(OUTBOX_STORE)) {
+                        if (!predicate) {
+                            memoryOutbox = [];
+                            try {
+                                if (typeof localStorage !== 'undefined' && localStorage) {
+                                    localStorage.removeItem(OUTBOX_LS_KEY);
+                                }
+                            } catch (_) {}
+                            return;
+                        }
+                        const kept = readFallbackItems().filter((item) => !predicate(item));
+                        writeFallbackItems(kept);
+                        return;
+                    }
+                    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+                    const store = tx.objectStore(OUTBOX_STORE);
+                    if (!predicate) {
+                        store.clear();
+                    } else {
+                        const all = await requestToPromise(store.getAll());
+                        for (const item of (Array.isArray(all) ? all : [])) {
+                            if (predicate(item)) store.delete(item.id);
+                        }
+                    }
+                    await txDone(tx);
+                });
+
+                const notifyOutbox = (event) => {
+                    outboxListeners.forEach((fn) => {
+                        try { fn(event); } catch (_) {}
+                    });
+                };
+
+                const clearRetryTimer = () => {
+                    if (retryTimer) {
+                        clearTimeout(retryTimer);
+                        retryTimer = null;
+                    }
+                };
+
+                const computeBackoffMs = (attempts) => {
+                    const n = Math.max(1, Number(attempts) || 1);
+                    return Math.min(OUTBOX_MAX_BACKOFF_MS, OUTBOX_BASE_BACKOFF_MS * Math.pow(2, n - 1));
+                };
+
+                const matchesUser = (item, userId) => {
+                    if (!userId) return true;
+                    if (!item || !item.userId) return true;
+                    if (item.type === 'recommendationEvent' && String(item.userId).startsWith('anon_')) return true;
+                    return String(item.userId) === String(userId);
+                };
+
+                const defaultHandlers = {
+                    recordPlay: async (payload) => {
+                        if (!window.dverse?.dtunes?.recordPlay) throw new Error('D\'Verse client unavailable');
+                        await window.dverse.dtunes.recordPlay(payload.song, payload.context || {});
+                    },
+                    setLiked: async (payload) => {
+                        if (!window.dverse?.dtunes?.setLiked) throw new Error('D\'Verse client unavailable');
+                        await window.dverse.dtunes.setLiked(payload.song, Boolean(payload.liked));
+                    },
+                    setLibrary: async (payload) => {
+                        if (!window.dverse?.dtunes?.setLibrary) throw new Error('D\'Verse client unavailable');
+                        await window.dverse.dtunes.setLibrary(payload.song, Boolean(payload.inLibrary));
+                    },
+                    savePlaylist: async (payload) => {
+                        if (!window.dverse?.dtunes?.savePlaylist) throw new Error('D\'Verse client unavailable');
+                        await window.dverse.dtunes.savePlaylist(payload.name, payload.songs || [], payload.style || null);
+                    },
+                    deletePlaylist: async (payload) => {
+                        if (!window.dverse?.dtunes?.deletePlaylist) throw new Error('D\'Verse client unavailable');
+                        await window.dverse.dtunes.deletePlaylist(payload.name);
+                    },
+                    recommendationEvent: async (payload) => {
+                        if (typeof window !== 'undefined' && window.recommendationClient && typeof window.recommendationClient.sendEvent === 'function') {
+                            await window.recommendationClient.sendEvent(payload);
+                            return;
+                        }
+                        const response = await fetch('/api/music/event', {
+                            method: 'POST',
+                            headers: { 'content-type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        });
+                        if (!response || !response.ok) {
+                            throw new Error(`HTTP ${response && response.status ? response.status : 'network error'}`);
+                        }
+                    }
+                };
+
+                const enqueue = async (input) => {
+                    if (!input || !input.type) return null;
+                    const now = Date.now();
+                    seqCounter += 1;
+                    const coalesceKey = input.coalesceKey ? String(input.coalesceKey) : null;
+                    const entry = {
+                        id: input.id ? String(input.id) : nextId(input.type),
+                        type: String(input.type),
+                        userId: input.userId ? String(input.userId) : null,
+                        coalesceKey,
+                        payload: input.payload || {},
+                        createdAt: Number(input.createdAt) || now,
+                        updatedAt: now,
+                        seq: seqCounter,
+                        attempts: 0,
+                        nextRetryAt: 0,
+                        lastError: null
+                    };
+                    await putEntry(entry, coalesceKey);
+                    notifyOutbox({ action: 'enqueue', entry });
+                    if (activeFlush) pendingFlushAfterActive = true;
+                    return entry;
+                };
+
+                const list = async (userId = null) => {
+                    const all = await readAllEntries();
+                    return userId ? all.filter((item) => matchesUser(item, userId)) : all;
+                };
+
+                const count = async (userId = null) => (await list(userId)).length;
+
+                const hasPending = async (userId = null) => (await count(userId)) > 0;
+
+                const remove = async (id) => {
+                    if (!id) return;
+                    await deleteEntry(String(id));
+                    notifyOutbox({ action: 'remove', id: String(id) });
+                };
+
+                const clearUser = async (userId = null) => {
+                    clearRetryTimer();
+                    if (!userId) {
+                        await clearEntries(null);
+                    } else {
+                        await clearEntries((item) => !item || !item.userId || String(item.userId) === String(userId) || String(item.userId).startsWith('anon_'));
+                    }
+                    notifyOutbox({ action: 'clear', userId: userId || null });
+                };
+
+                const clearAll = async () => {
+                    clearRetryTimer();
+                    await clearEntries(null);
+                    notifyOutbox({ action: 'clear', userId: null });
+                };
+
+                const scheduleRetry = (delayMs, options) => {
+                    clearRetryTimer();
+                    const clamped = Math.max(500, Math.min(OUTBOX_MAX_BACKOFF_MS, Number(delayMs) || OUTBOX_BASE_BACKOFF_MS));
+                    retryTimer = setTimeout(() => {
+                        retryTimer = null;
+                        if (!isOfflineNow()) {
+                            flush({ ...options, force: false }).catch(() => {});
+                        }
+                    }, clamped);
+                };
+
+                const runFlush = async (options = {}) => {
+                    const force = Boolean(options.force);
+                    const handlers = { ...defaultHandlers, ...(options.handlers || {}) };
+                    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+                    const currentUserId = options.userId || (typeof window !== 'undefined' ? window.cloudLibrary?.session?.user?.id : null) || null;
+                    const hasSession = Boolean(options.ignoreSessionCheck || (typeof window !== 'undefined' && window.cloudLibrary?.session?.user?.id));
+
+                    if (isOfflineNow() && !options.allowWhenOffline) {
+                        return { replayed: 0, failed: 0, remaining: await count(currentUserId), replayedTypes: [] };
+                    }
+
+                    const all = await readAllEntries();
+                    const now = Date.now();
+                    const eligible = all.filter((item) => {
+                        if (!item || !item.type) return false;
+                        if (item.type !== 'recommendationEvent') {
+                            if (!hasSession) return false;
+                            if (currentUserId && item.userId && String(item.userId) !== String(currentUserId)) return false;
+                        }
+                        if (!force && item.nextRetryAt && item.nextRetryAt > now) return false;
+                        return true;
+                    });
+
+                    if (eligible.length === 0) {
+                        return { replayed: 0, failed: 0, remaining: all.length, replayedTypes: [] };
+                    }
+
+                    clearRetryTimer();
+                    let replayed = 0;
+                    let failed = 0;
+                    let earliestRetryAt = Infinity;
+                    const replayedTypes = [];
+
+                    const emitStatus = (msg) => {
+                        if (onProgress) {
+                            try { onProgress({ message: msg, replayed, failed, total: eligible.length }); } catch (_) {}
+                        } else if (typeof window !== 'undefined' && window.cloudLibrary && typeof window.cloudLibrary.setStatus === 'function') {
+                            window.cloudLibrary.setStatus(msg);
+                        }
+                    };
+
+                    emitStatus(`Syncing ${eligible.length} offline ${eligible.length === 1 ? 'change' : 'changes'}...`);
+
+                    for (const item of eligible) {
+                        if (isOfflineNow() && !options.allowWhenOffline) {
+                            break;
+                        }
+                        const handler = handlers[item.type];
+                        if (typeof handler !== 'function') {
+                            failed += 1;
+                            continue;
+                        }
+                        try {
+                            await handler(item.payload, item);
+                            await deleteEntry(item.id);
+                            replayed += 1;
+                            replayedTypes.push(item.type);
+                            if (eligible.length > 1) {
+                                emitStatus(`Syncing offline activity (${replayed}/${eligible.length})...`);
+                            }
+                        } catch (err) {
+                            failed += 1;
+                            const nextAttempts = (Number(item.attempts) || 0) + 1;
+                            const backoffMs = computeBackoffMs(nextAttempts);
+                            const nextRetryAt = Date.now() + backoffMs;
+                            if (nextRetryAt < earliestRetryAt) earliestRetryAt = nextRetryAt;
+                            const updated = {
+                                ...item,
+                                attempts: nextAttempts,
+                                nextRetryAt,
+                                updatedAt: Date.now(),
+                                lastError: err && err.message ? String(err.message) : String(err || 'Replay failed')
+                            };
+                            await putEntry(updated, null).catch(() => {});
+                        }
+                    }
+
+                    const remainingList = await readAllEntries();
+                    const remaining = currentUserId
+                        ? remainingList.filter((item) => matchesUser(item, currentUserId)).length
+                        : remainingList.length;
+
+                    if (failed > 0) {
+                        emitStatus(
+                            replayed > 0
+                                ? `Synced ${replayed} offline ${replayed === 1 ? 'change' : 'changes'}; ${remaining} pending retry.`
+                                : `${remaining} offline ${remaining === 1 ? 'change' : 'changes'} pending retry.`
+                        );
+                        if (!options.disableRetryTimer && !isOfflineNow() && Number.isFinite(earliestRetryAt)) {
+                            scheduleRetry(Math.max(500, earliestRetryAt - Date.now()), options);
+                        }
+                    } else if (replayed > 0) {
+                        emitStatus(`Synced ${replayed} offline ${replayed === 1 ? 'change' : 'changes'} to D'Verse Cloud.`);
+                    }
+
+                    const result = { replayed, failed, remaining, replayedTypes };
+                    notifyOutbox({ action: 'flush', result });
+                    return result;
+                };
+
+                const flush = (options = {}) => {
+                    if (activeFlush) {
+                        pendingFlushAfterActive = true;
+                        return activeFlush;
+                    }
+                    activeFlush = (async () => {
+                        let aggregate = { replayed: 0, failed: 0, remaining: 0, replayedTypes: [] };
+                        try {
+                            let res = await runFlush(options);
+                            aggregate = { ...res };
+                            if (pendingFlushAfterActive && !isOfflineNow()) {
+                                pendingFlushAfterActive = false;
+                                const followUp = await runFlush(options);
+                                aggregate = {
+                                    replayed: aggregate.replayed + followUp.replayed,
+                                    failed: aggregate.failed + followUp.failed,
+                                    remaining: followUp.remaining,
+                                    replayedTypes: [...aggregate.replayedTypes, ...followUp.replayedTypes]
+                                };
+                            }
+                            return aggregate;
+                        } finally {
+                            activeFlush = null;
+                            pendingFlushAfterActive = false;
+                        }
+                    })();
+                    return activeFlush;
+                };
+
+                return {
+                    enqueue,
+                    list,
+                    count,
+                    hasPending,
+                    remove,
+                    clearUser,
+                    clearAll,
+                    flush,
+                    computeBackoffMs,
+                    onChange: (listener) => {
+                        if (typeof listener !== 'function') return () => {};
+                        outboxListeners.add(listener);
+                        return () => outboxListeners.delete(listener);
+                    },
+                    _storageKey: OUTBOX_LS_KEY
+                };
+            })();
+
+            offlineStore.outbox = offlineOutbox;
             return offlineStore;
         })();
 
         window.offlineStore = offlineStore;
+        window.offlineOutbox = offlineStore.outbox;

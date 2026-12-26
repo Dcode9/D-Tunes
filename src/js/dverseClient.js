@@ -1454,9 +1454,13 @@
         context: { source: 'dtunes-web', ...context },
         client_event_id: context.client_event_id || newUuid()
       }, { onConflict: 'client_event_id', ignoreDuplicates: true });
-      if (error) console.warn('[DVerse] recordPlay error:', error.message);
+      if (error) {
+        console.warn('[DVerse] recordPlay error:', error.message);
+        throw error;
+      }
     } catch (err) {
       console.warn('[DVerse] recordPlay failed:', err);
+      throw err;
     }
   }
 
@@ -1513,7 +1517,10 @@
     const { error } = liked
       ? await query.upsert({ user_id: session.user.id, track_id: trackId })
       : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
-    if (error) console.warn('[DVerse] setLiked error:', error.message);
+    if (error) {
+      console.warn('[DVerse] setLiked error:', error.message);
+      throw error;
+    }
   }
 
   async function listLikes() {
@@ -1547,7 +1554,10 @@
     const { error } = inLibrary
       ? await query.upsert({ user_id: session.user.id, track_id: trackId })
       : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
-    if (error) console.warn('[DVerse] setLibrary error:', error.message);
+    if (error) {
+      console.warn('[DVerse] setLibrary error:', error.message);
+      throw error;
+    }
   }
 
   async function listLibrary() {

@@ -108,11 +108,19 @@
     if (window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
     try {
       if (api && api.downloadTrack) {
+        const rawAlbum = (song.album && typeof song.album === 'object')
+          ? (song.album.name || song.album.title || '')
+          : (song.album || song.albumName || song.album_name || '');
+        const artistName = song.artist || song.primary_artists || song.primaryArtists || "";
         const res = await api.downloadTrack({
           id,
           name: song.name || song.title,
-          artist: song.artist || song.primary_artists || "",
-          album: song.album || "",
+          artist: artistName,
+          album: rawAlbum,
+          language: song.language || "",
+          year: song.year ?? song.releaseYear ?? null,
+          primary_artists: song.primary_artists || song.primaryArtists || artistName,
+          featured_artists: song.featured_artists || song.featuredArtists || "",
           img: resolveArtUrl(song),
           duration: song.duration,
           url: streamUrl
@@ -148,6 +156,26 @@
   window.dtunesRefreshOfflineList = refreshOfflineList;
   window.dtunesOfflineList = () => Array.from(offlineMeta.values());
 
+  function toAppOfflineSong(song) {
+    const artist = song.artist || song.primary_artists || song.primaryArtists || 'Unknown Artist';
+    const name = song.name || song.title || 'Unknown Track';
+    return {
+      id: String(song.id),
+      name,
+      title: song.title || name,
+      artist,
+      primary_artists: song.primary_artists || song.primaryArtists || artist,
+      featured_artists: song.featured_artists || song.featuredArtists || '',
+      album: typeof song.album === 'object' && song.album ? (song.album.name || song.album.title || '') : (song.album || ''),
+      language: song.language || '',
+      year: song.year ?? song.releaseYear ?? null,
+      img: song.img || '',
+      duration: song.duration || 0,
+      url: offlineUrl(song.id),
+      isOffline: true
+    };
+  }
+
   // ----- Native Downloaded Songs Shelf (Windows Desktop) -----
   function renderDownloadedSongsSection() {
     if (!isDesktop) return;
@@ -161,17 +189,7 @@
 
     // Register all downloaded songs into songStore so cards and queue can resolve them
     list.forEach(song => {
-      const appSong = {
-        id: String(song.id),
-        name: song.name || 'Unknown Track',
-        title: song.name || 'Unknown Track',
-        artist: song.artist || 'Unknown Artist',
-        album: song.album || '',
-        img: song.img || '',
-        duration: song.duration || 0,
-        url: offlineUrl(song.id),
-        isOffline: true
-      };
+      const appSong = toAppOfflineSong(song);
       if (window.songStore && songStore.set) {
         songStore.set(String(song.id), appSong);
       }
@@ -207,17 +225,7 @@
     if (actions) actions.classList.remove('hidden');
 
     grid.innerHTML = list.map(song => {
-      const appSong = {
-        id: String(song.id),
-        name: song.name || 'Unknown Track',
-        title: song.name || 'Unknown Track',
-        artist: song.artist || 'Unknown Artist',
-        album: song.album || '',
-        img: song.img || '',
-        duration: song.duration || 0,
-        url: offlineUrl(song.id),
-        isOffline: true
-      };
+      const appSong = toAppOfflineSong(song);
       return window.ui ? ui.createCard(appSong) : '';
     }).join('');
 
@@ -235,17 +243,7 @@
       return;
     }
 
-    const appSongs = list.map(song => ({
-      id: String(song.id),
-      name: song.name || 'Unknown Track',
-      title: song.name || 'Unknown Track',
-      artist: song.artist || 'Unknown Artist',
-      album: song.album || '',
-      img: song.img || '',
-      duration: song.duration || 0,
-      url: offlineUrl(song.id),
-      isOffline: true
-    }));
+    const appSongs = list.map(song => toAppOfflineSong(song));
 
     appSongs.forEach(s => {
       if (window.songStore && songStore.set) songStore.set(s.id, s);
