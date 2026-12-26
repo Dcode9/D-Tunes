@@ -5,6 +5,7 @@ const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const { getRecommendations, PLAYLIST_TYPES } = require('./lib/recommendationEngine');
 const { deduplicateSongs } = require('./lib/deduplication');
+const { serializeApiSong } = require('./lib/recommendationHelpers');
 const store = require('./lib/jsonStore');
 const {
   verifySupabaseJwt,
@@ -600,7 +601,7 @@ async function handleApi(req, res, url) {
       );
       const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      return sendJson(res, 200, { songs: deduplicateSongs(songs).map(serializeApiSong) });
     } finally {
       reqCtx.cleanup();
     }
@@ -645,7 +646,7 @@ async function handleApi(req, res, url) {
       const deps = await recommendationDeps({ seedSongId, language }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
       const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps);
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      return sendJson(res, 200, { songs: deduplicateSongs(songs).map(serializeApiSong) });
     } finally {
       reqCtx.cleanup();
     }
@@ -662,7 +663,7 @@ async function handleApi(req, res, url) {
       const deps = await recommendationDeps({ seedArtist, language }, { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
       const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps);
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      return sendJson(res, 200, { songs: deduplicateSongs(songs).map(serializeApiSong) });
     } finally {
       reqCtx.cleanup();
     }
@@ -681,7 +682,7 @@ async function handleApi(req, res, url) {
       );
       const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      return sendJson(res, 200, { songs: deduplicateSongs(songs).map(serializeApiSong) });
     } finally {
       reqCtx.cleanup();
     }
