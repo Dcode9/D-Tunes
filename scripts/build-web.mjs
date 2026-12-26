@@ -81,6 +81,7 @@ const jsOrder = [
   'src/js/ui.js',
   'src/js/search.js',
   'src/js/ai-hub.js',
+  'src/js/ms-store.js',
   'src/js/main.js',
   'src/js/desktop.js',
   'haptics.js',
