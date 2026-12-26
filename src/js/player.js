@@ -176,7 +176,7 @@
             const isOfflineNow = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                 ? window.__dtunesIsOffline()
                 : (typeof navigator !== 'undefined' && !navigator.onLine);
-            const isDownloadedNow = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+            const isDownloadedNow = isTrackAvailableOffline(state.currentTrack);
 
             if (isOfflineNow && !isDownloadedNow) {
                 // If offline and current track is an online stream, stop retries and pause gracefully
@@ -207,18 +207,29 @@
 
             try {
                 // Attempt 0: an offline copy is always preferred over the network
-                if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(state.currentTrack.id)) {
-                    const offlineUrl = await offlineStore.getPlayUrl(state.currentTrack.id).catch(() => null);
-                    if (offlineUrl) {
-                        audio.crossOrigin = 'anonymous';
-                        audio.src = offlineUrl;
-                        audio.load();
-                        if (resumeTime > 0) {
-                            try { audio.currentTime = resumeTime; } catch (_) {}
-                        }
-                        if (state.playing || !state.userPaused) await audio.play();
-                        return;
+                const currentTrackIds = getTrackOfflineIds(state.currentTrack);
+                let offlineUrl = null;
+                if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function' && typeof offlineStore.getPlayUrl === 'function') {
+                    const webOfflineId = currentTrackIds.find((id) => offlineStore.isDownloaded(id));
+                    if (webOfflineId !== undefined) {
+                        offlineUrl = await offlineStore.getPlayUrl(webOfflineId).catch(() => null);
                     }
+                }
+                if (!offlineUrl && typeof window !== 'undefined' && typeof window.dtunesOfflineUrl === 'function') {
+                    const desktopOfflineId = getDesktopOfflineTrackId(state.currentTrack);
+                    if (desktopOfflineId !== null) {
+                        offlineUrl = window.dtunesOfflineUrl(desktopOfflineId);
+                    }
+                }
+                if (offlineUrl) {
+                    audio.crossOrigin = 'anonymous';
+                    audio.src = offlineUrl;
+                    audio.load();
+                    if (resumeTime > 0) {
+                        try { audio.currentTime = resumeTime; } catch (_) {}
+                    }
+                    if (state.playing || !state.userPaused) await audio.play();
+                    return;
                 }
 
                 // Attempts 1 & 2: Smooth retry at current timestamp before skipping track
@@ -275,6 +286,43 @@
             }
         };
 
+        function getTrackOfflineIds(track) {
+            if (!track) return [];
+            const ids = [];
+            if (track.saavn_id !== undefined && track.saavn_id !== null && track.saavn_id !== '') {
+                ids.push(track.saavn_id);
+            }
+            if (track.id !== undefined && track.id !== null && track.id !== '' && String(track.id) !== String(track.saavn_id)) {
+                ids.push(track.id);
+            }
+            return ids;
+        }
+
+        function getDesktopOfflineTrackId(track) {
+            if (!track || typeof window === 'undefined' || typeof window.dtunesIsOfflineTrack !== 'function') {
+                return null;
+            }
+            const ids = getTrackOfflineIds(track);
+            for (const id of ids) {
+                if (window.dtunesIsOfflineTrack(id)) return id;
+            }
+            return null;
+        }
+
+        function isTrackAvailableOffline(track) {
+            if (!track) return false;
+            if (track.isOffline === true) return true;
+            if (typeof track.url === 'string' && track.url.startsWith('dtunes-media://')) return true;
+            const ids = getTrackOfflineIds(track);
+            if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function') {
+                for (const id of ids) {
+                    if (offlineStore.isDownloaded(id)) return true;
+                }
+            }
+            if (getDesktopOfflineTrackId(track) !== null) return true;
+            return false;
+        }
+
         // Offline safety net: a track that is not saved on this device can never
         // start playback while the app has no connection, whatever UI path led here.
         const isOfflineBlockedTrack = (track) => {
@@ -284,8 +332,7 @@
                     typeof window.__dtunesIsOffline === 'function' &&
                     window.__dtunesIsOffline();
                 if (!offline) return false;
-                if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(track.saavn_id || track.id);
+                return !isTrackAvailableOffline(track);
             } catch (_) {
                 return false;
             }
@@ -522,12 +569,26 @@
 
                 try {
                     // Offline copies play instantly and need no network round-trip
-                    const offlineId = track.saavn_id || track.id;
-                    if (typeof offlineStore !== 'undefined' && offlineStore.isDownloaded(offlineId)) {
-                        const offlineUrl = await offlineStore.getPlayUrl(offlineId).catch(() => null);
-                        if (offlineUrl) {
-                            await setupAndStartPlayback(offlineUrl);
-                            return;
+                    const trackOfflineIds = getTrackOfflineIds(track);
+                    if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function' && typeof offlineStore.getPlayUrl === 'function') {
+                        const webOfflineId = trackOfflineIds.find((id) => offlineStore.isDownloaded(id));
+                        if (webOfflineId !== undefined) {
+                            const offlineUrl = await offlineStore.getPlayUrl(webOfflineId).catch(() => null);
+                            if (currentRequestId !== playRequestId) return;
+                            if (offlineUrl) {
+                                await setupAndStartPlayback(offlineUrl);
+                                return;
+                            }
+                        }
+                    }
+                    if (typeof window !== 'undefined' && typeof window.dtunesOfflineUrl === 'function') {
+                        const desktopOfflineId = getDesktopOfflineTrackId(track);
+                        if (desktopOfflineId !== null) {
+                            const desktopOfflineUrl = window.dtunesOfflineUrl(desktopOfflineId);
+                            if (desktopOfflineUrl) {
+                                await setupAndStartPlayback(desktopOfflineUrl);
+                                return;
+                            }
                         }
                     }
                     const hasStreamUrl = Boolean(track.url && (jiosaavnAPI.isStreamingUrl(track.url) || track.url.startsWith('http')));
@@ -1128,7 +1189,7 @@
                         const isOffline = typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function'
                             ? window.__dtunesIsOffline()
                             : (typeof navigator !== 'undefined' && !navigator.onLine);
-                        const isDownloaded = typeof offlineStore !== 'undefined' && offlineStore && offlineStore.isDownloaded && offlineStore.isDownloaded(state.currentTrack.id);
+                        const isDownloaded = isTrackAvailableOffline(state.currentTrack);
                         if (isOffline && !isDownloaded) {
                             const pausedTime = Math.max(0, audio.currentTime || 0);
                             audio.pause();

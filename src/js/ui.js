@@ -1819,6 +1819,29 @@
                 localStorage.setItem('likedArtists', JSON.stringify(state.likedArtists));
                 ui.renderLibraryLists();
             },
+            isTrackAvailableOffline: (song) => {
+                if (!song) return false;
+                if (song.isOffline === true) return true;
+                if (typeof song.url === 'string' && song.url.startsWith('dtunes-media://')) return true;
+                const ids = [];
+                if (song.saavn_id !== undefined && song.saavn_id !== null && song.saavn_id !== '') {
+                    ids.push(song.saavn_id);
+                }
+                if (song.id !== undefined && song.id !== null && song.id !== '' && String(song.id) !== String(song.saavn_id)) {
+                    ids.push(song.id);
+                }
+                if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.isDownloaded === 'function') {
+                    for (const id of ids) {
+                        if (offlineStore.isDownloaded(id)) return true;
+                    }
+                }
+                if (typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function') {
+                    for (const id of ids) {
+                        if (window.dtunesIsOfflineTrack(id)) return true;
+                    }
+                }
+                return false;
+            },
             isOfflineUnavailable: (song) => {
                 if (!song) return false;
                 if (song.type && song.type !== 'song') return false;
@@ -1826,8 +1849,7 @@
                     ? window.__dtunesIsOffline()
                     : (typeof navigator !== 'undefined' && navigator.onLine === false);
                 if (!offline) return false;
-                if (typeof offlineStore === 'undefined' || !offlineStore || typeof offlineStore.isDownloaded !== 'function') return true;
-                return !offlineStore.isDownloaded(song.saavn_id || song.id);
+                return !ui.isTrackAvailableOffline(song);
             },
             notifyOfflineUnavailable: (name) => {
                 const label = name ? `"${name}" is not downloaded` : 'This song is not downloaded';
@@ -1977,7 +1999,7 @@
             },
             createSongPillInner: (song) => {
                 const isCurrent = state.currentTrack && state.currentTrack.id === song.id;
-                const isOffline = typeof offlineStore !== 'undefined' && offlineStore.isDownloaded && offlineStore.isDownloaded(song.id);
+                const isOffline = ui.isTrackAvailableOffline(song);
                 const offlineBadge = isOffline ? '<svg class="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" title="Available offline" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' : '';
                 const eqMarkup = isCurrent ? `
                     <div class="playing-eq-icon ${state.playing ? '' : 'paused'} flex-shrink-0" title="Playing">
