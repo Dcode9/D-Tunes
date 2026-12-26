@@ -16,6 +16,10 @@
             --album-art-gradient: conic-gradient(from 0deg, #434343, #000000, #434343);
             --mobile-keyboard-offset: 0px;
             --mobile-keyboard-lift: 0px;
+            /* WCAG 2.2 AA SC 2.4.11 (C43): shared scroll-padding offsets for fixed chrome */
+            --scroll-focus-buffer: 1rem;
+            --scroll-safe-top: calc(88px + var(--scroll-focus-buffer));
+            --scroll-safe-bottom: calc(152px + var(--scroll-focus-buffer));
         }
 
         html {
@@ -712,10 +716,16 @@
         #main-container {
             height: 100dvh;
             overflow-y: auto;
+            scroll-padding-top: var(--scroll-safe-top);
+            scroll-padding-bottom: var(--scroll-safe-bottom);
             -webkit-overflow-scrolling: touch;
             overscroll-behavior-y: contain;
             contain: layout paint;
             transform: translateZ(0);
+        }
+
+        html:not([data-ui-mode="mobile"]) body:has(#player-footer.opacity-0) #main-container {
+            --scroll-safe-bottom: var(--scroll-focus-buffer);
         }
 
         #view-home > section,
@@ -4132,8 +4142,14 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 
 /* --- 1. Main Scroll Container & Safe Areas --- */
 html[data-ui-mode="mobile"] #main-container {
+    --scroll-safe-top: calc(64px + env(safe-area-inset-top, 0px) + var(--scroll-focus-buffer));
+    --scroll-safe-bottom: calc(152px + env(safe-area-inset-bottom, 0px) + var(--scroll-focus-buffer));
     padding-top: calc(74px + env(safe-area-inset-top)) !important;
     padding-bottom: calc(176px + env(safe-area-inset-bottom)) !important;
+}
+
+html[data-ui-mode="mobile"] body:has(#player-footer.opacity-0) #main-container {
+    --scroll-safe-bottom: calc(80px + env(safe-area-inset-bottom, 0px) + var(--scroll-focus-buffer));
 }
 
 /* --- 2. Floating Mezzotint Top Header --- */
