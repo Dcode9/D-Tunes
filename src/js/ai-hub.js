@@ -1332,6 +1332,7 @@ async function renderOfflineHome(container) {
         getMixRating,
         refreshDailyMixesFromCloud
     };
+    window.aiHub = window.aiHome;
 
     // Override homeView cleanly
     if (typeof homeView !== 'undefined') {
@@ -1441,7 +1442,7 @@ async function renderOfflineHome(container) {
     }
 
     // Re-render only when auth identity actually changes (ignore tab focus/token refresh)
-    if (window.dverse && window.dverse.onAuthStateChange) {
+    if (window.dverse && !window.dverse.__isLazyStub && window.dverse.onAuthStateChange) {
         window.dverse.onAuthStateChange((event, session) => {
             const currentUid = session?.user?.id || null;
             if (event === 'SIGNED_OUT' || !currentUid) {

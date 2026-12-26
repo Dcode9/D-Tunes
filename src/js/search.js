@@ -889,7 +889,8 @@
                                 const def = DISCOVER_MIX_DEFINITIONS[idx];
                                 let songs = state.discoverMixes[def.key];
                                 if (!songs || (forceRefresh && (!songs.length || !hasExistingCards)) || songs.length === 0) {
-                                    songs = window.recommendationClient ? await window.recommendationClient.fetchPlaylist(def.key, { limit: 20, language: preferredLanguage }) : [];
+                                    const canFetchRecs = window.recommendationClient && (!window.recommendationClient.__isLazyStub || forceRefresh);
+                                    songs = canFetchRecs ? await window.recommendationClient.fetchPlaylist(def.key, { limit: 20, language: preferredLanguage }) : [];
                                     if (songs && songs.length > 0) {
                                         state.discoverMixes[def.key] = songs;
                                     }

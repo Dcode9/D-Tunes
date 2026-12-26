@@ -1263,11 +1263,13 @@
                 }
             };
 
-            spotifyManager.checkToken();
+            if (window.location && window.location.hash && window.location.hash.includes('access_token=')) {
+                spotifyManager.checkToken();
+            }
 
             window.player = player;
             window.ui = ui;
-            window.lyricsManager = lyricsManager;
+            if (typeof lyricsManager !== 'undefined') window.lyricsManager = lyricsManager;
 
             // Delay Service Worker registration until window.load so startup bandwidth/CPU stay clear
             if ('serviceWorker' in navigator) {
@@ -1286,7 +1288,15 @@
             }
 
             // Hydrate local UI immediately before waiting on IndexedDB or cloud auth
-            ctxMenu.init();
+            if (typeof ctxMenu !== 'undefined' && !ctxMenu.__isLazyStub && typeof ctxMenu.init === 'function') {
+                ctxMenu.init();
+            } else {
+                document.addEventListener('click', (e) => {
+                    if (!e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[onclick*="toggleProfileDropdown"]')) {
+                        document.getElementById('profile-dropdown')?.classList.add('hidden');
+                    }
+                });
+            }
             searchManager.init();
             persist.load();
             ui.renderQueue();
