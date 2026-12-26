@@ -3,8 +3,10 @@ const assert = require('node:assert/strict');
 const {
   buildPrompt,
   FALLBACK_PLAYLISTS,
+  tasteFromStoreData,
   generateLegacyDailyMixes,
 } = require('../lib/legacyDailyMixes');
+const { buildMixes } = require('../lib/recommendationRoutes');
 const { validateMixesBody } = require('../lib/apiSecurity');
 
 function makeSong(index) {
@@ -156,6 +158,121 @@ test('validateMixesBody sanitizes client taste context and drops unknown fields'
   assert.equal(value.taste.playlists[0].name, 'P');
   assert.equal(value.taste.playlists[0].count, 2);
   assert.equal(value.taste.history[0].extra, undefined);
+});
+
+test('tasteFromStoreData populates playlists with track titles and artists without duplicating into library', () => {
+  const taste = tasteFromStoreData({
+    userSongScores: [],
+    recentEvents: [
+      {
+        event_type: 'playlist_add',
+        created_at: '2026-11-19T12:00:00.000Z',
+        context: { source: 'playlist', playlist_id: 'pl-1', playlist_name: 'Late Night Indie' },
+        song: { id: 's1', title: 'Cold/Mess', artist: 'Prateek Kuhad', duration: 282 },
+      },
+      {
+        event_type: 'playlist_add',
+        created_at: '2026-11-19T11:00:00.000Z',
+        context: {},
+        song: { id: 's2', title: 'Saved Library Song', artist: 'Library Artist', duration: 200 },
+      },
+    ],
+    playlists: [
+      {
+        id: 'pl-1',
+        name: 'Late Night Indie',
+        count: 14,
+        songs: [
+          { id: 's1', title: 'Cold/Mess', artist: 'Prateek Kuhad', duration: 282 },
+          { id: 's3', title: 'Kasoor', artist: 'Prateek Kuhad', duration: 196 },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(taste.playlists.length, 1);
+  assert.equal(taste.playlists[0].name, 'Late Night Indie');
+  assert.equal(taste.playlists[0].count, 14);
+  assert.deepEqual(taste.playlists[0].songs, [
+    { title: 'Cold/Mess', artist: 'Prateek Kuhad', duration: 282 },
+    { title: 'Kasoor', artist: 'Prateek Kuhad', duration: 196 },
+  ]);
+  // Only the dtunes_library row (non-playlist source) belongs in library.
+  assert.deepEqual(taste.library, [{ title: 'Saved Library Song', artist: 'Library Artist' }]);
+
+  const { prompt } = buildPrompt(taste);
+  assert.ok(prompt.includes('Playlist "Late Night Indie" (14 tracks): ["Cold/Mess" by Prateek Kuhad [4:42], "Kasoor" by Prateek Kuhad [3:16]]'));
+});
+
+test('buildMixes your-mix returns personalized tracks for a playlist-only listener without client taste payload', async () => {
+  const storeMod = {
+    getRecommendationTasteData: async () => ({
+      profile: {
+        user_id: 'playlist-only-user',
+        artist_scores_json: { 'Prateek Kuhad': 21 },
+        language_scores_json: { Hindi: 14, English: 7 },
+        album_scores_json: { 'Cold/Mess': 14 },
+        decade_scores_json: { '2010s': 21 },
+        mood_scores_json: {},
+      },
+      recentEvents: [],
+      userSongScores: [
+        {
+          saavn_id: 'p1',
+          song_id: 'p1',
+          score: 7,
+          song: { id: 'p1', saavn_id: 'p1', title: 'Cold/Mess', primary_artists: 'Prateek Kuhad', language: 'English', year: 2018 },
+        },
+      ],
+      playlists: [
+        {
+          id: 'pl-1',
+          name: 'Imported Indie',
+          count: 1,
+          songs: [{ title: 'Cold/Mess', artist: 'Prateek Kuhad', duration: 282 }],
+        },
+      ],
+    }),
+    getLocalCandidates: () => [],
+  };
+
+  let capturedPrompt = '';
+  const queriedArtists = [];
+  const saavn = {
+    getArtistTopSongs: async (artist) => {
+      queriedArtists.push(artist);
+      return Array.from({ length: 10 }, (_, i) => ({
+        ...makeSong(i + 1),
+        title: `${artist} Hit ${i + 1}`,
+        name: `${artist} Hit ${i + 1}`,
+        primary_artists: artist,
+        artist,
+        language: 'Hindi',
+      }));
+    },
+    searchSongs: async (query) => [{ ...makeSong(99), title: query, name: query }],
+    getTrending: async () => Array.from({ length: 10 }, (_, i) => makeSong(200 + i)),
+  };
+
+  const result = await buildMixes(
+    { userId: 'playlist-only-user', type: 'your-mix', limit: 10 },
+    {
+      store: storeMod,
+      saavn,
+      callAI: async (prompt) => {
+        capturedPrompt = prompt;
+        return null; // Exercise algorithmic personalization path too
+      },
+      listMixFeedback: async () => [],
+    }
+  );
+
+  assert.ok(capturedPrompt.includes('Prateek Kuhad'), 'AI prompt must include playlist-derived artist taste');
+  assert.ok(queriedArtists.includes('Prateek Kuhad'), 'Engine must query top songs for playlist-derived artist');
+  assert.equal(result.mixes.length, 1);
+  assert.equal(result.mixes[0].key, 'your-mix');
+  assert.ok(result.mixes[0].songs.length > 0);
+  assert.ok(result.mixes[0].songs.some((s) => String(s.artist || s.primary_artists).includes('Prateek Kuhad')));
 });
 
 test('buildPrompt includes preferred language guidance only when language is provided', () => {
