@@ -266,7 +266,44 @@
   }) : null;
   const PORTAL_ORIGIN = (window.DVERSE_PORTAL_ORIGIN || 'https://d-verse.in').replace(/\/$/, '');
   const AUTH_BRIDGE_URL = `${PORTAL_ORIGIN}/auth-bridge.html`;
-  const authRedirectUrl = () => `${window.location.origin}/`;
+  const DEFAULT_AUTH_ORIGIN = 'https://tunes.d-verse.in';
+
+  function isAllowedAuthOrigin(origin) {
+    if (typeof origin !== 'string' || !origin) return false;
+    try {
+      const normalized = origin.trim().replace(/\/+$/, '');
+      let protocol = '';
+      let host = '';
+      if (typeof URL === 'function') {
+        const parsed = new URL(normalized);
+        if (parsed.origin !== normalized) return false;
+        protocol = parsed.protocol;
+        host = parsed.hostname.toLowerCase();
+      } else {
+        const match = normalized.match(/^(https?:)\/\/([a-z0-9.-]+)(?::\d{1,5})?$/i);
+        if (!match) return false;
+        protocol = match[1].toLowerCase();
+        host = match[2].toLowerCase();
+      }
+      if (protocol === 'https:') {
+        if (host === 'tunes.d-verse.in' || host === 'd-verse.in' || host === 'www.d-verse.in') return true;
+        if (/^d-tunes(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(host)) return true;
+      }
+      if (protocol === 'http:' || protocol === 'https:') {
+        if (host === 'localhost' || host === '127.0.0.1') return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function resolveAuthOrigin(candidateOrigin) {
+    const raw = (typeof candidateOrigin === 'string' && candidateOrigin)
+      ? candidateOrigin.trim().replace(/\/+$/, '')
+      : (typeof window !== 'undefined' && window.location && window.location.origin ? window.location.origin : '');
+    return isAllowedAuthOrigin(raw) ? raw : DEFAULT_AUTH_ORIGIN;
+  }
+
+  const authRedirectUrl = () => `${resolveAuthOrigin()}/`;
 
   function newUuid() {
     try {
@@ -1043,6 +1080,7 @@
     }
     
     // 2. Localhost web dev flow:
+    const safeOrigin = resolveAuthOrigin(typeof window !== 'undefined' && window.location ? window.location.origin : '');
     const isLocalhost = Boolean(
       typeof window !== 'undefined' &&
       window.location &&
@@ -1050,7 +1088,7 @@
     );
     if (isLocalhost) {
       try {
-        const redirectUrl = `${window.location.origin}${window.location.pathname}`;
+        const redirectUrl = `${safeOrigin}${window.location.pathname}`;
         const { data, error } = await client.auth.signInWithOAuth({
           provider: 'google',
           options: {
@@ -1068,10 +1106,10 @@
       }
     }
 
-    // 3. Production Web Browser flow:
-    // A single hand-off to auth.html, which always opens the Google account
-    // picker (prompt=select_account) and returns tokens to the web/app client.
-    window.location.href = `${window.location.origin}/auth.html?start=1`;
+    // 3. Web Browser flow (production + allowed Vercel preview origins):
+    // A single hand-off to auth.html on the active safe origin, which always opens the Google account
+    // picker (prompt=select_account) and returns tokens to the same web/preview origin.
+    window.location.href = `${safeOrigin}/auth.html?start=1&return_to=${encodeURIComponent(`${safeOrigin}/`)}`;
   }
 
   function disableGoogleAutoSelect() {
@@ -2215,6 +2253,8 @@
     bootstrapFromPortal,
     onAuthStateChange,
     signInWithGoogle,
+    isAllowedAuthOrigin,
+    resolveAuthOrigin,
     signOut,
     openInAndroidApp,
     recordSearch,

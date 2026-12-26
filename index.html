@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.5.6" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.5.7" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.5.8" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.5.8" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.5.6">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.5.8">
     <script>
       (function () {
         try {
@@ -169,7 +169,7 @@
         } catch (_) {}
       })();
     </script>
-    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.6">
+    <link rel="stylesheet" href="dist/glass-ios.min.css?v=1.5.8">
 
 </head>
 <body>
@@ -191,13 +191,22 @@
 
     <!-- MODALS -->
     <!-- Profile Edit Modal -->
-    <div id="profile-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden">
-        <div class="glass-panel p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-transform flex flex-col">
-            <h3 class="text-xl font-medium text-white mb-4 flex-shrink-0">Edit Profile</h3>
-            <input type="text" id="edit-username-input" placeholder="Your Name" class="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 text-white mb-6 focus:outline-none focus:border-white/40 transition flex-shrink-0" autocomplete="off" maxlength="20">
-            <div class="flex justify-end gap-3 pt-2">
-                <button onclick="ui.toggleProfileModal(false)" class="px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
-                <button onclick="ui.saveProfile()" class="px-6 py-2 rounded-lg bg-white text-black font-bold hover:scale-105 transition shadow-lg shadow-black/40">Save</button>
+    <div id="profile-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleProfileModal(false)">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-sm shadow-2xl transform transition-all flex flex-col mx-4">
+            <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
+                <div class="min-w-0">
+                    <h3 class="text-lg md:text-xl font-bold text-white tracking-tight">Edit Profile</h3>
+                    <p class="text-[11px] text-zinc-400 mt-0.5">Update your listener display name</p>
+                </div>
+                <button type="button" onclick="ui.toggleProfileModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Edit Profile">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <label for="edit-username-input" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 block mb-1.5">Display Name</label>
+            <input type="text" id="edit-username-input" placeholder="Your Name" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-4 py-2.5 text-sm text-white placeholder-zinc-500 mb-6 focus:outline-none focus:border-white/35 transition flex-shrink-0" autocomplete="off" maxlength="20">
+            <div class="flex justify-end gap-2.5 border-t border-white/10 pt-4">
+                <button type="button" onclick="ui.toggleProfileModal(false)" class="px-5 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-200 hover:text-white text-xs font-semibold transition active:scale-95">Cancel</button>
+                <button type="button" onclick="ui.saveProfile()" class="px-6 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40">Save</button>
             </div>
         </div>
     </div>
@@ -279,19 +288,19 @@
 
     <!-- VIBE MIX MODAL -->
     <div id="vibe-mix-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleVibeMixModal(false)">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-black/40">
+                    <div class="w-10 h-10 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-white shadow-lg flex-shrink-0">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                     </div>
                     <div>
-                        <h3 class="text-xl font-semibold text-white">Vibe Mix</h3>
-                        <p class="text-xs text-gray-400">Tell us a feeling, mood, or moment. We'll craft the soundtrack.</p>
+                        <h3 class="text-lg md:text-xl font-bold text-white tracking-tight">Vibe Mix</h3>
+                        <p class="text-[11px] md:text-xs text-zinc-400 mt-0.5">Tell us a feeling, mood, or moment. We'll craft the soundtrack.</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleVibeMixModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Vibe Mix Modal">
+                <button onclick="ui.toggleVibeMixModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Vibe Mix Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -300,55 +309,55 @@
             <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 pr-1">
                 <!-- Prompt Input -->
                 <div>
-                    <label for="vibe-input" class="text-xs font-bold text-gray-300 mb-1.5 block">What vibe are you feeling?</label>
-                    <textarea id="vibe-input" rows="2" placeholder="e.g. Rainy midnight drive through the neon city, 90s acoustic chill, high-energy gym cardio..." class="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-sm"></textarea>
+                    <label for="vibe-input" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">What vibe are you feeling?</label>
+                    <textarea id="vibe-input" rows="2" placeholder="e.g. Rainy midnight drive through the neon city, 90s acoustic chill, high-energy gym cardio..." class="w-full bg-white/[0.06] border border-white/12 rounded-2xl px-4 py-3 text-white placeholder-zinc-500 focus:outline-none focus:border-white/35 transition resize-none text-sm"></textarea>
                 </div>
 
                 <!-- Quick Vibe Pills -->
                 <div>
-                    <span class="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2 block">Quick Vibes & Moods</span>
+                    <span class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2 block">Quick Vibes &amp; Moods</span>
                     <div class="flex flex-wrap gap-2">
-                        <button type="button" onclick="ui.selectVibeChip('Cozy acoustic afternoon coffee', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Cozy Chill</button>
-                        <button type="button" onclick="ui.selectVibeChip('High energy workout motivation', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">High Energy</button>
-                        <button type="button" onclick="ui.selectVibeChip('Late night neon highway cruise', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Late Night</button>
-                        <button type="button" onclick="ui.selectVibeChip('Deep focus flow and ambient beats', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Deep Focus</button>
-                        <button type="button" onclick="ui.selectVibeChip('Musical Time Capsule: Forgotten favorites & deep cuts', true)" class="vibe-chip px-3 py-1.5 rounded-full bg-cyan-950/40 hover:bg-cyan-900/50 border border-cyan-500/40 text-xs text-cyan-300 font-semibold transition cursor-pointer">Time Capsule</button>
-                        <button type="button" onclick="ui.selectVibeChip('Sunny coastal road trip anthems', false)" class="vibe-chip px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-xs text-gray-300 hover:text-white transition cursor-pointer">Road Trip</button>
+                        <button type="button" onclick="ui.selectVibeChip('Cozy acoustic afternoon coffee', false)" class="vibe-chip px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs text-zinc-300 hover:text-white transition cursor-pointer">Cozy Chill</button>
+                        <button type="button" onclick="ui.selectVibeChip('High energy workout motivation', false)" class="vibe-chip px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs text-zinc-300 hover:text-white transition cursor-pointer">High Energy</button>
+                        <button type="button" onclick="ui.selectVibeChip('Late night neon highway cruise', false)" class="vibe-chip px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs text-zinc-300 hover:text-white transition cursor-pointer">Late Night</button>
+                        <button type="button" onclick="ui.selectVibeChip('Deep focus flow and ambient beats', false)" class="vibe-chip px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs text-zinc-300 hover:text-white transition cursor-pointer">Deep Focus</button>
+                        <button type="button" onclick="ui.selectVibeChip('Musical Time Capsule: Forgotten favorites & deep cuts', true)" class="vibe-chip px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/20 text-xs text-white font-semibold transition cursor-pointer">Time Capsule</button>
+                        <button type="button" onclick="ui.selectVibeChip('Sunny coastal road trip anthems', false)" class="vibe-chip px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs text-zinc-300 hover:text-white transition cursor-pointer">Road Trip</button>
                     </div>
                 </div>
 
                 <!-- Taste Infusion Toggle -->
-                <div class="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
+                <div class="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-3">
                     <div>
                         <p class="text-xs font-bold text-white">Tune to my musical taste</p>
-                        <p class="text-[11px] text-gray-400">Infuses your favorite artists & history while obeying exclusions</p>
+                        <p class="text-[11px] text-zinc-400 mt-0.5">Infuses your favorite artists &amp; history while obeying exclusions</p>
                     </div>
-                    <label class="relative inline-flex items-center cursor-pointer">
+                    <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
                         <input type="checkbox" id="vibe-infuse-taste" checked class="sr-only peer">
-                        <div class="w-11 h-6 bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-white"></div>
+                        <div class="w-11 h-6 bg-white/15 border border-white/15 peer-focus:outline-none rounded-full peer peer-checked:bg-white peer-checked:border-white after:content-[''] after:absolute after:top-[3px] after:left-[3px] after:bg-white peer-checked:after:bg-black after:rounded-full after:h-[18px] after:w-[18px] after:shadow-sm after:transition-all peer-checked:after:translate-x-5"></div>
                     </label>
                 </div>
 
                 <!-- Generation Status & Spinner -->
-                <div id="vibe-loading-status" class="hidden flex-col items-center justify-center p-4 rounded-2xl bg-white/5 border border-white/10 text-center gap-2">
-                    <div class="w-8 h-8 border-3 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
-                    <p id="vibe-loading-text" class="text-xs font-semibold text-gray-200">Curating the perfect soundtrack...</p>
-                    <p class="text-[10px] text-gray-400">Matching verified audio streams and artwork</p>
+                <div id="vibe-loading-status" class="hidden flex-col items-center justify-center p-4 rounded-2xl bg-white/[0.04] border border-white/10 text-center gap-2">
+                    <div class="w-7 h-7 border-2 border-white/80 border-t-transparent rounded-full animate-spin"></div>
+                    <p id="vibe-loading-text" class="text-xs font-semibold text-zinc-200">Curating the perfect soundtrack...</p>
+                    <p class="text-[10px] text-zinc-400">Matching verified audio streams and artwork</p>
                 </div>
             </div>
 
-            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
-                <div class="flex items-center gap-3">
-                    <span class="text-[11px] text-gray-400">8–10 tracks curated</span>
-                    <button type="button" onclick="ui.toggleVibeMixModal(false); if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Vibe Mix Generator', contentSummary: 'Vibe Mix Prompt: ' + (document.getElementById('vibe-input')?.value || 'Prompt') })" class="text-[11px] text-amber-400/90 hover:text-amber-300 underline flex items-center gap-1 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                        <span>Report AI Output</span>
+            <div class="flex flex-wrap items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0 gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span class="text-[11px] text-zinc-400 whitespace-nowrap">8–10 tracks</span>
+                    <button type="button" onclick="ui.toggleVibeMixModal(false); if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Vibe Mix Generator', contentSummary: 'Vibe Mix Prompt: ' + (document.getElementById('vibe-input')?.value || 'Prompt') })" class="text-[11px] text-zinc-400 hover:text-amber-300 transition flex items-center gap-1 cursor-pointer whitespace-nowrap" title="Report inappropriate AI-generated content (Policy 11.16)">
+                        <svg class="w-3.5 h-3.5 text-amber-400/80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        <span>Report AI</span>
                     </button>
                 </div>
-                <div class="flex items-center gap-2">
-                    <button type="button" onclick="ui.toggleVibeMixModal(false)" class="px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition">Cancel</button>
-                    <button type="button" id="btn-create-vibe-mix" onclick="ui.submitVibeMix()" class="px-6 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                <div class="flex items-center gap-2 ml-auto flex-shrink-0">
+                    <button type="button" onclick="ui.toggleVibeMixModal(false)" class="px-5 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-200 hover:text-white text-xs font-semibold transition active:scale-95">Cancel</button>
+                    <button type="button" id="btn-create-vibe-mix" onclick="ui.submitVibeMix()" class="px-6 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                         <span>Curate Vibe</span>
                     </button>
                 </div>
@@ -357,17 +366,24 @@
     </div>
 
     <!-- Playlist Selector Modal -->
-    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden" onclick="if(event.target === this) this.classList.add('hidden')">
-        <div class="glass-panel p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-white/10">
-            <h3 class="text-xl font-medium text-white mb-4" id="pl-sel-title">Add to Playlist</h3>
+    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) this.classList.add('hidden')">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-sm shadow-2xl transform transition-all flex flex-col mx-4">
+            <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
+                <h3 class="text-lg md:text-xl font-bold text-white tracking-tight" id="pl-sel-title">Add to Playlist</h3>
+                <button type="button" onclick="document.getElementById('playlist-selector-modal').classList.add('hidden')" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Playlist Selector">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
             <div id="playlist-selector-list" class="flex flex-col gap-2 max-h-60 overflow-y-auto custom-scrollbar mb-4"></div>
-            <button onclick="document.getElementById('playlist-selector-modal').classList.add('hidden')" class="w-full px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
+            <div class="border-t border-white/10 pt-3">
+                <button type="button" onclick="document.getElementById('playlist-selector-modal').classList.add('hidden')" class="w-full px-5 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-200 hover:text-white text-xs font-semibold transition active:scale-95">Cancel</button>
+            </div>
         </div>
     </div>
 
     <!-- EQUALIZER MODAL -->
     <div id="equalizer-modal" class="fixed inset-0 z-[310] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleEqualizerModal(false)">
-        <div class="changelog-glass-card p-6 w-full max-w-2xl shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-2xl shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <div class="w-9 h-9 md:w-10 md:h-10 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-white shadow-lg flex-shrink-0">
@@ -401,18 +417,18 @@
 
     <!-- SPOTIFY IMPORT MODAL -->
     <div id="spotify-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleSpotifyModal(false)">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-[#1DB954]/15 border border-[#1DB954]/30 flex items-center justify-center text-[#1DB954] shadow-lg shadow-[#1DB954]/20">
+                    <div class="w-10 h-10 rounded-2xl bg-[#1DB954]/15 border border-[#1DB954]/25 flex items-center justify-center text-[#1DB954] shadow-lg">
                         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                     </div>
                     <div>
-                        <h3 class="text-xl font-semibold text-white">Import from Spotify</h3>
-                        <p class="text-xs text-gray-400">Paste any Spotify playlist, album, or track link</p>
+                        <h3 class="text-lg md:text-xl font-bold text-white tracking-tight">Import from Spotify</h3>
+                        <p class="text-[11px] md:text-xs text-zinc-400 mt-0.5">Paste any Spotify playlist, album, or track link</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleSpotifyModal(false)" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Spotify Modal">
+                <button onclick="ui.toggleSpotifyModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Spotify Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
@@ -420,15 +436,15 @@
             <!-- Input state -->
             <div id="sp-input-section" class="flex flex-col gap-3 flex-shrink-0 mb-3">
                 <div class="relative">
-                    <input type="text" id="sp-link-input" placeholder="https://open.spotify.com/playlist/... or Track - Artist" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-[#1DB954] transition placeholder-gray-500" autocomplete="off">
+                    <input type="text" id="sp-link-input" placeholder="https://open.spotify.com/playlist/... or Track - Artist" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-4 py-2.5 text-sm text-white focus:outline-none focus:border-[#1DB954]/70 transition placeholder-zinc-500" autocomplete="off">
                 </div>
                 <div class="flex items-center justify-between gap-2">
-                    <button onclick="spotifyImporterWeb.pasteFromClipboard()" class="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition flex items-center gap-1.5">
+                    <button onclick="spotifyImporterWeb.pasteFromClipboard()" class="text-xs text-zinc-300 hover:text-white px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/12 border border-white/10 transition active:scale-95 flex items-center gap-1.5">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
                         Paste from clipboard
                     </button>
-                    <button id="btn-start-spotify-import" onclick="spotifyImporterWeb.startImport()" class="px-5 py-2 rounded-xl bg-[#1DB954] text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-[#1DB954]/25 flex items-center gap-1.5">
-                        <span>Import & Match</span>
+                    <button id="btn-start-spotify-import" onclick="spotifyImporterWeb.startImport()" class="px-5 py-2.5 rounded-full bg-[#1DB954] text-black text-xs font-bold hover:brightness-110 active:scale-95 transition shadow-lg shadow-[#1DB954]/20 flex items-center gap-1.5">
+                        <span>Import &amp; Match</span>
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
                     </button>
                 </div>
@@ -436,9 +452,9 @@
 
             <!-- Live Progress / Matching Section -->
             <div id="sp-match-section" class="hidden flex-col flex-1 overflow-hidden">
-                <div class="flex items-center justify-between py-2 border-b border-white/5 mb-2">
+                <div class="flex items-center justify-between py-2 border-b border-white/10 mb-2">
                     <div>
-                        <h4 id="sp-imported-title" class="text-sm font-medium text-white truncate max-w-[240px]">Spotify Playlist</h4>
+                        <h4 id="sp-imported-title" class="text-sm font-semibold text-white truncate max-w-[240px]">Spotify Playlist</h4>
                         <p id="sp-match-counter" class="text-xs text-[#1DB954] font-medium">Matching 0 / 0 tracks...</p>
                     </div>
                     <div id="sp-match-spinner" class="w-5 h-5 border-2 border-[#1DB954] border-t-transparent rounded-full animate-spin"></div>
@@ -447,12 +463,12 @@
             </div>
 
             <!-- Bottom Actions -->
-            <div id="sp-actions-bar" class="hidden justify-between items-center gap-3 border-t border-white/5 pt-4 mt-3 flex-shrink-0">
-                <button onclick="spotifyImporterWeb.playImported()" class="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-1.5">
+            <div id="sp-actions-bar" class="hidden justify-between items-center gap-3 border-t border-white/10 pt-4 mt-3 flex-shrink-0">
+                <button onclick="spotifyImporterWeb.playImported()" class="flex-1 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40 flex items-center justify-center gap-1.5">
                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                     <span>Play Now</span>
                 </button>
-                <button onclick="spotifyImporterWeb.saveAsPlaylist()" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5">
+                <button onclick="spotifyImporterWeb.saveAsPlaylist()" class="flex-1 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                     <span>Save Playlist</span>
                 </button>
@@ -596,43 +612,43 @@
 
     <!-- SLEEP TIMER MODAL -->
     <div id="sleep-timer-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) ui.toggleSleepTimerModal(false)">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-all flex flex-col mx-4">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-sm shadow-2xl transform transition-all flex flex-col mx-4">
             <div class="flex items-center justify-between gap-3 mb-4">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-white/10 border border-white/15 text-white flex items-center justify-center flex-shrink-0">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     </div>
                     <div>
-                        <h3 class="text-lg font-semibold text-white">Sleep Timer</h3>
-                        <p class="text-xs text-gray-400">Fade out and pause playback</p>
+                        <h3 class="text-lg font-bold text-white tracking-tight">Sleep Timer</h3>
+                        <p class="text-[11px] text-zinc-400">Fade out and pause playback</p>
                     </div>
                 </div>
-                <button onclick="ui.toggleSleepTimerModal(false)" class="text-gray-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition">
+                <button onclick="ui.toggleSleepTimerModal(false)" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Sleep Timer">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
-            <div id="sleep-timer-status-box" class="hidden mb-4 p-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-between">
+            <div id="sleep-timer-status-box" class="hidden mb-4 p-3.5 rounded-2xl bg-white/[0.05] border border-white/12 flex items-center justify-between">
                 <div>
-                    <span class="text-[10px] uppercase tracking-wider font-extrabold text-indigo-400">Active Timer</span>
-                    <p id="sleep-timer-status-text" class="text-sm font-mono font-bold text-white">00:00 remaining</p>
+                    <span class="text-[10px] uppercase tracking-widest font-bold text-zinc-400">Active Timer</span>
+                    <p id="sleep-timer-status-text" class="text-sm font-mono font-bold text-white mt-0.5">00:00 remaining</p>
                 </div>
-                <button onclick="sleepTimer.cancel()" class="text-xs px-3 py-1.5 rounded-xl bg-red-500/20 text-red-400 hover:bg-red-500/30 font-bold transition">Cancel</button>
+                <button onclick="sleepTimer.cancel()" class="text-xs px-3.5 py-1.5 rounded-full bg-red-500/15 border border-red-500/25 text-red-300 hover:bg-red-500/25 font-semibold transition active:scale-95">Cancel</button>
             </div>
 
-            <div class="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 mb-2">Preset Times</div>
+            <div class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2">Preset Times</div>
             <div class="grid grid-cols-3 gap-2 mb-4">
-                <button onclick="sleepTimer.start(5)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">5 min</button>
-                <button onclick="sleepTimer.start(15)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">15 min</button>
-                <button onclick="sleepTimer.start(30)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">30 min</button>
-                <button onclick="sleepTimer.start(45)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">45 min</button>
-                <button onclick="sleepTimer.start(60)" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">60 min</button>
-                <button onclick="sleepTimer.start('end-of-track')" class="py-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition hover:scale-105">End of Track</button>
+                <button onclick="sleepTimer.start(5)" class="py-2.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs font-semibold text-white transition active:scale-95">5 min</button>
+                <button onclick="sleepTimer.start(15)" class="py-2.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs font-semibold text-white transition active:scale-95">15 min</button>
+                <button onclick="sleepTimer.start(30)" class="py-2.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs font-semibold text-white transition active:scale-95">30 min</button>
+                <button onclick="sleepTimer.start(45)" class="py-2.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs font-semibold text-white transition active:scale-95">45 min</button>
+                <button onclick="sleepTimer.start(60)" class="py-2.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs font-semibold text-white transition active:scale-95">60 min</button>
+                <button onclick="sleepTimer.start('end-of-track')" class="py-2.5 rounded-full bg-white/[0.05] hover:bg-white/14 border border-white/10 hover:border-white/20 text-xs font-semibold text-white transition active:scale-95">End Track</button>
             </div>
 
-            <div class="flex items-center gap-2 pt-2 border-t border-white/10">
-                <input type="number" id="custom-timer-input" min="1" max="300" placeholder="Custom mins" class="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40">
-                <button onclick="const m = parseInt(document.getElementById('custom-timer-input').value); if(m > 0) sleepTimer.start(m);" class="px-4 py-2 rounded-xl bg-white text-black text-xs font-bold hover:scale-105 transition">Set</button>
+            <div class="flex items-center gap-2 pt-3 border-t border-white/10">
+                <input type="number" id="custom-timer-input" min="1" max="300" placeholder="Custom mins" class="flex-1 bg-white/[0.06] border border-white/12 rounded-full px-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/35 transition">
+                <button onclick="const m = parseInt(document.getElementById('custom-timer-input').value); if(m > 0) sleepTimer.start(m);" class="px-5 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition">Set</button>
             </div>
         </div>
     </div>
@@ -877,7 +893,7 @@
 
             <!-- Footer -->
             <div class="flex justify-end gap-3 border-t border-white/10 pt-3 mt-1 flex-shrink-0">
-                <button onclick="ui.toggleChangelogModal(false)" class="px-5 py-2 rounded-xl bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition">Done</button>
+                <button onclick="ui.toggleChangelogModal(false)" class="px-6 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40">Done</button>
             </div>
         </div>
     </div>
@@ -960,8 +976,8 @@
         <!-- Account Area (Profile & Settings) -->
         <div id="header-account" class="relative flex items-center justify-end gap-2 w-auto md:w-56 flex-shrink-0">
             <!-- Sleep Timer Badge -->
-            <button id="sleep-timer-badge" onclick="ui.toggleSleepTimerModal(true)" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 text-xs font-mono font-bold hover:scale-105 active:scale-95 transition" title="Sleep Timer Active">
-                <span>⏳</span>
+            <button id="sleep-timer-badge" onclick="ui.toggleSleepTimerModal(true)" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-zinc-200 border border-white/15 text-xs font-mono font-bold hover:bg-white/15 active:scale-95 transition" title="Sleep Timer Active">
+                <svg class="w-3.5 h-3.5 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                 <span id="sleep-timer-badge-text">00:00</span>
             </button>
 
@@ -1192,11 +1208,12 @@
             </section>
 
             <!-- Trending Section -->
-            <section id="section-trending" class="mb-12">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6">
+            <section id="section-trending" class="mb-10">
+                <div class="home-section-header flex items-end justify-between px-4 md:px-8 mb-4">
                     <div>
-                        <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">Trending Right Now</h2>
-                        <p class="text-xs text-gray-400 mt-1">Refreshed daily from India's top charts.</p>
+                        <span class="home-section-eyebrow">CHARTS</span>
+                        <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">Trending Right Now</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Refreshed daily from India's top charts.</p>
                     </div>
                 </div>
                 <div class="relative group/track">
@@ -1208,10 +1225,11 @@
 
             <!-- Recently Played Section -->
             <section id="section-recent" class="mb-12 hidden">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6">
+                <div class="home-section-header flex items-end justify-between px-4 md:px-8 mb-4">
                     <div>
-                        <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">Recently Played</h2>
-                        <p class="text-xs text-gray-400 mt-1">Songs you listened to recently.</p>
+                        <span class="home-section-eyebrow">JUMP BACK IN</span>
+                        <h2 class="text-xl md:text-2xl font-bold font-display text-white tracking-tight">Recently Played</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Songs you listened to recently.</p>
                     </div>
                 </div>
                 <div class="relative group/track">
@@ -1279,7 +1297,7 @@
                             <span>Artists</span>
                             <span id="lib-count-artists" class="lib-tab-badge">0</span>
                         </button>
-                        <button onclick="ui.switchLibraryTab('downloads')" class="library-filter-tab" data-tab="downloads">
+                        <button id="lib-tab-downloads" onclick="ui.switchLibraryTab('downloads')" class="library-filter-tab" data-tab="downloads">
                             <span>Downloads</span>
                             <span id="lib-count-downloads" class="lib-tab-badge">0</span>
                         </button>
@@ -1315,7 +1333,7 @@
                     </div>
 
                     <!-- Offline Downloads Tile -->
-                    <div class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.switchLibraryTab('downloads')">
+                    <div id="library-tile-downloads" class="library-featured-tile p-5 rounded-2xl border border-white/10 hover:border-white/20 transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" onclick="ui.switchLibraryTab('downloads')">
                         <div class="flex items-center justify-between">
                             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
@@ -1450,8 +1468,8 @@
             <!-- Recent Searches Section -->
             <div id="search-history-section" class="px-4 md:px-8 mb-8">
                 <div class="flex items-center justify-between py-1 mb-3">
-                    <h3 class="text-sm md:text-base font-medium text-gray-300 flex items-center gap-2">
-                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    <h3 class="text-sm md:text-base font-semibold text-zinc-300 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                         Recent Searches
                     </h3>
                     <button id="btn-clear-search-history" onclick="searchManager.clearSearchHistory()" class="text-xs font-semibold text-zinc-400 hover:text-white active:scale-95 transition hidden px-2.5 py-1 rounded-full hover:bg-white/10">Clear History</button>
@@ -1459,21 +1477,21 @@
                 <div id="search-history-list" class="flex flex-col gap-2"></div>
             </div>
 
-            <div id="search-loading" class="text-gray-400 hidden px-4 md:px-8 py-8 text-center">Searching across the universe...</div>
+            <div id="search-loading" class="text-zinc-400 hidden px-4 md:px-8 py-8 text-center">Searching across the universe...</div>
             <div id="search-content" class="hidden">
                 <div class="grid grid-cols-1 lg:grid-cols-5 gap-8 mb-12 relative z-20 px-4 md:px-8">
                     <div class="lg:col-span-2 relative z-20 self-start">
-                        <h3 class="text-lg md:text-xl font-medium text-gray-300 mb-4">Top Result</h3>
-                        <div id="search-top-result" class="glass-panel rounded-2xl p-6 transition hover-pause group relative overflow-hidden flex flex-col justify-between cursor-pointer h-auto"></div>
+                        <h3 class="text-lg md:text-xl font-semibold text-zinc-300 mb-4">Top Result</h3>
+                        <div id="search-top-result" class="glass-panel rounded-3xl p-6 transition hover-pause group relative overflow-hidden flex flex-col justify-between cursor-pointer h-auto"></div>
                     </div>
                     <div class="lg:col-span-3 relative z-10">
-                        <h3 class="text-lg md:text-xl font-medium text-gray-300 mb-4">Songs</h3>
+                        <h3 class="text-lg md:text-xl font-semibold text-zinc-300 mb-4">Songs</h3>
                         <div id="search-songs-list" class="flex flex-col gap-2"></div>
                     </div>
                 </div>
 
                 <div class="mb-12">
-                    <h3 class="text-lg md:text-xl font-medium text-gray-300 mb-4 px-4 md:px-8">Albums</h3>
+                    <h3 class="text-lg md:text-xl font-semibold text-zinc-300 mb-4 px-4 md:px-8">Albums</h3>
                     <div class="relative group/track">
                         <div class="row-blur-left"></div>
                         <div id="search-albums-grid" class="horizontal-scroll"></div>
@@ -1481,7 +1499,7 @@
                     </div>
                 </div>
                 <div class="mb-12">
-                    <h3 class="text-lg md:text-xl font-medium text-gray-300 mb-4 px-4 md:px-8">Artists</h3>
+                    <h3 class="text-lg md:text-xl font-semibold text-zinc-300 mb-4 px-4 md:px-8">Artists</h3>
                     <div class="relative group/track">
                         <div class="row-blur-left"></div>
                         <div id="search-artists-grid" class="horizontal-scroll"></div>
@@ -1492,46 +1510,48 @@
         </div>
 
         <!-- ================= PLAYLIST VIEW ================= -->
-        <div id="view-playlist" class="hidden pb-12 px-4 md:px-8">
-            <div class="flex flex-col md:flex-row gap-8">
-                <div class="md:w-[30%] flex-shrink-0 md:sticky md:top-32 self-start h-auto md:max-h-[calc(100vh-10rem)] overflow-y-auto custom-scrollbar pb-8">
-                    <div class="flex flex-col items-center md:items-start text-center md:text-left gap-4 hover-pause">
-                        <button class="self-start w-10 h-10 md:w-12 md:h-12 rounded-full glass-panel hover:bg-white/10 flex items-center justify-center text-white transition mb-1 md:mb-2 active:scale-95" onclick="ui.switchView('library')" aria-label="Back to Library">
-                            <svg class="w-5 h-5 md:w-6 md:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
-                        </button>
-                        <div id="pl-view-art" class="w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden">
+        <div id="view-playlist" class="hidden pb-12 px-4 md:px-8 max-w-7xl mx-auto">
+            <div class="flex flex-col md:flex-row gap-6 md:gap-8">
+                <div class="md:w-[34%] lg:w-[32%] flex-shrink-0 md:sticky md:top-28 self-start w-full">
+                    <div class="album-hero-card p-5 md:p-6 flex flex-col items-center md:items-start text-center md:text-left gap-4 relative overflow-hidden hover-pause">
+                        <div class="relative z-10 w-full flex items-center justify-between">
+                            <button class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 backdrop-blur-md flex items-center justify-center text-white transition active:scale-95" onclick="ui.switchView('library')" aria-label="Back to Library">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                            </button>
+                            <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold uppercase tracking-widest text-white/90">Playlist</span>
+                        </div>
+                        <div id="pl-view-art" class="relative z-10 w-52 h-52 sm:w-56 sm:h-56 md:w-full md:h-auto md:aspect-square rounded-[24px] shadow-2xl border border-white/15 flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden">
                             <!-- Injected by JS -->
                         </div>
-                        <div class="w-full flex flex-col min-w-0">
-                            <div class="marquee-container mb-1 w-full"><h2 class="text-2xl md:text-4xl font-medium text-white marquee-text font-medium" id="playlist-view-title">Name</h2></div>
-                            <p class="text-gray-400 mb-4 text-sm" id="playlist-view-count">0 tracks • 0 min</p>
+                        <div class="relative z-10 w-full flex flex-col min-w-0">
+                            <div class="marquee-container mb-1 w-full"><h2 class="text-2xl md:text-3xl font-bold tracking-tight text-white marquee-text" id="playlist-view-title">Name</h2></div>
+                            <p class="text-zinc-400 mb-5 text-xs font-medium" id="playlist-view-count">0 tracks • 0 min</p>
                             
-                            <div class="flex flex-col gap-2 w-full max-w-xs mx-auto md:mx-0">
-                                <div class="flex items-center gap-2">
-                                    <button id="playlist-play-all" class="flex-1 bg-white text-black py-3 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-2">
-                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play All
-                                    </button>
-                                </div>
-                                <div class="flex items-center gap-2">
-                                    <button id="playlist-play-next" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5" title="Play playlist next">
+                            <div class="flex flex-col gap-2.5 w-full">
+                                <button id="playlist-play-all" class="w-full bg-white text-black py-3 rounded-full font-bold text-sm hover:bg-white/90 active:scale-[0.98] transition shadow-xl shadow-black/50 flex items-center justify-center gap-2 cursor-pointer">
+                                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                                    <span>Play All</span>
+                                </button>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button id="playlist-play-next" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer" title="Play playlist next">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                                         <span>Play Next</span>
                                     </button>
-                                    <button id="playlist-add-queue" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5" title="Add playlist to queue">
+                                    <button id="playlist-add-queue" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer" title="Add playlist to queue">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                                         <span>Add Queue</span>
                                     </button>
                                 </div>
-                                <div id="playlist-custom-actions" class="flex items-center gap-2 pt-1">
-                                    <button id="playlist-btn-edit" class="flex-1 py-2 rounded-xl border border-white/15 bg-white/5 text-gray-300 text-xs font-bold hover:text-white hover:bg-white/10 transition flex items-center justify-center gap-1.5">
+                                <div id="playlist-custom-actions" class="flex items-center gap-2 pt-0.5">
+                                    <button id="playlist-btn-edit" class="flex-1 py-2.5 px-3 rounded-full border border-white/12 bg-white/[0.05] text-zinc-300 text-xs font-semibold hover:text-white hover:bg-white/12 active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                                         <span>Edit</span>
                                     </button>
-                                    <button id="playlist-btn-delete" class="py-2 px-3 rounded-xl border border-red-500/20 bg-red-500/10 text-red-400 text-xs font-bold hover:bg-red-500/20 transition flex items-center justify-center gap-1">
+                                    <button id="playlist-btn-delete" class="py-2.5 px-3.5 rounded-full border border-red-500/20 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" aria-label="Delete Playlist">
                                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                                     </button>
                                 </div>
-                                <button id="playlist-ai-report-btn" class="w-full py-2 px-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs font-bold hover:bg-amber-500/20 transition flex items-center justify-center gap-1.5 hidden cursor-pointer" title="Report inappropriate AI content or songs (Policy 11.16)">
+                                <button id="playlist-ai-report-btn" class="w-full py-2.5 px-3 rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-300 text-xs font-semibold hover:bg-amber-500/20 active:scale-95 transition flex items-center justify-center gap-1.5 hidden cursor-pointer" title="Report inappropriate AI content or songs (Policy 11.16)">
                                     <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                                     <span>Report AI Playlist</span>
                                 </button>
@@ -1539,7 +1559,10 @@
                         </div>
                     </div>
                 </div>
-                <div class="flex-1 min-w-0 md:pt-16">
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between mb-3 px-1">
+                        <h3 class="text-xs font-bold uppercase tracking-widest text-zinc-400">Tracks</h3>
+                    </div>
                     <div id="playlist-songs-list" class="flex flex-col gap-2"></div>
                 </div>
             </div>
@@ -1594,30 +1617,30 @@
         </div>
 
         <!-- ================= ARTIST DETAIL VIEW ================= -->
-        <div id="view-artist" class="hidden pb-12 px-4 md:px-8">
+        <div id="view-artist" class="hidden pb-12 px-4 md:px-8 max-w-7xl mx-auto">
             <!-- Artist Hero -->
-            <div class="relative rounded-3xl overflow-hidden mb-8 p-6 md:p-10 flex flex-col md:flex-row items-center md:items-end gap-6 bg-gradient-to-t from-black via-black/70 to-transparent border border-white/10">
-                <div id="artist-hero-bg" class="absolute inset-0 bg-cover bg-center opacity-30 blur-md pointer-events-none"></div>
-                <div class="relative z-10 w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden border-2 border-white/20 shadow-2xl flex-shrink-0">
+            <div class="album-hero-card relative overflow-hidden mb-8 p-6 md:p-10 flex flex-col md:flex-row items-center md:items-end gap-6">
+                <div id="artist-hero-bg" class="absolute inset-0 bg-cover bg-center opacity-35 blur-2xl scale-110 pointer-events-none"></div>
+                <div class="relative z-10 w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden border border-white/15 shadow-2xl flex-shrink-0 bg-zinc-900">
                     <img id="artist-view-avatar" src="" class="w-full h-full object-cover" alt="Artist Avatar">
                 </div>
                 <div class="relative z-10 flex-1 min-w-0 text-center md:text-left">
-                    <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-xs font-bold text-gray-200 mb-2">
-                        <svg class="w-3.5 h-3.5 text-cyan-400" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                    <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold text-zinc-200 mb-2">
+                        <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
                         <span>Verified Artist</span>
                     </div>
-                    <h1 id="artist-view-name" class="text-3xl md:text-5xl font-black text-white mb-2 truncate">Artist Name</h1>
-                    <p id="artist-view-subtitle" class="text-xs md:text-sm text-gray-300 mb-4">Top Artist</p>
+                    <h1 id="artist-view-name" class="text-3xl md:text-5xl font-bold tracking-tight text-white mb-2 truncate">Artist Name</h1>
+                    <p id="artist-view-subtitle" class="text-xs md:text-sm text-zinc-300 mb-5">Top Artist</p>
                     
-                    <div class="flex flex-wrap items-center justify-center md:justify-start gap-3">
-                        <button id="artist-play-all" class="bg-white text-black px-6 py-2.5 rounded-full font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2">
+                    <div class="flex flex-wrap items-center justify-center md:justify-start gap-2.5">
+                        <button id="artist-play-all" class="bg-white text-black px-6 py-2.5 rounded-full font-bold text-xs md:text-sm hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
                             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play Top Songs
                         </button>
-                        <button id="artist-add-queue" class="px-5 py-2.5 rounded-full bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center gap-1.5">
+                        <button id="artist-add-queue" class="px-5 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             <span>Add to Queue</span>
                         </button>
-                        <button id="artist-follow-btn" class="px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5">
+                        <button id="artist-follow-btn" class="px-5 py-2.5 rounded-full border border-white/14 bg-white/8 text-white text-xs font-semibold hover:bg-white/14 active:scale-95 transition flex items-center gap-1.5 cursor-pointer">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             <span id="artist-follow-text">Follow</span>
                         </button>
@@ -1627,21 +1650,21 @@
 
             <!-- Top Songs Section -->
             <section class="mb-10">
-                <h3 class="text-xl font-medium text-white mb-4">Top Songs</h3>
+                <h3 class="text-xs font-bold uppercase tracking-widest text-zinc-400 mb-3 px-1">Top Songs</h3>
                 <div id="artist-top-songs-list" class="flex flex-col gap-2"></div>
             </section>
 
             <!-- Discography / Albums Section -->
             <section class="mb-10">
-                <h3 class="text-xl font-medium text-white mb-4">Albums & Singles</h3>
+                <h3 class="text-xs font-bold uppercase tracking-widest text-zinc-400 mb-3 px-1">Albums &amp; Singles</h3>
                 <div id="artist-albums-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
             </section>
         </div>
 
         <!-- ================= STATS VIEW ================= -->
-        <div id="view-stats" class="hidden pb-12 px-4 md:px-8">
-            <h2 class="text-2xl md:text-3xl font-medium text-white mb-2 relative z-20">Listening Stats</h2>
-            <p id="stats-subtitle" class="text-sm text-gray-400 mb-8 relative z-20">Your listening activity across D'Tunes.</p>
+        <div id="view-stats" class="hidden pb-12 px-4 md:px-8 max-w-7xl mx-auto">
+            <h2 class="text-2xl md:text-3xl font-bold text-white tracking-tight mb-2 relative z-20">Listening Stats</h2>
+            <p id="stats-subtitle" class="text-sm text-zinc-400 mb-8 relative z-20">Your listening activity across D'Tunes.</p>
             <div id="stats-content" class="grid grid-cols-1 lg:grid-cols-2 gap-6 relative z-10"></div>
         </div>
 
@@ -1649,7 +1672,7 @@
         <button id="btn-report-settings" onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Settings' })" class="hidden">Report Inappropriate AI Content</button>
         <div id="view-settings" class="hidden pb-12 px-4 md:px-8">
             <h2 class="text-2xl md:text-3xl font-bold text-white mb-8 tracking-tight relative z-20">Settings</h2>
-            <div class="changelog-glass-card p-6 md:p-8 rounded-3xl max-w-2xl relative z-10 border border-white/10 flex flex-col gap-6">
+            <div class="changelog-glass-card p-6 md:p-8 rounded-3xl max-w-2xl relative z-10 flex flex-col gap-6">
                 <!-- D'Verse Cloud Card -->
                 <div class="p-4 rounded-2xl bg-white/[0.04] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                     <div class="min-w-0">
@@ -1659,7 +1682,7 @@
                         </div>
                         <p id="dverse-settings-status" class="text-xs text-zinc-400">Sign in to sync history, library, likes, and playlists across devices.</p>
                     </div>
-                    <button id="dverse-settings-auth-button" onclick="cloudLibrary.toggleAuth()" class="flex-shrink-0 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black shadow-md hover:bg-white/90 active:scale-95 transition">Sign in</button>
+                    <button id="dverse-settings-auth-button" onclick="cloudLibrary.toggleAuth()" class="flex-shrink-0 rounded-full bg-white px-5 py-2 text-xs font-bold text-black shadow-md hover:bg-white/90 active:scale-95 transition">Sign in</button>
                 </div>
 
                 <!-- Audio Quality -->
@@ -1670,11 +1693,16 @@
                             <p class="text-xs text-zinc-400">Default streaming bitrate (applied to next track).</p>
                         </div>
                     </div>
-                    <select id="setting-audio-quality" class="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-white/30 transition appearance-none cursor-pointer" onchange="ui.updateSettings('quality', this.value)">
-                        <option value="low" class="bg-zinc-900 text-white">Low (Data Saver • 96 kbps)</option>
-                        <option value="medium" class="bg-zinc-900 text-white">Medium (Standard • 160 kbps)</option>
-                        <option value="high" class="bg-zinc-900 text-white">High (Best Fidelity • 320 kbps)</option>
-                    </select>
+                    <div class="relative">
+                        <select id="setting-audio-quality" class="w-full bg-white/[0.05] border border-white/12 rounded-2xl px-4 py-3 pr-10 text-sm text-white focus:outline-none focus:border-white/30 transition appearance-none cursor-pointer" onchange="ui.updateSettings('quality', this.value)">
+                            <option value="low" class="bg-zinc-900 text-white">Low (Data Saver • 96 kbps)</option>
+                            <option value="medium" class="bg-zinc-900 text-white">Medium (Standard • 160 kbps)</option>
+                            <option value="high" class="bg-zinc-900 text-white">High (Best Fidelity • 320 kbps)</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-4 flex items-center text-zinc-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Equalizer Section -->
@@ -1698,25 +1726,25 @@
 
                 <!-- Reset Data Card -->
                 <div class="border-t border-white/10 pt-6">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-red-500/20 bg-red-500/5 p-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-red-500/20 bg-red-500/[0.06] p-4">
                         <div>
                             <h3 class="text-sm font-semibold text-red-400 mb-0.5">Reset D'Tunes Cache</h3>
                             <p class="text-xs text-zinc-400">Clear cached playlists, playback history, queue, and preferences from this browser.</p>
                         </div>
-                        <button onclick="ui.clearAllData()" class="flex-shrink-0 rounded-xl border border-red-500/30 bg-red-500/20 px-4 py-2 text-xs font-bold text-red-300 hover:bg-red-500/30 active:scale-95 transition">Reset</button>
+                        <button onclick="ui.clearAllData()" class="flex-shrink-0 rounded-full border border-red-500/25 bg-red-500/15 px-5 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/25 active:scale-95 transition">Reset</button>
                     </div>
                 </div>
 
                 <!-- Safety & Community -->
                 <div class="border-t border-white/10 pt-6">
-                    <h3 class="text-sm font-semibold text-white mb-1">Feedback & Compliance</h3>
+                    <h3 class="text-sm font-semibold text-white mb-1">Feedback &amp; Compliance</h3>
                     <p class="text-xs text-zinc-400 mb-4">Report inappropriate AI-generated content or submit listener impressions.</p>
-                    <div class="flex flex-wrap gap-3">
-                        <button onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Settings / App General' })" class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-2 cursor-pointer active:scale-95">
+                    <div class="flex flex-wrap gap-2.5">
+                        <button onclick="if(window.aiReportManager) window.aiReportManager.openReportModal({ feature: 'Settings / App General' })" class="rounded-full border border-amber-500/25 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-2 cursor-pointer active:scale-95">
                             <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                             <span>Report Inappropriate Content</span>
                         </button>
-                        <button onclick="if(window.reviewsManager) window.reviewsManager.openSubmitModal()" class="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/10 hover:border-white/30 transition flex items-center gap-2 cursor-pointer active:scale-95">
+                        <button onclick="if(window.reviewsManager) window.reviewsManager.openSubmitModal()" class="rounded-full border border-white/14 bg-white/8 px-4 py-2 text-xs font-semibold text-white hover:bg-white/14 transition flex items-center gap-2 cursor-pointer active:scale-95">
                             <svg class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                             <span>Send Feedback</span>
                         </button>
@@ -1726,25 +1754,25 @@
         </div>
 
         <!-- ================= REVIEWS & FEEDBACK VIEW ================= -->
-        <div id="view-reviews" class="hidden pb-12 px-4 md:px-8">
+        <div id="view-reviews" class="hidden pb-12 px-4 md:px-8 max-w-7xl mx-auto">
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 relative z-20">
                 <div>
                     <h2 class="text-2xl md:text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-                        <span>Community Reviews & Feedback</span>
-                        <span id="reviews-badge-count" class="text-xs px-2.5 py-1 rounded-full bg-white/10 text-gray-300 font-semibold">...</span>
+                        <span>Community Reviews &amp; Feedback</span>
+                        <span id="reviews-badge-count" class="text-xs px-2.5 py-1 rounded-full bg-white/10 border border-white/12 text-zinc-300 font-mono font-semibold">...</span>
                     </h2>
-                    <p class="text-sm text-gray-400 mt-1">Real ratings, listener thoughts, and verified community impressions.</p>
+                    <p class="text-sm text-zinc-400 mt-1">Real ratings, listener thoughts, and verified community impressions.</p>
                 </div>
-                <div class="flex items-center gap-3 flex-wrap">
-                    <button onclick="if(window.reviewsManager) reviewsManager.openSubmitModal()" class="bg-white text-black px-5 py-2.5 rounded-full font-black text-sm hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <button onclick="if(window.reviewsManager) reviewsManager.openSubmitModal()" class="bg-white text-black px-5 py-2.5 rounded-full font-bold text-xs md:text-sm hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                         <span>Write a Review</span>
                     </button>
-                    <button onclick="if(window.aiReportManager) aiReportManager.openReportModal({ feature: 'Community Hub' })" class="px-4 py-2.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-300 text-sm font-semibold hover:bg-amber-500/20 active:scale-95 transition flex items-center gap-2 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
+                    <button onclick="if(window.aiReportManager) aiReportManager.openReportModal({ feature: 'Community Hub' })" class="px-4 py-2.5 rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-300 text-xs md:text-sm font-semibold hover:bg-amber-500/20 active:scale-95 transition flex items-center gap-2 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
                         <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report AI Output</span>
                     </button>
-                    <button onclick="if(window.reviewsManager) reviewsManager.fetchReviews(true)" class="p-2.5 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white transition" title="Refresh Reviews">
+                    <button onclick="if(window.reviewsManager) reviewsManager.fetchReviews(true)" class="p-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-300 hover:text-white active:scale-95 transition" title="Refresh Reviews">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     </button>
                 </div>
@@ -1752,46 +1780,46 @@
 
             <!-- Overview Metrics Banner -->
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-                <div class="glass-panel p-5 rounded-2xl border border-white/10 flex items-center gap-4">
-                    <div class="w-12 h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0">
+                <div class="glass-panel p-5 rounded-3xl flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-white/8 border border-white/12 text-amber-400 flex items-center justify-center flex-shrink-0">
                         <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                     </div>
                     <div>
-                        <div class="text-2xl font-black text-white" id="reviews-avg-rating">4.9 / 5.0</div>
-                        <div class="text-xs text-gray-400">Average Listener Rating</div>
+                        <div class="text-2xl font-bold font-display text-white" id="reviews-avg-rating">4.9 / 5.0</div>
+                        <div class="text-xs text-zinc-400">Average Listener Rating</div>
                     </div>
                 </div>
-                <div class="glass-panel p-5 rounded-2xl border border-white/10 flex items-center gap-4">
-                    <div class="w-12 h-12 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center flex-shrink-0">
+                <div class="glass-panel p-5 rounded-3xl flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-white/8 border border-white/12 text-white flex items-center justify-center flex-shrink-0">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                     </div>
                     <div>
-                        <div class="text-2xl font-black text-white" id="reviews-total-count">0</div>
-                        <div class="text-xs text-gray-400">Total Submissions</div>
+                        <div class="text-2xl font-bold font-display text-white" id="reviews-total-count">0</div>
+                        <div class="text-xs text-zinc-400">Total Submissions</div>
                     </div>
                 </div>
-                <div class="glass-panel p-5 rounded-2xl border border-white/10 flex items-center gap-4">
-                    <div class="w-12 h-12 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0">
+                <div class="glass-panel p-5 rounded-3xl flex items-center gap-4">
+                    <div class="w-12 h-12 rounded-2xl bg-white/8 border border-white/12 text-emerald-400 flex items-center justify-center flex-shrink-0">
                         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                     </div>
                     <div>
-                        <div class="text-2xl font-black text-white">Live Moderation</div>
-                        <div class="text-xs text-gray-400">Continuous AI & Review Audit</div>
+                        <div class="text-2xl font-bold font-display text-white">Live Moderation</div>
+                        <div class="text-xs text-zinc-400">Continuous AI &amp; Review Audit</div>
                     </div>
                 </div>
             </div>
 
             <!-- Category Filter Tabs -->
             <div class="flex items-center gap-2 mb-6 overflow-x-auto custom-scrollbar pb-2" id="reviews-filter-tabs">
-                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('all')" class="reviews-tab-btn active px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/15 text-white cursor-pointer" data-category="all">All Reviews</button>
-                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('5star')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="5star">5-Star Favorites</button>
-                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('ai')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="ai">AI & Features</button>
-                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('general')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white cursor-pointer" data-category="general">General</button>
+                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('all')" class="reviews-tab-btn active px-4 py-1.5 rounded-full text-xs font-semibold transition bg-white/15 border border-white/15 text-white cursor-pointer" data-category="all">All Reviews</button>
+                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('5star')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-semibold transition bg-white/[0.04] border border-white/10 text-zinc-400 hover:text-white cursor-pointer" data-category="5star">5-Star Favorites</button>
+                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('ai')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-semibold transition bg-white/[0.04] border border-white/10 text-zinc-400 hover:text-white cursor-pointer" data-category="ai">AI &amp; Features</button>
+                <button onclick="if(window.reviewsManager) reviewsManager.setCategoryFilter('general')" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-semibold transition bg-white/[0.04] border border-white/10 text-zinc-400 hover:text-white cursor-pointer" data-category="general">General</button>
             </div>
 
             <!-- Reviews Stream / Cards List -->
             <div id="reviews-list-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div class="text-sm text-gray-400 py-12 col-span-full text-center">Loading reviews...</div>
+                <div class="text-sm text-zinc-400 py-12 col-span-full text-center">Loading reviews...</div>
             </div>
         </div>
 
@@ -2122,79 +2150,84 @@
     </nav>
 
     <!-- AI SAFETY REPORT MODAL (Microsoft Store Policy 11.16) -->
-    <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" onclick="if(event.target === this) aiReportManager.closeReportModal()">
-        <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
+    <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) aiReportManager.closeReportModal()">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center flex-shrink-0">
+                    <div class="w-10 h-10 rounded-2xl bg-amber-500/15 text-amber-400 border border-amber-500/25 flex items-center justify-center flex-shrink-0">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                     </div>
                     <div>
-                        <h3 class="text-xl font-bold text-white flex items-center gap-2">
+                        <h3 class="text-lg md:text-xl font-bold text-white tracking-tight flex items-center gap-2">
                             <span>Report AI Content</span>
-                            <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Policy 11.16</span>
+                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">Policy 11.16</span>
                         </h3>
-                        <p class="text-xs text-gray-400">Report inappropriate, harmful, or problematic AI output for review.</p>
+                        <p class="text-[11px] md:text-xs text-zinc-400 mt-0.5">Report inappropriate, harmful, or problematic AI output for review.</p>
                     </div>
                 </div>
-                <button onclick="aiReportManager.closeReportModal()" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Report Modal">
+                <button onclick="aiReportManager.closeReportModal()" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95 cursor-pointer" aria-label="Close Report Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
             <!-- Error Banner -->
-            <div id="ai-report-error" class="hidden p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-300 mb-3"></div>
+            <div id="ai-report-error" class="hidden p-3 rounded-2xl bg-red-500/15 border border-red-500/25 text-xs text-red-300 mb-3"></div>
 
             <!-- Scrollable Content -->
             <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 pr-1">
                 <!-- Target Feature / Summary Info -->
-                <div class="p-3 rounded-2xl bg-white/5 border border-white/10">
+                <div class="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10">
                     <div class="flex items-center justify-between text-xs mb-1">
-                        <span class="text-gray-400">Target Feature</span>
-                        <span id="ai-report-feature-badge" class="font-bold text-white">Vibe Mix</span>
+                        <span class="text-zinc-400">Target Feature</span>
+                        <span id="ai-report-feature-badge" class="font-semibold text-white">Vibe Mix</span>
                     </div>
-                    <div class="text-xs text-gray-300 truncate" id="ai-report-summary">User-initiated AI music curation</div>
+                    <div class="text-xs text-zinc-300 truncate" id="ai-report-summary">User-initiated AI music curation</div>
                 </div>
 
                 <!-- Issue Category Dropdown -->
                 <div>
-                    <label for="ai-report-issue-type" class="text-xs font-bold text-gray-300 mb-1.5 block">Reason for Report <span class="text-red-400">*</span></label>
-                    <select id="ai-report-issue-type" class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none focus:border-white/40 transition appearance-none cursor-pointer">
-                        <option value="Inappropriate Content" class="bg-gray-900">Inappropriate / Harmful Content</option>
-                        <option value="Offensive / Hate Speech" class="bg-gray-900">Offensive / Hate Speech / Profanity</option>
-                        <option value="Hallucinated or Misleading" class="bg-gray-900">Incorrect / Misleading / Hallucinated Song</option>
-                        <option value="Copyright or Licensing Issue" class="bg-gray-900">Copyright / IP Concern</option>
-                        <option value="Broken Audio / Poor Quality" class="bg-gray-900">Broken Stream / Audio Quality Defect</option>
-                        <option value="Other Safety Issue" class="bg-gray-900">Other Issue</option>
-                    </select>
+                    <label for="ai-report-issue-type" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Reason for Report <span class="text-red-400">*</span></label>
+                    <div class="relative">
+                        <select id="ai-report-issue-type" class="w-full bg-white/[0.06] border border-white/12 rounded-2xl px-4 py-2.5 pr-10 text-white text-xs focus:outline-none focus:border-white/35 transition appearance-none cursor-pointer">
+                            <option value="Inappropriate Content" class="bg-zinc-900 text-white">Inappropriate / Harmful Content</option>
+                            <option value="Offensive / Hate Speech" class="bg-zinc-900 text-white">Offensive / Hate Speech / Profanity</option>
+                            <option value="Hallucinated or Misleading" class="bg-zinc-900 text-white">Incorrect / Misleading / Hallucinated Song</option>
+                            <option value="Copyright or Licensing Issue" class="bg-zinc-900 text-white">Copyright / IP Concern</option>
+                            <option value="Broken Audio / Poor Quality" class="bg-zinc-900 text-white">Broken Stream / Audio Quality Defect</option>
+                            <option value="Other Safety Issue" class="bg-zinc-900 text-white">Other Issue</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-zinc-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Detailed Explanation Textarea -->
                 <div>
-                    <label for="ai-report-details" class="text-xs font-bold text-gray-300 mb-1.5 block">Details <span class="text-red-400">*</span></label>
-                    <textarea id="ai-report-details" rows="3" placeholder="Please describe specifically why this AI-generated result is inappropriate or problematic..." class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-xs" maxlength="1500"></textarea>
+                    <label for="ai-report-details" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Details <span class="text-red-400">*</span></label>
+                    <textarea id="ai-report-details" rows="3" placeholder="Please describe specifically why this AI-generated result is inappropriate or problematic..." class="w-full bg-white/[0.06] border border-white/12 rounded-2xl px-4 py-2.5 text-white placeholder-zinc-500 focus:outline-none focus:border-white/35 transition resize-none text-xs" maxlength="1500"></textarea>
                 </div>
 
                 <!-- Optional Reporter Info -->
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label for="ai-report-name" class="text-[11px] font-semibold text-gray-400 mb-1 block">Your Name (Optional)</label>
-                        <input type="text" id="ai-report-name" placeholder="Listener" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs focus:outline-none focus:border-white/40">
+                        <label for="ai-report-name" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Your Name (Optional)</label>
+                        <input type="text" id="ai-report-name" placeholder="Listener" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-3.5 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-white/35 transition">
                     </div>
                     <div>
-                        <label for="ai-report-email" class="text-[11px] font-semibold text-gray-400 mb-1 block">Your Email (Optional)</label>
-                        <input type="email" id="ai-report-email" placeholder="listener@example.com" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs focus:outline-none focus:border-white/40">
+                        <label for="ai-report-email" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Your Email (Optional)</label>
+                        <input type="email" id="ai-report-email" placeholder="listener@example.com" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-3.5 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-white/35 transition">
                     </div>
                 </div>
             </div>
 
             <!-- Modal Footer -->
-            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
-                <span class="text-[10px] text-gray-400">Reports are reviewed promptly by safety engineers.</span>
-                <div class="flex items-center gap-2">
-                    <button type="button" onclick="aiReportManager.closeReportModal()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
-                    <button type="button" id="btn-submit-ai-report" onclick="aiReportManager.submitReport()" class="px-5 py-2 rounded-xl bg-amber-500 text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-amber-500/25 flex items-center gap-1.5 cursor-pointer">
+            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0 gap-2">
+                <span class="text-[10px] text-zinc-400">Reviewed promptly by safety engineers.</span>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <button type="button" onclick="aiReportManager.closeReportModal()" class="px-4 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-200 hover:text-white text-xs font-semibold transition active:scale-95 cursor-pointer">Cancel</button>
+                    <button type="button" id="btn-submit-ai-report" onclick="aiReportManager.submitReport()" class="px-5 py-2.5 rounded-full bg-amber-400 text-black text-xs font-bold hover:brightness-110 active:scale-95 transition shadow-lg shadow-amber-500/20 flex items-center gap-1.5 cursor-pointer">
                         <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h2v-2h-2v2zm0-4h2V7h-2v6z"/></svg>
                         <span>Submit Safety Report</span>
                     </button>
@@ -2204,32 +2237,32 @@
     </div>
 
     <!-- SUBMIT REVIEW / FEEDBACK MODAL -->
-    <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" onclick="if(event.target === this) reviewsManager.closeSubmitModal()">
-        <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
+    <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" onclick="if(event.target === this) reviewsManager.closeSubmitModal()">
+        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center flex-shrink-0">
+                    <div class="w-10 h-10 rounded-2xl bg-white/10 border border-white/15 text-amber-400 flex items-center justify-center flex-shrink-0">
                         <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                     </div>
                     <div>
-                        <h3 class="text-xl font-bold text-white">Write a Review</h3>
-                        <p class="text-xs text-gray-400">Share your listening experience, feature thoughts, or ratings.</p>
+                        <h3 class="text-lg md:text-xl font-bold text-white tracking-tight">Write a Review</h3>
+                        <p class="text-[11px] md:text-xs text-zinc-400 mt-0.5">Share your listening experience, feature thoughts, or ratings.</p>
                     </div>
                 </div>
-                <button onclick="reviewsManager.closeSubmitModal()" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Review Modal">
+                <button onclick="reviewsManager.closeSubmitModal()" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95 cursor-pointer" aria-label="Close Review Modal">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                 </button>
             </div>
 
             <!-- Error Banner -->
-            <div id="review-submit-error" class="hidden p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-xs text-red-300 mb-3"></div>
+            <div id="review-submit-error" class="hidden p-3 rounded-2xl bg-red-500/15 border border-red-500/25 text-xs text-red-300 mb-3"></div>
 
             <!-- Scrollable Content -->
             <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 pr-1">
                 <!-- Star Rating Selector -->
                 <div>
-                    <label class="text-xs font-bold text-gray-300 mb-1.5 block">Your Rating</label>
+                    <label class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Your Rating</label>
                     <div class="flex items-center gap-2">
                         <div id="review-star-selector" class="flex items-center gap-1">
                             <button type="button" class="star-btn text-amber-400 p-1 hover:scale-125 transition cursor-pointer" data-value="1" onclick="reviewsManager.setSubmitRating(1)">
@@ -2248,47 +2281,52 @@
                                 <svg class="w-6 h-6 fill-current" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
                             </button>
                         </div>
-                        <span id="review-rating-label" class="text-xs font-semibold text-gray-300">5/5 - Outstanding!</span>
+                        <span id="review-rating-label" class="text-xs font-semibold text-zinc-300">5/5 - Outstanding!</span>
                     </div>
                 </div>
 
                 <!-- Category Selector -->
                 <div>
-                    <label for="review-category-select" class="text-xs font-bold text-gray-300 mb-1.5 block">Review Category</label>
-                    <select id="review-category-select" class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs focus:outline-none focus:border-white/40 transition appearance-none cursor-pointer">
-                        <option value="general" class="bg-gray-900">🌟 General Experience</option>
-                        <option value="ai" class="bg-gray-900">🤖 AI Mixes & Recommendations</option>
-                        <option value="audio_quality" class="bg-gray-900">🎵 Audio Quality & Playback</option>
-                        <option value="feature_request" class="bg-gray-900">✨ Feature Suggestion</option>
-                        <option value="bug_report" class="bg-gray-900">🐛 Bug Report</option>
-                    </select>
+                    <label for="review-category-select" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Review Category</label>
+                    <div class="relative">
+                        <select id="review-category-select" class="w-full bg-white/[0.06] border border-white/12 rounded-2xl px-4 py-2.5 pr-10 text-white text-xs focus:outline-none focus:border-white/35 transition appearance-none cursor-pointer">
+                            <option value="general" class="bg-zinc-900 text-white">General Experience</option>
+                            <option value="ai" class="bg-zinc-900 text-white">AI Mixes &amp; Recommendations</option>
+                            <option value="audio_quality" class="bg-zinc-900 text-white">Audio Quality &amp; Playback</option>
+                            <option value="feature_request" class="bg-zinc-900 text-white">Feature Suggestion</option>
+                            <option value="bug_report" class="bg-zinc-900 text-white">Bug Report</option>
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-zinc-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Review Text -->
                 <div>
-                    <label for="review-text-message" class="text-xs font-bold text-gray-300 mb-1.5 block">Your Thoughts <span class="text-red-400">*</span></label>
-                    <textarea id="review-text-message" rows="3" placeholder="Tell the community what you like about D'Tunes or how we can make it even better..." class="w-full bg-white/10 border border-white/20 rounded-xl px-3.5 py-2.5 text-white placeholder-gray-500 focus:outline-none focus:border-white/40 transition resize-none text-xs" maxlength="2000"></textarea>
+                    <label for="review-text-message" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Your Thoughts <span class="text-red-400">*</span></label>
+                    <textarea id="review-text-message" rows="3" placeholder="Tell the community what you like about D'Tunes or how we can make it even better..." class="w-full bg-white/[0.06] border border-white/12 rounded-2xl px-4 py-2.5 text-white placeholder-zinc-500 focus:outline-none focus:border-white/35 transition resize-none text-xs" maxlength="2000"></textarea>
                 </div>
 
                 <!-- Author details -->
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label for="review-author-name" class="text-[11px] font-semibold text-gray-400 mb-1 block">Display Name (Optional)</label>
-                        <input type="text" id="review-author-name" placeholder="Listener Name" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs focus:outline-none focus:border-white/40">
+                        <label for="review-author-name" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Display Name (Optional)</label>
+                        <input type="text" id="review-author-name" placeholder="Listener Name" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-3.5 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-white/35 transition">
                     </div>
                     <div>
-                        <label for="review-author-email" class="text-[11px] font-semibold text-gray-400 mb-1 block">Email (Optional)</label>
-                        <input type="email" id="review-author-email" placeholder="name@example.com" class="w-full bg-white/10 border border-white/20 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs focus:outline-none focus:border-white/40">
+                        <label for="review-author-email" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-1.5 block">Email (Optional)</label>
+                        <input type="email" id="review-author-email" placeholder="name@example.com" class="w-full bg-white/[0.06] border border-white/12 rounded-full px-3.5 py-2 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-white/35 transition">
                     </div>
                 </div>
             </div>
 
             <!-- Modal Footer -->
-            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
-                <span class="text-[10px] text-gray-400">Published to the verified community stream.</span>
-                <div class="flex items-center gap-2">
-                    <button type="button" onclick="reviewsManager.closeSubmitModal()" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
-                    <button type="button" id="btn-submit-review" onclick="reviewsManager.submitReview()" class="px-5 py-2 rounded-xl bg-white text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-1.5 cursor-pointer">
+            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0 gap-2">
+                <span class="text-[10px] text-zinc-400">Published to the verified community stream.</span>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <button type="button" onclick="reviewsManager.closeSubmitModal()" class="px-4 py-2.5 rounded-full bg-white/8 hover:bg-white/14 border border-white/12 text-zinc-200 hover:text-white text-xs font-semibold transition active:scale-95 cursor-pointer">Cancel</button>
+                    <button type="button" id="btn-submit-review" onclick="reviewsManager.submitReview()" class="px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-1.5 cursor-pointer">
                         <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                         <span>Publish Review</span>
                     </button>
@@ -2300,7 +2338,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.5.6"></script>
+    <script defer src="dist/app.min.js?v=1.5.8"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

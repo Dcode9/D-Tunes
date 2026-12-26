@@ -30,6 +30,40 @@
                 };
             };
 
+            // Canonical platform detection for offline playback support:
+            // ONLY Windows native wrapper (Electron) and iOS (iPhone/iPad/iPod/iPadOS).
+            window.__dtunesIsWindowsWrapper = function() {
+                try {
+                    const api = window.electronAPI;
+                    const apiIsWinDesktop = Boolean(
+                        api &&
+                        api.isDesktopApp &&
+                        (!api.platform || api.platform === 'windows' || api.platform === 'win32')
+                    );
+                    if (apiIsWinDesktop) return true;
+                    if (window.isDTunesDesktop) return true;
+                    if (window.dtunesDesktop && window.dtunesDesktop.isDesktop) return true;
+                    if (typeof window.isWindowsApp === 'function' && window.isWindowsApp()) return true;
+                } catch (_) {}
+                return false;
+            };
+
+            window.__dtunesIsIOS = function() {
+                try {
+                    if (typeof navigator === 'undefined' || !navigator) return false;
+                    const ua = navigator.userAgent || '';
+                    const platform = navigator.platform || '';
+                    const maxTouch = Number(navigator.maxTouchPoints) || 0;
+                    if (/iPad|iPhone|iPod/i.test(ua) && !window.MSStream) return true;
+                    if (platform === 'MacIntel' && maxTouch > 1) return true;
+                } catch (_) {}
+                return false;
+            };
+
+            window.__dtunesSupportsOffline = function() {
+                return window.__dtunesIsWindowsWrapper() || window.__dtunesIsIOS();
+            };
+
             // Single source of truth for "are we offline right now?". Network-backed
             // features ask this before attempting a request so an offline boot never
             // sits on a request until the browser's timeout fires.
@@ -50,4 +84,5 @@
             document.documentElement.setAttribute('data-ui-mode', initialUiMode.mode);
             document.documentElement.setAttribute('data-ui-preference', initialUiMode.preference);
             document.documentElement.setAttribute('data-ui-detected-mobile', initialUiMode.detectedMobile ? '1' : '0');
+            document.documentElement.setAttribute('data-offline-supported', window.__dtunesSupportsOffline() ? '1' : '0');
         })();
