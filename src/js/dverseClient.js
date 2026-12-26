@@ -1918,18 +1918,17 @@
       ...playbackState,
       updated_at: playbackState.updated_at || new Date().toISOString()
     };
-    const { data, error } = await client
+    const row = {
+      user_id: session.user.id,
+      track_id: track?.id || null,
+      playback_state: payload,
+      updated_at: payload.updated_at
+    };
+    const { error } = await client
       .from('dtunes_playback_state')
-      .upsert({
-        user_id: session.user.id,
-        track_id: track?.id || null,
-        playback_state: payload,
-        updated_at: payload.updated_at
-      }, { onConflict: 'user_id' })
-      .select()
-      .single();
+      .upsert(row, { onConflict: 'user_id' });
     if (error) throw error;
-    return data;
+    return row;
   }
 
   function savePlaybackStateFast(playbackState = {}) {
