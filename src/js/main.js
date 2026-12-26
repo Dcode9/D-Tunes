@@ -1315,18 +1315,24 @@
             }
 
             // Direct deep-link support (?view=reviews or #reviews)
+            let initialRouteHandled = false;
             try {
                 const urlParams = new URLSearchParams(window.location.search);
                 const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
                 const requestedView = (urlParams.get('view') || (rawHash && !rawHash.includes('=') ? rawHash : '')).toLowerCase();
                 if (requestedView === 'reviews') {
                     if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews');
+                        ui.switchView('reviews', { preserveFocus: true, announce: false });
+                        initialRouteHandled = true;
                     }
                 } else if (['settings', 'library', 'stats'].includes(requestedView)) {
-                    ui.switchView(requestedView);
+                    ui.switchView(requestedView, { preserveFocus: true, announce: false });
+                    initialRouteHandled = true;
                 }
             } catch (e) {}
+            if (!initialRouteHandled && typeof syncRouteA11y === 'function') {
+                syncRouteA11y({ title: 'Home', viewId: 'view-home', preserveFocus: true, announce: false });
+            }
 
             window.addEventListener('hashchange', () => {
                 const h = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();

@@ -113,7 +113,34 @@
                 document.getElementById('main-container')?.scrollTo({ top: 0, behavior: 'smooth' });
             },
 
-            switchView: (view) => {
+            VIEW_ROUTE_TITLES: {
+                home: 'Home',
+                library: 'Your Library',
+                search: 'Search',
+                playlist: 'Playlist',
+                album: 'Album',
+                artist: 'Artist',
+                stats: 'Listening Stats',
+                settings: 'Settings',
+                reviews: 'Community Reviews & Feedback'
+            },
+            _albumLoadToken: 0,
+            _artistLoadToken: 0,
+            _playlistLoadToken: 0,
+
+            _syncRouteA11y: (options = {}) => {
+                if (typeof syncRouteA11y === 'function') {
+                    return syncRouteA11y(options);
+                }
+                if (typeof document !== 'undefined' && options.title) {
+                    document.title = `${options.title} - D'Tunes`;
+                }
+                return null;
+            },
+
+            syncRouteA11y: (options = {}) => ui._syncRouteA11y(options),
+
+            switchView: (view, options = {}) => {
                 if (view === 'reviews') {
                     const isDev = typeof window.isAuthorizedDev === 'function' ? window.isAuthorizedDev() : false;
                     const isTestEnv = typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'test';
@@ -161,6 +188,17 @@
                 }
 
                 ui.setMobileNavActive(view);
+                const searchInput = view === 'search' ? document.getElementById('search-input') : null;
+                const searchInputFocused = Boolean(searchInput && typeof document !== 'undefined' && document.activeElement === searchInput);
+                const routeTitle = options.routeTitle || ui.VIEW_ROUTE_TITLES[view] || view;
+                ui._syncRouteA11y({
+                    title: routeTitle,
+                    viewId: `view-${view}`,
+                    viewEl: targetView,
+                    preserveFocus: Boolean(options.preserveFocus || searchInputFocused),
+                    announce: options.announce,
+                    announcement: options.announcement
+                });
                 updateMarquees();
             },
 
@@ -272,7 +310,7 @@
             },
 
             openMobileSearch: () => {
-                ui.switchView('search');
+                ui.switchView('search', { preserveFocus: true });
                 if (!deviceMode.isMobileUI()) {
                     document.getElementById('search-input')?.focus({ preventScroll: true });
                     return;
@@ -1178,7 +1216,9 @@
                 ui.showToast(`Saved changes to "${newName}"`, 'success');
             },
             openPlaylist: async (name) => {
-                ui.switchView('playlist');
+                const playlistLoadToken = ++ui._playlistLoadToken;
+                const playlistTitle = name || 'Playlist';
+                ui.switchView('playlist', { routeTitle: playlistTitle });
                 document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
                 let songs = [];
                 if (name === 'Liked Songs') { 
@@ -1247,10 +1287,20 @@
                     }
                 }
 
+                if (ui._playlistLoadToken === playlistLoadToken && ui.getCurrentView() === 'playlist') {
+                    ui._syncRouteA11y({
+                        title: playlistTitle,
+                        preserveFocus: true,
+                        announce: true,
+                        announcement: `${playlistTitle}, ${songs.length} ${songs.length === 1 ? 'track' : 'tracks'}`
+                    });
+                }
+
                 updateMarquees();
             },
             openAlbum: async (albumId) => {
-                ui.switchView('album');
+                const albumLoadToken = ++ui._albumLoadToken;
+                ui.switchView('album', { routeTitle: 'Album' });
                 const titleEl = document.getElementById('album-view-title');
                 const artistEl = document.getElementById('album-view-artist');
                 const metaEl = document.getElementById('album-view-meta');
@@ -1310,14 +1360,33 @@
                     const albumAddQueue = document.getElementById('album-add-queue');
                     if (albumAddQueue) albumAddQueue.onclick = () => player.addAlbumToQueue(albumId);
 
+                    if (ui._albumLoadToken === albumLoadToken && ui.getCurrentView() === 'album') {
+                        ui._syncRouteA11y({
+                            title,
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: `Album loaded: ${title}`
+                        });
+                    }
+
                     updateMarquees();
                 } catch (e) {
                     if (titleEl) titleEl.textContent = 'Failed to load album';
                     if (listEl) listEl.innerHTML = '<p class="text-red-400 py-4">Error loading album details. Please try again.</p>';
+                    if (ui._albumLoadToken === albumLoadToken && ui.getCurrentView() === 'album') {
+                        ui._syncRouteA11y({
+                            title: 'Album',
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: 'Failed to load album'
+                        });
+                    }
                 }
             },
             openArtist: async (artistId, fallbackName = 'Artist') => {
-                ui.switchView('artist');
+                const artistLoadToken = ++ui._artistLoadToken;
+                const initialArtistTitle = fallbackName || 'Artist';
+                ui.switchView('artist', { routeTitle: initialArtistTitle });
                 const nameEl = document.getElementById('artist-view-name');
                 const subtitleEl = document.getElementById('artist-view-subtitle');
                 const avatarEl = document.getElementById('artist-view-avatar');
@@ -1426,9 +1495,26 @@
                         }
                     }
 
+                    if (ui._artistLoadToken === artistLoadToken && ui.getCurrentView() === 'artist') {
+                        ui._syncRouteA11y({
+                            title: name,
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: `Artist loaded: ${name}`
+                        });
+                    }
+
                     updateMarquees();
                 } catch (e) {
                     if (subtitleEl) subtitleEl.textContent = 'Error loading artist details.';
+                    if (ui._artistLoadToken === artistLoadToken && ui.getCurrentView() === 'artist') {
+                        ui._syncRouteA11y({
+                            title: initialArtistTitle,
+                            preserveFocus: true,
+                            announce: true,
+                            announcement: 'Error loading artist details'
+                        });
+                    }
                 }
             },
             activeLibraryTab: 'all',
@@ -2247,7 +2333,7 @@
                 </div>`;
             },
             openGeneratedPlaylist: (title, songs, coverHtml = null) => {
-                ui.switchView('playlist');
+                ui.switchView('playlist', { routeTitle: title || 'Playlist' });
                 document.getElementById('playlist-view-title').textContent = title;
                 document.getElementById('playlist-view-count').textContent = `${songs.length} tracks`;
                 const artEl = document.getElementById('pl-view-art');
