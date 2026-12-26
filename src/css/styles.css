@@ -41,8 +41,66 @@
         ::selection { background: rgba(34, 211, 238, 0.28); color: #fff; }
 
         :focus-visible {
-            outline: 2px solid rgba(34, 211, 238, 0.55);
+            outline: 2px solid rgba(34, 211, 238, 0.75);
             outline-offset: 2px;
+        }
+
+        /* Semantic button reset & stretched-trigger card utilities */
+        .btn-reset {
+            appearance: none;
+            -webkit-appearance: none;
+            background: transparent;
+            border: 0;
+            padding: 0;
+            margin: 0;
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            letter-spacing: inherit;
+            line-height: inherit;
+        }
+
+        .card-stretch-trigger {
+            position: static;
+            cursor: pointer;
+        }
+        .card-stretch-trigger::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            border-radius: inherit;
+        }
+        .card-stretch-trigger:focus-visible {
+            outline: none;
+        }
+        .card-stretch-trigger:focus-visible::after {
+            outline: 2px solid rgba(34, 211, 238, 0.85);
+            outline-offset: -2px;
+        }
+        .card-action-elevated {
+            position: relative;
+            z-index: 10;
+        }
+        #queue-preview-pill > .card-stretch-trigger {
+            position: static;
+        }
+        #queue-preview-pill > .card-action-elevated {
+            position: relative;
+            z-index: 10;
+        }
+        #seek-bar-container:has(#seek-bar:focus-visible),
+        #fs-seek-bar-container:has(#fs-seek-bar:focus-visible) {
+            outline: 2px solid rgba(34, 211, 238, 0.85);
+            outline-offset: 2px;
+            border-radius: 9999px;
+        }
+        #queue-list:focus-visible,
+        #history-list:focus-visible,
+        #fullscreen-queue-list:focus-visible {
+            outline: 2px solid rgba(34, 211, 238, 0.75);
+            outline-offset: -2px;
+            border-radius: 1rem;
         }
 
         /* --- Minimal Scrollbars --- */
@@ -2429,6 +2487,8 @@ html[data-ui-mode="mobile"] body.mobile-player-open .mobile-queue-btn {
 
 /* Apple Music Style Lyrics Engine */
 .lyric-line {
+    display: block;
+    text-align: inherit;
     content-visibility: auto;
     contain-intrinsic-size: auto 48px;
     font-family: var(--font-sans);
@@ -2457,7 +2517,8 @@ html[data-ui-mode="mobile"] body.mobile-player-open .mobile-queue-btn {
     position: relative;
 }
 
-.lyric-line:hover {
+.lyric-line:hover,
+.lyric-line:focus-visible {
     filter: blur(0px);
     opacity: 0.85;
     transform: scale(0.99);
@@ -3727,9 +3788,28 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     pointer-events: none;
     transition: height 0.15s ease, opacity 0.15s ease;
 }
-#fs-seek-bar-container:hover #fs-seek-edge-marker {
+#fs-seek-bar-container:hover #fs-seek-edge-marker,
+#fs-seek-bar-container:focus-within #fs-seek-edge-marker {
     height: 22px;
     width: 4px;
+}
+input[type="range"]#fs-seek-bar {
+    -webkit-appearance: none;
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 10;
+    outline: none;
+}
+input[type="range"]#fs-seek-bar:disabled {
+    cursor: default;
 }
 #fs-seek-tooltip {
     position: absolute;
@@ -4104,7 +4184,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     -webkit-mask-image: var(--sc-icon-pause);
     mask-image: var(--sc-icon-pause);
 }
-.sc-card:hover .sc-play { display: block; }
+.sc-card:hover .sc-play,
+.sc-card:focus-within .sc-play { display: block; }
 
 /* Details extend below the art, on the blur; three-dots bottom-right beside the song name */
 .sc-meta { position: relative; z-index: 2; display: flex; padding: 0.7rem 1rem 0.85rem 1rem; } /* text runs the full width */
@@ -4113,7 +4194,11 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 /* Three-dots: floats over the bottom-right of the text on hover. It is out of the flex flow,
    so the text never shrinks to make room. Visibility/look come from .scroll-card-menu-btn. */
 .sc-menu-btn { position: absolute; right: 0.6rem; bottom: 0.6rem; z-index: 3; }
-.sc-card:hover .sc-menu-btn, .sc-menu-btn:focus-visible {
+.sc-card:hover .sc-menu-btn,
+.sc-card:focus-within .sc-menu-btn,
+.sc-menu-btn:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
     -webkit-backdrop-filter: var(--dtunes-optical-filter); backdrop-filter: var(--dtunes-optical-filter); /* blurs the text under it, only while shown */
 }
 @media (hover: none) { .sc-menu-btn { opacity: 0.9; pointer-events: auto; } } /* touch screens have no hover, keep the menu reachable */
@@ -4167,7 +4252,8 @@ html[data-ui-mode="mobile"] #app-logo-img {
     height: 28px !important;
 }
 
-html[data-ui-mode="mobile"] #app-logo > span {
+html[data-ui-mode="mobile"] #app-logo > span,
+html[data-ui-mode="mobile"] #app-logo-home-btn > span {
     font-size: 1rem !important;
 }
 
@@ -5079,7 +5165,7 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
     mask-image: linear-gradient(to bottom, #000 76%, transparent 100%);
 }
 .pl-user-meta {
-    position: relative;
+    position: static;
     z-index: 3;
     flex-shrink: 0;
     display: flex;
@@ -5110,11 +5196,14 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
     pointer-events: none;
     z-index: 4;
 }
-.pl-card:hover .pl-user-play {
+.pl-card:hover .pl-user-play,
+.pl-card:focus-within .pl-user-play {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1);
 }
 .pl-user-menu-btn {
+    position: relative;
+    z-index: 10;
     width: 30px;
     height: 30px;
     border-radius: 9999px;
