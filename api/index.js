@@ -14,6 +14,7 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/search/songs',
   '/api/catalog/search/albums',
   '/api/catalog/search/artists',
+  '/api/catalog/search/playlists',
   '/api/catalog/albums',
   '/api/catalog/artists',
   '/api/catalog/playlists',

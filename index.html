@@ -1445,6 +1445,7 @@
                 <button type="button" class="search-filter-pill" data-filter="songs" onclick="searchManager.setFilter('songs')">Songs</button>
                 <button type="button" class="search-filter-pill" data-filter="albums" onclick="searchManager.setFilter('albums')">Albums</button>
                 <button type="button" class="search-filter-pill" data-filter="artists" onclick="searchManager.setFilter('artists')">Artists</button>
+                <button type="button" class="search-filter-pill" data-filter="playlists" onclick="searchManager.setFilter('playlists')">Playlists</button>
             </div>
 
             <!-- Recent Searches Section -->
@@ -1460,6 +1461,7 @@
             </div>
 
             <div id="search-loading" class="text-gray-400 hidden px-4 md:px-8 py-8 text-center">Searching across the universe...</div>
+            <div id="search-status" class="hidden px-4 md:px-8"></div>
             <div id="search-content" class="hidden">
                 <div class="grid grid-cols-1 lg:grid-cols-5 gap-8 mb-12 relative z-20 px-4 md:px-8">
                     <div class="lg:col-span-2 relative z-20 self-start">
@@ -1485,6 +1487,14 @@
                     <div class="relative group/track">
                         <div class="row-blur-left"></div>
                         <div id="search-artists-grid" class="horizontal-scroll"></div>
+                        <div class="row-blur-right"></div>
+                    </div>
+                </div>
+                <div class="mb-12">
+                    <h3 class="text-lg md:text-xl font-medium text-gray-300 mb-4 px-4 md:px-8">Playlists</h3>
+                    <div class="relative group/track">
+                        <div class="row-blur-left"></div>
+                        <div id="search-playlists-grid" class="horizontal-scroll"></div>
                         <div class="row-blur-right"></div>
                     </div>
                 </div>
