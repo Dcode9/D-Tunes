@@ -106,18 +106,6 @@ function isRefreshRequested(searchParams) {
   return val === '1' || val === 'true';
 }
 
-function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  const realIp = req && req.headers && req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
-  }
-  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
-}
-
 function getRefreshRateLimitConfig() {
   const rawMax = process.env.JIOSAAVN_REFRESH_RATE_LIMIT_MAX;
   const rawWindow = process.env.JIOSAAVN_REFRESH_RATE_LIMIT_WINDOW_MS;
@@ -327,15 +315,61 @@ async function sendJson(res, status, body, req = res._dtunesReq, pathname = res.
   }
 }
 
+function normalizeIp(value) {
+  if (typeof value !== 'string') return '';
+  let ip = value.trim().toLowerCase();
+  if (!ip) return '';
+  const mappedIpv4 = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (mappedIpv4) {
+    ip = mappedIpv4[1];
+  }
+  return ip.slice(0, 64);
+}
+
+function parseTrustedProxies(raw) {
+  const trusted = new Set();
+  if (typeof raw !== 'string' || !raw.trim()) return trusted;
+  for (const part of raw.split(',')) {
+    const normalized = normalizeIp(part);
+    if (normalized) trusted.add(normalized);
+  }
+  return trusted;
+}
+
+function getHeaderString(req, name) {
+  const raw = req && req.headers && req.headers[name];
+  if (Array.isArray(raw)) return raw.join(',');
+  return typeof raw === 'string' ? raw : '';
+}
+
 function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim().slice(0, 64);
+  if (process.env.VERCEL === '1') {
+    const vercelForwarded = getHeaderString(req, 'x-vercel-forwarded-for');
+    if (vercelForwarded) {
+      for (const part of vercelForwarded.split(',')) {
+        const normalized = normalizeIp(part);
+        if (normalized) return normalized;
+      }
+    }
   }
-  const remote = req && req.socket && req.socket.remoteAddress;
-  if (typeof remote === 'string' && remote.trim()) {
-    return remote.trim().slice(0, 64);
+
+  const remote = normalizeIp(req && req.socket && req.socket.remoteAddress);
+  if (remote) {
+    const trustedProxies = parseTrustedProxies(process.env.DTUNES_TRUSTED_PROXIES);
+    if (trustedProxies.has(remote)) {
+      const forwarded = getHeaderString(req, 'x-forwarded-for');
+      if (forwarded) {
+        const entries = forwarded.split(',').map(normalizeIp).filter(Boolean);
+        for (let i = entries.length - 1; i >= 0; i -= 1) {
+          if (!trustedProxies.has(entries[i])) {
+            return entries[i];
+          }
+        }
+      }
+    }
+    return remote;
   }
+
   return 'unknown';
 }
 
@@ -1162,4 +1196,5 @@ const apiHandler = async (req, res) => {
 apiHandler.sendJson = sendJson;
 apiHandler.apiCacheControl = apiCacheControl;
 apiHandler.createAppServer = createAppServer;
+apiHandler.getClientIp = getClientIp;
 module.exports = apiHandler;
