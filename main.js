@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, globalShortcut, Menu, session, proto
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const nodeNet = require('net');
 const url = require('url');
 const crypto = require('crypto');
 const winVolume = require('./winVolume');
@@ -16,6 +17,208 @@ const TRUSTED_AUTH_ORIGINS = new Set([
   'https://tunes.d-verse.in',
   'https://d-verse.in'
 ]);
+
+const TRUSTED_APP_ORIGINS = new Set([
+  'https://tunes.d-verse.in',
+  'https://d-verse.in'
+]);
+const LOCAL_INDEX_PATH = path.resolve(__dirname, 'index.html');
+const GOOGLE_OAUTH_HOSTS = new Set([
+  'gmwieijbrrztukqpfwkg.supabase.co',
+  'accounts.google.com'
+]);
+const ALLOWED_MEDIA_HOST_SUFFIXES = [
+  'saavncdn.com',
+  'jiosaavn.com',
+  'saavn.com',
+  'cdnsrv.jio.com'
+];
+const ALLOWED_ARTWORK_HOST_SUFFIXES = [
+  ...ALLOWED_MEDIA_HOST_SUFFIXES,
+  'scdn.co',
+  'd-verse.in',
+  'googleusercontent.com'
+];
+
+function parseUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed);
+  } catch (_) {
+    return null;
+  }
+}
+
+function normalizeFilePathForCompare(filePath) {
+  const resolved = path.resolve(filePath);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function isLocalBundledIndexUrl(rawUrl) {
+  const parsed = rawUrl instanceof URL ? rawUrl : parseUrl(rawUrl);
+  if (!parsed || parsed.protocol !== 'file:' || parsed.hostname !== '') return false;
+  try {
+    const filePath = url.fileURLToPath(parsed);
+    return normalizeFilePathForCompare(filePath) === normalizeFilePathForCompare(LOCAL_INDEX_PATH);
+  } catch (_) {
+    return false;
+  }
+}
+
+function isTrustedAppOrigin(rawUrl) {
+  const parsed = rawUrl instanceof URL ? rawUrl : parseUrl(rawUrl);
+  if (!parsed) return false;
+  if (parsed.protocol === 'https:' && TRUSTED_APP_ORIGINS.has(parsed.origin)) {
+    return true;
+  }
+  return isLocalBundledIndexUrl(parsed);
+}
+
+function isTrustedIpcSender(event) {
+  const senderUrl = event && event.senderFrame && event.senderFrame.url;
+  if (typeof senderUrl !== 'string' || !senderUrl) return false;
+  return isTrustedAppOrigin(senderUrl);
+}
+
+function isAllowedExternalHttpUrl(rawUrl) {
+  const parsed = rawUrl instanceof URL ? rawUrl : parseUrl(rawUrl);
+  if (!parsed) return false;
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  return Boolean(parsed.hostname);
+}
+
+function isAllowedGoogleOAuthUrl(rawUrl) {
+  const parsed = rawUrl instanceof URL ? rawUrl : parseUrl(rawUrl);
+  if (!parsed) return false;
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password || parsed.port) return false;
+  return GOOGLE_OAUTH_HOSTS.has(parsed.hostname.toLowerCase());
+}
+
+function isGoogleOAuthNavigationUrl(rawUrl) {
+  const parsed = rawUrl instanceof URL ? rawUrl : parseUrl(rawUrl);
+  if (!isAllowedGoogleOAuthUrl(parsed)) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'accounts.google.com') return true;
+  return (
+    host === 'gmwieijbrrztukqpfwkg.supabase.co' &&
+    parsed.pathname.startsWith('/auth/v1/authorize')
+  );
+}
+
+function isAllowedSpotifyEmbedUrl(rawUrl) {
+  const parsed = rawUrl instanceof URL ? rawUrl : parseUrl(rawUrl);
+  if (!parsed) return false;
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password || parsed.port) return false;
+  if (parsed.hostname.toLowerCase() !== 'open.spotify.com') return false;
+  return parsed.pathname.startsWith('/embed/') && parsed.pathname.length > '/embed/'.length;
+}
+
+function isPrivateOrLocalIp(host) {
+  const ipVersion = nodeNet.isIP(host);
+  if (ipVersion === 4) {
+    const parts = host.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (ipVersion === 6) {
+    const lower = host.toLowerCase();
+    if (lower === '::' || lower === '::1') return true;
+    if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
+    if (lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) return true;
+    if (lower.startsWith('::ffff:')) {
+      const mapped = lower.slice('::ffff:'.length);
+      if (nodeNet.isIP(mapped) === 4) return isPrivateOrLocalIp(mapped);
+      return true;
+    }
+    return false;
+  }
+  return false;
+}
+
+function isPrivateOrLocalHost(hostname) {
+  if (typeof hostname !== 'string' || !hostname) return true;
+  const cleaned = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!cleaned) return true;
+  if (
+    cleaned === 'localhost' ||
+    cleaned.endsWith('.localhost') ||
+    cleaned.endsWith('.local') ||
+    cleaned.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (nodeNet.isIP(cleaned) !== 0) {
+    return true;
+  }
+  return isPrivateOrLocalIp(cleaned);
+}
+
+function matchesAllowedHostSuffix(hostname, suffixes) {
+  const lower = hostname.toLowerCase();
+  return suffixes.some(suffix => lower === suffix || lower.endsWith(`.${suffix}`));
+}
+
+function isAllowedPublicHttpsHost(rawUrl, allowedSuffixes) {
+  const parsed = rawUrl instanceof URL ? rawUrl : parseUrl(rawUrl);
+  if (!parsed) return false;
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.username || parsed.password || parsed.port) return false;
+  if (isPrivateOrLocalHost(parsed.hostname)) return false;
+  return matchesAllowedHostSuffix(parsed.hostname, allowedSuffixes);
+}
+
+function isAllowedMediaUrl(rawUrl) {
+  return isAllowedPublicHttpsHost(rawUrl, ALLOWED_MEDIA_HOST_SUFFIXES);
+}
+
+function isAllowedArtworkUrl(rawUrl) {
+  return isAllowedPublicHttpsHost(rawUrl, ALLOWED_ARTWORK_HOST_SUFFIXES);
+}
+
+async function fetchAllowlistedUrl(rawUrl, validator, options = {}, maxRedirects = 3, netClient = net) {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const parsed = parseUrl(currentUrl);
+    if (!parsed || !validator(parsed)) {
+      throw new Error('Disallowed request URL');
+    }
+    const response = await netClient.fetch(parsed.href, {
+      ...options,
+      redirect: 'manual'
+    });
+    if (response && response.url && !validator(response.url)) {
+      throw new Error('Disallowed redirect URL');
+    }
+    const status = response && typeof response.status === 'number' ? response.status : 200;
+    if (status >= 300 && status < 400) {
+      const location = response.headers && typeof response.headers.get === 'function'
+        ? response.headers.get('location')
+        : null;
+      if (!location || hop === maxRedirects) {
+        throw new Error('Disallowed redirect');
+      }
+      const nextUrl = new URL(location, parsed.href).href;
+      if (!validator(nextUrl)) {
+        throw new Error('Disallowed redirect target');
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+    return response;
+  }
+  throw new Error('Too many redirects');
+}
 
 let mainWindow = null;
 let isQuitting = false;
@@ -727,29 +930,33 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
 }
 
 function handleExternalGoogleAuth(customUrl) {
+  let parsedCustomUrl = null;
+  if (customUrl !== undefined && customUrl !== null && customUrl !== '') {
+    parsedCustomUrl = parseUrl(customUrl);
+    if (!isAllowedGoogleOAuthUrl(parsedCustomUrl)) {
+      console.warn('[Auth] Rejected disallowed Google OAuth URL:', customUrl);
+      return null;
+    }
+  }
+
   const authState = createPendingDesktopAuth();
   const nonce = startAuthLoopbackServer();
   const loopbackCallback = `http://127.0.0.1:${AUTH_PORT}/callback?nonce=${encodeURIComponent(nonce)}&state=${encodeURIComponent(authState)}`;
-  let oauthUrl = customUrl;
-  if (oauthUrl) {
-    try {
-      const u = new URL(oauthUrl);
-      let attached = false;
-      if (u.searchParams.has('redirect_to')) {
-        u.searchParams.set('redirect_to', loopbackCallback);
-        attached = true;
-      }
-      if (u.searchParams.has('redirect_url')) {
-        u.searchParams.set('redirect_url', loopbackCallback);
-        attached = true;
-      }
-      if (!attached && !u.searchParams.has('state')) {
-        u.searchParams.set('state', authState);
-      }
-      oauthUrl = u.toString();
-    } catch (e) {
-      console.warn('[Auth] Error adjusting redirect in customUrl:', e);
+  let oauthUrl;
+  if (parsedCustomUrl) {
+    let attached = false;
+    if (parsedCustomUrl.searchParams.has('redirect_to')) {
+      parsedCustomUrl.searchParams.set('redirect_to', loopbackCallback);
+      attached = true;
     }
+    if (parsedCustomUrl.searchParams.has('redirect_url')) {
+      parsedCustomUrl.searchParams.set('redirect_url', loopbackCallback);
+      attached = true;
+    }
+    if (!attached && !parsedCustomUrl.searchParams.has('state')) {
+      parsedCustomUrl.searchParams.set('state', authState);
+    }
+    oauthUrl = parsedCustomUrl.toString();
   } else {
     oauthUrl = `https://gmwieijbrrztukqpfwkg.supabase.co/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(loopbackCallback)}`;
   }
@@ -1158,14 +1365,18 @@ function createOfflineManager(options = {}) {
     const streamUrl = data.url || data.streamUrl || '';
     if (!trackId) return { success: false, error: 'Missing track id' };
     if (!streamUrl) return { success: false, error: 'Missing stream URL' };
+    if (!isAllowedMediaUrl(streamUrl)) {
+      console.warn('[Offline] Rejected disallowed stream URL:', streamUrl);
+      return { success: false, error: 'Disallowed stream URL' };
+    }
     try {
-      const response = await netMod.fetch(streamUrl, {
+      const response = await fetchAllowlistedUrl(streamUrl, isAllowedMediaUrl, {
         headers: {
           'User-Agent': MODERN_CHROME_UA,
           'Accept': '*/*',
           'Referer': 'https://www.jiosaavn.com/'
         }
-      });
+      }, 3, netMod);
       if (!response.ok) return { success: false, error: `HTTP ${response.status}` };
       const plain = Buffer.from(await response.arrayBuffer());
       if (!plain.length) return { success: false, error: 'Empty audio data' };
@@ -1178,11 +1389,11 @@ function createOfflineManager(options = {}) {
 
       let artFile = null;
       const imgUrl = extractArtworkUrl(data);
-      if (imgUrl) {
+      if (imgUrl && isAllowedArtworkUrl(imgUrl)) {
         try {
-          const artResp = await netMod.fetch(imgUrl, {
+          const artResp = await fetchAllowlistedUrl(imgUrl, isAllowedArtworkUrl, {
             headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' }
-          });
+          }, 3, netMod);
           if (artResp.ok) {
             const artBuf = Buffer.from(await artResp.arrayBuffer());
             if (artBuf.length > 0) {
@@ -1193,6 +1404,8 @@ function createOfflineManager(options = {}) {
         } catch (artErr) {
           console.warn('[Offline] Could not cache track artwork:', artErr.message);
         }
+      } else if (imgUrl) {
+        console.warn('[Offline] Skipped disallowed artwork URL:', imgUrl);
       }
 
       const trackName = data.name || data.title || 'Unknown Track';
@@ -1579,7 +1792,7 @@ function createWindow() {
       session: ses,
       nodeIntegration: false,
       contextIsolation: true,
-      webSecurity: false,
+      webSecurity: true,
       backgroundThrottling: false
     }
   });
@@ -1639,34 +1852,54 @@ function createWindow() {
 
   // Handle popup windows
   mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
-    if (targetUrl.includes('accounts.google.com') || targetUrl.includes('provider=google')) {
+    if (isGoogleOAuthNavigationUrl(targetUrl)) {
       handleExternalGoogleAuth(targetUrl);
       return { action: 'deny' };
     }
 
-    const isInternal = targetUrl.includes('tunes.d-verse.in') || targetUrl.includes('d-verse.in');
-    if (isInternal) {
-      mainWindow.loadURL(targetUrl);
+    if (isTrustedAppOrigin(targetUrl)) {
+      if (isLocalBundledIndexUrl(targetUrl)) {
+        mainWindow.loadFile(localIndexPath);
+      } else {
+        mainWindow.loadURL(targetUrl);
+      }
       return { action: 'deny' };
     }
 
-    shell.openExternal(targetUrl);
+    if (isAllowedExternalHttpUrl(targetUrl)) {
+      shell.openExternal(parseUrl(targetUrl).href);
+      return { action: 'deny' };
+    }
+
+    console.warn('[Navigation Guard] Blocked disallowed popup URL:', targetUrl);
     return { action: 'deny' };
   });
 
   // Intercept in-window navigation
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
-    if (targetUrl.includes('accounts.google.com') || targetUrl.includes('provider=google')) {
+    if (isGoogleOAuthNavigationUrl(targetUrl)) {
       event.preventDefault();
       handleExternalGoogleAuth(targetUrl);
+      return;
+    }
+
+    if (!isTrustedAppOrigin(targetUrl)) {
+      event.preventDefault();
+      console.warn('[Navigation Guard] Blocked will-navigate to untrusted URL:', targetUrl);
     }
   });
 
   // Intercept HTTP redirects (e.g. 302 from Supabase to Google)
   mainWindow.webContents.on('will-redirect', (event, targetUrl) => {
-    if (targetUrl.includes('accounts.google.com') || targetUrl.includes('provider=google')) {
+    if (isGoogleOAuthNavigationUrl(targetUrl)) {
       event.preventDefault();
       handleExternalGoogleAuth(targetUrl);
+      return;
+    }
+
+    if (!isTrustedAppOrigin(targetUrl)) {
+      event.preventDefault();
+      console.warn('[Navigation Guard] Blocked will-redirect to untrusted URL:', targetUrl);
     }
   });
 
@@ -1755,47 +1988,61 @@ function setupGlobalMediaShortcuts() {
   // so we let SMTC bind naturally while keeping web fallback handlers available.
 }
 
-ipcMain.on('window-minimize', () => {
+ipcMain.on('window-minimize', (event) => {
+  if (!isTrustedIpcSender(event)) return;
   if (mainWindow) mainWindow.minimize();
 });
 
-ipcMain.on('window-maximize', () => {
+ipcMain.on('window-maximize', (event) => {
+  if (!isTrustedIpcSender(event)) return;
   if (mainWindow) {
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
     else mainWindow.maximize();
   }
 });
 
-ipcMain.on('window-close', () => {
+ipcMain.on('window-close', (event) => {
+  if (!isTrustedIpcSender(event)) return;
   if (mainWindow) mainWindow.close();
 });
 
-ipcMain.handle('is-window-maximized', () => {
+ipcMain.handle('is-window-maximized', (event) => {
+  if (!isTrustedIpcSender(event)) return false;
   return mainWindow ? mainWindow.isMaximized() : false;
 });
 
-ipcMain.handle('app-start-google-login', (_event, customUrl) => {
-  handleExternalGoogleAuth(customUrl);
+ipcMain.handle('app-start-google-login', (event, customUrl) => {
+  if (!isTrustedIpcSender(event)) {
+    console.warn('[IPC Guard] Rejected app-start-google-login from untrusted sender');
+    return { ok: false, error: 'Untrusted IPC sender' };
+  }
+  const authState = handleExternalGoogleAuth(customUrl);
+  if (!authState) {
+    return { ok: false, error: 'Disallowed Google OAuth URL' };
+  }
   return { ok: true };
 });
 
-ipcMain.handle('app-open-external-url', async (_event, targetUrl) => {
+ipcMain.handle('app-open-external-url', async (event, targetUrl) => {
+  if (!isTrustedIpcSender(event)) {
+    console.warn('[IPC Guard] Rejected app-open-external-url from untrusted sender');
+    return { ok: false, error: 'Untrusted IPC sender' };
+  }
+  const parsed = parseUrl(targetUrl);
+  if (!isAllowedExternalHttpUrl(parsed)) {
+    console.warn('[Shell] Rejected disallowed external URL:', targetUrl);
+    return { ok: false, error: 'Disallowed external URL' };
+  }
   try {
-    if (targetUrl) {
-      if (
-        typeof targetUrl === 'string' &&
-        (
-          targetUrl.includes('accounts.google.com') ||
-          targetUrl.includes('provider=google') ||
-          targetUrl.includes('/auth/v1/authorize')
-        )
-      ) {
-        handleExternalGoogleAuth(targetUrl);
-        return { ok: true };
+    if (isGoogleOAuthNavigationUrl(parsed)) {
+      const authState = handleExternalGoogleAuth(parsed.href);
+      if (!authState) {
+        return { ok: false, error: 'Disallowed Google OAuth URL' };
       }
-      console.log('[Shell] Opening external URL:', targetUrl);
-      await shell.openExternal(targetUrl);
+      return { ok: true };
     }
+    console.log('[Shell] Opening external URL:', parsed.href);
+    await shell.openExternal(parsed.href);
     return { ok: true };
   } catch (err) {
     console.error('[Shell] Failed to open external URL:', err);
@@ -1803,11 +2050,18 @@ ipcMain.handle('app-open-external-url', async (_event, targetUrl) => {
   }
 });
 
-ipcMain.handle('fetch-spotify-embed', async (_event, embedUrl) => {
+ipcMain.handle('fetch-spotify-embed', async (event, embedUrl) => {
+  if (!isTrustedIpcSender(event)) {
+    console.warn('[IPC Guard] Rejected fetch-spotify-embed from untrusted sender');
+    return { ok: false, error: 'Untrusted IPC sender' };
+  }
+  if (!isAllowedSpotifyEmbedUrl(embedUrl)) {
+    console.warn('[Spotify Parser] Rejected disallowed embed URL:', embedUrl);
+    return { ok: false, error: 'Disallowed Spotify embed URL' };
+  }
   try {
-    const { net } = require('electron');
     console.log('[Spotify Parser] Electron net.fetch fetching:', embedUrl);
-    const response = await net.fetch(embedUrl, {
+    const response = await fetchAllowlistedUrl(embedUrl, isAllowedSpotifyEmbedUrl, {
       headers: {
         'User-Agent': MODERN_CHROME_UA,
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
@@ -1825,7 +2079,11 @@ ipcMain.handle('fetch-spotify-embed', async (_event, embedUrl) => {
   }
 });
 
-ipcMain.on('app-clear-storage-and-logout', async () => {
+ipcMain.on('app-clear-storage-and-logout', async (event) => {
+  if (!isTrustedIpcSender(event)) {
+    console.warn('[IPC Guard] Rejected app-clear-storage-and-logout from untrusted sender');
+    return;
+  }
   try {
     const ses = session.fromPartition('persist:dtunes_main');
     // Keep service workers + cache storage so the offline app shell survives sign-out.
@@ -1845,7 +2103,8 @@ ipcMain.on('app-clear-storage-and-logout', async () => {
 });
 
 // ----- Native desktop integrations -----
-ipcMain.on('media-state-update', (_event, state = {}) => {
+ipcMain.on('media-state-update', (event, state = {}) => {
+  if (!isTrustedIpcSender(event)) return;
   const previous = lastMediaState;
   lastMediaState = { ...lastMediaState, ...state };
   updateTaskbarProgress();
@@ -1857,13 +2116,40 @@ ipcMain.on('media-state-update', (_event, state = {}) => {
   }
 });
 
-ipcMain.handle('download-track', (_event, data) => handleDownloadTrack(data));
-ipcMain.handle('offline-list', async () => Object.values(await readOfflineIndex()));
-ipcMain.handle('offline-delete', (_event, id) => offlineManager.handleDeleteTrack(id));
+ipcMain.handle('download-track', (event, data) => {
+  if (!isTrustedIpcSender(event)) {
+    console.warn('[IPC Guard] Rejected download-track from untrusted sender');
+    return { success: false, error: 'Untrusted IPC sender' };
+  }
+  return handleDownloadTrack(data);
+});
+ipcMain.handle('offline-list', async (event) => {
+  if (!isTrustedIpcSender(event)) {
+    console.warn('[IPC Guard] Rejected offline-list from untrusted sender');
+    return [];
+  }
+  return Object.values(await readOfflineIndex());
+});
+ipcMain.handle('offline-delete', (event, id) => {
+  if (!isTrustedIpcSender(event)) {
+    console.warn('[IPC Guard] Rejected offline-delete from untrusted sender');
+    return { success: false, error: 'Untrusted IPC sender' };
+  }
+  return offlineManager.handleDeleteTrack(id);
+});
 
-ipcMain.on('system-volume-set', (_event, value) => winVolume.setVolume(value));
-ipcMain.handle('system-volume-get', () => winVolume.getVolume());
-ipcMain.handle('net-is-online', () => net.isOnline());
+ipcMain.on('system-volume-set', (event, value) => {
+  if (!isTrustedIpcSender(event)) return;
+  winVolume.setVolume(value);
+});
+ipcMain.handle('system-volume-get', (event) => {
+  if (!isTrustedIpcSender(event)) return null;
+  return winVolume.getVolume();
+});
+ipcMain.handle('net-is-online', (event) => {
+  if (!isTrustedIpcSender(event)) return false;
+  return net.isOnline();
+});
 
 // Forward system master volume changes (from hardware volume keys / taskbar)
 // to the renderer to keep the in-app volume slider in exact sync.
@@ -1886,7 +2172,9 @@ const netPollTimer = setInterval(() => {
     }
   } catch (_) {}
 }, 2500);
-if (typeof netPollTimer.unref === 'function') netPollTimer.unref();
+if (netPollTimer && typeof netPollTimer.unref === 'function') {
+  netPollTimer.unref();
+}
 
 app.whenReady().then(() => {
   ensureWindowsAppIdentity();
@@ -1935,7 +2223,6 @@ module.exports = {
   extractArtworkUrl,
   offlineFileName,
   handleDeepLinkAuth,
-  handleExternalGoogleAuth,
   createPendingDesktopAuth,
   clearPendingDesktopAuth,
   getPendingDesktopAuth,

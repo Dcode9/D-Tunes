@@ -201,7 +201,7 @@ describe('Async Offline I/O, In-Memory Index Cache, and Bounded Track LRU Cache'
         mgr.handleDownloadTrack({
           id: `track-${i}`,
           name: `Song ${i}`,
-          url: `https://example.com/audio-${i}.mp4`
+          url: `https://aac.saavncdn.com/audio-${i}.mp4`
         })
       );
       const outcomes = await Promise.all(downloads);
@@ -415,7 +415,7 @@ describe('Async Offline I/O, In-Memory Index Cache, and Bounded Track LRU Cache'
 
       // Re-download t3 -> evicted and zeroed
       const t3BufRef = mgr._internals.decryptedTrackCache.get('t3').buffer;
-      const redlRes = await mgr.handleDownloadTrack({ id: 't3', name: 't3-new', url: 'https://example.com/t3.mp4' });
+      const redlRes = await mgr.handleDownloadTrack({ id: 't3', name: 't3-new', url: 'https://aac.saavncdn.com/t3.mp4' });
       assert.equal(redlRes.success, true);
       assert.equal(mgr.getCacheStats().items, 0);
       assert.ok(t3BufRef.every((b) => b === 0), 're-downloaded track buffer must be zeroed');
