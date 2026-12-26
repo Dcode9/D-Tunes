@@ -198,7 +198,7 @@
             refresh_token: tokens.refresh_token
           });
           if (!error && data?.session) {
-            currentSession = data.session;
+            setCurrentSession(data.session);
             persistTokens(currentSession);
             return currentSession;
           }
@@ -211,7 +211,7 @@
           refresh_token: tokens.refresh_token
         });
         if (!refreshErr && refreshed?.session) {
-          currentSession = refreshed.session;
+          setCurrentSession(refreshed.session);
           persistTokens(currentSession);
           return currentSession;
         } else if (refreshErr) {
@@ -280,6 +280,42 @@
   let portalSessionPromise = null;
   let currentSession = null;
   let checkedUrlHandoff = false;
+  const registeredTrackIds = new Set();
+  let registeredTrackSessionUserId = null;
+
+  function clearRegisteredTrackIds() {
+    registeredTrackIds.clear();
+    registeredTrackSessionUserId = null;
+  }
+
+  function syncRegisteredTrackSessionUser(userId) {
+    const nextUserId = userId ? String(userId) : null;
+    if (!nextUserId) {
+      clearRegisteredTrackIds();
+      return;
+    }
+    if (registeredTrackSessionUserId && registeredTrackSessionUserId !== nextUserId) {
+      clearRegisteredTrackIds();
+    }
+    registeredTrackSessionUserId = nextUserId;
+  }
+
+  function markRegisteredTrackIds(ids = [], userId = null) {
+    const effectiveUserId = userId || currentSession?.user?.id || null;
+    if (effectiveUserId) {
+      syncRegisteredTrackSessionUser(effectiveUserId);
+    }
+    if (!ids || typeof ids[Symbol.iterator] !== 'function') return;
+    for (const entry of ids) {
+      const id = String(entry ?? '').trim().replace(/^jiosaavn:\/\//i, '');
+      if (id) registeredTrackIds.add(id);
+    }
+  }
+
+  function setCurrentSession(nextSession) {
+    syncRegisteredTrackSessionUser(nextSession?.user?.id || null);
+    currentSession = nextSession || null;
+  }
 
   // Purge any legacy sticky desktop auth session flag to prevent web sign-in hijacking
   try {
@@ -503,14 +539,14 @@
             }
           } catch (_) {}
           handoffAccessToken = session.access_token;
-          currentSession = {
+          setCurrentSession({
             access_token: session.access_token,
             refresh_token: '',
             token_type: 'bearer',
             expires_at: decodedExp,
             user: data.user,
             is_handoff: true
-          };
+          });
           if (client?.rest?.headers) {
             client.rest.headers['Authorization'] = `Bearer ${session.access_token}`;
           }
@@ -566,7 +602,7 @@
         const expiresAtMs = (existingData.session.expires_at || 0) * 1000;
         const isExpired = expiresAtMs > 0 && expiresAtMs <= Date.now();
         if (!isExpired) {
-          currentSession = existingData.session;
+          setCurrentSession(existingData.session);
           if (client?.rest?.headers && currentSession?.access_token) {
             client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
           }
@@ -594,7 +630,7 @@
           }
           return currentSession;
         } else {
-          currentSession = null;
+          setCurrentSession(null);
           try { universalStorage.removeItem('dverse_session_cache'); } catch (_) {}
         }
       }
@@ -620,7 +656,7 @@
         } catch (_) {}
 
         if (!error && data?.session) {
-          currentSession = data.session;
+          setCurrentSession(data.session);
           if (client?.rest?.headers && currentSession?.access_token) {
             client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
           }
@@ -731,7 +767,7 @@
         const expiresAtMs = (data.session.expires_at || 0) * 1000;
         const isValid = expiresAtMs === 0 || expiresAtMs > (Date.now() + 60000);
         if (isValid) {
-          currentSession = data.session;
+          setCurrentSession(data.session);
           if (client?.rest?.headers && currentSession?.access_token) {
             client.rest.headers['Authorization'] = `Bearer ${currentSession.access_token}`;
           }
@@ -943,12 +979,12 @@
         if (currentSession) return currentSession;
         const persisted = readPersistedTokens();
         if (persisted?.user_id) {
-          currentSession = {
+          setCurrentSession({
             access_token: persisted.access_token || '',
             refresh_token: persisted.refresh_token || '',
             expires_at: persisted.expires_at || null,
             user: { id: persisted.user_id, email: persisted.email || null }
-          };
+          });
         }
         return currentSession || null;
       }
@@ -965,7 +1001,7 @@
     activeGetSessionPromise = bootstrapFromPortal()
       .then((session) => {
         if (session) {
-          currentSession = session;
+          setCurrentSession(session);
           persistTokens(session);
         }
         return session;
@@ -983,7 +1019,7 @@
       if (event === 'INITIAL_SESSION' && !session && (activeGetSessionPromise || readPersistedTokens() || currentSession?.is_handoff)) {
         return;
       }
-      currentSession = session || null;
+      setCurrentSession(session || null);
       if (session && client?.rest?.headers && session.access_token) {
         client.rest.headers['Authorization'] = `Bearer ${session.access_token}`;
       }
@@ -993,7 +1029,7 @@
         handleDesktopHandoffIfRequested(session);
       }
       if (event === 'SIGNED_OUT') {
-        currentSession = null;
+        setCurrentSession(null);
         if (isExplicitSignOut) {
           clearPersistedTokens();
         }
@@ -1111,14 +1147,14 @@
   }
 
   async function signOut() {
-    registeredTrackIds.clear();
     disableGoogleAutoSelect();
+    clearRegisteredTrackIds();
     if (!client) return;
     isExplicitSignOut = true;
     clearPersistedTokens();
     universalStorage.clear();
     handoffAccessToken = null;
-    currentSession = null;
+    setCurrentSession(null);
     const { error } = await client.auth.signOut();
     if (error) console.warn('[DVerse] signOut warning:', error);
     await bridgeRequest({ type: 'dverse-auth:sign-out' }, 1500);
@@ -1171,7 +1207,6 @@
     'null',
     'undefined'
   ]);
-  const registeredTrackIds = new Set();
 
   function stripTrackPrefix(rawId) {
     return String(rawId || '').trim().replace(/^jiosaavn:\/\//i, '');
@@ -1233,6 +1268,9 @@
   }
 
   function getCatalogRegisterEndpoint() {
+    if (typeof window !== 'undefined' && window.DVERSE_TRACK_REGISTER_ENDPOINT) {
+      return window.DVERSE_TRACK_REGISTER_ENDPOINT;
+    }
     try {
       if (typeof window !== 'undefined' && window.location && /^https?:$/i.test(window.location.protocol)) {
         return `${window.location.origin}/api/catalog/tracks/register`;
@@ -1243,29 +1281,48 @@
 
   async function registerCatalogTracks(trackIds = [], options = {}) {
     const force = Boolean(options && options.force);
-    const session = currentSession || await getSession();
-    const token = session?.access_token;
-    if (!token) {
-      return { ok: false, tracks: [], registeredIds: [], notFound: [] };
+    if (currentSession?.user?.id) {
+      syncRegisteredTrackSessionUser(currentSession.user.id);
     }
 
+    const alreadyRegistered = [];
     const uniqueIds = [];
     const seen = new Set();
     for (const raw of (Array.isArray(trackIds) ? trackIds : [trackIds])) {
       const id = stripTrackPrefix(typeof raw === 'object' ? (raw?.id ?? raw?.track_id ?? raw?.trackId) : raw);
       if (!isValidCatalogTrackId(id) || seen.has(id)) continue;
-      if (!force && registeredTrackIds.has(id)) continue;
       seen.add(id);
+      if (!force && registeredTrackIds.has(id)) {
+        alreadyRegistered.push(id);
+        continue;
+      }
       uniqueIds.push(id);
     }
 
     if (uniqueIds.length === 0) {
-      return { ok: true, tracks: [], registeredIds: [], notFound: [] };
+      return { ok: true, tracks: [], registeredIds: alreadyRegistered, notFound: [] };
+    }
+
+    if (typeof fetch !== 'function') {
+      return { ok: false, error: 'fetch unavailable', tracks: [], registeredIds: alreadyRegistered, notFound: [] };
+    }
+
+    let session = currentSession;
+    if (!session?.access_token) {
+      session = await getSession();
+      if (session) {
+        setCurrentSession(session);
+      }
+    }
+    const token = session?.access_token;
+    const activeUserId = session?.user?.id || null;
+    if (!token) {
+      return { ok: false, error: 'Unauthorized', tracks: [], registeredIds: alreadyRegistered, notFound: [] };
     }
 
     const endpoint = getCatalogRegisterEndpoint();
     const hydratedTracks = [];
-    const allRegisteredIds = [];
+    const allRegisteredIds = [...alreadyRegistered];
     const allNotFound = [];
     let allOk = true;
 
@@ -1285,19 +1342,23 @@
           continue;
         }
         const payload = await res.json().catch(() => null);
+        if (payload && payload.ok === false) {
+          allOk = false;
+          continue;
+        }
         const rows = Array.isArray(payload?.tracks) ? payload.tracks : [];
         for (const row of rows) {
           const song = songFromTrack(row, row?.id);
           if (song && song.id) {
             hydratedTracks.push(song);
-            registeredTrackIds.add(song.id);
+            markRegisteredTrackIds([song.id], activeUserId);
           }
         }
-        const regIds = Array.isArray(payload?.registeredIds) ? payload.registeredIds : [];
+        const regIds = Array.isArray(payload?.registeredIds) ? payload.registeredIds : batch;
         for (const id of regIds) {
           const clean = stripTrackPrefix(id);
           if (clean) {
-            registeredTrackIds.add(clean);
+            markRegisteredTrackIds([clean], activeUserId);
             allRegisteredIds.push(clean);
           }
         }
@@ -1313,7 +1374,7 @@
     return {
       ok: allOk,
       tracks: hydratedTracks,
-      registeredIds: allRegisteredIds,
+      registeredIds: Array.from(new Set(allRegisteredIds)),
       notFound: allNotFound
     };
   }
@@ -1360,6 +1421,9 @@
         artwork_url: 'DTunes.svg',
         source: 'jiosaavn'
       };
+    }
+    if (t.id) {
+      markRegisteredTrackIds([effectiveId]);
     }
     const meta = (t.metadata && typeof t.metadata === 'object') ? t.metadata : {};
     const title = pickBestTrackField(
@@ -1422,12 +1486,14 @@
     if (!client || !song) return null;
     const track = normalizeTrack(song);
     if (!track.id) return null;
-    if (isValidCatalogTrackId(track.id)) {
+    if (currentSession?.user?.id) {
+      syncRegisteredTrackSessionUser(currentSession.user.id);
+    }
+    if (isValidCatalogTrackId(track.id) && !registeredTrackIds.has(track.id)) {
       await registerCatalogTracks([track.id]);
     }
     return track;
   }
-
   async function recordPlay(song, context = {}) {
     if (!client || !song) return;
     const session = currentSession || await getSession();
@@ -1969,7 +2035,14 @@
       .order('total_duration_ms', { ascending: false })
       .limit(limit);
     if (error) throw error;
-    return data || [];
+    const rows = data || [];
+    const hydratedIds = rows
+      .map((row) => (Array.isArray(row?.dtunes_tracks) ? row.dtunes_tracks[0]?.id : row?.dtunes_tracks?.id))
+      .filter(Boolean);
+    if (hydratedIds.length) {
+      markRegisteredTrackIds(hydratedIds, session.user.id);
+    }
+    return rows;
   }
 
   async function fetchListeningDaily(limit = 14) {
@@ -2047,6 +2120,14 @@
 
     const historyRows = historyRes.status === 'fulfilled' ? (historyRes.value || []) : [];
     const statsRows = statsRes.status === 'fulfilled' ? (statsRes.value?.data || []) : [];
+    const hydratedIds = [];
+    for (const row of [...historyRows, ...statsRows]) {
+      const trackObj = Array.isArray(row?.dtunes_tracks) ? row.dtunes_tracks[0] : row?.dtunes_tracks;
+      if (trackObj?.id) hydratedIds.push(trackObj.id);
+    }
+    if (hydratedIds.length) {
+      markRegisteredTrackIds(hydratedIds, userId);
+    }
 
     // Self-heal any missing or placeholder dtunes_tracks joins so Wrapped never shows Unknown Track.
     const brokenWrappedIds = new Set();
