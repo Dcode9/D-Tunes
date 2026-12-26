@@ -588,3 +588,7 @@ commit;
 -- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+
+-- Apply migration 014 (drop redundant dtunes_history_user_played_idx) and verify idempotency.
+\i db/migrations/014_drop_redundant_history_index.sql
+\i db/migrations/014_drop_redundant_history_index.sql
