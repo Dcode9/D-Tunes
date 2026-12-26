@@ -9,8 +9,37 @@ const Module = require('node:module');
 function loadMainExports() {
   const tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'dtunes-main-load-'));
   const registeredProtocols = new Map();
+  const defaultProtocolHandleCalls = [];
+  const partitionSessions = new Map();
+  const partitionCalls = [];
   const ipcHandlers = new Map();
   const appListeners = new Map();
+
+  function getOrCreatePartitionSession(partition) {
+    if (!partitionSessions.has(partition)) {
+      const handlers = new Map();
+      const handleCalls = [];
+      partitionSessions.set(partition, {
+        handlers,
+        handleCalls,
+        session: {
+          setUserAgent: () => {},
+          webRequest: { onBeforeRequest: () => {} },
+          protocol: {
+            isProtocolHandled: (scheme) => handlers.has(scheme),
+            handle: (scheme, handler) => {
+              if (handlers.has(scheme)) {
+                throw new Error(`Protocol ${scheme} already handled on ${partition}`);
+              }
+              handleCalls.push(scheme);
+              handlers.set(scheme, handler);
+            }
+          }
+        }
+      });
+    }
+    return partitionSessions.get(partition);
+  }
 
   const mockElectron = {
     app: {
@@ -37,10 +66,22 @@ function loadMainExports() {
     shell: { openExternal: async () => {} },
     globalShortcut: { unregisterAll: () => {} },
     Menu: { setApplicationMenu: () => {} },
-    session: { fromPartition: () => ({}) },
+    session: {
+      fromPartition: (partition, options) => {
+        partitionCalls.push({ partition, options });
+        return getOrCreatePartitionSession(partition).session;
+      }
+    },
     protocol: {
       registerSchemesAsPrivileged: () => {},
-      handle: (scheme, handler) => registeredProtocols.set(scheme, handler)
+      isProtocolHandled: (scheme) => registeredProtocols.has(scheme),
+      handle: (scheme, handler) => {
+        if (registeredProtocols.has(scheme)) {
+          throw new Error(`Protocol ${scheme} already handled on defaultSession`);
+        }
+        defaultProtocolHandleCalls.push(scheme);
+        registeredProtocols.set(scheme, handler);
+      }
     },
     safeStorage: {
       isEncryptionAvailable: () => false,
@@ -67,8 +108,12 @@ function loadMainExports() {
     const exports = require(mainPath);
     return {
       ...exports,
+      tmpUserData,
       mockElectron,
       registeredProtocols,
+      defaultProtocolHandleCalls,
+      partitionSessions,
+      partitionCalls,
       ipcHandlers,
       appListeners,
       cleanup: () => fs.rmSync(tmpUserData, { recursive: true, force: true })
@@ -494,6 +539,58 @@ describe('Async Offline I/O, In-Memory Index Cache, and Bounded Track LRU Cache'
       assert.equal(syncCalls.length, 0, `Protocol handler must not call sync fs methods, saw: ${JSON.stringify(syncCalls)}`);
     } finally {
       env.cleanup();
+    }
+  });
+
+  test('7. registerOfflineProtocol registers dtunes-media on persist:dtunes_main and defaultSession, routes requests, and is idempotent', async () => {
+    const fresh = loadMainExports();
+    try {
+      assert.equal(fresh.MAIN_SESSION_PARTITION, 'persist:dtunes_main');
+
+      fresh.registerOfflineProtocol();
+
+      assert.equal(fresh.partitionCalls.length, 1);
+      assert.equal(fresh.partitionCalls[0].partition, 'persist:dtunes_main');
+      assert.deepEqual(fresh.partitionCalls[0].options, { cache: true });
+
+      const mainPartition = fresh.partitionSessions.get('persist:dtunes_main');
+      assert.ok(mainPartition, 'persist:dtunes_main session must be created');
+      assert.ok(mainPartition.handlers.has('dtunes-media'), 'dtunes-media must be registered on persist:dtunes_main');
+      assert.ok(fresh.registeredProtocols.has('dtunes-media'), 'dtunes-media must also remain registered on defaultSession');
+
+      // Seed an encrypted track in the main offlineManager's userData directory
+      const offlineDir = path.join(fresh.tmpUserData, 'offline_media');
+      const offlineIndexPath = path.join(fresh.tmpUserData, 'offline_index.json');
+      await fs.promises.mkdir(offlineDir, { recursive: true });
+      const key = await fresh.createOfflineManager({
+        offlineDir,
+        offlineIndexPath,
+        offlineKeyFile: path.join(fresh.tmpUserData, 'offline.key')
+      }).getOfflineKey();
+      const plain = Buffer.from('ftyp-partition-protocol-routing-test');
+      await fs.promises.writeFile(path.join(offlineDir, 'part1.dtune'), legacyEncryptDTune1(plain, key));
+      await fs.promises.writeFile(
+        offlineIndexPath,
+        JSON.stringify({ part1: { id: 'part1', name: 'Partition Track', file: 'part1.dtune' } }),
+        'utf8'
+      );
+
+      // Route a request through the persist:dtunes_main protocol handler
+      const partitionHandler = mainPartition.handlers.get('dtunes-media');
+      const trackResp = await partitionHandler(makeRequest('dtunes-media://track/part1', { range: 'bytes=0-15' }));
+      assert.equal(trackResp.status, 206);
+      assert.equal(Buffer.compare(Buffer.from(await trackResp.arrayBuffer()), plain.subarray(0, 16)), 0);
+
+      // Unknown track routed through persist:dtunes_main returns 404
+      const missingResp = await partitionHandler(makeRequest('dtunes-media://track/unknown-id'));
+      assert.equal(missingResp.status, 404);
+
+      // Repeated invocation must not throw or re-register when isProtocolHandled returns true
+      assert.doesNotThrow(() => fresh.registerOfflineProtocol());
+      assert.equal(mainPartition.handleCalls.length, 1);
+      assert.equal(fresh.defaultProtocolHandleCalls.length, 1);
+    } finally {
+      fresh.cleanup();
     }
   });
 
