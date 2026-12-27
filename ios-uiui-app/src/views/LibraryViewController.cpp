@@ -1567,7 +1567,7 @@ class LibraryViewController::Adapter final : public uiui::CollectionViewDataSour
         if (section == 1) {
             auto item = uiui::CollectionLayoutItem::make({Dim::fractionalWidth(0.5), Dim::fractionalHeight(1.0)});
             auto rowGroup = uiui::CollectionLayoutGroup::horizontal(
-                {Dim::fractionalWidth(1.0), Dim::absolute(76.0)}, item, 2
+                {Dim::fractionalWidth(1.0), Dim::absolute(90.0)}, item, 2
             );
             rowGroup->setInterItemSpacing(uiui::CollectionLayoutSpacing::fixed(10.0));
             auto sec = uiui::CollectionLayoutSection::make(rowGroup);
@@ -1590,8 +1590,9 @@ class LibraryViewController::Adapter final : public uiui::CollectionViewDataSour
         }
 
         // Section 3: Active tab content
+        const double headerH = (owner_.activeTab_ == LibraryTab::Downloads) ? 60.0 : 44.0;
         auto header = uiui::CollectionLayoutBoundarySupplementaryItem::make(
-            {Dim::fractionalWidth(1.0), Dim::absolute(38.0)},
+            {Dim::fractionalWidth(1.0), Dim::absolute(headerH)},
             SectionHeaderView::kElementKind,
             uiui::RectAlignment::Top
         );
@@ -1838,6 +1839,15 @@ void LibraryViewController::setupNavigationBar() {
     filterItem->setAction([weakSelf] {
         if (auto self = weakSelf.lock()) {
             const bool nextVisible = self->filterPill_ ? self->filterPill_->isHidden() : true;
+            if (!nextVisible && !self->filterText_.empty()) {
+                self->filterText_.clear();
+                AppState::shared().library.filterQuery.clear();
+                InputOverlayManager::shared().setValue(InputFieldId::LibraryFilter, "");
+                if (self->adapter_ && self->collectionView_) {
+                    self->adapter_->rebuildFilteredData(AppState::shared());
+                    self->collectionView_->reloadData();
+                }
+            }
             self->syncFilterOverlay(nextVisible);
             if (nextVisible) {
                 InputOverlayManager::shared().setFocused(InputFieldId::LibraryFilter, true);

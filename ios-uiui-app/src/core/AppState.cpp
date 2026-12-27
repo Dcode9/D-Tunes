@@ -535,9 +535,11 @@ void applyLibraryObject(LibraryState &lib, const JsonValue &v, StateDirty &dirty
     }
     if (const auto *tab = v.find("activeTab"); tab && tab->isNumber()) {
         lib.activeTab = static_cast<LibraryTab>(std::clamp(static_cast<int>(tab->asInt()), 0, 5));
+        dirty |= StateDirty::Library;
     }
     if (const auto *fq = v.find("filterQuery"); fq && fq->isString()) {
         lib.filterQuery = fq->asString();
+        dirty |= StateDirty::Library;
     }
     if (const auto *pls = v.getArray("playlists")) {
         lib.playlists.clear();
@@ -941,16 +943,22 @@ void AppState::notify(StateDirty flags) {
     if (flags == StateDirty::None || listeners_.empty()) {
         return;
     }
-    // Snapshot callbacks so listeners can safely subscribe/unsubscribe during dispatch.
-    std::vector<Listener> matching;
+    // Snapshot IDs + callbacks so unsubscribing another listener mid-dispatch prevents invoking it.
+    std::vector<std::pair<ListenerId, Listener>> matching;
     matching.reserve(listeners_.size());
     for (const auto &entry : listeners_) {
         if (hasDirty(flags, entry.mask) && entry.callback) {
-            matching.push_back(entry.callback);
+            matching.emplace_back(entry.id, entry.callback);
         }
     }
-    for (const auto &cb : matching) {
-        cb(*this, flags);
+    for (const auto &[id, cb] : matching) {
+        const bool stillSubscribed = std::any_of(
+            listeners_.begin(), listeners_.end(),
+            [id](const Entry &entry) { return entry.id == id; }
+        );
+        if (stillSubscribed) {
+            cb(*this, flags);
+        }
     }
 }
 

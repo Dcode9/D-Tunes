@@ -977,6 +977,16 @@
             ui.toggleArtistLike({ id: args.id || args.name, name: args.name || 'Artist', img: args.img || '', type: 'artist' });
           }
           pushChannel('library', buildLibrarySnapshot());
+          if (bridgeState.lastDetailArtist && bridgeState.lastDetailArtist.artist &&
+              (String(bridgeState.lastDetailArtist.artist.id || '') === String(args.id || args.name || '') ||
+               String(bridgeState.lastDetailArtist.artist.name || '').toLowerCase() === String(args.name || '').toLowerCase())) {
+            var followedList = (st && Array.isArray(st.likedArtists)) ? st.likedArtists : [];
+            var isNowFollowed = followedList.some(function (a) {
+              return a && (String(a.id || '') === String(args.id || '') || String(a.name || '').toLowerCase() === String(args.name || '').toLowerCase());
+            });
+            bridgeState.lastDetailArtist.artist.following = isNowFollowed;
+            pushChannel('detail', bridgeState.lastDetailArtist);
+          }
           break;
         }
         case 'addNext': {
@@ -1023,14 +1033,16 @@
         }
         case 'removeQueueItem': {
           if (player && typeof player.removeFromQueue === 'function') {
-            player.removeFromQueue(args.section || 'queue', Number(args.index) || 0);
+            var rawSec = String(args.section || 'queue');
+            var mappedSec = (rawSec === 'user' || rawSec === 'manual') ? 'manual' : 'auto';
+            player.removeFromQueue(mappedSec, Number(args.index) || 0);
           }
           pushChannel('playback', buildPlaybackSnapshot());
           break;
         }
         case 'reorderQueueItem': {
-          if (st) {
-            var listKey = args.section === 'user' ? 'userQueue' : 'queue';
+          if (st && args.section !== 'history') {
+            var listKey = (args.section === 'user' || args.section === 'manual') ? 'userQueue' : 'queue';
             var list = Array.isArray(st[listKey]) ? st[listKey] : null;
             var from = Number(args.fromIndex);
             var to = Number(args.toIndex);
@@ -1068,7 +1080,7 @@
         }
         case 'showSimilarSongs': {
           if (player && typeof player.showSimilarSongs === 'function') {
-            Promise.resolve(player.showSimilarSongs()).then(function () {
+            Promise.resolve(player.showSimilarSongs(args.trackId || null)).then(function () {
               pushChannel('playback', buildPlaybackSnapshot());
             }).catch(function () {});
           }
@@ -1082,11 +1094,11 @@
           var mixId = args.mixId ? String(args.mixId) : '';
           var localMix = bridgeState.dailyMixesById.get(mixId);
           if (localMix && Array.isArray(localMix.songs) && localMix.songs.length > 0 && player && typeof player.playDirect === 'function') {
-            player.playDirect(localMix.songs[0]);
             if (st) {
-              st.queue = localMix.songs.slice(1);
+              st.queue = localMix.songs.slice();
               st.idx = 0;
             }
+            player.playDirect(localMix.songs[0]);
             pushToast('Playing ' + localMix.title, 'info', 2.2);
             pushChannel('playback', buildPlaybackSnapshot());
           } else if (g.aiHome && typeof g.aiHome.playEntirePlaylist === 'function') {
@@ -1218,6 +1230,16 @@
             }
             pushChannel('library', buildLibrarySnapshot());
             pushChannel('playback', buildPlaybackSnapshot());
+            var rpSummary = buildPlaylistsSnapshot().find(function (p) { return p.name === rpName; }) || { id: rpName, name: rpName };
+            var updatedSongs = rpName === 'Liked Songs'
+              ? (st.likedIds || []).filter(function (x) { return x && typeof x === 'object'; })
+              : ((st.playlists && Array.isArray(st.playlists[rpName])) ? st.playlists[rpName] : []);
+            pushChannel('detail', {
+              loading: false,
+              errorMessage: '',
+              playlist: rpSummary,
+              playlistTracks: normalizeTrackArray(updatedSongs, 500)
+            });
           }
           break;
         }
@@ -1609,6 +1631,7 @@
             artistTopSongs: normalizeTrackArray(topSongsRaw, 50),
             artistAlbums: (aData.topAlbums || []).map(normalizeAlbum).filter(Boolean)
           };
+          bridgeState.lastDetailArtist = artDetail;
           pushChannel('detail', artDetail);
           sendRpcResult(requestId, true, artDetail);
           return;
@@ -1745,8 +1768,9 @@
           var clip = '';
           if (g.spotifyImporterWeb && typeof g.spotifyImporterWeb.pasteFromClipboard === 'function') {
             clip = await g.spotifyImporterWeb.pasteFromClipboard();
-          } else if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
-            clip = await navigator.clipboard.readText();
+          }
+          if (!clip && typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
+            try { clip = await navigator.clipboard.readText(); } catch (_) {}
           }
           sendRpcResult(requestId, true, { text: String(clip || '') });
           return;
@@ -2253,9 +2277,10 @@
     if (enterKeyHint) {
       try { el.enterKeyHint = enterKeyHint; } catch (_) {}
     }
-    if (el.value !== (value || '') && (!doc || doc.activeElement !== el || !el.value)) {
+    var nextVal = value || '';
+    if (el.value !== nextVal && (!doc || doc.activeElement !== el || !el.value || nextVal === '')) {
       bridgeState.syncingInputValue = true;
-      el.value = value || '';
+      el.value = nextVal;
       bridgeState.syncingInputValue = false;
     }
     if (focused && doc && doc.activeElement !== el) {
@@ -2303,10 +2328,17 @@
 
   function haptic(style) {
     try {
+      var s = style || 'selection';
       if (g.haptics && typeof g.haptics.trigger === 'function') {
-        g.haptics.trigger(style || 'selection');
+        g.haptics.trigger(s);
+      } else if (g.haptic && typeof g.haptic === 'object') {
+        if (s === 'error' && typeof g.haptic.error === 'function') g.haptic.error();
+        else if (s === 'success' && typeof g.haptic.success === 'function') g.haptic.success();
+        else if ((s === 'heavy' || s === 'medium') && typeof g.haptic.impact === 'function') g.haptic.impact(s);
+        else if (typeof g.haptic.selection === 'function') g.haptic.selection();
+        else if (typeof g.haptic.light === 'function') g.haptic.light();
       } else if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-        navigator.vibrate(style === 'error' ? [18, 30, 18] : 8);
+        navigator.vibrate(s === 'error' ? [18, 30, 18] : 8);
       }
     } catch (_) {}
   }
@@ -2387,8 +2419,19 @@
     if (!g.visualViewport) return;
     var vv = g.visualViewport;
     var innerH = Number(g.innerHeight) || 0;
-    var inset = Math.max(0, innerH - (vv.height + vv.offsetTop));
-    if (inset < 40) inset = 0; // Ignore tiny Safari toolbar deltas
+    var curW = Math.round(vv.width || Number(g.innerWidth) || 0);
+    if (!bridgeState.baselineViewportW || Math.abs(curW - bridgeState.baselineViewportW) > 60) {
+      bridgeState.baselineViewportW = curW;
+      bridgeState.baselineViewportH = Math.max(innerH, vv.height || 0);
+    } else if (innerH > (bridgeState.baselineViewportH || 0)) {
+      bridgeState.baselineViewportH = innerH;
+    }
+    var directInset = Math.max(0, innerH - (vv.height + vv.offsetTop));
+    var resizedInset = (doc && doc.activeElement && (doc.activeElement.tagName === 'INPUT' || doc.activeElement.tagName === 'TEXTAREA'))
+      ? Math.max(0, (bridgeState.baselineViewportH || innerH) - (vv.height + vv.offsetTop))
+      : 0;
+    var inset = Math.max(directInset, resizedInset);
+    if (inset < 40) inset = 0; // Ignore tiny browser toolbar deltas
     if (Math.abs(inset - bridgeState.lastKeyboardInset) > 1 || Math.abs(vv.offsetTop - bridgeState.lastViewportOffsetTop) > 1) {
       setKeyboardInset(inset, vv.offsetTop || 0);
     }

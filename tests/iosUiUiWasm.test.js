@@ -155,7 +155,7 @@ test('lib/apiSecurity.js and vercel.json keep wasm-unsafe-eval CSP parity and Ui
 
 test('sw.js excludes /dist/uiui/ from SHELL and uses dedicated UIUI_WASM_CACHE', async () => {
   const source = read('sw.js');
-  assert.match(source, /const VERSION = 'dtunes-shell-v1\.6\.1-uiui-wasm-2';/);
+  assert.match(source, /const VERSION = 'dtunes-shell-v1\.6\.1-uiui-wasm-3';/);
   assert.match(source, /const UIUI_WASM_CACHE = 'dtunes-uiui-wasm-v1';/);
 
   const shellMatch = source.match(/const SHELL = \[([\s\S]*?)\];/);

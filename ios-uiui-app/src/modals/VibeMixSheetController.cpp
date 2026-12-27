@@ -398,7 +398,7 @@ void VibeMixSheetController::viewDidLayoutSubviews() {
 
     scrollView_->setContentSize({size.width, y + safe.bottom + kbInset + 24.0});
 
-    if (extra.visible && !presentedViewController()) {
+    if (extra.visible && !presentedViewController() && !AppState::shared().vibeMix.generating) {
         syncPromptOverlay(true, false);
     }
 }

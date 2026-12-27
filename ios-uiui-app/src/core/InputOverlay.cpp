@@ -139,6 +139,12 @@ void InputOverlayManager::syncField(
         }
     }
 
+    if (effectiveVisible && w >= 4.0 && h >= 4.0) {
+        state.lastX = x;
+        state.lastY = y;
+        state.lastWidth = w;
+        state.lastHeight = h;
+    }
     const bool effectiveFocused = effectiveVisible && focused;
     state.visible = effectiveVisible;
     state.focused = effectiveFocused;
@@ -181,10 +187,10 @@ void InputOverlayManager::setVisible(InputFieldId id, bool visible) {
     JsBridge::shared().syncInputOverlay(
         key,
         static_cast<int32_t>(it->second.kind),
-        0.0,
-        0.0,
-        0.0,
-        0.0,
+        visible ? it->second.lastX : 0.0,
+        visible ? it->second.lastY : 0.0,
+        visible ? it->second.lastWidth : 0.0,
+        visible ? it->second.lastHeight : 0.0,
         it->second.lastFontSize,
         visible,
         visible && it->second.focused,
@@ -213,10 +219,10 @@ void InputOverlayManager::setFocused(InputFieldId id, bool focused) {
     JsBridge::shared().syncInputOverlay(
         key,
         static_cast<int32_t>(it->second.kind),
-        0.0,
-        0.0,
-        0.0,
-        0.0,
+        it->second.lastX,
+        it->second.lastY,
+        it->second.lastWidth,
+        it->second.lastHeight,
         it->second.lastFontSize,
         it->second.visible,
         focused,
@@ -237,10 +243,10 @@ void InputOverlayManager::setValue(InputFieldId id, const std::string &value) {
     JsBridge::shared().syncInputOverlay(
         key,
         static_cast<int32_t>(it->second.kind),
-        0.0,
-        0.0,
-        0.0,
-        0.0,
+        it->second.lastX,
+        it->second.lastY,
+        it->second.lastWidth,
+        it->second.lastHeight,
         it->second.lastFontSize,
         it->second.visible,
         it->second.focused,
@@ -321,15 +327,18 @@ void InputOverlayManager::handleFocus(int32_t fieldId, bool focused) {
         }
         return;
     }
+    const bool changed = (it->second.focused != focused);
     it->second.focused = focused;
     if (focused) {
         focusedField_ = logicalId;
     } else if (focusedField_ == logicalId) {
         focusedField_ = InputFieldId::None;
     }
-    const auto cb = it->second.callbacks.onFocusChange;
-    if (cb) {
-        cb(focused);
+    if (changed) {
+        const auto cb = it->second.callbacks.onFocusChange;
+        if (cb) {
+            cb(focused);
+        }
     }
 }
 

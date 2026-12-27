@@ -127,7 +127,7 @@ void SectionHeaderView::layoutSubviews() {
     if (hasAction_) {
         const auto fit = actionButton_->sizeThatFits({140.0, 32.0});
         const double btnW = std::min(140.0, std::max(44.0, fit.width));
-        const double btnH = 30.0;
+        const double btnH = 44.0;
         trailingX -= btnW;
         actionButton_->setFrame({
             trailingX,

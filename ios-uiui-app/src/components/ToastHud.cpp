@@ -5,6 +5,7 @@
 #include "UiUi/Text/Font/Font.h"
 #include "UiUi/VisualEffects/GlassEffect.h"
 #include "core/Icons.h"
+#include "core/AppState.h"
 #include "core/JsBridge.h"
 #include <algorithm>
 #include <cmath>
@@ -196,17 +197,21 @@ void ToastHudView::layoutSubviews() {
 
     const auto size = bounds().size;
     const auto safe = safeAreaInsets();
-    const double maxWidth = std::max(120.0, std::min(kCapsuleMaxWidth, size.width - safe.left - safe.right - kHorizontalMargin * 2.0));
+    const auto &env = AppState::shared().env;
+    const double topSafe = std::max(safe.top, env.safeTopPt);
+    const double leftSafe = std::max(safe.left, env.safeLeftPt);
+    const double rightSafe = std::max(safe.right, env.safeRightPt);
+    const double maxWidth = std::max(120.0, std::min(kCapsuleMaxWidth, size.width - leftSafe - rightSafe - kHorizontalMargin * 2.0));
     const double maxTextWidth = std::max(40.0, maxWidth - kInnerPaddingX * 2.0 - kIconSize - kIconGap);
 
-    const auto textFit = messageLabel_->sizeThatFits({maxTextWidth, 44.0});
+    const auto textFit = messageLabel_->sizeThatFits({maxTextWidth, 52.0});
     const double textWidth = std::min(maxTextWidth, std::max(24.0, std::ceil(textFit.width)));
-    const double textHeight = std::min(40.0, std::max(18.0, std::ceil(textFit.height)));
+    const double textHeight = std::min(48.0, std::max(18.0, std::ceil(textFit.height)));
 
     const double capsuleW = std::min(maxWidth, kInnerPaddingX * 2.0 + kIconSize + kIconGap + textWidth);
     const double capsuleH = std::max(kCapsuleMinHeight, textHeight + kInnerPaddingY * 2.0);
-    const double capsuleX = std::floor(safe.left + (size.width - safe.left - safe.right - capsuleW) * 0.5);
-    const double capsuleY = safe.top + 8.0;
+    const double capsuleX = std::floor(leftSafe + (size.width - leftSafe - rightSafe - capsuleW) * 0.5);
+    const double capsuleY = topSafe + 8.0;
 
     const auto prevTransform = capsuleView_->transform();
     const bool hadTransform = !prevTransform.isIdentity();

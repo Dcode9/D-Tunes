@@ -15,7 +15,7 @@ constexpr double kHorizontalPadding = 8.0;
 constexpr double kArtworkSize = 40.0;
 constexpr double kArtworkCornerRadius = 10.0;
 constexpr double kTextGap = 10.0;
-constexpr double kActionButtonSize = 34.0;
+constexpr double kActionButtonSize = 42.0;
 constexpr double kProgressHeight = 2.0;
 constexpr double kProgressHorizontalInset = 24.0;
 constexpr double kMaxVisualPan = 96.0;
@@ -132,15 +132,22 @@ void MiniPlayerView::updateColors() {
     titleLabel_->setTextColor(uiui::Color::label());
     artistLabel_->setTextColor(uiui::Color::secondaryLabel());
 
-    likeButton_->setTintColor(liked_ ? uiui::Color::systemRed() : uiui::Color::secondaryLabel());
-    likeButton_->setImage(
-        systemIcon(liked_ ? IconName::HeartFill : IconName::Heart, 17.0, uiui::ImageSymbolWeight::Medium, uiui::ImageSymbolScale::Medium)
-    );
+    if (!hasRenderedIcons_ || lastIconLiked_ != liked_) {
+        likeButton_->setTintColor(liked_ ? uiui::Color::systemRed() : uiui::Color::secondaryLabel());
+        likeButton_->setImage(
+            systemIcon(liked_ ? IconName::HeartFill : IconName::Heart, 17.0, uiui::ImageSymbolWeight::Medium, uiui::ImageSymbolScale::Medium)
+        );
+        lastIconLiked_ = liked_;
+    }
 
-    playPauseButton_->setTintColor(uiui::Color::label());
-    playPauseButton_->setImage(
-        systemIcon(playing_ ? IconName::PauseFill : IconName::PlayFill, 18.0, uiui::ImageSymbolWeight::Semibold, uiui::ImageSymbolScale::Medium)
-    );
+    if (!hasRenderedIcons_ || lastIconPlaying_ != playing_) {
+        playPauseButton_->setTintColor(uiui::Color::label());
+        playPauseButton_->setImage(
+            systemIcon(playing_ ? IconName::PauseFill : IconName::PlayFill, 18.0, uiui::ImageSymbolWeight::Semibold, uiui::ImageSymbolScale::Medium)
+        );
+        lastIconPlaying_ = playing_;
+    }
+    hasRenderedIcons_ = true;
 
     progressTrack_->setBackgroundColor(uiui::Color::quaternarySystemFill());
     progressFill_->setBackgroundColor(tintColor());
@@ -176,6 +183,7 @@ void MiniPlayerView::loadArtwork(std::string_view url) {
                 self->artworkView_->setImage(std::move(image));
                 self->placeholderView_->setHidden(true);
             } else {
+                self->currentUrl_.clear();
                 self->artworkView_->setImage(nullptr);
                 self->placeholderView_->setHidden(false);
             }
@@ -225,6 +233,13 @@ void MiniPlayerView::update(const PlaybackState &playback) {
     }
 }
 
+void MiniPlayerView::resetPanTransform() {
+    panOffsetX_ = 0.0;
+    if (glassView_ && !glassView_->transform().isIdentity()) {
+        glassView_->setTransform(ipr::Transform3D::identity);
+    }
+}
+
 void MiniPlayerView::handleTap() {
     if (!glassView_ || !onExpand_) {
         return;
@@ -263,8 +278,9 @@ void MiniPlayerView::handlePan(uiui::PanGestureRecognizer &pan) {
             break;
         }
         case uiui::GestureState::Ended: {
-            const bool triggerNext = (translation.x <= -kSwipeThreshold) || (velocity.x <= -kSwipeVelocityThreshold);
-            const bool triggerPrev = (translation.x >= kSwipeThreshold) || (velocity.x >= kSwipeVelocityThreshold);
+            const bool horizontalDominant = std::abs(translation.x) > std::abs(translation.y) * 1.25 || std::abs(panOffsetX_) >= 12.0;
+            const bool triggerNext = horizontalDominant && ((translation.x <= -kSwipeThreshold) || (velocity.x <= -kSwipeVelocityThreshold));
+            const bool triggerPrev = horizontalDominant && ((translation.x >= kSwipeThreshold) || (velocity.x >= kSwipeVelocityThreshold));
             panOffsetX_ = 0.0;
             uiui::View::animateSpring(0.38, 0.16, 0.0, 0.0, {}, [glass = glassView_] {
                 glass->setTransform(ipr::Transform3D::identity);
@@ -334,6 +350,7 @@ void MiniPlayerView::layoutSubviews() {
 void MiniPlayerView::traitCollectionDidChange(const uiui::TraitCollection &previous) {
     View::traitCollectionDidChange(previous);
     if (previous.userInterfaceStyle != traitCollection().userInterfaceStyle) {
+        hasRenderedIcons_ = false;
         updateColors();
     }
 }

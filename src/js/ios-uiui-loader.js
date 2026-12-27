@@ -1,8 +1,8 @@
 /*
  * D'Tunes iOS UiUi WebAssembly Loader
  *
- * Strictly gated so Android MZB, Desktop, and ?ios-classic sessions download
- * zero bytes of ios-uiui-bridge.js, manifest.json, Emscripten JS glue, or .wasm.
+ * Loads the Liquid Glass WebAssembly UI on all supported WebGL 2 browsers
+ * unless ?ios-classic or localStorage dtunes_ios_classic=1 is enabled.
  */
 (function () {
   'use strict';
@@ -403,6 +403,11 @@
     state.tornDown = true;
     state.active = false;
     if (reason) log('falling back to DOM UI:', reason);
+    try {
+      if (window.dtunesUiUiBridge && typeof window.dtunesUiUiBridge.detach === 'function') {
+        window.dtunesUiUiBridge.detach();
+      }
+    } catch (_) {}
 
     if (state.resizeHandler) {
       window.removeEventListener('resize', state.resizeHandler);
@@ -608,8 +613,7 @@
     var canvas = mountShell(appearance);
     if (!canvas) return false;
 
-    state.contextLostHandler = function (event) {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
+    state.contextLostHandler = function () {
       teardown('webglcontextlost');
     };
     canvas.addEventListener('webglcontextlost', state.contextLostHandler);

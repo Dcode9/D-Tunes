@@ -193,7 +193,7 @@ std::shared_ptr<ipr::LayerContent> makeTabBarItemContent(
     std::string_view iconName, std::string_view title, bool selected, double displayScale
 ) {
     const double scale = std::clamp(std::isfinite(displayScale) ? std::ceil(displayScale) : 2.0, 1.0, 3.0);
-    constexpr double kCellWidthPt = 94.0;
+    constexpr double kCellWidthPt = 86.0;
     constexpr double kCellHeightPt = 54.0;
 
     const auto pixelWidth = static_cast<size_t>(std::ceil(kCellWidthPt * scale));

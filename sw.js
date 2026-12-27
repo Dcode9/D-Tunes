@@ -5,9 +5,9 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.6.1-uiui-wasm-2';
+const VERSION = 'dtunes-shell-v1.6.1-uiui-wasm-3';
 const UIUI_WASM_CACHE = 'dtunes-uiui-wasm-v1';
-const IMAGE_CACHE = 'dtunes-images-v1';
+const IMAGE_CACHE = 'dtunes-images-v2';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
 const NETWORK_TIMEOUT_MS = 1500;
@@ -112,11 +112,13 @@ async function trimCache(cacheName, maxEntries) {
 
 async function cacheFirstBounded(request, cacheName, maxEntries) {
   const cache = await caches.open(cacheName);
+  const requireCors = request.mode === 'cors';
   const cached = await cache.match(request);
-  if (cached) return cached;
+  if (cached && (!requireCors || cached.type !== 'opaque')) return cached;
   try {
     const fresh = await fetch(request);
-    if (fresh && (fresh.ok || fresh.type === 'opaque')) {
+    const cacheable = fresh && (fresh.ok || (!requireCors && fresh.type === 'opaque'));
+    if (cacheable) {
       cache.put(request, fresh.clone()).then(() => {
         if (maxEntries) trimCache(cacheName, maxEntries);
       }).catch(() => {});
@@ -173,8 +175,9 @@ function unversionedUrl(url) {
 
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
+  const isVersionedUiUi = urlHasSearch(request.url) && request.url.includes('/src/js/ios-uiui-');
   const cached = (await cache.match(request))
-    || (await cache.match(request, { ignoreSearch: true }));
+    || (isVersionedUiUi ? null : (await cache.match(request, { ignoreSearch: true })));
   const network = fetch(request).then((response) => {
     if (response && (response.ok || response.type === 'opaque')) {
       const writes = [cache.put(request, response.clone())];

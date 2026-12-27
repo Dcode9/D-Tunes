@@ -1461,15 +1461,17 @@ void PlaylistDetailViewController::viewDidLoad() {
                 }
             }
         ));
-        items.push_back(uiui::Action::create(
-            "Report AI Output", systemIcon(IconName::ExclamationmarkTriangle, 16.0), "pl.report",
-            [weakSelf](uiui::Action &) {
-                if (auto self = weakSelf.lock(); self && self->adapter_ && self->handlers_.onReportAiIssue) {
-                    const auto &pl = self->adapter_->playlist();
-                    self->handlers_.onReportAiIssue(pl.id.empty() ? pl.name : pl.id, pl.name);
+        if (adapter_ && adapter_->playlist().isAiGenerated && handlers_.onReportAiIssue) {
+            items.push_back(uiui::Action::create(
+                "Report AI Output", systemIcon(IconName::ExclamationmarkTriangle, 16.0), "pl.report",
+                [weakSelf](uiui::Action &) {
+                    if (auto self = weakSelf.lock(); self && self->adapter_ && self->handlers_.onReportAiIssue) {
+                        const auto &pl = self->adapter_->playlist();
+                        self->handlers_.onReportAiIssue(pl.id.empty() ? pl.name : pl.id, pl.name);
+                    }
                 }
-            }
-        ));
+            ));
+        }
         auto del = uiui::Action::create(
             "Delete Playlist", systemIcon(IconName::Trash, 16.0), "pl.delete",
             [weakSelf](uiui::Action &) {
@@ -1661,9 +1663,12 @@ class AlbumDetailViewController::Adapter final : public uiui::CollectionViewData
             cfg.meta = std::move(meta);
             cfg.primaryTitle = "Play All";
             cfg.primaryIcon = IconName::PlayFill;
-            cfg.onPrimary = [first = tracks_.empty() ? std::optional<Track>{} : tracks_.front(), id = owner_.albumId_] {
-                if (first) {
-                    JsBridge::shared().playTrack(*first);
+            cfg.onPrimary = [tracks = tracks_, id = owner_.albumId_] {
+                if (!tracks.empty()) {
+                    JsBridge::shared().playTrack(tracks.front());
+                    for (size_t i = 1; i < tracks.size(); ++i) {
+                        JsBridge::shared().addToQueue(tracks[i]);
+                    }
                 } else {
                     JsBridge::shared().addAlbumNext(id);
                 }

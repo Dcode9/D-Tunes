@@ -274,6 +274,6 @@ test('dist/glass-ios.min.css, index.html cache-busting & viewport-fit, and sw.js
     assert.deepEqual([...versions], ['1.6.0-uiui'], `All 5 dist/ ?v= query strings must be synchronized to 1.6.0-uiui (got: ${[...versions].join(', ')})`);
 
     // sw.js VERSION bumped and shell intact
-    assert.match(sw, /const VERSION = 'dtunes-shell-v1\.6\.1-uiui-wasm-2';/, 'sw.js VERSION must match current shell version');
+    assert.match(sw, /const VERSION = 'dtunes-shell-v1\.6\.1-uiui-wasm-3';/, 'sw.js VERSION must match current shell version');
     assert.ok(sw.includes("'/dist/glass-ios.min.css'"), 'sw.js must continue precaching /dist/glass-ios.min.css');
 });

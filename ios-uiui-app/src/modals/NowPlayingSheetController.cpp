@@ -1018,8 +1018,9 @@ void NowPlayingSheetController::layoutPanels() {
     const double contentW = std::max(0.0, size.width - 2.0 * padX);
     double y = 4.0;
 
-    // Large crisp rounded artwork carousel
-    const double artSize = std::clamp(std::min(contentW, size.height * 0.42), 180.0, 340.0);
+    // Large crisp rounded artwork carousel (scales cleanly on compact/Android phones)
+    const double artRatio = (size.height < 700.0) ? 0.34 : 0.40;
+    const double artSize = std::clamp(std::min(contentW, size.height * artRatio), 160.0, 330.0);
     const double artX = (size.width - artSize) * 0.5;
     extra.carouselPageW = artSize;
     artworkCarousel_->setFrame({artX, y, artSize, artSize});
@@ -1049,7 +1050,7 @@ void NowPlayingSheetController::layoutPanels() {
 
     // Seekbar + timestamps
     seekSlider_->setFrame({padX, y, contentW, 34.0});
-    y += 30.0;
+    y += 34.0;
     elapsedLabel_->setFrame({padX, y, 64.0, 16.0});
     remainingLabel_->setFrame({padX + contentW - 64.0, y, 64.0, 16.0});
     y += 28.0;
@@ -1272,8 +1273,8 @@ void NowPlayingSheetController::updatePlayingControls(const PlaybackState &pb) {
         remainingLabel_->setText(formatRemaining(pb.currentTimeSec, pb.durationSec));
     }
 
-    // Volume slider shown ONLY on non-iOS desktop ?ios-glass previews
-    const bool showVol = !pb.isIosUserAgent;
+    // Volume slider shown ONLY on non-iOS wide/desktop viewports (phones have hardware volume buttons)
+    const bool showVol = !pb.isIosUserAgent && !AppState::shared().env.isCompactWidth;
     if (volumeSlider_->isHidden() == showVol) {
         volumeSlider_->setHidden(!showVol);
         view()->setNeedsLayout();
@@ -1336,6 +1337,7 @@ void NowPlayingSheetController::updateLyricsView(const LyricsState &lyrics, doub
                 btn->setTitleFontWeight(uiui::FontWeight::Semibold);
                 btn->titleLabel()->setNumberOfLines(0);
                 btn->titleLabel()->setLineBreakMode(uiui::LineBreakMode::WordWrapping);
+                btn->setTitleColor(lyrics.synced ? uiui::Color::secondaryLabel() : uiui::Color::label());
                 if (lyrics.synced && line.timeSec >= 0.0) {
                     const double seekSec = line.timeSec;
                     btn->setAction([seekSec](auto) {
@@ -1351,6 +1353,11 @@ void NowPlayingSheetController::updateLyricsView(const LyricsState &lyrics, doub
             lyricsStatusLabel_->setText(lyrics.plainText);
             lyricsStatusLabel_->setTextAlignment(uiui::TextAlignment::Left);
             lyricsStatusLabel_->setHidden(false);
+            const double availW = std::max(120.0, lyricsScrollView_->bounds().size.width - 40.0);
+            const auto fit = lyricsStatusLabel_->sizeThatFits({availW, 10000.0});
+            const double textH = std::max(48.0, std::ceil(fit.height) + 16.0);
+            lyricsStatusLabel_->setFrame({20.0, 20.0, availW, textH});
+            lyricsScrollView_->setContentSize({lyricsScrollView_->bounds().size.width, textH + 64.0});
         } else {
             lyricsStatusLabel_->setText("Lyrics aren't available for this song.");
             lyricsStatusLabel_->setTextAlignment(uiui::TextAlignment::Center);
@@ -1381,7 +1388,8 @@ void NowPlayingSheetController::updateLyricsView(const LyricsState &lyrics, doub
         btn->setTitleFontWeight(isActive ? uiui::FontWeight::Bold : uiui::FontWeight::Medium);
     }
 
-    if (activeLyricIndex_ >= 0 && static_cast<size_t>(activeLyricIndex_) < lyricLineButtons_.size()) {
+    if (activeLyricIndex_ >= 0 && static_cast<size_t>(activeLyricIndex_) < lyricLineButtons_.size() &&
+        !lyricsScrollView_->isDragging() && !lyricsScrollView_->isDecelerating()) {
         const auto layer = lyricLineButtons_[static_cast<size_t>(activeLyricIndex_)]->layer();
         const double lineTopY = layer->position().y - layer->anchorPoint().y * layer->bounds().size.height;
         const double svH = lyricsScrollView_->bounds().size.height;

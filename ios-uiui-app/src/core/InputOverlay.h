@@ -88,6 +88,10 @@ class InputOverlayManager {
         std::string lastValue;
         std::string lastEnterKeyHint = "done";
         double lastFontSize = 16.0;
+        double lastX = 0.0;
+        double lastY = 0.0;
+        double lastWidth = 0.0;
+        double lastHeight = 0.0;
         bool visible = false;
         bool focused = false;
     };

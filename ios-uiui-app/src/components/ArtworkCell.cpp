@@ -196,9 +196,9 @@ void ArtworkCell::layoutSubviews() {
 
     const auto size = bounds().size;
     const double artSize = std::max(0.0, std::min(size.width, size.height - kFooterHeight));
-    const double artX = (shape_ == ArtworkShape::Circle) ? std::floor((size.width - artSize) * 0.5) : 0.0;
-    const double artWidth = (shape_ == ArtworkShape::Circle) ? artSize : size.width;
-    const double artHeight = (shape_ == ArtworkShape::Circle) ? artSize : std::max(0.0, artSize);
+    const double artX = std::floor((size.width - artSize) * 0.5);
+    const double artWidth = artSize;
+    const double artHeight = artSize;
 
     artworkView_->setFrame({artX, 0.0, artWidth, artHeight});
     const double radius = (shape_ == ArtworkShape::Circle)

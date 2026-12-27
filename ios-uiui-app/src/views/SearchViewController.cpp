@@ -1241,8 +1241,9 @@ void SearchViewController::viewDidLoad() {
         s.albums.clear();
         s.artists.clear();
         AppState::shared().notify(StateDirty::Search);
-        vc->syncSearchOverlay(vc->viewVisible_, false);
+        InputOverlayManager::shared().setValue(InputFieldId::Search, "");
         vc->layoutChrome();
+        vc->syncSearchOverlay(vc->viewVisible_, false);
     });
     view()->addSubview(cancelButton_);
 
@@ -1285,10 +1286,16 @@ void SearchViewController::viewDidLoad() {
         if (!vc) {
             return;
         }
+        const bool wasEmpty = vc->queryText_.empty();
         vc->queryText_ = std::string(text);
+        const bool isNowEmpty = vc->queryText_.empty();
         const std::string trimmed = trimWhitespace(vc->queryText_);
         if (vc->clearButton_) {
-            vc->clearButton_->setHidden(vc->queryText_.empty());
+            vc->clearButton_->setHidden(isNowEmpty);
+        }
+        if (wasEmpty != isNowEmpty) {
+            vc->layoutChrome();
+            vc->syncSearchOverlay(vc->viewVisible_, vc->searchFocused_);
         }
         cancelDebounceFor(vc.get());
         if (trimmed.empty()) {
@@ -1357,8 +1364,9 @@ void SearchViewController::viewDidLoad() {
         s.albums.clear();
         s.artists.clear();
         AppState::shared().notify(StateDirty::Search);
-        vc->syncSearchOverlay(vc->viewVisible_, false);
+        InputOverlayManager::shared().setValue(InputFieldId::Search, "");
         vc->layoutChrome();
+        vc->syncSearchOverlay(vc->viewVisible_, false);
     };
     callbacks.onFocusChange = [weakSelf](bool focused) {
         auto vc = weakSelf.lock();
@@ -1368,6 +1376,7 @@ void SearchViewController::viewDidLoad() {
         if (vc->searchFocused_ != focused) {
             vc->searchFocused_ = focused;
             vc->layoutChrome();
+            vc->syncSearchOverlay(vc->viewVisible_, focused);
         }
     };
     InputOverlayManager::shared().registerField(InputFieldId::Search, InputKind::Search, std::move(callbacks));

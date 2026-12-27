@@ -185,8 +185,13 @@ std::shared_ptr<uiui::Menu> buildPlaylistMenu(
     std::vector<std::shared_ptr<uiui::MenuElement>> sections;
     sections.push_back(uiui::Menu::create({}, nullptr, {}, uiui::MenuOptions::DisplayInline, std::move(playElements)));
 
+    const bool isSystemPlaylist =
+        playlist.name == "Liked Songs" ||
+        playlist.name == "Downloads" ||
+        playlist.name == "History" ||
+        playlist.name == "Recently Played";
     std::vector<std::shared_ptr<uiui::MenuElement>> manageElements;
-    if (handlers.onEditPlaylist) {
+    if (!isSystemPlaylist && handlers.onEditPlaylist) {
         auto onEdit = handlers.onEditPlaylist;
         manageElements.push_back(uiui::Action::create(
             "Edit Playlist",
@@ -195,7 +200,7 @@ std::shared_ptr<uiui::Menu> buildPlaylistMenu(
             [playlist, onEdit](uiui::Action &) { onEdit(playlist); }
         ));
     }
-    if (handlers.onConfirmDeletePlaylist) {
+    if (!isSystemPlaylist && handlers.onConfirmDeletePlaylist) {
         auto onDelete = handlers.onConfirmDeletePlaylist;
         auto del = uiui::Action::create(
             "Delete Playlist",
@@ -236,12 +241,21 @@ std::shared_ptr<uiui::Menu> buildMixMenu(
             "mix.play",
             [id = mix.id](uiui::Action &) { JsBridge::shared().playMix(id); }
         ),
-        uiui::Action::create(
-            mix.saved ? "Saved in Library" : "Save to Library",
-            menuIcon(mix.saved ? IconName::CheckmarkCircleFill : IconName::PlusCircle),
-            "mix.save",
-            [id = mix.id](uiui::Action &) { JsBridge::shared().saveMixToLibrary(id); }
-        ),
+        [&] {
+            auto saveAct = uiui::Action::create(
+                mix.saved ? "Saved in Library" : "Save to Library",
+                menuIcon(mix.saved ? IconName::CheckmarkCircleFill : IconName::PlusCircle),
+                "mix.save",
+                [id = mix.id, saved = mix.saved](uiui::Action &) {
+                    if (!saved) JsBridge::shared().saveMixToLibrary(id);
+                }
+            );
+            if (mix.saved) {
+                saveAct->setState(uiui::MenuElementState::On);
+                saveAct->setAttributes(uiui::MenuElementAttributes::Disabled);
+            }
+            return saveAct;
+        }(),
     };
 
     std::vector<std::shared_ptr<uiui::MenuElement>> sections;

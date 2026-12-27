@@ -160,7 +160,7 @@ std::string eqPresetDisplayName(std::string_view presetId) {
 std::string qualityDisplayLabel(AudioQuality q) {
     switch (q) {
         case AudioQuality::Low:
-            return "Standard (96 kbps)";
+            return "Low (96 kbps)";
         case AudioQuality::Medium:
             return "Standard (160 kbps)";
         case AudioQuality::High:
@@ -518,11 +518,12 @@ class SettingsViewController::Adapter final : public uiui::CollectionViewDataSou
             SectionSpec sec;
             sec.header = "Storage & Support";
             const std::string version = state.settings.appVersion.empty() ? "1.6.1" : state.settings.appVersion;
-            sec.footer = "D'Tunes v" + version + " · Native UiUi";
+            sec.footer = "D'Tunes v" + version;
 
             std::string usage = state.library.downloads.usageText;
             if (usage.empty()) {
-                usage = std::to_string(state.library.downloads.items.size()) + " tracks";
+                const size_t n = state.library.downloads.items.size();
+                usage = std::to_string(n) + (n == 1 ? " track" : " tracks");
             }
             sec.rows.push_back({
                 RowId::OfflineUsage,

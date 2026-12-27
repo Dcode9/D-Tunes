@@ -1,14 +1,14 @@
 {
-  "version": "1.5.0-371e2cf4",
+  "version": "1.5.0-8201140e",
   "backend": "webgl2",
   "buildType": "Release",
-  "js": "dtunes-uiui.0bd4254d.js",
-  "wasm": "dtunes-uiui.371e2cf4.wasm",
-  "jsSize": 67073,
-  "wasmSize": 5506885,
-  "jsGzipSize": 18939,
-  "wasmGzipSize": 1830635,
-  "jsBrotliSize": 16922,
-  "wasmBrotliSize": 1298295,
-  "builtAt": "2026-12-27T09:34:23.073Z"
+  "js": "dtunes-uiui.7935cafc.js",
+  "wasm": "dtunes-uiui.8201140e.wasm",
+  "jsSize": 67272,
+  "wasmSize": 5508327,
+  "jsGzipSize": 18963,
+  "wasmGzipSize": 1830793,
+  "jsBrotliSize": 16948,
+  "wasmBrotliSize": 1299568,
+  "builtAt": "2026-12-27T19:29:56.701Z"
 }

@@ -172,6 +172,11 @@ void ImageLoader::cancel(std::string_view url, int32_t bucketPx) {
         return;
     }
     const uint32_t requestId = keyIt->second;
+    const auto reqIt = inFlightById_.find(requestId);
+    if (reqIt != inFlightById_.end() && reqIt->second.waiters.size() > 1) {
+        // Keep shared in-flight request alive for remaining waiters.
+        return;
+    }
     inFlightIdByKey_.erase(keyIt);
     inFlightById_.erase(requestId);
     JsBridge::shared().cancelImageLoad(requestId);

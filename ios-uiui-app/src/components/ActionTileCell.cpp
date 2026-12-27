@@ -12,7 +12,7 @@ namespace {
 constexpr double kCardCornerRadius = 14.0;
 constexpr double kPadding = 14.0;
 constexpr double kIconSize = 22.0;
-constexpr double kTileHeight = 86.0;
+constexpr double kTileHeight = 90.0;
 } // namespace
 
 ActionTileCell::ActionTileCell() = default;
@@ -135,8 +135,10 @@ void ActionTileCell::layoutSubviews() {
 
     const bool hasSubtitle = !subtitleLabel_->isHidden();
     if (hasSubtitle) {
-        const double subY = std::max(kPadding + kIconSize + 18.0, size.height - kPadding - 15.0);
-        const double titleY = subY - 20.0;
+        const double minTitleY = kPadding + kIconSize + 6.0;
+        const double idealSubY = size.height - kPadding - 15.0;
+        const double titleY = std::max(minTitleY, idealSubY - 20.0);
+        const double subY = titleY + 20.0;
         titleLabel_->setFrame({kPadding, titleY, innerWidth, 19.0});
         subtitleLabel_->setFrame({kPadding, subY, innerWidth, 15.0});
     } else {

@@ -16,7 +16,7 @@ constexpr double kArtworkSize = 46.0;
 constexpr double kArtworkCornerRadius = 8.0;
 constexpr double kIndexWidth = 26.0;
 constexpr double kContentGap = 12.0;
-constexpr double kButtonSize = 32.0;
+constexpr double kButtonSize = 40.0;
 constexpr double kDurationWidth = 38.0;
 constexpr double kSeparatorHeight = 0.5;
 } // namespace
@@ -308,6 +308,9 @@ void SongRowCell::layoutSubviews() {
     } else if (showArtwork_) {
         if (showIndex_) {
             indexLabel_->setFrame({leadingX, midY - 10.0, 20.0, 20.0});
+            if (isPlaying_) {
+                playingBadge_->setFrame({leadingX, midY - 10.0, 20.0, 20.0});
+            }
             leadingX += 20.0 + 8.0;
         }
         const double artY = std::floor((size.height - kArtworkSize) * 0.5);
@@ -337,7 +340,7 @@ void SongRowCell::layoutSubviews() {
         durationLabel_->setFrame({0.0, 0.0, 0.0, 0.0});
     }
 
-    if (isPlaying_ && showArtwork_) {
+    if (isPlaying_ && showArtwork_ && !showIndex_) {
         trailingX -= 20.0;
         playingBadge_->setFrame({trailingX, midY - 10.0, 18.0, 20.0});
         trailingX -= 6.0;

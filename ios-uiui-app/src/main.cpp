@@ -35,7 +35,10 @@ EM_JS(int, dtunes_read_initial_appearance, (), {
                 }
             }
         }
-        if (param === "light") {
+        if (param === "system") {
+            try { delete globalThis.uiuiAppearance; } catch (_) { globalThis.uiuiAppearance = undefined; }
+            mode = (globalThis.matchMedia && globalThis.matchMedia("(prefers-color-scheme: dark)").matches) ? 2 : 1;
+        } else if (param === "light") {
             globalThis.uiuiAppearance = "light";
             mode = 1;
         } else if (param === "dark") {

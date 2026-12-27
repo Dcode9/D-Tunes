@@ -29,6 +29,7 @@ class MiniPlayerView : public uiui::View {
     ~MiniPlayerView() override = default;
 
     void update(const PlaybackState &playback);
+    void resetPanTransform();
 
     void setOnExpand(std::function<void()> callback) {
         onExpand_ = std::move(callback);
@@ -88,6 +89,9 @@ class MiniPlayerView : public uiui::View {
     double panOffsetX_ = 0.0;
     bool playing_ = false;
     bool liked_ = false;
+    bool hasRenderedIcons_ = false;
+    bool lastIconPlaying_ = false;
+    bool lastIconLiked_ = false;
 };
 
 } // namespace dtunes::ui

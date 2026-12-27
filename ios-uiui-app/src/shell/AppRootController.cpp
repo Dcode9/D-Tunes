@@ -131,11 +131,6 @@ void AppRootController::viewDidLoad() {
     auto selfSharedRoot = std::static_pointer_cast<AppRootController>(shared_from_this());
     auto weakSelf = std::weak_ptr<AppRootController>(selfSharedRoot);
     tabBar_->setDelegate(selfSharedRoot);
-    tabBar_->setSelectionChanged([weakSelf](std::shared_ptr<uiui::TabBar>, size_t index) {
-        if (auto self = weakSelf.lock(); self && index < kTabCount) {
-            self->selectTab(static_cast<RootTab>(index), false);
-        }
-    });
 
     setOpenRouteHandler([weakSelf](std::string_view route) {
         if (auto self = weakSelf.lock()) {
@@ -168,6 +163,11 @@ void AppRootController::attachWindowScene(const std::shared_ptr<uiui::WindowScen
     }
     toastWindow_->setOverrideUserInterfaceStyle(toUiUiStyle(AppState::shared().settings.appearance));
     toastWindow_->attachToScene(scene);
+    const auto &pendingToast = AppState::shared().lastToast;
+    if (pendingToast.seq > gLastToastSeq && !pendingToast.text.empty()) {
+        gLastToastSeq = pendingToast.seq;
+        toastWindow_->showToast(pendingToast);
+    }
 }
 
 void AppRootController::setupTabs() {
@@ -578,6 +578,7 @@ void AppRootController::presentNowPlaying(NowPlayingTab initialTab) {
             if (auto self = weakSelf.lock()) {
                 self->nowPlayingPresented_ = false;
                 self->updateMiniPlayerVisibility(true);
+                self->updateChildBottomInsets();
                 self->pushAlbumDetail(albumId);
             }
         };
@@ -592,6 +593,7 @@ void AppRootController::presentNowPlaying(NowPlayingTab initialTab) {
             if (auto self = weakSelf.lock()) {
                 self->nowPlayingPresented_ = false;
                 self->updateMiniPlayerVisibility(true);
+                self->updateChildBottomInsets();
                 self->pushArtistDetail(artistId, artistName);
             }
         };
@@ -612,6 +614,7 @@ void AppRootController::presentNowPlaying(NowPlayingTab initialTab) {
     activeNowPlaying_ = sheet;
     nowPlayingPresented_ = true;
     updateMiniPlayerVisibility(true);
+    updateChildBottomInsets();
     topPresenter()->present(sheet, true);
 }
 
@@ -953,6 +956,7 @@ void AppRootController::updateChromeLayout() {
     const double keyboardInset = AppState::shared().env.keyboardInsetPt;
     const bool keyboardVisible = keyboardInset > kKeyboardHideChromeThreshold;
     const bool isWide = size.width >= kWideLayoutBreakpoint;
+    AppState::shared().env.isCompactWidth = !isWide;
 
     // Keep views centered and readable on large desktop screens while filling seamlessly up to 1280pt.
     const double contentWidth = isWide ? std::min(size.width, kMaxContentWidth) : size.width;
@@ -965,8 +969,6 @@ void AppRootController::updateChromeLayout() {
         }
     }
 
-    chromeGlassContainer_->setFrame({0.0, 0.0, size.width, size.height});
-
     // Position floating TabBar capsule centered near the bottom safe edge.
     const auto idiom = traitCollection().userInterfaceIdiom;
     const double barBottom = size.height - bottomSafe - (idiom == uiui::UserInterfaceIdiom::Phone ? 0.0 : 8.0);
@@ -974,22 +976,22 @@ void AppRootController::updateChromeLayout() {
     double barW = size.width;
     if (idiom != uiui::UserInterfaceIdiom::Phone) {
         const auto fitted = tabBar_->sizeThatFits(size);
-        barW = std::min(std::max(240.0, size.width - kSideInset * 2.0), fitted.width);
+        const double maxBarW = std::max(0.0, size.width - kSideInset * 2.0);
+        barW = std::min(maxBarW, std::max(std::min(240.0, maxBarW), fitted.width));
         barX = std::floor((size.width - barW) * 0.5);
     }
     const double barY = std::max(safe.top, barBottom - kTabBarHeight);
     tabBar_->setFrame({barX, barY, barW, kTabBarHeight});
     tabBar_->setHidden(keyboardVisible);
 
-    // Dock MiniPlayerView cleanly 8pt above the floating TabBar platter.
+    // Dock MiniPlayerView cleanly 8pt above the floating TabBar platter, sizing the glass container tightly around it.
     const double maxMiniW = isWide ? kMaxMiniPlayerWideWidth : (size.width - kSideInset * 2.0);
     const double miniW = std::max(180.0, std::min(size.width - kSideInset * 2.0, maxMiniW));
     const double miniX = std::floor((size.width - miniW) * 0.5);
     const double miniY = barY - kMiniPlayerGap - MiniPlayerView::kHeight;
-    if (!miniPlayer_->transform().isIdentity()) {
-        miniPlayer_->setTransform(ipr::Transform3D::identity);
-    }
-    miniPlayer_->setFrame({miniX, miniY, miniW, MiniPlayerView::kHeight});
+    chromeGlassContainer_->setFrame({miniX, miniY, miniW, MiniPlayerView::kHeight});
+    miniPlayer_->resetPanTransform();
+    miniPlayer_->setFrame({0.0, 0.0, miniW, MiniPlayerView::kHeight});
 }
 
 void AppRootController::updateMiniPlayerVisibility(bool animated) {
@@ -1077,7 +1079,8 @@ void AppRootController::updateChildBottomInsets() {
     if (keyboardInset > kKeyboardHideChromeThreshold) {
         extraBottom = std::max(0.0, keyboardInset - bottomSafe) + 8.0;
     } else {
-        extraBottom = kTabBarHeight + 16.0;
+        const double idiomLift = (traitCollection().userInterfaceIdiom == uiui::UserInterfaceIdiom::Phone) ? 0.0 : 8.0;
+        extraBottom = kTabBarHeight + idiomLift + 16.0;
         if (AppState::shared().playback.hasTrack && !nowPlayingPresented_) {
             extraBottom += MiniPlayerView::kHeight + kMiniPlayerGap;
         }
