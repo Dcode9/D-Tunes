@@ -170,11 +170,30 @@
     prevDataAppearance: null
   };
 
+  var debugLines = [];
+  function showDebugLine(msg) {
+    if (!state.debug || typeof document === 'undefined') return;
+    try {
+      debugLines.push(String(msg));
+      if (debugLines.length > 8) debugLines.shift();
+      var el = document.getElementById('uiui-debug-badge');
+      if (!el) {
+        el = document.createElement('pre');
+        el.id = 'uiui-debug-badge';
+        el.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:rgba(0,0,0,0.88);color:#7ef9a9;font:11px/1.35 monospace;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.2);white-space:pre-wrap;word-break:break-word;pointer-events:none;max-height:40vh;overflow:hidden;';
+        (document.body || document.documentElement).appendChild(el);
+      }
+      el.textContent = debugLines.join('\n');
+    } catch (_) {}
+  }
+
   function log() {
     if (!state.debug) return;
+    var msg = [].slice.call(arguments).join(' ');
     try {
       console.info.apply(console, ['[UiUiLoader]'].concat([].slice.call(arguments)));
     } catch (_) {}
+    showDebugLine('[UiUiLoader] ' + msg);
   }
 
   function isDarkPreferred(override) {
@@ -480,9 +499,11 @@
 
     var caps = detectCapabilities();
     if (!caps.supported) {
+      var capMsg = 'falling back to Liquid Glass DOM UI: ' + caps.reasons.join(', ');
       try {
-        console.warn('[UiUiLoader] falling back to Liquid Glass DOM UI:', caps.reasons.join(', '));
+        console.warn('[UiUiLoader] ' + capMsg);
       } catch (_) {}
+      showDebugLine('[UiUiLoader] ' + capMsg);
       return false;
     }
 
@@ -534,7 +555,9 @@
           return '/dist/uiui/' + p;
         },
         printErr: function () {
-          console.error.apply(console, ['[UiUi]'].concat([].slice.call(arguments)));
+          var args = [].slice.call(arguments);
+          console.error.apply(console, ['[UiUi]'].concat(args));
+          showDebugLine('[UiUi ERR] ' + args.join(' '));
         }
       });
       if (state.tornDown) return false;
@@ -550,8 +573,10 @@
       log('attached UiUi instance');
       return true;
     } catch (err) {
+      var errMsg = err && err.message ? err.message : String(err || 'boot error');
       console.error('[UiUiLoader]', err);
-      teardown(err && err.message ? err.message : 'boot error');
+      showDebugLine('[UiUiLoader FAIL] ' + errMsg);
+      teardown(errMsg);
       return false;
     }
   }
