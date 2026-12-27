@@ -338,16 +338,27 @@
         }
     }
 
-    function writeTrendingCache(songs) {
+    const TRENDING_FALLBACK_CACHE_TTL_MS = 12 * 60 * 1000;
+
+    function writeTrendingCache(songs, options = {}) {
         try {
             if (!Array.isArray(songs) || songs.length === 0) return;
             try { localStorage.removeItem(LEGACY_TRENDING_CACHE_KEY); } catch (_) {}
             const nowMs = Date.now();
+            const meta = songs._trendingMeta || null;
+            const isFallback = options.source === 'fallback'
+                || options.curated === false
+                || (meta && (meta.source === 'fallback' || meta.curated === false));
+            const midnightIstMs = getNextMidnightIstMs(nowMs);
+            const expiresAtMs = isFallback
+                ? Math.min(midnightIstMs, nowMs + TRENDING_FALLBACK_CACHE_TTL_MS)
+                : midnightIstMs;
             localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify({
                 songs,
                 dateKey: getTrendingDateKey(nowMs),
+                source: isFallback ? 'fallback' : 'curated',
                 savedAt: new Date(nowMs).toISOString(),
-                expiresAt: new Date(getNextMidnightIstMs(nowMs)).toISOString()
+                expiresAt: new Date(expiresAtMs).toISOString()
             }));
         } catch (_) {}
     }
@@ -1919,16 +1930,21 @@ async function renderOfflineHome(container) {
 
         try {
             let songs = [];
+            let isFallback = false;
             if (window.jiosaavnAPI && jiosaavnAPI.getTrending) {
                 songs = await jiosaavnAPI.getTrending(20);
+                if (songs && songs._trendingMeta && (songs._trendingMeta.source === 'fallback' || songs._trendingMeta.curated === false)) {
+                    isFallback = true;
+                }
             }
             if (!songs || songs.length === 0) {
                 if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                     songs = await jiosaavnAPI.searchSongs('Top Global Hits', 16);
+                    isFallback = true;
                 }
             }
             if (songs && songs.length > 0) {
-                writeTrendingCache(songs);
+                writeTrendingCache(songs, { source: isFallback ? 'fallback' : 'curated' });
                 paint(songs);
             } else if (!cached?.songs?.length) {
                 grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
@@ -1940,7 +1956,7 @@ async function renderOfflineHome(container) {
                 try {
                     const fallback = await jiosaavnAPI.searchSongs('Top Hits', 16);
                     if (fallback && fallback.length) {
-                        writeTrendingCache(fallback);
+                        writeTrendingCache(fallback, { source: 'fallback' });
                         paint(fallback);
                     }
                 } catch (err) {}

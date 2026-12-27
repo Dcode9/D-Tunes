@@ -103,7 +103,7 @@ test('sendJson returns a Promise and compresses br/gzip without calling sync zli
     assert.equal(resBr.headers['content-encoding'], 'br');
     assert.equal(resBr.headers['content-length'], resBr.bodyBuffer.length);
     assert.equal(resBr.headers.vary, 'Accept-Encoding, Origin');
-    assert.equal(resBr.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600');
+    assert.match(resBr.headers['cache-control'], /^public, s-maxage=\d+, stale-while-revalidate=86400$/);
     assert.deepEqual(JSON.parse(zlib.brotliDecompressSync(resBr.bodyBuffer).toString('utf8')), payload);
 
     const reqGzip = { method: 'GET', headers: { 'accept-encoding': 'gzip' } };
@@ -116,7 +116,7 @@ test('sendJson returns a Promise and compresses br/gzip without calling sync zli
     assert.equal(resGzip.headers['content-encoding'], 'gzip');
     assert.equal(resGzip.headers['content-length'], resGzip.bodyBuffer.length);
     assert.equal(resGzip.headers.vary, 'Accept-Encoding, Origin');
-    assert.equal(resGzip.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600');
+    assert.match(resGzip.headers['cache-control'], /^public, s-maxage=\d+, stale-while-revalidate=86400$/);
     assert.deepEqual(JSON.parse(zlib.gunzipSync(resGzip.bodyBuffer).toString('utf8')), payload);
   });
 });
@@ -166,7 +166,7 @@ test('server.js and api/index.js compress br, gzip, and uncompressed API respons
         assert.equal(resBr.headers['content-encoding'], 'br', `${label} br encoding`);
         assert.equal(resBr.headers['content-length'], resBr.bodyBuffer.length, `${label} br length`);
         assert.equal(resBr.headers.vary, 'Accept-Encoding, Origin', `${label} br vary`);
-        assert.equal(resBr.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600', `${label} br cache-control`);
+        assert.match(resBr.headers['cache-control'], /^public, s-maxage=\d+, stale-while-revalidate=86400$/, `${label} br cache-control`);
         assert.equal(resBr.headers['access-control-allow-origin'], 'https://tunes.d-verse.in', `${label} br cors`);
         const parsedBr = JSON.parse(zlib.brotliDecompressSync(resBr.bodyBuffer).toString('utf8'));
         assert.equal(parsedBr.data.songs.length, 35, `${label} br body`);
@@ -181,7 +181,7 @@ test('server.js and api/index.js compress br, gzip, and uncompressed API respons
         assert.equal(resGzip.headers['content-encoding'], 'gzip', `${label} gzip encoding`);
         assert.equal(resGzip.headers['content-length'], resGzip.bodyBuffer.length, `${label} gzip length`);
         assert.equal(resGzip.headers.vary, 'Accept-Encoding, Origin', `${label} gzip vary`);
-        assert.equal(resGzip.headers['cache-control'], 'public, s-maxage=300, stale-while-revalidate=600', `${label} gzip cache-control`);
+        assert.match(resGzip.headers['cache-control'], /^public, s-maxage=\d+, stale-while-revalidate=86400$/, `${label} gzip cache-control`);
         const parsedGzip = JSON.parse(zlib.gunzipSync(resGzip.bodyBuffer).toString('utf8'));
         assert.equal(parsedGzip.data.songs.length, 35, `${label} gzip body`);
 
@@ -209,7 +209,10 @@ test('server.js and api/index.js compress br, gzip, and uncompressed API respons
         assert.equal(resSmall.headers['content-encoding'], undefined, `${label} small uncompressed`);
         assert.equal(resSmall.headers['content-length'], resSmall.bodyBuffer.length, `${label} small length`);
         assert.equal(resSmall.headers.vary, 'Accept-Encoding, Origin', `${label} small vary`);
-        assert.deepEqual(JSON.parse(resSmall.bodyBuffer.toString('utf8')), { success: true, data: { songs: smallSongs } });
+        const parsedSmall = JSON.parse(resSmall.bodyBuffer.toString('utf8'));
+        assert.equal(parsedSmall.success, true);
+        assert.deepEqual(parsedSmall.data.songs, smallSongs);
+        assert.equal(parsedSmall.data.meta.curated, true);
       }
     });
   } finally {

@@ -5,6 +5,7 @@ const {
   attachHttpRequestDeadline,
 } = require('../lib/requestDeadline');
 const { buildCorsHeaders, mergeVaryHeader } = require('../lib/apiSecurity');
+const { buildTrendingCacheControl } = require('../lib/trendingService');
 
 const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/music/lyrics',
@@ -83,6 +84,9 @@ function resolveApiCacheControl(method, pathname, statusCode = 200, req = null, 
     if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
     if ((pathname === '/api/music/similar' || pathname === '/api/music/artist-radio') && isPersonalizedRequest(req, url)) {
       return PRIVATE_API_CACHE_CONTROL;
+    }
+    if (pathname === '/api/catalog/trending') {
+      return buildTrendingCacheControl();
     }
     if (
       pathname === '/api/music/similar' ||
