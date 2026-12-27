@@ -1,0 +1,14 @@
+{
+  "version": "1.5.0-371e2cf4",
+  "backend": "webgl2",
+  "buildType": "Release",
+  "js": "dtunes-uiui.0bd4254d.js",
+  "wasm": "dtunes-uiui.371e2cf4.wasm",
+  "jsSize": 67073,
+  "wasmSize": 5506885,
+  "jsGzipSize": 18939,
+  "wasmGzipSize": 1830635,
+  "jsBrotliSize": 16922,
+  "wasmBrotliSize": 1298295,
+  "builtAt": "2026-12-27T09:34:23.073Z"
+}

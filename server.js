@@ -169,7 +169,7 @@ const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate
 const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
 const COMPRESSIBLE_EXTENSIONS = new Set([
-  '.html', '.js', '.css', '.svg', '.json', '.xml', '.txt', '.map', '.webmanifest',
+  '.html', '.js', '.css', '.svg', '.json', '.xml', '.txt', '.map', '.webmanifest', '.wasm',
 ]);
 
 const MIME_TYPES = {
@@ -179,6 +179,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -939,6 +940,9 @@ async function handleApi(req, res, url) {
 }
 
 function staticCacheControl(pathname, ext) {
+  if (pathname === '/dist/uiui/manifest.json') {
+    return 'no-cache, must-revalidate';
+  }
   if (pathname.startsWith('/dist/')) {
     return 'public, max-age=31536000, immutable';
   }

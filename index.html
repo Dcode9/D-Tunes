@@ -2297,10 +2297,12 @@
         </div>
     </div>
 
+    <!-- Keep #audio-el directly under <body> (outside hidden #main-container) so iOS Safari keeps playing when data-uiui-active="1" hides DOM chrome. -->
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="dist/app.min.js?v=1.6.0-uiui"></script>
+    <script defer src="/src/js/ios-uiui-loader.js?v=1.6.1-uiui-wasm"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

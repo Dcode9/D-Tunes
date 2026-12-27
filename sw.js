@@ -5,7 +5,8 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.6.0-uiui-1';
+const VERSION = 'dtunes-shell-v1.6.1-uiui-wasm-1';
+const UIUI_WASM_CACHE = 'dtunes-uiui-wasm-v1';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -66,7 +67,8 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     const previousShells = keys.filter((key) => key.startsWith('dtunes-shell-') && key !== VERSION);
-    await Promise.all(previousShells.map((key) => caches.delete(key)));
+    const oldUiUiCaches = keys.filter((key) => key.startsWith('dtunes-uiui-wasm-') && key !== UIUI_WASM_CACHE);
+    await Promise.all(previousShells.concat(oldUiUiCaches).map((key) => caches.delete(key)));
     await self.clients.claim();
 
     if (previousShells.length > 0) {
@@ -192,6 +194,52 @@ async function staleWhileRevalidate(request) {
   return new Response('', { status: 504 });
 }
 
+async function pruneUiUiCache(cache, manifest) {
+  try {
+    if (!manifest || typeof manifest !== 'object') return;
+    if (typeof manifest.js !== 'string' || typeof manifest.wasm !== 'string') return;
+    if (typeof cache.keys !== 'function' || typeof cache.delete !== 'function') return;
+    const keep = new Set([
+      '/dist/uiui/manifest.json',
+      '/dist/uiui/' + manifest.js,
+      '/dist/uiui/' + manifest.wasm,
+    ]);
+    if (typeof manifest.bridge === 'string' && manifest.bridge) {
+      keep.add('/dist/uiui/' + manifest.bridge);
+    }
+    const keys = await cache.keys();
+    await Promise.all(keys.map((entry) => {
+      try {
+        const entryUrl = new URL(typeof entry === 'string' ? entry : entry.url, self.location.origin);
+        if (entryUrl.pathname.startsWith('/dist/uiui/') && !keep.has(entryUrl.pathname)) {
+          return cache.delete(entry);
+        }
+      } catch (_) {}
+      return null;
+    }));
+  } catch (_) {}
+}
+
+async function uiuiManifestNetworkFirst(request) {
+  const cache = await caches.open(UIUI_WASM_CACHE);
+  const cacheKey = '/dist/uiui/manifest.json';
+  try {
+    const fresh = await fetch(request);
+    if (fresh && fresh.ok) {
+      await cache.put(cacheKey, fresh.clone());
+      fresh.clone().json().then((manifest) => pruneUiUiCache(cache, manifest)).catch(() => {});
+      return fresh;
+    }
+    const cached = (await cache.match(cacheKey)) || (await cache.match(request));
+    if (cached) return cached;
+    return fresh;
+  } catch (_) {
+    const cached = (await cache.match(cacheKey)) || (await cache.match(request));
+    if (cached) return cached;
+    return new Response('', { status: 503 });
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
@@ -205,6 +253,18 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (shouldSkip(url, request)) return;
+
+  // Dedicated lazy cache for iOS UiUi WebAssembly assets (never precached in SHELL).
+  if (url.origin === self.location.origin && url.pathname.startsWith('/dist/uiui/')) {
+    if (url.pathname === '/dist/uiui/manifest.json') {
+      event.respondWith(uiuiManifestNetworkFirst(request));
+      return;
+    }
+    if (/\.(js|wasm)$/i.test(url.pathname)) {
+      event.respondWith(cacheFirstBounded(request, UIUI_WASM_CACHE));
+      return;
+    }
+  }
 
   // Same-origin static assets & shell
   if (url.origin === self.location.origin) {

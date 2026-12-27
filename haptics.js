@@ -105,10 +105,25 @@
     (document.head || document.documentElement).appendChild(st);
   }
 
+  function isInsideUiUi(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (typeof el.closest === 'function') {
+      return Boolean(el.closest('#ios-uiui-root, [data-uiui-canvas], #uiui-input-layer'));
+    }
+    var cur = el;
+    while (cur && cur.nodeType === 1) {
+      if (cur.id === 'ios-uiui-root' || cur.id === 'uiui-input-layer') return true;
+      if (cur.hasAttribute && cur.hasAttribute('data-uiui-canvas')) return true;
+      cur = cur.parentElement || cur.parentNode;
+    }
+    return false;
+  }
+
   function isEligibleHost(el) {
     if (!el || el.nodeType !== 1) return false;
     if (el === document.body || el === document.documentElement) return false;
     if (el.namespaceURI && el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return false;
+    if (isInsideUiUi(el)) return false;
     if (!el.matches || !el.matches(OVERLAY_HOST_SEL)) return false;
     if (el.matches('input,select,textarea,option,optgroup,label,canvas,svg,video,audio,iframe,form,body,html')) return false;
     if (el.getAttribute('data-haptic') === 'none') return false;
@@ -198,6 +213,7 @@
   // Click listener for Android (navigator.vibrate) and iOS <26.5 fallback.
   document.addEventListener('click', function (e) {
     if (!e.isTrusted) return;
+    if (isInsideUiUi(e.target)) return;
     var el = e.target && e.target.closest && e.target.closest(SEL);
     if (!el || isDisabled(el)) return;
     var k = kind(el); if (k === 'none') return;
