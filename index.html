@@ -161,10 +161,10 @@
       (function () {
         try {
           var ua = navigator.userAgent || '';
-          var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
           var isAndroid = /Android/i.test(ua);
-          var preview = /[?&#]ios-glass/.test((location.search || '') + (location.hash || ''));
-          if (isIOS || preview) document.documentElement.setAttribute('data-os', 'ios');
+          var tail = (location.search || '') + (location.hash || '');
+          var classic = /[?&#]ios-classic\b/.test(tail);
+          if (!classic) document.documentElement.setAttribute('data-os', 'ios');
           else if (isAndroid) document.documentElement.setAttribute('data-os', 'android');
         } catch (_) {}
       })();
