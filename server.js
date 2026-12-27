@@ -1278,10 +1278,21 @@ async function handleApi(req, res, url) {
       ? process.env.YOUTUBE_CLIENT_ID
       : (process.env.GOOGLE_YOUTUBE_CLIENT_ID !== undefined ? process.env.GOOGLE_YOUTUBE_CLIENT_ID : '');
     const clientId = String(hasOverride ? rawClientId : DEFAULT_YOUTUBE_CLIENT_ID).trim();
+
+    const hasDesktopOverride =
+      process.env.YOUTUBE_DESKTOP_CLIENT_ID !== undefined ||
+      process.env.GOOGLE_YOUTUBE_DESKTOP_CLIENT_ID !== undefined;
+    const rawDesktopClientId = process.env.YOUTUBE_DESKTOP_CLIENT_ID !== undefined
+      ? process.env.YOUTUBE_DESKTOP_CLIENT_ID
+      : (process.env.GOOGLE_YOUTUBE_DESKTOP_CLIENT_ID !== undefined ? process.env.GOOGLE_YOUTUBE_DESKTOP_CLIENT_ID : '');
+    const desktopClientId = String(hasDesktopOverride ? rawDesktopClientId : clientId).trim();
+
     return sendJson(res, 200, {
       ok: true,
       configured: Boolean(clientId),
       clientId,
+      desktopClientId,
+      desktopConfigured: Boolean(desktopClientId),
       scope: 'https://www.googleapis.com/auth/youtube.readonly',
     });
   }

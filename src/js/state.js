@@ -905,6 +905,10 @@
                             state.likedIds = cloudLibrary.compactSongs([...songs, ...state.likedIds]);
                             try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
                             window.ui?.renderLibraryLists?.();
+                            if (typeof window !== 'undefined' && window.collectionOffline && typeof window.collectionOffline.syncPinnedPlaylist === 'function') {
+                                const likedSongs = state.likedIds.filter((item) => item && typeof item === 'object');
+                                window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs).catch(() => {});
+                            }
                         }
                     }
                     if (slices.has('dtunes_saved_albums') && typeof window.dverse?.dtunes?.listSavedAlbums === 'function') {
@@ -2041,6 +2045,14 @@
                     localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
                     if (user?.id) {
                         cloudLibrary.setLocalLibraryOwner(user.id);
+                    }
+                    if (typeof window !== 'undefined' && window.collectionOffline && typeof window.collectionOffline.syncAllPinned === 'function') {
+                        window.collectionOffline.syncAllPinned((playlistName) => {
+                            if (playlistName === 'Liked Songs') {
+                                return (state.likedIds || []).filter((item) => item && typeof item === 'object');
+                            }
+                            return Array.isArray(state.playlists?.[playlistName]) ? state.playlists[playlistName] : null;
+                        }).catch(() => {});
                     }
 
                     const preferredPlayback = cloudLibrary.choosePlaybackState(

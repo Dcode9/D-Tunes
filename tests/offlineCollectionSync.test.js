@@ -315,4 +315,214 @@ test('Platform gating: Android and desktop web browsers reject collection downlo
     assert.ok(cspHandlers.includes("case 'ui.toggleActivePlaylistDownload':"), 'CSP handler registered for playlist download toggle');
     assert.ok(cspHandlers.includes("case 'ui.toggleActiveAlbumDownload':"), 'CSP handler registered for album download toggle');
     assert.ok(contextMenu.includes("document.getElementById('cm-pl-download')"), 'context-menu.js wires #cm-pl-download');
+
+    // syncAllPinned respects platform gating on Android and web
+    const sAndroid = await androidEnv.collectionOffline.syncAllPinned(() => [{ id: 'x1' }]);
+    const sWeb = await webEnv.collectionOffline.syncAllPinned(() => [{ id: 'x1' }]);
+    assert.equal(sAndroid.unsupported, true);
+    assert.equal(sWeb.unsupported, true);
+});
+
+test('collectionOffline: pinning Liked Songs and toggling player.likeSong syncs downloads and prunes unliked tracks', async () => {
+    const env = loadOfflineMediaWithProvider({ platform: 'windows', onLine: true });
+    const s1 = { id: 'lk1', name: 'Liked 1' };
+    const s2 = { id: 'lk2', name: 'Liked 2' };
+
+    await env.collectionOffline.pinAndDownload('playlist:Liked Songs', {
+        type: 'playlist',
+        name: 'Liked Songs',
+        songs: [s1]
+    });
+    assert.equal(env.saved.has('lk1'), true);
+
+    // Load real player.js in a minimal VM wired to env.collectionOffline
+    const localStorage = createMockLocalStorage();
+    const state = {
+        currentTrack: s2,
+        queue: [s1, s2],
+        userQueue: [],
+        playHistory: [],
+        likedIds: [s1, 'bare-string-id-without-metadata'],
+        libraryIds: [s1],
+        playlists: {},
+        dislikedSongs: []
+    };
+    const makeMockAudio = () => ({
+        crossOrigin: '',
+        preload: '',
+        paused: true,
+        currentTime: 0,
+        duration: 0,
+        volume: 1,
+        muted: false,
+        src: '',
+        setAttribute: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        play: () => Promise.resolve(),
+        pause: () => {},
+        load: () => {}
+    });
+    const audioEl = makeMockAudio();
+    const win = {
+        collectionOffline: env.collectionOffline,
+        addEventListener: () => {}
+    };
+    const playerCtx = vm.createContext({
+        window: win,
+        Audio: function MockAudio() { return makeMockAudio(); },
+        document: {
+            getElementById: (id) => (id === 'audio-el' ? audioEl : null),
+            querySelector: () => null,
+            querySelectorAll: () => [],
+            addEventListener: () => {}
+        },
+        navigator: { userAgent: 'Windows', platform: 'Win32', maxTouchPoints: 0, mediaSession: null, onLine: true },
+        localStorage,
+        console,
+        state,
+        songStore: { getByTrackId: () => null, songs: new Map() },
+        recommendationEvents: { record: () => {} },
+        cloudLibrary: { setLiked: () => {}, setLibrary: () => {} },
+        ui: {
+            renderLibraryLists: () => {},
+            updateMetadata: () => {},
+            syncTrackLikeButtons: () => {},
+            renderPlaylists: () => {},
+            openPlaylist: () => {}
+        },
+        persist: { save: () => {} },
+        Math,
+        Date,
+        JSON,
+        String,
+        Number,
+        Object,
+        Array,
+        Set,
+        Map,
+        Promise,
+        Boolean,
+        setTimeout,
+        clearTimeout,
+        setInterval: () => 0,
+        clearInterval: () => {}
+    });
+
+    vm.runInContext(read('src/js/player.js'), playerCtx, { filename: 'player.js' });
+    const playerObj = win.player || playerCtx.player;
+    assert.ok(playerObj && typeof playerObj.likeSong === 'function', 'player.likeSong must be loaded');
+
+    // Like s2 -> should auto-download lk2 into pinned Liked Songs without crashing on bare string ID
+    playerObj.likeSong('lk2');
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(env.saved.has('lk2'), true, 'Newly liked track must be auto-downloaded when Liked Songs is pinned');
+
+    // Unlike s1 -> should prune unreferenced lk1
+    playerObj.likeSong('lk1');
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(env.saved.has('lk1'), false, 'Unliked track must be pruned from pinned Liked Songs');
+    assert.equal(env.saved.has('lk2'), true, 'Remaining liked track must stay downloaded');
+});
+
+test('collectionOffline: syncAllPinned reconciles offline edits on reconnect, deduplicates overlapping calls, and skips active jobs', async () => {
+    let slowResolve = null;
+    const env = loadOfflineMediaWithProvider({
+        platform: 'windows',
+        onLine: true,
+        downloadImpl: async (_track, id) => {
+            if (id === 'slow-active') {
+                await new Promise((resolve) => { slowResolve = resolve; });
+                return;
+            }
+            await new Promise((r) => setTimeout(r, 12));
+        }
+    });
+
+    const s1 = { id: 'r1', name: 'R1' };
+    const s2 = { id: 'r2', name: 'R2' };
+    const p1 = { id: 'p1', name: 'P1' };
+    const p2 = { id: 'p2', name: 'P2' };
+
+    // Verify offline edits skip downloads while offline
+    const offlineEnv = loadOfflineMediaWithProvider({
+        platform: 'windows',
+        onLine: false,
+        initialSaved: ['r1', 'p1']
+    });
+    await offlineEnv.collectionOffline.pinAndDownload('playlist:Liked Songs', { type: 'playlist', name: 'Liked Songs', songs: [s1] });
+    const offLiked = await offlineEnv.collectionOffline.syncPinnedPlaylist('Liked Songs', [s1, s2]);
+    assert.equal(offLiked.queuedNew, 0, 'Offline sync must not start downloads');
+    assert.equal(offlineEnv.saved.has('r2'), false);
+    const stillOfflineRes = await offlineEnv.collectionOffline.syncAllPinned(() => [s1, s2]);
+    assert.equal(stillOfflineRes.offline, true);
+
+    // Pin Liked Songs and Roadtrip online, then simulate missing tracks added offline before reconnect
+    await env.collectionOffline.pinAndDownload('playlist:Liked Songs', { type: 'playlist', name: 'Liked Songs', songs: [s1] });
+    await env.collectionOffline.pinAndDownload('playlist:Roadtrip', { type: 'playlist', name: 'Roadtrip', songs: [p1] });
+    assert.equal(env.saved.has('r1'), true);
+    assert.equal(env.saved.has('p1'), true);
+
+    // Start an active downloading job on a third pinned playlist
+    const activeJobPromise = env.collectionOffline.pinAndDownload('playlist:ActiveJob', {
+        type: 'playlist',
+        name: 'ActiveJob',
+        songs: [{ id: 'slow-active', name: 'Slow' }]
+    });
+    for (let i = 0; i < 30 && !slowResolve; i++) {
+        await new Promise((r) => setTimeout(r, 5));
+    }
+    assert.ok(slowResolve, 'ActiveJob download should be in-flight');
+
+    // Trigger overlapping syncAllPinned calls (simulating online + dtunes:network-restored back-to-back)
+    let resolverInvocations = 0;
+    const dedupResolver = (playlistName) => {
+        resolverInvocations += 1;
+        if (playlistName === 'Liked Songs') return [s1, s2];
+        if (playlistName === 'Roadtrip') return [p1, p2];
+        if (playlistName === 'ActiveJob') return [{ id: 'slow-active', name: 'Slow' }];
+        return null;
+    };
+
+    const [syncA, syncB] = await Promise.all([
+        env.collectionOffline.syncAllPinned(dedupResolver),
+        env.collectionOffline.syncAllPinned(dedupResolver)
+    ]);
+
+    assert.deepEqual(syncA, syncB, 'Overlapping reconnect triggers must share the same in-flight reconciliation promise');
+    assert.equal(syncA.syncedCount, 2, 'Liked Songs and Roadtrip should be synced');
+    assert.equal(syncA.skippedActive, 1, 'ActiveJob with downloading status must be skipped');
+    assert.equal(resolverInvocations, 2, 'Overlapping calls must not re-iterate pinned collections');
+    assert.equal(env.saved.has('r2'), true, 'Missing Liked Songs track downloaded on reconnect');
+    assert.equal(env.saved.has('p2'), true, 'Missing Roadtrip track downloaded on reconnect');
+
+    slowResolve();
+    await activeJobPromise;
+    assert.equal(env.saved.has('slow-active'), true);
+});
+
+test('Cloud hydration, realtime likes, and UI reconnect listeners wire pinned collection sync', () => {
+    const stateJs = read('src/js/state.js');
+    const uiJs = read('src/js/ui.js');
+    const playerJs = read('src/js/player.js');
+
+    // Realtime dtunes_likes merge triggers syncPinnedPlaylist('Liked Songs', ...)
+    const realtimeLikesIdx = stateJs.indexOf("if (slices.has('dtunes_likes'))");
+    assert.ok(realtimeLikesIdx !== -1);
+    const realtimeSlice = stateJs.slice(realtimeLikesIdx, realtimeLikesIdx + 900);
+    assert.ok(realtimeSlice.includes("syncPinnedPlaylist('Liked Songs', likedSongs)"), 'Realtime likes merge must sync pinned Liked Songs');
+
+    // Full cloud hydration triggers syncAllPinned
+    const ownerIdx = stateJs.indexOf('cloudLibrary.setLocalLibraryOwner(user.id)');
+    assert.ok(ownerIdx !== -1);
+    const hydrationSlice = stateJs.slice(ownerIdx, ownerIdx + 700);
+    assert.ok(hydrationSlice.includes('collectionOffline.syncAllPinned'), 'Full cloud hydration must call syncAllPinned');
+
+    // ui.js wires both online and dtunes:network-restored to syncAllPinned
+    assert.ok(uiJs.includes("window.addEventListener('online', handleNetworkReconnect)"));
+    assert.ok(uiJs.includes("window.addEventListener('dtunes:network-restored', handleNetworkReconnect)"));
+    assert.ok(uiJs.includes('col.syncAllPinned('));
+
+    // player.likeSong wires syncPinnedPlaylist('Liked Songs', likedSongs)
+    assert.ok(playerJs.includes("window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs)"));
 });

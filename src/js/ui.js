@@ -5584,7 +5584,22 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 try { if (typeof ui.updatePlaylistDownloadUI === 'function') ui.updatePlaylistDownloadUI(); } catch (_) {}
                 try { if (typeof ui.updateAlbumDownloadUI === 'function') ui.updateAlbumDownloadUI(); } catch (_) {}
             };
-            window.addEventListener('online', refreshOfflineStates);
+            const reconcilePinnedCollections = () => {
+                const col = ui._getCollectionOffline();
+                if (!col || typeof col.syncAllPinned !== 'function') return;
+                col.syncAllPinned((playlistName) => {
+                    if (playlistName === 'Liked Songs') {
+                        return (state.likedIds || []).filter((item) => item && typeof item === 'object');
+                    }
+                    return Array.isArray(state.playlists?.[playlistName]) ? state.playlists[playlistName] : null;
+                }).catch(() => {});
+            };
+            const handleNetworkReconnect = () => {
+                refreshOfflineStates();
+                reconcilePinnedCollections();
+            };
+            window.addEventListener('online', handleNetworkReconnect);
+            window.addEventListener('dtunes:network-restored', handleNetworkReconnect);
             window.addEventListener('offline', refreshOfflineStates);
             window.addEventListener('dtunes:offline-changed', refreshOfflineStates);
             const facade = ui._getOfflineFacade();

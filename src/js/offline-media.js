@@ -804,6 +804,53 @@
 
             const getPinnedKeys = () => Object.keys(registry.pins);
 
+            let syncAllPinnedPromise = null;
+            const syncAllPinned = (resolveSongs) => {
+                if (!isPlatformSupported()) {
+                    return Promise.resolve({ syncedCount: 0, skippedActive: 0, unsupported: true });
+                }
+                if (!isOnlineNow()) {
+                    return Promise.resolve({ syncedCount: 0, skippedActive: 0, offline: true });
+                }
+                if (syncAllPinnedPromise) {
+                    return syncAllPinnedPromise;
+                }
+
+                syncAllPinnedPromise = (async () => {
+                    const playlistKeys = getPinnedKeys().filter((k) => k.startsWith('playlist:'));
+                    let syncedCount = 0;
+                    let skippedActive = 0;
+
+                    for (const key of playlistKeys) {
+                        const existingJob = activeJobs.get(key);
+                        if (existingJob && existingJob.status === 'downloading') {
+                            skippedActive += 1;
+                            continue;
+                        }
+                        const playlistName = key.slice('playlist:'.length);
+                        let songs = null;
+                        if (typeof resolveSongs === 'function') {
+                            try {
+                                songs = resolveSongs(playlistName, key);
+                            } catch (_) {
+                                songs = null;
+                            }
+                        }
+                        if (!Array.isArray(songs)) continue;
+                        try {
+                            const res = await syncPinnedPlaylist(playlistName, songs);
+                            if (res && res.synced) syncedCount += 1;
+                        } catch (_) {}
+                    }
+
+                    return { syncedCount, skippedActive };
+                })().finally(() => {
+                    syncAllPinnedPromise = null;
+                });
+
+                return syncAllPinnedPromise;
+            };
+
             const getState = (key, songs = null) => {
                 const safeKey = String(key || '').trim();
                 const pin = registry.pins[safeKey] || null;
@@ -867,6 +914,7 @@
                 cancel,
                 retryFailed,
                 syncPinnedPlaylist,
+                syncAllPinned,
                 renamePinnedPlaylist,
                 handlePlaylistDeleted,
                 isPinned,

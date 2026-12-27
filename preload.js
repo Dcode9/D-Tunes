@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   isMaximized: () => ipcRenderer.invoke('is-window-maximized'),
   openExternalUrl: (url) => ipcRenderer.invoke('app-open-external-url', url),
   startGoogleLogin: (customUrl) => ipcRenderer.invoke('app-start-google-login', customUrl),
+  startYouTubeMusicAuth: (options) => ipcRenderer.invoke('app-start-youtube-music-auth', options),
   clearStorageAndLogout: () => ipcRenderer.send('app-clear-storage-and-logout'),
   sendMediaState: (state) => ipcRenderer.send('media-state-update', state),
   downloadTrack: (data) => ipcRenderer.invoke('download-track', data),
