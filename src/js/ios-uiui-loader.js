@@ -175,12 +175,12 @@
     if (!state.debug || typeof document === 'undefined') return;
     try {
       debugLines.push(String(msg));
-      if (debugLines.length > 8) debugLines.shift();
+      if (debugLines.length > 14) debugLines.shift();
       var el = document.getElementById('uiui-debug-badge');
       if (!el) {
         el = document.createElement('pre');
         el.id = 'uiui-debug-badge';
-        el.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:rgba(0,0,0,0.88);color:#7ef9a9;font:11px/1.35 monospace;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.2);white-space:pre-wrap;word-break:break-word;pointer-events:none;max-height:40vh;overflow:hidden;';
+        el.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99999;background:rgba(0,0,0,0.88);color:#7ef9a9;font:11px/1.35 monospace;padding:8px 10px;border-radius:10px;border:1px solid rgba(255,255,255,0.2);white-space:pre-wrap;word-break:break-word;pointer-events:auto;max-height:55vh;overflow:auto;';
         (document.body || document.documentElement).appendChild(el);
       }
       el.textContent = debugLines.join('\n');
@@ -493,9 +493,44 @@
     };
   }
 
+  function installWebGLDebugHook() {
+    if (!state.debug || typeof WebGL2RenderingContext === 'undefined') return;
+    var proto = WebGL2RenderingContext.prototype;
+    if (proto.__uiuiDebugHooked) return;
+    proto.__uiuiDebugHooked = true;
+    var origCompile = proto.compileShader;
+    var origLink = proto.linkProgram;
+    proto.compileShader = function (shader) {
+      var res = origCompile.call(this, shader);
+      try {
+        if (!this.getShaderParameter(shader, this.COMPILE_STATUS)) {
+          var log = String(this.getShaderInfoLog(shader) || 'unknown compile error').trim();
+          var srcTxt = String(this.getShaderSource(shader) || '');
+          var typeName = this.getShaderParameter(shader, this.SHADER_TYPE) === this.VERTEX_SHADER ? 'VS' : 'FS';
+          var head = srcTxt.slice(0, 120).replace(/\s+/g, ' ');
+          showDebugLine('[GL ' + typeName + ' FAIL] ' + log.slice(0, 260) + ' | ' + head);
+          console.error('[UiUi GL ' + typeName + ']', log, srcTxt);
+        }
+      } catch (_) {}
+      return res;
+    };
+    proto.linkProgram = function (program) {
+      var res = origLink.call(this, program);
+      try {
+        if (!this.getProgramParameter(program, this.LINK_STATUS)) {
+          var log = String(this.getProgramInfoLog(program) || 'unknown link error').trim();
+          showDebugLine('[GL LINK FAIL] ' + log.slice(0, 260));
+          console.error('[UiUi GL LINK]', log);
+        }
+      } catch (_) {}
+      return res;
+    };
+  }
+
   async function boot() {
     if (!shouldBoot()) return false;
     state.debug = isDebugEnabled();
+    installWebGLDebugHook();
 
     var caps = detectCapabilities();
     if (!caps.supported) {
