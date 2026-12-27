@@ -191,6 +191,9 @@
             },
 
             resolveMode: () => {
+                if (typeof window.__dtunesResolveUiMode === 'function') {
+                    return window.__dtunesResolveUiMode().mode;
+                }
                 return deviceMode.detectMobileBrowser() ? 'mobile' : 'desktop';
             },
 

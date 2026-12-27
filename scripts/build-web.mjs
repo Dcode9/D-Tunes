@@ -83,6 +83,7 @@ const jsOrder = [
   'src/js/ai-hub.js',
   'src/js/main.js',
   'src/js/desktop.js',
+  'src/js/uiui-ios.js',
   'haptics.js',
 ];
 

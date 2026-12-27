@@ -1,12 +1,17 @@
 /* ============================================================
-   D'Tunes - Unified Mobile Mezzotint Blur (MZB) — Beta 1.5
-   Applies identical Mezzotint Blur (MZB) floating-island design
-   across BOTH Android and iOS mobile browsers (replacing the
-   earlier experimental bright iOS liquid glass).
+   D'Tunes — Mobile Stylesheet Layer
+   1) Android Mobile: Preserved Mezzotint Blur (MZB) floating islands
+   2) iOS (data-os="ios" / ?ios-glass): UiUi Liquid Glass Redesign
+      Optical recipes, geometries, chromatic dispersion, key/fill
+      specular highlights, and spring-ready lens states adapted
+      directly from https://github.com/ktiays/UiUi (MIT License).
    ============================================================ */
 
-html[data-os="android"][data-ui-mode="mobile"],
-html[data-os="ios"] {
+/* ============================================================
+   PART 1 — ANDROID MOBILE (PRESERVED MEZZOTINT BLUR / MZB)
+   ============================================================ */
+
+html[data-os="android"][data-ui-mode="mobile"] {
     --mzb-fill: var(--mezzotint-bg, rgba(14, 14, 18, 0.74));
     --mzb-deep: rgba(12, 12, 16, 0.76);
     --mzb-line: var(--mezzotint-border, rgba(255, 255, 255, 0.14));
@@ -19,15 +24,11 @@ html[data-os="ios"] {
     --mzb-fx: blur(22px) saturate(160%);
 }
 
-/* Deep pitch-black Mezzotint canvas */
-html[data-os="android"][data-ui-mode="mobile"] body,
-html[data-os="ios"] body {
+html[data-os="android"][data-ui-mode="mobile"] body {
     background: #050505;
 }
 
-/* Universal Mezzotint Blur panels on mobile */
-html[data-os="android"][data-ui-mode="mobile"] .glass-panel,
-html[data-os="ios"] .glass-panel {
+html[data-os="android"][data-ui-mode="mobile"] .glass-panel {
     background: var(--mzb-fill);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -35,17 +36,11 @@ html[data-os="ios"] .glass-panel {
     box-shadow: var(--mzb-hi), var(--mzb-drop);
 }
 
-/* Controlled Mezzotint grain texture on floating mobile chrome */
 html[data-os="android"][data-ui-mode="mobile"] header.glass-panel::before,
-html[data-os="ios"] header.glass-panel::before,
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav::before,
-html[data-os="ios"] #mobile-nav::before,
 html[data-os="android"][data-ui-mode="mobile"] #player-card::before,
-html[data-os="ios"] #player-card::before,
 html[data-os="android"][data-ui-mode="mobile"] #info-island::before,
-html[data-os="ios"] #info-island::before,
-html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::before,
-html[data-os="ios"] #queue-preview-pill::before {
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -59,17 +54,11 @@ html[data-os="ios"] #queue-preview-pill::before {
     z-index: 0;
 }
 
-/* Subtle top ridge highlight on floating chrome */
 html[data-os="android"][data-ui-mode="mobile"] header.glass-panel::after,
-html[data-os="ios"] header.glass-panel::after,
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav::after,
-html[data-os="ios"] #mobile-nav::after,
 html[data-os="android"][data-ui-mode="mobile"] #player-card::after,
-html[data-os="ios"] #player-card::after,
 html[data-os="android"][data-ui-mode="mobile"] #info-island::after,
-html[data-os="ios"] #info-island::after,
-html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::after,
-html[data-os="ios"] #queue-preview-pill::after {
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill::after {
     content: '';
     position: absolute;
     inset: 0;
@@ -82,34 +71,25 @@ html[data-os="ios"] #queue-preview-pill::after {
     z-index: 0;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::before {
     z-index: 1;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::after,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::after {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island::after {
     opacity: 1;
     z-index: 1;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after {
     display: none !important;
 }
 
-/* ---- Floating Header ---- */
-html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
-html[data-os="ios"] header.glass-panel {
+html[data-os="android"][data-ui-mode="mobile"] header.glass-panel {
     background: var(--mzb-deep);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
     border: 1px solid var(--mzb-line);
     box-shadow: var(--mzb-hi), var(--mzb-drop);
-}
-
-html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
-html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
     top: calc(8px + env(safe-area-inset-top)) !important;
     left: 12px !important;
     right: 12px !important;
@@ -121,62 +101,46 @@ html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
     overflow: hidden !important;
 }
 
-/* ---- Bottom Nav Floating MZB Pill ---- */
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
-html[data-os="ios"] #mobile-nav {
-    background: var(--mzb-deep);
-    backdrop-filter: var(--mzb-fx);
-    -webkit-backdrop-filter: var(--mzb-fx);
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav {
+    background: var(--mzb-deep) !important;
+    backdrop-filter: var(--mzb-fx) !important;
+    -webkit-backdrop-filter: var(--mzb-fx) !important;
     border: 1px solid var(--mzb-line);
     box-shadow: var(--mzb-hi), var(--mzb-drop);
     overflow: hidden;
     isolation: isolate;
-}
-
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
-html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
     left: 14px !important;
     right: 14px !important;
     width: auto !important;
     bottom: calc(10px + env(safe-area-inset-bottom)) !important;
     border-radius: 24px;
     padding: 8px 10px !important;
-    background: var(--mzb-deep) !important;
-    backdrop-filter: var(--mzb-fx) !important;
-    -webkit-backdrop-filter: var(--mzb-fx) !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav {
     transform: translateY(calc(100% + 20px)) !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button,
-html[data-os="ios"] #mobile-nav button {
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button {
     position: relative;
     z-index: 2;
     transition: transform 0.14s ease, color 0.2s ease;
 }
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:active,
-html[data-os="ios"] #mobile-nav button:active {
+html[data-os="android"][data-ui-mode="mobile"] #mobile-nav button:active {
     transform: scale(0.9);
 }
 
-/* ---- Compact Mini-Player Card (MZB) ---- */
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
     bottom: calc(88px + env(safe-area-inset-bottom)) !important;
     will-change: auto !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island {
     transform: none !important;
     will-change: auto !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #player-card,
-html[data-os="ios"] #player-card {
+html[data-os="android"][data-ui-mode="mobile"] #player-card {
     position: relative;
     border-radius: 26px;
     background: var(--mzb-deep) !important;
@@ -188,8 +152,7 @@ html[data-os="ios"] #player-card {
     isolation: isolate;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
     position: relative;
     border-radius: 24px !important;
     padding: 6px 10px 6px 8px !important;
@@ -201,8 +164,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-i
     overflow: hidden !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"],
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
     width: 38px !important;
     height: 38px !important;
     margin-left: 6px !important;
@@ -217,20 +179,17 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-i
     transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active {
     transform: scale(0.9) !important;
     background: rgba(255, 255, 255, 0.86) !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg {
     width: 17px !important;
     height: 17px !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill,
-html[data-os="ios"] #queue-preview-pill {
+html[data-os="android"][data-ui-mode="mobile"] #queue-preview-pill {
     position: relative;
     background: var(--mzb-fill);
     backdrop-filter: var(--mzb-fx);
@@ -239,9 +198,7 @@ html[data-os="ios"] #queue-preview-pill {
     box-shadow: var(--mzb-hi);
 }
 
-/* Play button keeps its crisp solid white disc */
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #btn-play,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #btn-play {
     background: #ffffff !important;
     color: #050505 !important;
     border: 1px solid rgba(255, 255, 255, 0.92) !important;
@@ -250,15 +207,12 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play {
     -webkit-backdrop-filter: none !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #btn-play:active,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play:active {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #btn-play:active {
     transform: scale(0.92) !important;
     background: rgba(255, 255, 255, 0.88) !important;
 }
 
-/* ---- Fullscreen mobile player (Cohesive Mezzotint Blur MZB Sheet) ---- */
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer {
     background:
         radial-gradient(circle at 50% 8%, color-mix(in srgb, var(--accent-color, #7cc0ff) 20%, transparent), transparent 64%),
         rgba(8, 8, 12, 0.84) !important;
@@ -267,8 +221,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-foote
     isolation: isolate;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -282,48 +235,36 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-foote
     z-index: 0;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > *,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > * {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > * {
     position: relative;
     z-index: 1;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 24px !important;
 }
 
-/* Segmented tabs (Playing / Queue / History / Lyrics) */
-html[data-os="android"][data-ui-mode="mobile"] .mobile-player-tabs,
-html[data-os="ios"] .mobile-player-tabs {
+html[data-os="android"][data-ui-mode="mobile"] .mobile-player-tabs {
     background: rgba(18, 18, 22, 0.72);
     border: 1px solid var(--mzb-line) !important;
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
 }
-html[data-os="android"][data-ui-mode="mobile"] .mobile-tab-btn.active,
-html[data-os="ios"] .mobile-tab-btn.active {
+html[data-os="android"][data-ui-mode="mobile"] .mobile-tab-btn.active {
     box-shadow: 0 2px 12px color-mix(in srgb, var(--accent-color) 40%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
-/* Round MZB buttons in the expanded player header */
-html[data-os="android"][data-ui-mode="mobile"] .mobile-player-header > button,
-html[data-os="ios"] .mobile-player-header > button {
+html[data-os="android"][data-ui-mode="mobile"] .mobile-player-header > button {
     background: rgba(18, 18, 22, 0.72);
     border: 1px solid var(--mzb-line);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
 }
 
-/* ---- Menus & modals (MZB) ---- */
 html[data-os="android"][data-ui-mode="mobile"] #profile-dropdown,
-html[data-os="ios"] #profile-dropdown,
-html[data-os="android"][data-ui-mode="mobile"] #context-menu,
-html[data-os="ios"] #context-menu {
+html[data-os="android"][data-ui-mode="mobile"] #context-menu {
     background: rgba(14, 14, 18, 0.84);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -333,15 +274,10 @@ html[data-os="ios"] #context-menu {
 }
 
 html[data-os="android"][data-ui-mode="mobile"] #profile-modal .glass-panel,
-html[data-os="ios"] #profile-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #playlist-modal .glass-panel,
-html[data-os="ios"] #playlist-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #playlist-selector-modal .glass-panel,
-html[data-os="ios"] #playlist-selector-modal .glass-panel,
 html[data-os="android"][data-ui-mode="mobile"] #equalizer-modal .glass-panel,
-html[data-os="ios"] #equalizer-modal .glass-panel,
-html[data-os="android"][data-ui-mode="mobile"] #spotify-modal .glass-panel,
-html[data-os="ios"] #spotify-modal .glass-panel {
+html[data-os="android"][data-ui-mode="mobile"] #spotify-modal .glass-panel {
     background: rgba(14, 14, 18, 0.84);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -350,9 +286,7 @@ html[data-os="ios"] #spotify-modal .glass-panel {
     box-shadow: var(--mzb-hi), 0 26px 64px rgba(0, 0, 0, 0.62);
 }
 
-/* ---- Search (mobile shell + dropdown) ---- */
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open #search-shell,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
     background: var(--mzb-deep);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
@@ -360,8 +294,7 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell
     box-shadow: var(--mzb-hi);
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg,
-html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
+html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
     background: rgba(10, 10, 14, 0.94) !important;
     backdrop-filter: var(--mzb-fx) !important;
     -webkit-backdrop-filter: var(--mzb-fx) !important;
@@ -370,8 +303,7 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
     border-radius: 1.5rem !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-results-content,
-html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
+html[data-os="android"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -380,43 +312,32 @@ html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-cont
     overflow-x: hidden !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer {
     bottom: calc(8px + var(--mobile-keyboard-offset, 0px)) !important;
     will-change: auto !important;
     z-index: 130 !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0),
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0) {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0) {
     transform: none !important;
 }
 
-/* Respect reduced transparency */
 @media (prefers-reduced-transparency: reduce) {
     html[data-os="android"][data-ui-mode="mobile"] .glass-panel,
-    html[data-os="ios"] .glass-panel,
     html[data-os="android"][data-ui-mode="mobile"] header.glass-panel,
-    html[data-os="ios"] header.glass-panel,
     html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
-    html[data-os="ios"] #mobile-nav,
     html[data-os="android"][data-ui-mode="mobile"] #player-card,
-    html[data-os="ios"] #player-card,
-    html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island,
-    html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
+    html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
         background: rgba(18, 18, 22, 0.96) !important;
     }
 }
 
-/* Keep expanded mobile player clean and hide #player-card when collapsed (mini-player is #info-island) */
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
     display: none !important;
 }
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
@@ -425,27 +346,18 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card 
     border-radius: 0 !important;
 }
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::before,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after {
     display: none !important;
 }
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper img,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper img,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
     border-radius: 26px !important;
 }
 
-/* ---- Mobile Queue & History MZB Container Polish ---- */
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area {
     background: rgba(14, 14, 18, 0.42) !important;
     border: 1px solid rgba(255, 255, 255, 0.08) !important;
     border-radius: 20px !important;
@@ -453,18 +365,13 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expand
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
 }
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area::before {
     display: none !important;
 }
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill,
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill {
     background: rgba(255, 255, 255, 0.04) !important;
     border: 1px solid rgba(255, 255, 255, 0.06) !important;
     border-radius: 14px !important;
@@ -474,8 +381,1177 @@ html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list
     min-height: 56px !important;
 }
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill::before,
-html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before,
-html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before {
+html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill::before {
     display: none !important;
+}
+
+
+/* ============================================================
+   PART 2 — iOS UiUi LIQUID GLASS REDESIGN (data-os="ios")
+   Derived from ktiays/UiUi:
+   - GlassMaterialProvider (Regular dark, Clear, Control/Slider Lens)
+   - GlassLayers (dual opposite 0°/180° key-fill specular highlights)
+   - TabBar (62pt floating capsule, 21pt phone margins, LiquidLens)
+   - NavigationBar (54pt row, circular glass bar buttons, pill platter)
+   - SegmentedControl (2pt inset pill, spring-driven LiquidLens thumb)
+   - SliderGlassVisualElement (37x24 capsule -> 1.55x lifted lens)
+   - SwitchModernVisualElement (63x28 well -> lifted glass knob)
+   - ContextMenu / Sheet / Alert / FlexInteraction / HomeGrabber
+   ============================================================ */
+
+html[data-os="ios"] {
+    /* Adaptive tint (matches UiUi's resolved adaptive blue/cyan tint in dark mode) */
+    --uiui-tint: #40b8ff;
+    --uiui-tint-glow: color-mix(in srgb, var(--uiui-tint) 38%, transparent);
+    --uiui-green: #30d158;
+
+    /* Regular Glass (GlassMaterialProvider::resolveRegular, dark=true) */
+    --uiui-regular-fill: linear-gradient(
+        165deg,
+        rgba(255, 255, 255, 0.145) 0%,
+        rgba(38, 42, 54, 0.38) 44%,
+        rgba(18, 20, 28, 0.46) 100%
+    );
+    --uiui-regular-deep: linear-gradient(
+        170deg,
+        rgba(255, 255, 255, 0.13) 0%,
+        rgba(26, 28, 38, 0.50) 48%,
+        rgba(14, 16, 22, 0.58) 100%
+    );
+    --uiui-regular-fx: blur(22px) saturate(1.55) brightness(1.12);
+    --uiui-regular-fx-heavy: blur(28px) saturate(1.65) brightness(1.1);
+
+    /* Clear Glass (GlassMaterialProvider::resolveClear — lighter blur, crisp rim) */
+    --uiui-clear-fill: linear-gradient(
+        160deg,
+        rgba(255, 255, 255, 0.16) 0%,
+        rgba(255, 255, 255, 0.05) 50%,
+        rgba(255, 255, 255, 0.09) 100%
+    );
+    --uiui-clear-fx: blur(10px) saturate(1.32) brightness(1.08);
+
+    /* Elevated Platter Glass (ContextMenu / Sheet / Modals) */
+    --uiui-platter-fill: linear-gradient(
+        170deg,
+        rgba(46, 50, 64, 0.68) 0%,
+        rgba(22, 24, 34, 0.78) 55%,
+        rgba(14, 15, 22, 0.84) 100%
+    );
+
+    /* Specular Key/Fill Rim & Ring Shadow (GlassLayers::applyHighlight) */
+    --uiui-rim-gradient: linear-gradient(
+        148deg,
+        rgba(255, 255, 255, 0.58) 0%,
+        rgba(255, 255, 255, 0.22) 20%,
+        rgba(255, 255, 255, 0.05) 48%,
+        rgba(255, 255, 255, 0.18) 78%,
+        rgba(255, 255, 255, 0.48) 100%
+    );
+    --uiui-lens-chromatic: conic-gradient(
+        from 195deg at 50% 50%,
+        rgba(255, 255, 255, 0.85) 0deg,
+        rgba(110, 222, 255, 0.72) 55deg,
+        rgba(255, 255, 255, 0.20) 115deg,
+        rgba(255, 138, 226, 0.55) 185deg,
+        rgba(255, 212, 128, 0.45) 235deg,
+        rgba(118, 226, 255, 0.68) 300deg,
+        rgba(255, 255, 255, 0.85) 360deg
+    );
+    --uiui-hairline: rgba(255, 255, 255, 0.14);
+    --uiui-inner-ring:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.34),
+        inset 0 -1px 0.5px rgba(255, 255, 255, 0.12),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.08),
+        inset 0 6px 14px rgba(0, 0, 0, 0.10);
+    --uiui-drop-regular:
+        0 18px 42px -6px rgba(0, 0, 0, 0.58),
+        0 4px 14px rgba(0, 0, 0, 0.34);
+    --uiui-drop-small:
+        0 8px 20px -4px rgba(0, 0, 0, 0.46),
+        0 2px 6px rgba(0, 0, 0, 0.26);
+    --uiui-drop-lens-lifted:
+        0 16px 34px -4px rgba(0, 0, 0, 0.52),
+        0 3px 10px rgba(0, 0, 0, 0.28),
+        inset 0 7px 12px -4px rgba(0, 0, 0, 0.18),
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.72),
+        inset 0 -1.5px 2px rgba(130, 220, 255, 0.36);
+
+    /* UiUi Spring-inspired CSS fallback curves */
+    --uiui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --uiui-ease-lens: cubic-bezier(0.18, 0.89, 0.32, 1.18);
+
+    /* Disable mezzotint grain variable completely on iOS Liquid Glass */
+    --mezzotint-grain-overlay: none;
+    --mezzotint-bg: rgba(24, 28, 38, 0.46);
+    --mezzotint-border: rgba(255, 255, 255, 0.18);
+    --mezzotint-ridge: rgba(255, 255, 255, 0.36);
+    --dtunes-optical-filter: blur(20px) saturate(1.55) brightness(1.1);
+}
+
+/* Strip mezzotint SVG displacement filter & grain overlays on iOS surfaces */
+html[data-os="ios"] .mezzotint-surface::before,
+html[data-os="ios"] .mezzotint-modal-card::before,
+html[data-os="ios"] .changelog-glass-card::before,
+html[data-os="ios"] .pl-card::before,
+html[data-os="ios"] header.glass-panel::before,
+html[data-os="ios"] #mobile-nav::before,
+html[data-os="ios"] #player-card::before,
+html[data-os="ios"] #info-island::before,
+html[data-os="ios"] #queue-preview-pill::before,
+html[data-os="ios"] body.mobile-player-open #player-footer::before {
+    background-image: none !important;
+    mix-blend-mode: normal !important;
+    opacity: 0 !important;
+    display: none !important;
+}
+
+/* ---- Ambient Chromatic Canvas (gives Liquid Glass light to refract) ---- */
+html[data-os="ios"] body {
+    background:
+        radial-gradient(125% 58% at 18% -10%, color-mix(in srgb, var(--uiui-tint) 24%, transparent), transparent 62%),
+        radial-gradient(95% 50% at 88% 8%, rgba(124, 92, 255, 0.18), transparent 58%),
+        radial-gradient(85% 45% at 50% 98%, color-mix(in srgb, var(--uiui-tint) 16%, transparent), transparent 60%),
+        radial-gradient(70% 40% at 8% 72%, rgba(255, 92, 168, 0.10), transparent 58%),
+        #05060b !important;
+}
+
+html[data-os="ios"] #background-playing {
+    filter: saturate(1.35) brightness(1.08);
+    transition: background 0.9s var(--uiui-ease-spring), opacity 0.6s ease;
+}
+
+/* ---- Reusable Key/Fill Dual Specular Rim Mask ---- */
+html[data-os="ios"] .glass-panel::after,
+html[data-os="ios"] header.glass-panel::after,
+html[data-os="ios"] body:not(.mobile-player-open) #info-island::after,
+html[data-os="ios"] #queue-preview-pill::after,
+html[data-os="ios"] #profile-dropdown::after,
+html[data-os="ios"] #context-menu::after,
+html[data-os="ios"] .mezzotint-modal-card::after,
+html[data-os="ios"] .changelog-glass-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: var(--uiui-rim-gradient);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.85;
+    z-index: 4;
+}
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #info-island::after {
+    display: none !important;
+}
+
+html[data-os="ios"] .uiui-flex-active {
+    background-image:
+        radial-gradient(
+            140px circle at var(--uiui-glow-x, 50%) var(--uiui-glow-y, 50%),
+            rgba(255, 255, 255, 0.24),
+            rgba(255, 255, 255, 0.05) 45%,
+            transparent 74%
+        ),
+        var(--uiui-regular-deep) !important;
+}
+html[data-os="ios"] #btn-play.uiui-flex-active,
+html[data-os="ios"] #dverse-header-auth-button.uiui-flex-active {
+    background-image:
+        radial-gradient(
+            90px circle at var(--uiui-glow-x, 50%) var(--uiui-glow-y, 50%),
+            rgba(255, 255, 255, 1),
+            rgba(226, 238, 255, 0.92) 72%
+        ) !important;
+}
+
+/* ---- Base Glass Panel ---- */
+html[data-os="ios"] .glass-panel {
+    background: var(--uiui-regular-fill);
+    backdrop-filter: var(--uiui-regular-fx);
+    -webkit-backdrop-filter: var(--uiui-regular-fx);
+    border: 0.5px solid var(--uiui-hairline);
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular);
+}
+
+/* ---- UiUi NavigationBar (floating pill + circular glass bar buttons) ---- */
+html[data-os="ios"] header.glass-panel {
+    background: var(--uiui-regular-deep);
+    backdrop-filter: var(--uiui-regular-fx);
+    -webkit-backdrop-filter: var(--uiui-regular-fx);
+    border: 0.5px solid rgba(255, 255, 255, 0.16);
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
+    position: fixed !important;
+    top: calc(8px + env(safe-area-inset-top)) !important;
+    left: 21px !important;
+    right: 21px !important;
+    width: auto !important;
+    height: 54px !important; /* NavigationBar.cpp rowHeight = 54 */
+    border-radius: 9999px !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.18) !important;
+    padding: 0 7px 0 14px !important;
+    overflow: hidden !important;
+    isolation: isolate;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel .beta-label {
+    background: var(--uiui-clear-fill) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.24) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    color: rgba(255, 255, 255, 0.92) !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.02em;
+}
+
+html[data-os="ios"] #dverse-header-auth-button {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(232, 240, 255, 0.9) 100%) !important;
+    color: #05070c !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.9) !important;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+}
+
+html[data-os="ios"] #btn-header-avatar {
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: 9999px !important;
+    border: 1px solid rgba(255, 255, 255, 0.32) !important;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+    transition: transform 0.28s var(--uiui-ease-lens) !important;
+}
+html[data-os="ios"] #btn-header-avatar:active {
+    transform: scale(0.92) !important;
+}
+
+html[data-os="ios"] #sleep-timer-badge {
+    background: color-mix(in srgb, var(--uiui-tint) 22%, rgba(20, 24, 38, 0.55)) !important;
+    border: 0.5px solid color-mix(in srgb, var(--uiui-tint) 55%, rgba(255, 255, 255, 0.25)) !important;
+    color: #dff4ff !important;
+    backdrop-filter: var(--uiui-clear-fx);
+    -webkit-backdrop-filter: var(--uiui-clear-fx);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+/* Top nav circular glass bar buttons (iPad / wide preview) */
+html[data-os="ios"] .top-nav-btn,
+html[data-os="ios"] .control-icon-btn {
+    transition: transform 0.26s var(--uiui-ease-lens), background-color 0.2s ease, color 0.2s ease !important;
+}
+html[data-os="ios"] .top-nav-btn {
+    background: var(--uiui-clear-fill) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.22) !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-small) !important;
+    backdrop-filter: var(--uiui-clear-fx);
+    -webkit-backdrop-filter: var(--uiui-clear-fx);
+}
+
+/* ---- UiUi TabBar + Draggable LiquidLens (#mobile-nav) ---- */
+/* Matches TabBar.cpp: 62pt height, 21pt phone margins, 4pt inner padding,
+   overflow: visible so the lifted LiquidLens overhangs above/below the pill */
+html[data-os="ios"] #mobile-nav {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    overflow: visible !important;
+    isolation: isolate;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* Dedicated clipped capsule platter backing so backdrop blur is razor-sharp while lens overhangs */
+html[data-os="ios"] #mobile-nav .uiui-tabbar-platter,
+html[data-os="ios"] #mobile-nav::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    pointer-events: none;
+}
+
+html[data-os="ios"] #mobile-nav .uiui-tabbar-platter {
+    background: var(--uiui-regular-deep);
+    backdrop-filter: var(--uiui-regular-fx);
+    -webkit-backdrop-filter: var(--uiui-regular-fx);
+    border: 0.5px solid rgba(255, 255, 255, 0.16);
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular);
+    overflow: hidden;
+    z-index: 0;
+}
+
+/* Pure-CSS fallback platter when JS hasn't injected .uiui-tabbar-platter yet */
+html[data-os="ios"] #mobile-nav:not([data-uiui-ready="1"]) {
+    background: var(--uiui-regular-deep) !important;
+    backdrop-filter: var(--uiui-regular-fx) !important;
+    -webkit-backdrop-filter: var(--uiui-regular-fx) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular) !important;
+}
+
+/* Specular key/fill bevel rim around the TabBar capsule */
+html[data-os="ios"] #mobile-nav::after {
+    padding: 1px;
+    background: var(--uiui-rim-gradient);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.9;
+    z-index: 1;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
+    left: 21px !important;
+    right: 21px !important;
+    width: auto !important;
+    height: 62px !important; /* TabBar.cpp: 62pt */
+    bottom: calc(10px + env(safe-area-inset-bottom)) !important;
+    border-radius: 9999px !important;
+    padding: 4px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav {
+    transform: translate3d(0, calc(100% + 36px), 0) !important;
+}
+
+/* LiquidLens Active Selection Pill inside TabBar */
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator {
+    display: block !important;
+    position: absolute !important;
+    top: 4px !important;
+    bottom: 4px !important;
+    left: 4px !important;
+    width: calc((100% - 8px) / 4) !important;
+    border-radius: 9999px !important;
+    background: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.10) 58%,
+        rgba(255, 255, 255, 0.14) 100%
+    ) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.24) !important;
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.45),
+        inset 0 -1px 0.5px rgba(255, 255, 255, 0.14),
+        0 4px 14px rgba(0, 0, 0, 0.32) !important;
+    transform: translate3d(calc(var(--uiui-lens-x, calc(var(--nav-index, 0) * 100%))), 0, 0) scale(var(--uiui-lens-sx, 1), var(--uiui-lens-sy, 1)) !important;
+    transform-origin: center center;
+    transition:
+        background 0.26s var(--uiui-ease-spring),
+        box-shadow 0.26s var(--uiui-ease-spring),
+        border-color 0.26s var(--uiui-ease-spring);
+    will-change: transform;
+    pointer-events: none;
+    z-index: 2;
+    overflow: visible;
+}
+
+/* Prismatic optical rim pseudo-layer on the LiquidLens */
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator::before {
+    content: "";
+    position: absolute;
+    inset: -0.5px;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    background: var(--uiui-lens-chromatic);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.22s ease;
+}
+
+/* Top specular caustic dome inside lifted LiquidLens */
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator::after {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+        radial-gradient(80% 45% at 30% 6%, rgba(255, 255, 255, 0.42), transparent 70%),
+        radial-gradient(65% 40% at 75% 96%, rgba(120, 224, 255, 0.24), transparent 72%);
+    opacity: 0;
+    transition: opacity 0.22s ease;
+}
+
+/* Lifted state (active while pressing/scrubbing/springing — matches UiUi.webp!) */
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator.is-lifted {
+    background: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.22) 0%,
+        rgba(255, 255, 255, 0.06) 46%,
+        rgba(200, 236, 255, 0.14) 100%
+    ) !important;
+    backdrop-filter: blur(4px) saturate(1.85) brightness(1.18) !important;
+    -webkit-backdrop-filter: blur(4px) saturate(1.85) brightness(1.18) !important;
+    border-color: rgba(255, 255, 255, 0.48) !important;
+    box-shadow: var(--uiui-drop-lens-lifted) !important;
+    z-index: 5 !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator.is-lifted::before,
+html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav-indicator.is-lifted::after {
+    opacity: 1;
+}
+
+html[data-os="ios"] #mobile-nav > button {
+    position: relative;
+    z-index: 6;
+    flex: 1 1 0;
+    height: 100%;
+    justify-content: center;
+    border-radius: 9999px;
+    color: rgba(255, 255, 255, 0.68) !important;
+    transition: transform 0.24s var(--uiui-ease-lens), color 0.18s ease !important;
+    gap: 2px !important;
+    padding: 0 !important;
+}
+
+html[data-os="ios"] #mobile-nav > button .mobile-nav-label {
+    font-size: 10px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.01em !important;
+}
+
+html[data-os="ios"] #mobile-nav > button.active,
+html[data-os="ios"] #mobile-nav > button.is-lens-hovered {
+    color: var(--uiui-tint) !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+html[data-os="ios"] #mobile-nav > button.active svg,
+html[data-os="ios"] #mobile-nav > button.is-lens-hovered svg {
+    filter: drop-shadow(0 0 8px var(--uiui-tint-glow));
+}
+
+html[data-os="ios"] #mobile-nav > button.is-lens-hovered {
+    transform: scale(1.08);
+}
+
+html[data-os="ios"] #mobile-nav > button:active {
+    transform: scale(0.94);
+}
+
+/* ---- Mini-Player Floating Liquid Glass Capsule (#info-island) ---- */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-keyboard-open):not(.mobile-player-open) #player-footer {
+    bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+    left: 21px !important;
+    right: 21px !important;
+    will-change: auto !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-active-area:not(.swiping) #info-island {
+    transform: none !important;
+    will-change: auto !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
+    position: relative;
+    height: 60px;
+    border-radius: 9999px !important;
+    padding: 6px 8px 6px 7px !important;
+    background: var(--uiui-regular-deep) !important;
+    backdrop-filter: var(--uiui-regular-fx) !important;
+    -webkit-backdrop-filter: var(--uiui-regular-fx) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular) !important;
+    overflow: hidden !important;
+    isolation: isolate;
+    justify-content: center;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island #album-art-wrapper {
+    width: 46px !important;
+    height: 46px !important;
+    border-radius: 9999px !important;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.22);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island #p-like-btn {
+    color: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.08);
+    border: 0.5px solid rgba(255, 255, 255, 0.14);
+}
+
+/* Prominent Glass Mini-Player Play/Pause Button */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
+    width: 40px !important;
+    height: 40px !important;
+    margin-left: 6px !important;
+    border-radius: 9999px !important;
+    background: linear-gradient(180deg, #ffffff 0%, #e6eefc 100%) !important;
+    color: #05070d !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.95) !important;
+    box-shadow:
+        0 6px 16px rgba(0, 0, 0, 0.42),
+        0 0 0 1px rgba(255, 255, 255, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 1) !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    transition: transform 0.26s var(--uiui-ease-lens), opacity 0.15s ease !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active {
+    transform: scale(0.9) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg {
+    width: 17px !important;
+    height: 17px !important;
+}
+
+/* Desktop/tablet iOS preview #player-card */
+html[data-os="ios"] #player-card {
+    position: relative;
+    border-radius: 9999px;
+    background: var(--uiui-regular-deep) !important;
+    backdrop-filter: var(--uiui-regular-fx) !important;
+    -webkit-backdrop-filter: var(--uiui-regular-fx) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular) !important;
+    overflow: hidden;
+    isolation: isolate;
+}
+
+html[data-os="ios"] #queue-preview-pill {
+    position: relative;
+    border-radius: 20px;
+    background: var(--uiui-regular-fill);
+    backdrop-filter: var(--uiui-regular-fx);
+    -webkit-backdrop-filter: var(--uiui-regular-fx);
+    border: 0.5px solid rgba(255, 255, 255, 0.18);
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-small);
+}
+
+/* ---- Expanded Mobile Player Sheet (UiUi SheetPresentation + Optical Controls) ---- */
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #player-card {
+    display: none !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer {
+    background:
+        radial-gradient(120% 52% at 50% 6%, color-mix(in srgb, var(--uiui-tint) 28%, transparent), transparent 62%),
+        radial-gradient(90% 42% at 86% 24%, color-mix(in srgb, var(--accent-color, #7cc0ff) 24%, transparent), transparent 58%),
+        radial-gradient(80% 45% at 14% 88%, rgba(112, 86, 255, 0.18), transparent 60%),
+        rgba(7, 9, 16, 0.80) !important;
+    backdrop-filter: var(--uiui-regular-fx-heavy) !important;
+    -webkit-backdrop-filter: var(--uiui-regular-fx-heavy) !important;
+    isolation: isolate;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer > * {
+    position: relative;
+    z-index: 1;
+}
+
+/* Subtle UiUi HomeGrabber inside Expanded Player Header */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .mobile-player-header {
+    border-bottom: none !important;
+    padding: 18px 0 12px !important;
+    gap: 10px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .mobile-player-header::before {
+    width: 42px !important;
+    height: 5px !important;
+    top: 4px !important;
+    background: rgba(255, 255, 255, 0.36) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* Circular Glass BarButtonItems in Expanded Player Header */
+html[data-os="ios"][data-ui-mode="mobile"] .mobile-player-header > button {
+    position: relative;
+    width: 42px !important;
+    height: 42px !important;
+    border-radius: 9999px !important;
+    background: var(--uiui-clear-fill) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.24) !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-small) !important;
+    backdrop-filter: var(--uiui-clear-fx) !important;
+    -webkit-backdrop-filter: var(--uiui-clear-fx) !important;
+    color: rgba(255, 255, 255, 0.96) !important;
+    transition: transform 0.26s var(--uiui-ease-lens) !important;
+}
+html[data-os="ios"][data-ui-mode="mobile"] .mobile-player-header > button:active {
+    transform: scale(0.9) !important;
+}
+
+/* UiUi HomeGrabber at bottom of Expanded Player Sheet */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-footer::after {
+    content: "";
+    position: absolute;
+    bottom: calc(6px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    width: 134px;
+    height: 5px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.32);
+    pointer-events: none;
+    z-index: 20;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important;
+}
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::before,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #player-card::after {
+    display: none !important;
+}
+
+/* Expanded Artwork — Continuous Glass Frame + Ambient Halo */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper img,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #curr-art-img,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open .album-art-card img {
+    border-radius: 28px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #album-art-wrapper {
+    box-shadow:
+        0 28px 60px -12px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(255, 255, 255, 0.16),
+        inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
+
+/* Expanded Transport Buttons — Tactile Liquid Glass Circles + Prominent White Disc */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-shuffle,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-prev,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-next,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-repeat {
+    background: var(--uiui-clear-fill) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-small) !important;
+    backdrop-filter: var(--uiui-clear-fx);
+    -webkit-backdrop-filter: var(--uiui-clear-fx);
+    color: rgba(255, 255, 255, 0.92) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-shuffle.active-state,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-repeat.active-state {
+    background: color-mix(in srgb, var(--uiui-tint) 30%, rgba(255, 255, 255, 0.12)) !important;
+    border-color: color-mix(in srgb, var(--uiui-tint) 65%, rgba(255, 255, 255, 0.32)) !important;
+    color: #e8f7ff !important;
+    box-shadow: 0 0 18px var(--uiui-tint-glow), inset 0 1px 0 rgba(255, 255, 255, 0.48) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play {
+    background: linear-gradient(180deg, #ffffff 0%, #e7f0ff 100%) !important;
+    color: #05070d !important;
+    border: 1px solid rgba(255, 255, 255, 0.96) !important;
+    box-shadow:
+        0 14px 34px rgba(0, 0, 0, 0.56),
+        0 0 28px color-mix(in srgb, var(--uiui-tint) 24%, transparent),
+        inset 0 1.5px 0 rgba(255, 255, 255, 1) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transition: transform 0.28s var(--uiui-ease-lens) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #btn-play:active {
+    transform: scale(0.9) !important;
+}
+
+/* ---- UiUi SegmentedControl + LiquidLens (.segmented-tabs / .mobile-player-tabs) ---- */
+/* Matches SegmentedControl.cpp: selectionIndicatorInset = 2pt, pill track, sliding lens */
+html[data-os="ios"] .segmented-tabs {
+    position: relative;
+    padding: 2px !important;
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.16) !important;
+    box-shadow:
+        inset 0 1px 2px rgba(0, 0, 0, 0.28),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.06),
+        0 6px 20px -6px rgba(0, 0, 0, 0.4) !important;
+    backdrop-filter: var(--uiui-clear-fx);
+    -webkit-backdrop-filter: var(--uiui-clear-fx);
+    overflow: visible !important;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* Keep ::before when JS lens isn't attached yet; hide once .uiui-seg-lens is mounted */
+html[data-os="ios"] .segmented-tabs[data-uiui-seg="1"]::before {
+    display: none !important;
+}
+
+html[data-os="ios"] .segmented-tabs::before {
+    top: 2px !important;
+    bottom: 2px !important;
+    left: 2px !important;
+    width: calc((100% - 4px) / var(--seg-count)) !important;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.12) 100%) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.45), 0 4px 12px rgba(0, 0, 0, 0.32) !important;
+}
+
+html[data-os="ios"] .segmented-tabs > .uiui-seg-lens {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc((100% - 4px) / var(--seg-count, 2));
+    border-radius: 9999px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.12) 100%);
+    border: 0.5px solid rgba(255, 255, 255, 0.30);
+    box-shadow:
+        inset 0 1px 0.5px rgba(255, 255, 255, 0.52),
+        inset 0 -1px 0.5px rgba(255, 255, 255, 0.14),
+        0 4px 12px rgba(0, 0, 0, 0.30);
+    pointer-events: none;
+    z-index: 0;
+    will-change: transform;
+    transition: background 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+html[data-os="ios"] .segmented-tabs > .uiui-seg-lens::before {
+    content: "";
+    position: absolute;
+    inset: -0.5px;
+    border-radius: inherit;
+    padding: 1.25px;
+    background: var(--uiui-lens-chromatic);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+html[data-os="ios"] .segmented-tabs > .uiui-seg-lens.is-lifted {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.20) 0%, rgba(200, 236, 255, 0.08) 100%);
+    border-color: rgba(255, 255, 255, 0.52);
+    backdrop-filter: blur(4px) saturate(1.75) brightness(1.16);
+    -webkit-backdrop-filter: blur(4px) saturate(1.75) brightness(1.16);
+    box-shadow: var(--uiui-drop-lens-lifted);
+    z-index: 2;
+}
+
+html[data-os="ios"] .segmented-tabs > .uiui-seg-lens.is-lifted::before {
+    opacity: 1;
+}
+
+html[data-os="ios"] .segmented-tabs > button {
+    position: relative;
+    z-index: 3;
+    color: rgba(255, 255, 255, 0.62) !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.01em !important;
+    text-transform: none !important;
+    font-size: 12px !important;
+    padding: 7px 11px !important;
+}
+
+html[data-os="ios"] .segmented-tabs > button.is-active,
+html[data-os="ios"] .segmented-tabs > button.active,
+html[data-os="ios"] .fs-tab-btn.is-active {
+    background: transparent !important;
+    color: #ffffff !important;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+    box-shadow: none !important;
+}
+
+html[data-os="ios"] .fullscreen-tabs {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.16) !important;
+    padding: 2px !important;
+}
+
+/* ---- UiUi Slider (SliderGlassVisualElement) ---- */
+/* Thin rounded capsule track + 37x24 white capsule thumb that lifts into a 1.5x refracting glass lens */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #seek-bar-container {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 18px -8px rgba(0, 0, 0, 0.4) !important;
+    overflow: visible !important;
+}
+
+html[data-os="ios"] .uiui-slider-host {
+    position: relative;
+    overflow: visible !important;
+}
+
+html[data-os="ios"] .uiui-slider-host .slider-track-bg {
+    height: 6px !important;
+    background: rgba(255, 255, 255, 0.12) !important; /* SliderGlassVisualElement dark max track */
+    border-radius: 9999px !important;
+}
+
+html[data-os="ios"] .uiui-slider-host .slider-fill {
+    height: 6px !important;
+    background: linear-gradient(90deg, var(--uiui-tint) 0%, #80d4ff 100%) !important;
+    box-shadow: 0 0 12px var(--uiui-tint-glow) !important;
+    border-radius: 9999px !important;
+}
+
+/* Hide thin line marker when UiUi glass capsule thumb is active */
+html[data-os="ios"] .uiui-slider-host .slider-rounded-edge {
+    opacity: 0 !important;
+}
+
+html[data-os="ios"] .uiui-slider-lens {
+    position: absolute;
+    top: 50%;
+    left: var(--uiui-thumb-pct, 0%);
+    width: 34px;   /* resting pill (SliderGlassVisualElement 37x24 scaled harmoniously) */
+    height: 22px;
+    border-radius: 9999px;
+    background: #ffffff;
+    border: 0.5px solid rgba(255, 255, 255, 0.92);
+    box-shadow:
+        0 1px 5px rgba(0, 0, 0, 0.24),
+        0 4px 12px rgba(0, 0, 0, 0.22);
+    transform: translate(-50%, -50%) translateX(var(--uiui-rubber, 0px)) scale(1);
+    transform-origin: center center;
+    pointer-events: none;
+    z-index: 8;
+    transition:
+        transform 0.28s var(--uiui-ease-lens),
+        background 0.2s ease,
+        box-shadow 0.2s ease,
+        border-color 0.2s ease,
+        backdrop-filter 0.2s ease;
+    will-change: transform, left;
+}
+
+html[data-os="ios"] .uiui-slider-lens::before {
+    content: "";
+    position: absolute;
+    inset: -0.5px;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: var(--uiui-lens-chromatic);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+/* Lifted 1.5x refracting glass lens while dragging (SliderGlassVisualElement liftedThumbScale = 1.55) */
+html[data-os="ios"] .uiui-slider-lens.is-lifted {
+    transform: translate(-50%, -50%) translateX(var(--uiui-rubber, 0px)) scale(1.52);
+    background: linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.28) 0%,
+        rgba(255, 255, 255, 0.08) 46%,
+        rgba(165, 228, 255, 0.16) 100%
+    );
+    backdrop-filter: blur(2px) saturate(1.75) brightness(1.16);
+    -webkit-backdrop-filter: blur(2px) saturate(1.75) brightness(1.16);
+    border-color: rgba(255, 255, 255, 0.62);
+    box-shadow: var(--uiui-drop-lens-lifted);
+}
+
+html[data-os="ios"] .uiui-slider-lens.is-lifted::before {
+    opacity: 1;
+}
+
+/* Compact volume slider thumb proportions */
+html[data-os="ios"] #volume-slider-container .uiui-slider-lens {
+    width: 24px;
+    height: 16px;
+}
+
+/* Native range inputs inside modals (corner radius, star sides, etc.) */
+html[data-os="ios"] input[type="range"]:not(.custom-slider-input) {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.14);
+    outline: none;
+}
+
+html[data-os="ios"] input[type="range"]:not(.custom-slider-input)::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 34px;
+    height: 22px;
+    border-radius: 9999px;
+    background: #ffffff;
+    border: 0.5px solid rgba(255, 255, 255, 0.92);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+    cursor: pointer;
+    transition: transform 0.25s var(--uiui-ease-lens), background 0.18s ease, box-shadow 0.18s ease;
+}
+
+html[data-os="ios"] input[type="range"]:not(.custom-slider-input):active::-webkit-slider-thumb {
+    transform: scale(1.45);
+    background: rgba(255, 255, 255, 0.24);
+    border-color: rgba(255, 255, 255, 0.72);
+    box-shadow: var(--uiui-drop-lens-lifted);
+}
+
+/* ---- UiUi Switch (SwitchModernVisualElement: 63x28 well, 37x24 -> lifted glass knob) ---- */
+html[data-os="ios"] label:has(> input[type="checkbox"].peer) > div {
+    width: 63px !important;
+    height: 28px !important;
+    border-radius: 9999px !important;
+    background: rgba(255, 255, 255, 0.18) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32);
+    transition: background 0.34s var(--uiui-ease-spring), border-color 0.24s ease !important;
+    overflow: visible !important;
+}
+
+html[data-os="ios"] label:has(> input[type="checkbox"].peer) > input:checked + div {
+    background: var(--uiui-green) !important;
+    border-color: rgba(255, 255, 255, 0.24);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16), 0 0 16px rgba(48, 209, 88, 0.35);
+}
+
+html[data-os="ios"] label:has(> input[type="checkbox"].peer) > div::after {
+    top: 2px !important;
+    left: 2px !important;
+    width: 37px !important;   /* SwitchModernVisualElement knobRestingSize = 37x24 */
+    height: 24px !important;
+    border-radius: 9999px !important;
+    background: #ffffff !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.92) !important;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.26) !important;
+    transition:
+        transform 0.36s var(--uiui-ease-lens),
+        background 0.2s ease,
+        box-shadow 0.2s ease,
+        border-color 0.2s ease !important;
+}
+
+html[data-os="ios"] label:has(> input[type="checkbox"].peer) > input:checked + div::after {
+    transform: translateX(22px) !important; /* knobMaximumPosition - knobMinimumPosition = 22pt */
+}
+
+html[data-os="ios"] label:has(> input[type="checkbox"].peer):active > div::after {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.12) 100%) !important;
+    backdrop-filter: blur(2px) saturate(1.8) !important;
+    -webkit-backdrop-filter: blur(2px) saturate(1.8) !important;
+    border-color: rgba(255, 255, 255, 0.65) !important;
+    box-shadow: var(--uiui-drop-lens-lifted) !important;
+    transform: scale(1.38, 1.48) !important;
+}
+
+html[data-os="ios"] label:has(> input[type="checkbox"].peer):active > input:checked + div::after {
+    transform: translateX(22px) scale(1.38, 1.48) !important;
+}
+
+/* ---- UiUi Queue, History & Song Pill Glass Surfaces ---- */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-expandable-area {
+    background: rgba(255, 255, 255, 0.05) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 26px !important;
+    box-shadow: var(--uiui-inner-ring) !important;
+    backdrop-filter: blur(14px) saturate(1.35) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(1.35) !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .song-pill,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .song-pill,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #queue-list .np-pill,
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-player-open #history-list .np-pill {
+    background: rgba(255, 255, 255, 0.06) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.10) !important;
+    border-radius: 18px !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    min-height: 58px !important;
+}
+
+/* ---- Cards, Chips, & Pills across Home / Search / Library / Album ---- */
+html[data-os="ios"] .pl-card {
+    background: linear-gradient(165deg, rgba(255, 255, 255, 0.11) 0%, rgba(22, 26, 38, 0.52) 100%) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.18) !important;
+    border-radius: 26px !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-small) !important;
+    backdrop-filter: blur(16px) saturate(1.4);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4);
+}
+
+html[data-os="ios"] .recent-search-pill {
+    background: var(--uiui-regular-fill) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-small) !important;
+    backdrop-filter: blur(18px) saturate(1.5) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(1.5) !important;
+}
+
+html[data-os="ios"] .album-hero-card {
+    background: linear-gradient(170deg, rgba(255, 255, 255, 0.12) 0%, rgba(18, 22, 34, 0.52) 100%) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.20) !important;
+    border-radius: 30px !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular) !important;
+    backdrop-filter: var(--uiui-regular-fx) !important;
+    -webkit-backdrop-filter: var(--uiui-regular-fx) !important;
+}
+
+html[data-os="ios"] .vibe-chip {
+    background: var(--uiui-clear-fill) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.20) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+    backdrop-filter: var(--uiui-clear-fx);
+    -webkit-backdrop-filter: var(--uiui-clear-fx);
+}
+
+/* ---- UiUi ContextMenu, Profile Dropdown & Modals ---- */
+html[data-os="ios"] #profile-dropdown,
+html[data-os="ios"] #context-menu {
+    background: linear-gradient(
+        172deg,
+        rgba(34, 38, 56, 0.80) 0%,
+        rgba(18, 20, 30, 0.86) 55%,
+        rgba(12, 14, 22, 0.90) 100%
+    ) !important;
+    backdrop-filter: var(--uiui-regular-fx-heavy) !important;
+    -webkit-backdrop-filter: var(--uiui-regular-fx-heavy) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.24) !important;
+    border-radius: 28px !important;
+    box-shadow: var(--uiui-inner-ring), 0 28px 64px -10px rgba(0, 0, 0, 0.72) !important;
+    overflow: hidden;
+    isolation: isolate;
+}
+html[data-os="ios"][data-ui-mode="mobile"] #profile-dropdown {
+    position: fixed !important;
+    top: calc(70px + env(safe-area-inset-top)) !important;
+    right: 21px !important;
+    left: auto !important;
+    width: min(268px, calc(100vw - 42px)) !important;
+    z-index: 340 !important;
+}
+html[data-os="ios"] #context-menu {
+    background: linear-gradient(
+        172deg,
+        rgba(38, 42, 58, 0.82) 0%,
+        rgba(20, 22, 32, 0.87) 55%,
+        rgba(14, 16, 24, 0.91) 100%
+    ) !important;
+}
+
+html[data-os="ios"] #context-menu button,
+html[data-os="ios"] #profile-dropdown button {
+    border-radius: 14px !important;
+    transition: background-color 0.16s ease, transform 0.22s var(--uiui-ease-lens) !important;
+}
+
+html[data-os="ios"] #context-menu button:active,
+html[data-os="ios"] #profile-dropdown button:active {
+    transform: scale(0.97) !important;
+}
+
+html[data-os="ios"] #profile-modal .glass-panel,
+html[data-os="ios"] #playlist-modal .mezzotint-modal-card,
+html[data-os="ios"] #playlist-modal .glass-panel,
+html[data-os="ios"] #playlist-selector-modal .glass-panel,
+html[data-os="ios"] #equalizer-modal .changelog-glass-card,
+html[data-os="ios"] #equalizer-modal .glass-panel,
+html[data-os="ios"] #spotify-modal .glass-panel,
+html[data-os="ios"] #ytmusic-modal .glass-panel,
+html[data-os="ios"] #vibe-mix-modal .glass-panel,
+html[data-os="ios"] #sleep-timer-modal .glass-panel,
+html[data-os="ios"] #changelog-modal .changelog-glass-card,
+html[data-os="ios"] #ai-report-modal .glass-panel {
+    position: relative;
+    background: var(--uiui-platter-fill) !important;
+    backdrop-filter: var(--uiui-regular-fx-heavy) !important;
+    -webkit-backdrop-filter: var(--uiui-regular-fx-heavy) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.22) !important;
+    border-radius: 32px !important;
+    box-shadow: var(--uiui-inner-ring), 0 32px 76px -12px rgba(0, 0, 0, 0.72) !important;
+    isolation: isolate;
+}
+
+/* ---- UiUi Search Pill & Dropdown ---- */
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open #search-shell {
+    background: var(--uiui-regular-deep);
+    backdrop-filter: var(--uiui-regular-fx);
+    -webkit-backdrop-filter: var(--uiui-regular-fx);
+    border: 0.5px solid rgba(255, 255, 255, 0.20);
+    border-radius: 9999px;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular);
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-search-open .mobile-search-cancel {
+    padding: 7px 14px !important;
+    border-radius: 9999px !important;
+    background: var(--uiui-clear-fill) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.22) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    color: rgba(255, 255, 255, 0.94) !important;
+    font-weight: 600 !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-blur-bg {
+    background: linear-gradient(175deg, rgba(30, 34, 48, 0.84) 0%, rgba(14, 16, 24, 0.92) 100%) !important;
+    backdrop-filter: var(--uiui-regular-fx-heavy) !important;
+    -webkit-backdrop-filter: var(--uiui-regular-fx-heavy) !important;
+    border: 0.5px solid rgba(255, 255, 255, 0.20) !important;
+    box-shadow: var(--uiui-inner-ring), var(--uiui-drop-regular) !important;
+    border-radius: 28px !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] #search-dropdown .search-results-content {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 28px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer {
+    bottom: calc(8px + var(--mobile-keyboard-offset, 0px)) !important;
+    left: 21px !important;
+    right: 21px !important;
+    will-change: auto !important;
+    z-index: 130 !important;
+}
+
+html[data-os="ios"][data-ui-mode="mobile"] body.mobile-keyboard-open:not(.mobile-player-open) #player-footer:not(.opacity-0) {
+    transform: none !important;
+}
+
+/* ---- Reduced Transparency & Motion Accessibility ---- */
+@media (prefers-reduced-transparency: reduce) {
+    html[data-os="ios"] .glass-panel,
+    html[data-os="ios"] header.glass-panel,
+    html[data-os="ios"] #mobile-nav .uiui-tabbar-platter,
+    html[data-os="ios"] #player-card,
+    html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island,
+    html[data-os="ios"] #context-menu,
+    html[data-os="ios"] #profile-dropdown {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        background: rgba(18, 20, 28, 0.96) !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[data-os="ios"] #mobile-nav-indicator,
+    html[data-os="ios"] .segmented-tabs > .uiui-seg-lens,
+    html[data-os="ios"] .uiui-slider-lens,
+    html[data-os="ios"] #mobile-nav > button {
+        transition: none !important;
+    }
 }

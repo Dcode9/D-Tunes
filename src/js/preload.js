@@ -23,10 +23,15 @@
 
             window.__dtunesResolveUiMode = function() {
                 const detectedMobile = window.__dtunesDetectMobileBrowser();
+                const iosPreviewMobile =
+                    typeof location !== 'undefined' &&
+                    /[?&#]ios-glass/.test((location.search || '') + (location.hash || '')) &&
+                    (window.innerWidth || 0) <= 900;
+                const mode = (detectedMobile || iosPreviewMobile) ? 'mobile' : 'desktop';
                 return {
-                    mode: detectedMobile ? 'mobile' : 'desktop',
+                    mode,
                     preference: 'browser',
-                    detectedMobile
+                    detectedMobile: detectedMobile || iosPreviewMobile
                 };
             };
 
