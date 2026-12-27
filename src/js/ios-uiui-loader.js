@@ -480,7 +480,9 @@
 
     var caps = detectCapabilities();
     if (!caps.supported) {
-      log('skipping WASM boot:', caps.reasons.join(', '));
+      try {
+        console.warn('[UiUiLoader] falling back to Liquid Glass DOM UI:', caps.reasons.join(', '));
+      } catch (_) {}
       return false;
     }
 
@@ -538,6 +540,13 @@
       if (state.tornDown) return false;
 
       window.dtunesUiUiBridge.attach(instance);
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(function () {
+          setTimeout(hideSplash, 120);
+        });
+      } else {
+        setTimeout(hideSplash, 120);
+      }
       log('attached UiUi instance');
       return true;
     } catch (err) {
