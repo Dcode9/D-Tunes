@@ -176,7 +176,8 @@
                 const candidates = [];
                 if (subpath) {
                     const proxyBase = getCatalogProxyBase();
-                    candidates.push({ url: `${proxyBase}${subpath}`, isProxy: true, timeoutMs: 4500 });
+                    const isTrendingPath = /^\/trending(?:[/?]|$)/.test(subpath);
+                    candidates.push({ url: `${proxyBase}${subpath}`, isProxy: true, timeoutMs: isTrendingPath ? 10500 : 4500 });
                     const isProxyOnlyPath = /^\/(?:trending|health|stream-proxy)(?:[/?]|$)/.test(subpath);
                     if (!isProxyOnlyPath) {
                         const directSubpath = stripRefreshParam(subpath);
@@ -287,6 +288,18 @@
                 if (typeof navigator !== 'undefined' && !navigator.onLine) return [];
                 if (isNetworkOffline()) return [];
                 const cacheKey = `trending:${limit}:${getQualityKey()}`;
+                const attachTrendingMeta = (songs, meta) => {
+                    if (Array.isArray(songs)) {
+                        try {
+                            Object.defineProperty(songs, '_trendingMeta', {
+                                value: meta,
+                                enumerable: false,
+                                configurable: true,
+                            });
+                        } catch (_) {}
+                    }
+                    return songs;
+                };
 
                 return runCachedCoalesced(cacheKey, async () => {
                     // Tier 1: Server-side daily LLM-curated trending endpoint (cached once/day in IST)
@@ -306,7 +319,15 @@
                                 return jiosaavnAPI.normalizeSong(s);
                             }).filter(Boolean);
                             if (normalized.length > 0) {
-                                return utils.deduplicateSongs(normalized).slice(0, limit);
+                                const serverMeta = proxyTrending?.data?.meta || proxyTrending?.meta || {};
+                                const deduped = utils.deduplicateSongs(normalized).slice(0, limit);
+                                return attachTrendingMeta(deduped, {
+                                    source: serverMeta.curated === false ? 'fallback' : 'curated',
+                                    curated: serverMeta.curated !== false,
+                                    curatedBy: serverMeta.curatedBy || 'charts',
+                                    dateKey: serverMeta.dateKey || null,
+                                    stale: Boolean(serverMeta.stale),
+                                });
                             }
                         }
                     } catch (_) {}
@@ -329,7 +350,14 @@
                             allSongs.push(...fallback);
                         } catch (e) {}
                     }
-                    return utils.deduplicateSongs(allSongs).slice(0, limit);
+                    const fallbackDeduped = utils.deduplicateSongs(allSongs).slice(0, limit);
+                    return attachTrendingMeta(fallbackDeduped, {
+                        source: 'fallback',
+                        curated: false,
+                        curatedBy: 'client-fallback',
+                        dateKey: null,
+                        stale: false,
+                    });
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
                     shouldCache: (res) => Array.isArray(res) && res.length > 0

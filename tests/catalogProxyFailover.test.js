@@ -364,7 +364,13 @@ test('Server /api/catalog/* routes: failover, edge caching, and ?refresh=1 cache
       const r = createMockRes();
       await vercelApiHandler({ method: 'GET', url: p, headers: { host: 'tunes.d-verse.in' } }, r);
       assert.equal(r.status, 200, `Expected 200 for ${p}`);
-      assert.match(r.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/, `Expected edge cache header for ${p}`);
+      if (p.startsWith('/api/catalog/trending')) {
+        assert.match(r.headers['cache-control'], /public,\s*s-maxage=(\d+),\s*stale-while-revalidate=86400/, `Expected daily edge cache header for ${p}`);
+        const sMaxAge = Number(r.headers['cache-control'].match(/s-maxage=(\d+)/)[1]);
+        assert.ok(sMaxAge > 300 && sMaxAge <= 86400, `Expected trending s-maxage > 300 and <= 86400, got ${sMaxAge}`);
+      } else {
+        assert.match(r.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/, `Expected edge cache header for ${p}`);
+      }
     }
   } finally {
     await mirror1.close();
@@ -1339,15 +1345,20 @@ test('Server /api/catalog/*: scopes ?refresh=1 cache bypass to /api/catalog/song
       '/api/catalog/trending?limit=5&refresh=1',
     ];
     for (const p of nonRefreshablePaths) {
+      const isTrending = p.startsWith('/api/catalog/trending');
+      const expectedRe = isTrending
+        ? /public,\s*s-maxage=\d+,\s*stale-while-revalidate=86400/
+        : /s-maxage=300,\s*stale-while-revalidate=600/;
+
       const serverRes = createMockRes();
       await serverHandler({ method: 'GET', url: p, headers: { host: 'localhost:3000' } }, serverRes);
       assert.equal(serverRes.status, 200, `Expected 200 for ${p} on server.js`);
-      assert.match(serverRes.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/, `Expected public edge cache header for ${p} on server.js`);
+      assert.match(serverRes.headers['cache-control'], expectedRe, `Expected public edge cache header for ${p} on server.js`);
 
       const vercelRes = createMockRes();
       await vercelApiHandler({ method: 'GET', url: p, headers: { host: 'tunes.d-verse.in' } }, vercelRes);
       assert.equal(vercelRes.status, 200, `Expected 200 for ${p} on api/index.js`);
-      assert.match(vercelRes.headers['cache-control'], /s-maxage=300,\s*stale-while-revalidate=600/, `Expected public edge cache header for ${p} on api/index.js`);
+      assert.match(vercelRes.headers['cache-control'], expectedRe, `Expected public edge cache header for ${p} on api/index.js`);
     }
 
     // 3. Per-IP refresh rate limit returns 429 when exceeded (ignoring spoofed X-Forwarded-For)

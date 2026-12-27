@@ -105,7 +105,7 @@ test('vercel.json configures buildCommand and scopes immutable caching strictly 
   const vercel = JSON.parse(fs.readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
   assert.equal(vercel.installCommand, 'npm install --include=dev', 'vercel.json must install devDependencies for esbuild/tailwindcss');
   assert.equal(vercel.buildCommand, 'npm run build:web', 'vercel.json must run npm run build:web during deploy');
-  assert.equal(vercel.outputDirectory, '.', 'vercel.json must serve the repo root as outputDirectory');
+  assert.equal(vercel.outputDirectory, 'dist-web', 'vercel.json must serve the staged dist-web directory as outputDirectory');
 
   const headers = vercel.headers || [];
   const distBaseRule = headers.find((r) => r.source === '/dist/(.*)');
@@ -149,4 +149,30 @@ test('vercel.json configures buildCommand and scopes immutable caching strictly 
     swRule.headers.find((h) => h.key === 'Cache-Control')?.value,
     'no-cache, no-store, must-revalidate'
   );
+});
+
+test('dist-web staging copies only allowlisted public files and hashed dist bundles', () => {
+  const os = require('node:os');
+  const { stageStaticOutput, isAllowedStaticRelPath } = require('../lib/staticAllowlist');
+  const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'dtunes-manifest-stage-'));
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(DIST, 'asset-manifest.json'), 'utf8'));
+    const staged = stageStaticOutput(ROOT, tmpOut);
+
+    for (const rel of staged.copiedFiles) {
+      assert.equal(isAllowedStaticRelPath(rel), true, `Non-allowlisted file staged: ${rel}`);
+    }
+
+    for (const url of Object.values(manifest.assets)) {
+      const rel = url.replace(/^\/+/, '');
+      assert.ok(fs.existsSync(path.join(tmpOut, rel)), `Staged dist-web must contain ${rel}`);
+    }
+    assert.ok(fs.existsSync(path.join(tmpOut, '.well-known', 'assetlinks.json')), 'Staged dist-web must contain .well-known/assetlinks.json');
+
+    for (const internal of ['server.js', 'lib', 'db', 'tests', 'scripts', 'package.json', 'vercel.json']) {
+      assert.equal(fs.existsSync(path.join(tmpOut, internal)), false, `Staged dist-web must exclude ${internal}`);
+    }
+  } finally {
+    fs.rmSync(tmpOut, { recursive: true, force: true });
+  }
 });

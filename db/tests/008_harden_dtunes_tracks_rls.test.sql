@@ -1123,4 +1123,32 @@ begin;
   end $$;
 commit;
 
+-- Apply migration 021 (daily trending snapshots with service-role write RLS) twice for idempotency.
+\i db/migrations/021_daily_trending_snapshots.sql
+\i db/migrations/021_daily_trending_snapshots.sql
+
+begin;
+  set local role service_role;
+  insert into public.dtunes_daily_trending (date_key, songs, curated_by, song_count)
+  values ('2026-12-26', '[{"id":"trend-1","title":"Hit"}]'::jsonb, 'llm+charts', 1)
+  on conflict (date_key) do update
+    set songs = excluded.songs,
+        curated_by = excluded.curated_by,
+        song_count = excluded.song_count,
+        updated_at = timezone('utc', now());
+commit;
+
+begin;
+  set local role anon;
+  do $$
+  begin
+    insert into public.dtunes_daily_trending (date_key, songs, curated_by, song_count)
+    values ('2026-12-27', '[]'::jsonb, 'charts', 0);
+    raise exception 'Expected anon INSERT on dtunes_daily_trending to fail';
+  exception
+    when insufficient_privilege then
+      null;
+  end $$;
+commit;
+
 

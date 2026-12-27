@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const esbuild = require('esbuild');
+const { stageStaticOutput } = require('../lib/staticAllowlist');
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const DIST = path.join(ROOT, 'dist');
@@ -191,6 +192,10 @@ rewriteFile('sw.js', (sw) =>
     .replace(/\/dist\/wrapped(?:\.[a-f0-9]{8,})?\.min\.css/g, manifest.assets['wrapped.min.css'])
 );
 
+// 8. Stage allowlisted public web assets into a clean dist-web/ directory for Vercel
+const DIST_WEB = path.join(ROOT, 'dist-web');
+const staged = stageStaticOutput(ROOT, DIST_WEB);
+
 // Report exact build sizes (raw, gzip, brotli)
 function report(name) {
   const buf = fs.readFileSync(path.join(DIST, name));
@@ -204,3 +209,4 @@ for (const out of [...cssOutputs, appJs]) {
   report(out.hashedFilename);
 }
 console.log(`[build] manifest buildHash=${buildHash}`);
+console.log(`[build] staged dist-web/ (${staged.copiedFiles.length} files, ${staged.skippedEntries.length} skipped)`);

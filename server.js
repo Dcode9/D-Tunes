@@ -22,6 +22,7 @@ const { ingestStreamHealthBatch } = require('./lib/streamHealthTelemetry');
 const feedbackService = require('./lib/feedbackService');
 const lyricsService = require('./lib/lyricsService');
 const saavnClient = require('./lib/saavnClient');
+const { buildTrendingCacheControl } = require('./lib/trendingService');
 const { handleStreamProxy } = require('./lib/streamProxy');
 const trackCatalogService = require('./lib/trackCatalogService');
 const shareService = require('./lib/shareService');
@@ -42,6 +43,13 @@ const {
   attachHttpRequestDeadline,
 } = require('./lib/requestDeadline');
 
+const {
+  PUBLIC_STATIC_FILES,
+  PUBLIC_STATIC_DIRS,
+  isWithinRoot,
+  isAllowedStaticRelPath,
+} = require('./lib/staticAllowlist');
+
 const brotliCompress = promisify(zlib.brotliCompress);
 const gzipCompress = promisify(zlib.gzip);
 
@@ -51,33 +59,6 @@ const PUBLIC_ROOT_REAL = fs.realpathSync(PUBLIC_ROOT);
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const MAX_STATIC_CACHE_ENTRIES = 100;
 const MIN_COMPRESS_BYTES = 1024;
-
-const PUBLIC_STATIC_FILES = new Set([
-  'index.html',
-  'auth.html',
-  'manifest.json',
-  'robots.txt',
-  'sitemap.xml',
-  'favicon.ico',
-  'apple-touch-icon.png',
-  'DTunes.svg',
-  'sw.js',
-  'haptics.js',
-  'googleb062d678bade36cb.html',
-]);
-
-const PUBLIC_STATIC_DIRS = new Set([
-  'dist',
-  'assets',
-  'src',
-  'about',
-  'auth',
-  'downloads',
-  'feedback',
-  'privacy_policy',
-  'wrapped',
-  '.well-known',
-]);
 
 const ALLOWED_EVENT_TYPES = new Set([
   'play_start', 'play_complete', 'skip', 'like', 'unlike',
@@ -681,6 +662,9 @@ function apiCacheControl(req, pathname, status, urlOrSearchParams) {
     if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
     if ((pathname === '/api/music/similar' || pathname === '/api/music/artist-radio') && isPersonalizedRequest(req, urlOrSearchParams)) {
       return PRIVATE_API_CACHE_CONTROL;
+    }
+    if (pathname === '/api/catalog/trending') {
+      return buildTrendingCacheControl();
     }
     if (
       pathname === '/api/music/similar' ||
@@ -1569,9 +1553,28 @@ async function handleApi(req, res, url) {
 
       if (url.pathname === '/api/catalog/trending') {
         const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit') || 25)));
-        const songs = await saavnClient.getTrending(limit, { signal });
+        const reqCtx = req && req._dtunesRequestContext ? req._dtunesRequestContext : null;
+        const deadlineMs = reqCtx && Number.isFinite(reqCtx.deadlineMs) ? reqCtx.deadlineMs : null;
+        const useDefaultTrending =
+          typeof saavnClient.getTrendingWithMeta === 'function' &&
+          saavnClient.getTrending === saavnClient._defaultGetTrending;
+        let trendingResult;
+        if (useDefaultTrending) {
+          trendingResult = await saavnClient.getTrendingWithMeta(limit, { signal, deadlineMs });
+        } else {
+          const rawSongs = await saavnClient.getTrending(limit, { signal, deadlineMs });
+          trendingResult = {
+            songs: Array.isArray(rawSongs) ? rawSongs : [],
+            curated: Array.isArray(rawSongs) && rawSongs.length > 0,
+            source: 'live',
+            curatedBy: 'charts',
+            dateKey: null,
+            stale: false,
+          };
+        }
         if (signal.aborted || res.writableEnded) return;
-        if (!Array.isArray(songs) || songs.length === 0) {
+        const songs = Array.isArray(trendingResult?.songs) ? trendingResult.songs : [];
+        if (songs.length === 0) {
           return sendJson(
             res,
             503,
@@ -1582,7 +1585,23 @@ async function handleApi(req, res, url) {
             { 'cache-control': PRIVATE_API_CACHE_CONTROL }
           );
         }
-        return sendJson(res, 200, { success: true, data: { songs } });
+        const meta = {
+          curated: Boolean(trendingResult.curated),
+          source: trendingResult.source || 'live',
+          curatedBy: trendingResult.curatedBy || 'charts',
+          dateKey: trendingResult.dateKey || null,
+          stale: Boolean(trendingResult.stale),
+        };
+        const cacheControl = buildTrendingCacheControl(Date.now(), { stale: meta.stale });
+        return sendJson(
+          res,
+          200,
+          { success: true, data: { songs, meta } },
+          req,
+          url.pathname,
+          url,
+          { 'cache-control': cacheControl }
+        );
       }
     } catch (err) {
       if (signal.aborted || res.writableEnded) return;
@@ -1624,30 +1643,6 @@ function etagMatches(ifNoneMatch, etag) {
   if (typeof ifNoneMatch !== 'string' || !ifNoneMatch) return false;
   if (ifNoneMatch.trim() === '*') return true;
   return ifNoneMatch.split(',').some((tag) => tag.trim() === etag);
-}
-
-function isWithinRoot(rootDir, targetPath) {
-  const rel = path.relative(rootDir, targetPath);
-  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    return false;
-  }
-  return true;
-}
-
-function isAllowedStaticRelPath(relPath) {
-  if (!relPath || relPath === '.') return false;
-  const segments = relPath.split('/');
-  for (let i = 0; i < segments.length; i += 1) {
-    const seg = segments[i];
-    if (!seg || seg === '.' || seg === '..') return false;
-    if (seg.startsWith('.') && !(i === 0 && seg === '.well-known')) {
-      return false;
-    }
-  }
-  if (segments.length === 1) {
-    return PUBLIC_STATIC_FILES.has(segments[0]) || PUBLIC_STATIC_DIRS.has(segments[0]);
-  }
-  return PUBLIC_STATIC_DIRS.has(segments[0]);
 }
 
 async function serveStatic(req, res, url) {
