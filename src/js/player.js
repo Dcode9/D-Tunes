@@ -1616,6 +1616,10 @@
 
                 localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
                 cloudLibrary.setLiked(songToLike || { id: songId }, nextLiked);
+                if (typeof window !== 'undefined' && window.collectionOffline && typeof window.collectionOffline.syncPinnedPlaylist === 'function') {
+                    const likedSongs = state.likedIds.filter((item) => item && typeof item === 'object');
+                    window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs).catch(() => {});
+                }
                 // Liking always adds to Library Songs; unliking does not remove from library.
                 if (nextLiked && !player.isInLibrary(songId)) {
                     state.libraryIds.push(songToLike || songId);

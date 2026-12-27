@@ -9,6 +9,7 @@
         const YTM_API_BASE = 'https://www.googleapis.com/youtube/v3';
         const YTM_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
         const YTM_GSI_SRC = 'https://accounts.google.com/gsi/client';
+        const YTM_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
         const YTM_DEFAULT_CLIENT_ID = '906225273455-bu2ec4j3rmverrq7mojos30fsa2bk0va.apps.googleusercontent.com';
         const YTM_MAX_LIKED_VIDEOS = 500;
         const YTM_MAX_SUBSCRIPTIONS = 250;
@@ -159,12 +160,20 @@
 
         const ytMusicImporter = {
             clientId: '',
+            desktopClientId: '',
             configured: false,
             configLoaded: false,
             token: null,
             tokenClient: null,
             gsiPromise: null,
             includeNonMusicLikes: false,
+
+            isDesktopElectron: () => Boolean(
+                typeof window !== 'undefined'
+                && window.electronAPI
+                && window.electronAPI.isDesktopApp
+                && typeof window.electronAPI.startYouTubeMusicAuth === 'function'
+            ),
 
             profile: null,
             playlists: [],
@@ -206,19 +215,36 @@
             },
 
             loadConfig: async (force = false) => {
+                const isDesktop = ytMusicImporter.isDesktopElectron();
                 if (ytMusicImporter.configLoaded && !force) {
-                    return { configured: ytMusicImporter.configured, clientId: ytMusicImporter.clientId };
+                    const activeId = isDesktop ? ytMusicImporter.desktopClientId : ytMusicImporter.clientId;
+                    return {
+                        configured: Boolean(activeId),
+                        clientId: activeId,
+                        webClientId: ytMusicImporter.clientId,
+                        desktopClientId: ytMusicImporter.desktopClientId
+                    };
                 }
 
                 // Optional inline override for self-hosted builds/tests
-                const inlineId = typeof window !== 'undefined' && typeof window.__DTUNES_YOUTUBE_CLIENT_ID__ === 'string'
+                const inlineWebId = typeof window !== 'undefined' && typeof window.__DTUNES_YOUTUBE_CLIENT_ID__ === 'string'
                     ? window.__DTUNES_YOUTUBE_CLIENT_ID__.trim()
                     : '';
-                if (inlineId) {
-                    ytMusicImporter.clientId = inlineId;
-                    ytMusicImporter.configured = true;
+                const inlineDesktopId = typeof window !== 'undefined' && typeof window.__DTUNES_YOUTUBE_DESKTOP_CLIENT_ID__ === 'string'
+                    ? window.__DTUNES_YOUTUBE_DESKTOP_CLIENT_ID__.trim()
+                    : '';
+                if (inlineWebId || inlineDesktopId) {
+                    ytMusicImporter.clientId = inlineWebId || inlineDesktopId;
+                    ytMusicImporter.desktopClientId = inlineDesktopId || inlineWebId;
+                    const activeId = isDesktop ? ytMusicImporter.desktopClientId : ytMusicImporter.clientId;
+                    ytMusicImporter.configured = Boolean(activeId);
                     ytMusicImporter.configLoaded = true;
-                    return { configured: true, clientId: inlineId };
+                    return {
+                        configured: ytMusicImporter.configured,
+                        clientId: activeId,
+                        webClientId: ytMusicImporter.clientId,
+                        desktopClientId: ytMusicImporter.desktopClientId
+                    };
                 }
 
                 try {
@@ -226,19 +252,34 @@
                     if (res.ok) {
                         const data = await res.json();
                         const cid = String(data?.clientId || '').trim();
+                        const hasDesktopField = data && Object.prototype.hasOwnProperty.call(data, 'desktopClientId');
+                        const dcid = hasDesktopField ? String(data.desktopClientId || '').trim() : cid;
                         ytMusicImporter.clientId = cid;
-                        ytMusicImporter.configured = Boolean(cid);
+                        ytMusicImporter.desktopClientId = dcid;
+                        const activeId = isDesktop ? dcid : cid;
+                        ytMusicImporter.configured = Boolean(activeId);
                         ytMusicImporter.configLoaded = true;
-                        return { configured: ytMusicImporter.configured, clientId: cid };
+                        return {
+                            configured: ytMusicImporter.configured,
+                            clientId: activeId,
+                            webClientId: cid,
+                            desktopClientId: dcid
+                        };
                     }
                 } catch (err) {
                     console.warn('[YTMusic] Failed to load YouTube OAuth config, using default client ID:', err);
                 }
 
                 ytMusicImporter.clientId = YTM_DEFAULT_CLIENT_ID;
+                ytMusicImporter.desktopClientId = YTM_DEFAULT_CLIENT_ID;
                 ytMusicImporter.configured = Boolean(YTM_DEFAULT_CLIENT_ID);
                 ytMusicImporter.configLoaded = true;
-                return { configured: ytMusicImporter.configured, clientId: ytMusicImporter.clientId };
+                return {
+                    configured: ytMusicImporter.configured,
+                    clientId: YTM_DEFAULT_CLIENT_ID,
+                    webClientId: YTM_DEFAULT_CLIENT_ID,
+                    desktopClientId: YTM_DEFAULT_CLIENT_ID
+                };
             },
 
             loadGsiScript: () => {
@@ -304,6 +345,28 @@
                 const btn = document.getElementById('btn-ytm-connect');
                 if (btn) btn.disabled = true;
 
+                if (ytMusicImporter.isDesktopElectron()) {
+                    try {
+                        const result = await window.electronAPI.startYouTubeMusicAuth({
+                            clientId: cfg.clientId,
+                            scope: YTM_SCOPE
+                        });
+                        if (btn) btn.disabled = false;
+                        if (!result || !result.ok || !result.accessToken) {
+                            const errText = result?.error || 'Google authorization was cancelled.';
+                            ytMusicImporter.setError(errText);
+                            return;
+                        }
+                        // Keep token in memory only — never persist to localStorage or send to D'Tunes backend
+                        ytMusicImporter.token = result.accessToken;
+                        await ytMusicImporter.loadUserData();
+                    } catch (err) {
+                        if (btn) btn.disabled = false;
+                        ytMusicImporter.setError(err?.message || 'Failed to complete Google sign-in.');
+                    }
+                    return;
+                }
+
                 try {
                     await ytMusicImporter.loadGsiScript();
                     const tokenClient = window.google.accounts.oauth2.initTokenClient({
@@ -339,8 +402,20 @@
 
             disconnect: (silent = false) => {
                 const token = ytMusicImporter.token;
-                if (token && typeof window !== 'undefined' && window.google?.accounts?.oauth2?.revoke) {
-                    try { window.google.accounts.oauth2.revoke(token, () => {}); } catch (_) {}
+                if (token) {
+                    if (typeof window !== 'undefined' && window.google?.accounts?.oauth2?.revoke) {
+                        try { window.google.accounts.oauth2.revoke(token, () => {}); } catch (_) {}
+                    } else if (typeof fetch === 'function') {
+                        try {
+                            Promise.resolve(
+                                fetch(YTM_REVOKE_ENDPOINT, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                                    body: `token=${encodeURIComponent(token)}`
+                                })
+                            ).catch(() => {});
+                        } catch (_) {}
+                    }
                 }
                 ytMusicImporter.token = null;
                 ytMusicImporter.profile = null;

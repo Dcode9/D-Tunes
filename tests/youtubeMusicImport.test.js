@@ -308,10 +308,474 @@ test('UI wiring includes YT Music modal, entry buttons, and build inclusion', ()
   const indexHtml = fs.readFileSync(path.join(REPO_ROOT, 'index.html'), 'utf8');
   const uiJs = fs.readFileSync(path.join(REPO_ROOT, 'src/js/ui.js'), 'utf8');
   const buildMjs = fs.readFileSync(path.join(REPO_ROOT, 'scripts/build-web.mjs'), 'utf8');
+  const preloadJs = fs.readFileSync(path.join(REPO_ROOT, 'preload.js'), 'utf8');
 
   assert.ok(indexHtml.includes('id="ytmusic-modal"'));
   assert.ok(indexHtml.includes('data-action="ui.toggleYtMusicModal"'));
   assert.ok(uiJs.includes('toggleYtMusicModal:'));
   assert.ok(uiJs.includes('pl-action-card--ytmusic'));
   assert.ok(buildMjs.includes("'src/js/youtubeMusic.js'"));
+  assert.ok(preloadJs.includes('startYouTubeMusicAuth:'));
+  assert.ok(preloadJs.includes("'app-start-youtube-music-auth'"));
+  assert.ok(CONTENT_SECURITY_POLICY.includes('https://oauth2.googleapis.com'));
+});
+
+test('GET /api/config/youtube supports YOUTUBE_DESKTOP_CLIENT_ID override and fallback', async () => {
+  const webId = '111111-web.apps.googleusercontent.com';
+  const desktopId = '222222-desktop.apps.googleusercontent.com';
+  const srv = await startServerWithEnv({
+    YOUTUBE_CLIENT_ID: webId,
+    YOUTUBE_DESKTOP_CLIENT_ID: desktopId,
+  });
+  try {
+    const res = await getJson(srv.port, '/api/config/youtube');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.clientId, webId);
+    assert.equal(res.body.desktopClientId, desktopId);
+    assert.equal(res.body.desktopConfigured, true);
+  } finally {
+    await srv.stop();
+  }
+
+  const disabledDesktopSrv = await startServerWithEnv({
+    YOUTUBE_CLIENT_ID: webId,
+    YOUTUBE_DESKTOP_CLIENT_ID: '',
+  });
+  try {
+    const res = await getJson(disabledDesktopSrv.port, '/api/config/youtube');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.clientId, webId);
+    assert.equal(res.body.desktopClientId, '');
+    assert.equal(res.body.desktopConfigured, false);
+  } finally {
+    await disabledDesktopSrv.stop();
+  }
+});
+
+function loadMainForYtmTests() {
+  const Module = require('node:module');
+  const openedExternalUrls = [];
+  const ipcHandlers = new Map();
+  let focusCalls = 0;
+
+  class MockBrowserWindow {
+    constructor() {
+      this.webContents = {
+        executeJavaScript: () => Promise.resolve(),
+        isLoading: () => false,
+        on: () => {},
+        send: () => {},
+        setWindowOpenHandler: () => {},
+      };
+    }
+    static getAllWindows() { return []; }
+    loadURL() {}
+    loadFile() {}
+    on() {}
+    isMinimized() { return false; }
+    isDestroyed() { return false; }
+    isMaximized() { return false; }
+    restore() {}
+    setAlwaysOnTop() {}
+    show() {}
+    focus() { focusCalls += 1; }
+    setThumbarButtons() {}
+    setProgressBar() {}
+  }
+
+  const mockElectron = {
+    app: {
+      userAgentFallback: '',
+      setName: () => {},
+      setAppUserModelId: () => {},
+      setAsDefaultProtocolClient: () => {},
+      isDefaultProtocolClient: () => true,
+      requestSingleInstanceLock: () => true,
+      commandLine: { appendSwitch: () => {} },
+      on: () => {},
+      quit: () => {},
+      getPath: () => '/tmp/dtunes-ytm-test-userdata',
+      whenReady: () => ({ then: () => Promise.resolve() }),
+    },
+    BrowserWindow: MockBrowserWindow,
+    ipcMain: {
+      on: () => {},
+      handle: (channel, fn) => { ipcHandlers.set(channel, fn); },
+    },
+    shell: {
+      openExternal: (targetUrl) => {
+        openedExternalUrls.push(targetUrl);
+        return Promise.resolve();
+      },
+    },
+    globalShortcut: { register: () => true, unregisterAll: () => {} },
+    Menu: { setApplicationMenu: () => {}, buildFromTemplate: () => ({ popup: () => {} }) },
+    session: {
+      fromPartition: () => ({
+        setUserAgent: () => {},
+        webRequest: { onBeforeRequest: () => {} },
+        protocol: { handle: () => {} },
+      }),
+    },
+    protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
+    safeStorage: {
+      isEncryptionAvailable: () => false,
+      encryptString: (s) => Buffer.from(s),
+      decryptString: (b) => b.toString('utf8'),
+    },
+    nativeImage: {
+      createFromPath: () => ({ isEmpty: () => true }),
+      createFromBuffer: () => ({ isEmpty: () => true }),
+      createEmpty: () => ({ isEmpty: () => true }),
+    },
+    net: { isOnline: () => true },
+  };
+
+  const originalLoad = Module._load;
+  const originalSetInterval = global.setInterval;
+  const intervals = [];
+  const mainPath = require.resolve('../main.js');
+  delete require.cache[mainPath];
+
+  global.setInterval = (...args) => {
+    const id = originalSetInterval(...args);
+    if (typeof id.unref === 'function') id.unref();
+    intervals.push(id);
+    return id;
+  };
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === 'electron') return mockElectron;
+    return originalLoad.call(this, request, parent, isMain);
+  };
+
+  let mainExports;
+  try {
+    mainExports = require('../main.js');
+  } finally {
+    Module._load = originalLoad;
+    global.setInterval = originalSetInterval;
+  }
+
+  mainExports._setMainWindowForTest(new MockBrowserWindow());
+
+  const cleanup = () => {
+    mainExports.stopYouTubeMusicAuthServer();
+    mainExports.stopAuthLoopbackServer();
+    for (const id of intervals) clearInterval(id);
+    delete require.cache[mainPath];
+  };
+
+  return {
+    mainExports,
+    openedExternalUrls,
+    ipcHandlers,
+    getFocusCalls: () => focusCalls,
+    cleanup,
+  };
+}
+
+function sendHttpGet(port, reqPath) {
+  return new Promise((resolve, reject) => {
+    http.get({ hostname: '127.0.0.1', port, path: reqPath, agent: false }, (res) => {
+      let body = '';
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    }).on('error', reject);
+  });
+}
+
+test('main.js PKCE generation and state validation follow RFC 7636 and constant-time checks', () => {
+  const crypto = require('node:crypto');
+  const { mainExports, cleanup } = loadMainForYtmTests();
+  try {
+    const pair1 = mainExports.generatePkcePair();
+    const pair2 = mainExports.generatePkcePair();
+
+    assert.equal(pair1.codeChallengeMethod, 'S256');
+    assert.ok(pair1.codeVerifier.length >= 43 && pair1.codeVerifier.length <= 128);
+    assert.match(pair1.codeVerifier, /^[A-Za-z0-9\-_]+$/);
+    assert.notEqual(pair1.codeVerifier, pair2.codeVerifier);
+
+    const expectedChallenge = crypto
+      .createHash('sha256')
+      .update(pair1.codeVerifier)
+      .digest('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    assert.equal(pair1.codeChallenge, expectedChallenge);
+
+    const state = mainExports.generateYouTubeAuthState();
+    assert.match(state, /^[a-f0-9]{64}$/);
+    assert.equal(mainExports.verifyYouTubeAuthState(state, state), true);
+    assert.equal(mainExports.verifyYouTubeAuthState(state, `${state.slice(0, -1)}0` === state ? `${state.slice(0, -1)}1` : `${state.slice(0, -1)}0`), false);
+    assert.equal(mainExports.verifyYouTubeAuthState(state, 'short'), false);
+    assert.equal(mainExports.verifyYouTubeAuthState(state, ''), false);
+    assert.equal(mainExports.verifyYouTubeAuthState('', state), false);
+  } finally {
+    cleanup();
+  }
+});
+
+test('main.js startYouTubeMusicAuth completes PKCE loopback exchange, focuses window, cleans up, and isolates Supabase auth', async () => {
+  const crypto = require('node:crypto');
+  const { mainExports, openedExternalUrls, ipcHandlers, getFocusCalls, cleanup } = loadMainForYtmTests();
+  try {
+    assert.ok(ipcHandlers.has('app-start-youtube-music-auth'), 'IPC handler must be registered');
+
+    let capturedTokenReq = null;
+    const authPromise = mainExports.startYouTubeMusicAuth({
+      clientId: 'desktop-client-id.apps.googleusercontent.com',
+      timeoutMs: 10000,
+      fetchImpl: async (endpoint, init) => {
+        capturedTokenReq = { endpoint, init };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            access_token: 'ytm-access-token-123',
+            refresh_token: 'should-never-be-returned',
+            id_token: 'should-never-be-returned-either',
+          }),
+        };
+      },
+    });
+
+    // Wait for listener to bind and open external URL
+    for (let i = 0; i < 50 && openedExternalUrls.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.equal(openedExternalUrls.length, 1);
+
+    // Supabase loopback server must remain completely untouched
+    assert.equal(mainExports._getAuthServerState().authServer, null);
+
+    const opened = new URL(openedExternalUrls[0]);
+    assert.equal(opened.origin, 'https://accounts.google.com');
+    assert.equal(opened.pathname, '/o/oauth2/v2/auth');
+    assert.equal(opened.searchParams.get('client_id'), 'desktop-client-id.apps.googleusercontent.com');
+    assert.equal(opened.searchParams.get('response_type'), 'code');
+    assert.equal(opened.searchParams.get('scope'), 'https://www.googleapis.com/auth/youtube.readonly');
+    assert.equal(opened.searchParams.get('code_challenge_method'), 'S256');
+    const state = opened.searchParams.get('state');
+    const codeChallenge = opened.searchParams.get('code_challenge');
+    const redirectUri = new URL(opened.searchParams.get('redirect_uri'));
+    assert.equal(redirectUri.hostname, '127.0.0.1');
+    assert.equal(redirectUri.pathname, '/ytm-callback');
+    assert.notEqual(Number(redirectUri.port), mainExports.AUTH_PORT);
+
+    // Unrelated requests like /favicon.ico return 404 without cancelling the flow
+    const favRes = await sendHttpGet(Number(redirectUri.port), '/favicon.ico');
+    assert.equal(favRes.status, 404);
+    assert.equal(mainExports._getYouTubeAuthState().active, true);
+
+    // Complete callback with valid state and code
+    const cbRes = await sendHttpGet(
+      Number(redirectUri.port),
+      `/ytm-callback?code=auth-code-xyz&state=${encodeURIComponent(state)}`
+    );
+    assert.equal(cbRes.status, 200);
+    assert.ok(cbRes.body.includes('YouTube Music Connected'));
+
+    const result = await authPromise;
+    assert.deepEqual(result, { ok: true, accessToken: 'ytm-access-token-123' });
+    assert.equal(Object.prototype.hasOwnProperty.call(result, 'refreshToken'), false);
+    assert.ok(getFocusCalls() >= 1, 'mainWindow must be focused on completion');
+    assert.equal(mainExports._getYouTubeAuthState().active, false, 'Loopback server must shut down cleanly');
+
+    // Verify PKCE code_verifier sent to token endpoint matches S256 code_challenge
+    assert.equal(capturedTokenReq.endpoint, 'https://oauth2.googleapis.com/token');
+    const sentParams = new URLSearchParams(capturedTokenReq.init.body);
+    assert.equal(sentParams.get('code'), 'auth-code-xyz');
+    assert.equal(sentParams.get('grant_type'), 'authorization_code');
+    assert.equal(sentParams.get('redirect_uri'), redirectUri.toString());
+    const verifier = sentParams.get('code_verifier');
+    const recomputedChallenge = crypto
+      .createHash('sha256')
+      .update(verifier)
+      .digest('base64')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+    assert.equal(recomputedChallenge, codeChallenge);
+  } finally {
+    cleanup();
+  }
+});
+
+test('main.js startYouTubeMusicAuth closes loopback server on mismatched state, denied consent, and timeout', async () => {
+  const { mainExports, openedExternalUrls, cleanup } = loadMainForYtmTests();
+  try {
+    // 1. Mismatched state
+    const p1 = mainExports.startYouTubeMusicAuth({
+      clientId: 'desktop-client-id',
+      timeoutMs: 5000,
+    });
+    for (let i = 0; i < 50 && openedExternalUrls.length < 1; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const port1 = Number(new URL(new URL(openedExternalUrls[0]).searchParams.get('redirect_uri')).port);
+    const badStateRes = await sendHttpGet(port1, '/ytm-callback?code=abc&state=wrong-state');
+    assert.equal(badStateRes.status, 400);
+    const res1 = await p1;
+    assert.equal(res1.ok, false);
+    assert.match(res1.error, /state/i);
+    assert.equal(mainExports._getYouTubeAuthState().active, false);
+
+    // 2. Denied consent
+    const p2 = mainExports.startYouTubeMusicAuth({
+      clientId: 'desktop-client-id',
+      timeoutMs: 5000,
+    });
+    for (let i = 0; i < 50 && openedExternalUrls.length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const u2 = new URL(openedExternalUrls[1]);
+    const port2 = Number(new URL(u2.searchParams.get('redirect_uri')).port);
+    const state2 = u2.searchParams.get('state');
+    const deniedRes = await sendHttpGet(port2, `/ytm-callback?error=access_denied&state=${encodeURIComponent(state2)}`);
+    assert.equal(deniedRes.status, 400);
+    const res2 = await p2;
+    assert.equal(res2.ok, false);
+    assert.match(res2.error, /cancelled/i);
+    assert.equal(mainExports._getYouTubeAuthState().active, false);
+
+    // 3. Timeout cleanup
+    const p3 = mainExports.startYouTubeMusicAuth({
+      clientId: 'desktop-client-id',
+      timeoutMs: 60,
+    });
+    const res3 = await p3;
+    assert.equal(res3.ok, false);
+    assert.match(res3.error, /timed out/i);
+    assert.equal(mainExports._getYouTubeAuthState().active, false);
+  } finally {
+    cleanup();
+  }
+});
+
+test('ytMusicImporter renderer detects Electron desktop, uses IPC PKCE flow, revokes via HTTP without GIS, and keeps web GIS fallback', async () => {
+  const originalFetch = global.fetch;
+  const originalWindow = global.window;
+  const originalDoc = global.document;
+  const originalLoadUserData = ytMusicImporter.loadUserData;
+  const originalLoadGsiScript = ytMusicImporter.loadGsiScript;
+
+  const btn = { disabled: false };
+  const errBanner = {
+    textContent: '',
+    hidden: true,
+    classList: {
+      add(cls) { if (cls === 'hidden') errBanner.hidden = true; },
+      remove(cls) { if (cls === 'hidden') errBanner.hidden = false; },
+    },
+  };
+
+  let gsiLoaded = false;
+  let loadUserDataCalls = 0;
+  const ipcCalls = [];
+  const revokeCalls = [];
+
+  global.document = {
+    getElementById: (id) => {
+      if (id === 'btn-ytm-connect') return btn;
+      if (id === 'ytm-error-banner') return errBanner;
+      return null;
+    },
+  };
+  ytMusicImporter.loadGsiScript = async () => { gsiLoaded = true; };
+  ytMusicImporter.loadUserData = async () => { loadUserDataCalls += 1; };
+
+  try {
+    // Desktop Electron mode: uses desktopClientId and IPC, never loads GIS
+    global.window = {
+      electronAPI: {
+        isDesktopApp: true,
+        startYouTubeMusicAuth: async (opts) => {
+          ipcCalls.push(opts);
+          return { ok: true, accessToken: 'desktop-mem-token' };
+        },
+      },
+    };
+    global.fetch = async (targetUrl, init) => {
+      if (String(targetUrl) === '/api/config/youtube') {
+        return {
+          ok: true,
+          json: async () => ({
+            ok: true,
+            configured: true,
+            clientId: 'web-client-id',
+            desktopClientId: 'desktop-client-id',
+            desktopConfigured: true,
+          }),
+        };
+      }
+      if (String(targetUrl) === 'https://oauth2.googleapis.com/revoke') {
+        revokeCalls.push({ url: targetUrl, init });
+        return { ok: true, status: 200 };
+      }
+      throw new Error(`Unexpected fetch URL: ${targetUrl}`);
+    };
+
+    ytMusicImporter.configLoaded = false;
+    assert.equal(ytMusicImporter.isDesktopElectron(), true);
+    await ytMusicImporter.connect();
+
+    assert.equal(gsiLoaded, false, 'GIS must not be loaded on Electron desktop');
+    assert.equal(ipcCalls.length, 1);
+    assert.equal(ipcCalls[0].clientId, 'desktop-client-id');
+    assert.equal(ipcCalls[0].scope, 'https://www.googleapis.com/auth/youtube.readonly');
+    assert.equal(ytMusicImporter.token, 'desktop-mem-token');
+    assert.equal(loadUserDataCalls, 1);
+    assert.equal(btn.disabled, false);
+
+    // Disconnect without GIS revokes via https://oauth2.googleapis.com/revoke
+    ytMusicImporter.disconnect(true);
+    assert.equal(ytMusicImporter.token, null);
+    assert.equal(revokeCalls.length, 1);
+    assert.equal(revokeCalls[0].init.method, 'POST');
+    assert.equal(revokeCalls[0].init.body, 'token=desktop-mem-token');
+
+    // Desktop cancelled/error re-enables button and sets error banner
+    global.window.electronAPI.startYouTubeMusicAuth = async () => ({
+      ok: false,
+      error: 'Google authorization was cancelled.',
+    });
+    await ytMusicImporter.connect();
+    assert.equal(btn.disabled, false);
+    assert.equal(errBanner.hidden, false);
+    assert.equal(errBanner.textContent, 'Google authorization was cancelled.');
+
+    // Web browser mode: falls back to GIS popup OAuth
+    let gisRequestCalled = false;
+    let gisClientIdUsed = '';
+    global.window = {
+      google: {
+        accounts: {
+          oauth2: {
+            initTokenClient: (cfg) => {
+              gisClientIdUsed = cfg.client_id;
+              return {
+                requestAccessToken: () => { gisRequestCalled = true; },
+              };
+            },
+          },
+        },
+      },
+    };
+    ytMusicImporter.configLoaded = false;
+    assert.equal(ytMusicImporter.isDesktopElectron(), false);
+    await ytMusicImporter.connect();
+    assert.equal(gsiLoaded, true);
+    assert.equal(gisRequestCalled, true);
+    assert.equal(gisClientIdUsed, 'web-client-id');
+  } finally {
+    ytMusicImporter.token = null;
+    ytMusicImporter.configLoaded = false;
+    ytMusicImporter.loadUserData = originalLoadUserData;
+    ytMusicImporter.loadGsiScript = originalLoadGsiScript;
+    global.fetch = originalFetch;
+    global.window = originalWindow;
+    global.document = originalDoc;
+  }
 });

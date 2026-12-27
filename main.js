@@ -764,6 +764,407 @@ function handleExternalGoogleAuth(customUrl) {
 }
 
 // ============================================================
+// YOUTUBE MUSIC NATIVE ELECTRON LOOPBACK OAUTH (RFC 8252 PKCE)
+// Isolated from Supabase desktop login (AUTH_PORT 49200).
+// ============================================================
+const YTM_OAUTH_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
+const YTM_OAUTH_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
+const YTM_OAUTH_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
+const YTM_OAUTH_CALLBACK_PATH = '/ytm-callback';
+const YTM_OAUTH_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+let activeYtmAuthSession = null;
+
+function base64UrlEncode(buffer) {
+  return Buffer.from(buffer)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function generatePkcePair() {
+  // 48 random bytes -> 64 base64url chars (RFC 7636 requires 43..128 chars)
+  const codeVerifier = base64UrlEncode(crypto.randomBytes(48));
+  const codeChallenge = base64UrlEncode(
+    crypto.createHash('sha256').update(codeVerifier).digest()
+  );
+  return {
+    codeVerifier,
+    codeChallenge,
+    codeChallengeMethod: 'S256'
+  };
+}
+
+function generateYouTubeAuthState() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function verifyYouTubeAuthState(expectedState, receivedState) {
+  if (typeof expectedState !== 'string' || !expectedState) return false;
+  if (typeof receivedState !== 'string' || !receivedState) return false;
+  const expectedBuf = Buffer.from(expectedState, 'utf8');
+  const receivedBuf = Buffer.from(receivedState, 'utf8');
+  if (expectedBuf.length !== receivedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, receivedBuf);
+}
+
+function renderYouTubeCallbackHtml({ title, heading, message, ok }) {
+  const safeTitle = String(title || "D'Tunes - YouTube Music");
+  const safeHeading = String(heading || '');
+  const safeMessage = String(message || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const badgeColor = ok ? '#22d3ee' : '#f87171';
+  const badgeBg = ok ? 'rgba(34, 211, 238, 0.15)' : 'rgba(248, 113, 113, 0.15)';
+  const badgeGlyph = ok ? '&#10003;' : '&#10005;';
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${safeTitle}</title>
+  <style>
+    body {
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+      text-align: center;
+    }
+    .card {
+      background: rgba(24, 24, 27, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 2.5rem 3rem;
+      border-radius: 1.5rem;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+      max-width: 400px;
+    }
+    .badge {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: ${badgeBg};
+      color: ${badgeColor};
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      margin-bottom: 1.25rem;
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 0.5rem; font-weight: 700; color: #fff; }
+    p { color: #a1a1aa; font-size: 0.95rem; margin: 0; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">${badgeGlyph}</div>
+    <h1>${safeHeading}</h1>
+    <p>${safeMessage}</p>
+  </div>
+  ${ok ? '<script>setTimeout(function(){ try { window.close(); } catch (_) {} }, 1200);</script>' : ''}
+</body>
+</html>`;
+}
+
+function stopYouTubeMusicAuthServer(reason = 'YouTube Music authorization was cancelled.') {
+  const session = activeYtmAuthSession;
+  if (!session) return;
+  activeYtmAuthSession = null;
+
+  if (session.timeout) {
+    clearTimeout(session.timeout);
+    session.timeout = null;
+  }
+
+  if (session.server) {
+    try {
+      session.server.close();
+      if (typeof session.server.closeIdleConnections === 'function') {
+        session.server.closeIdleConnections();
+      }
+    } catch (_) {}
+    session.server = null;
+  }
+
+  if (typeof session.settle === 'function') {
+    session.settle({ ok: false, error: reason });
+  }
+}
+
+function startYouTubeMusicAuth(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const clientId = typeof opts.clientId === 'string' ? opts.clientId.trim() : '';
+  if (!clientId) {
+    return Promise.resolve({ ok: false, error: 'YouTube OAuth client ID is not configured.' });
+  }
+
+  const scope = typeof opts.scope === 'string' && opts.scope.trim()
+    ? opts.scope.trim()
+    : YTM_OAUTH_SCOPE;
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+    ? Number(opts.timeoutMs)
+    : YTM_OAUTH_TIMEOUT_MS;
+  const tokenEndpoint = typeof opts.tokenEndpoint === 'string' && opts.tokenEndpoint.trim()
+    ? opts.tokenEndpoint.trim()
+    : YTM_OAUTH_TOKEN_ENDPOINT;
+  const fetchFn = typeof opts.fetchImpl === 'function'
+    ? opts.fetchImpl
+    : (net && typeof net.fetch === 'function' ? net.fetch.bind(net) : global.fetch);
+
+  // Clean up any previous in-flight YouTube Music OAuth session
+  if (activeYtmAuthSession) {
+    stopYouTubeMusicAuthServer('Superseded by a new YouTube Music authorization request.');
+  }
+
+  const { codeVerifier, codeChallenge, codeChallengeMethod } = generatePkcePair();
+  const expectedState = generateYouTubeAuthState();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let redirectUri = '';
+
+    const session = {
+      server: null,
+      timeout: null,
+      state: expectedState,
+      port: null,
+      settle: null
+    };
+
+    const cleanupServer = () => {
+      if (session.timeout) {
+        clearTimeout(session.timeout);
+        session.timeout = null;
+      }
+      if (activeYtmAuthSession === session) {
+        activeYtmAuthSession = null;
+      }
+      if (session.server) {
+        const srv = session.server;
+        session.server = null;
+        try {
+          srv.close();
+          if (typeof srv.closeIdleConnections === 'function') {
+            srv.closeIdleConnections();
+          }
+        } catch (_) {}
+      }
+    };
+
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      cleanupServer();
+      resolve(result);
+    };
+
+    session.settle = settle;
+    activeYtmAuthSession = session;
+
+    const server = http.createServer(async (req, res) => {
+      const parsed = url.parse(req.url || '/', true);
+      if (req.method !== 'GET' || parsed.pathname !== YTM_OAUTH_CALLBACK_PATH) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Connection': 'close' });
+        res.end('Not Found');
+        return;
+      }
+
+      const receivedState = typeof parsed.query?.state === 'string' ? parsed.query.state : '';
+      const oauthError = typeof parsed.query?.error === 'string' ? parsed.query.error : '';
+      const oauthErrorDesc = typeof parsed.query?.error_description === 'string' ? parsed.query.error_description : '';
+      const authCode = typeof parsed.query?.code === 'string' ? parsed.query.code : '';
+
+      const finishHttp = (statusCode, html, result, shouldFocus = false) => {
+        res.writeHead(statusCode, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Connection': 'close'
+        });
+        res.on('finish', () => {
+          if (shouldFocus) bringWindowToFront();
+          settle(result);
+        });
+        res.end(html);
+      };
+
+      if (!verifyYouTubeAuthState(expectedState, receivedState)) {
+        const errMsg = 'Authorization failed due to a mismatched OAuth state. Please try again.';
+        finishHttp(
+          400,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - Authorization Failed",
+            heading: 'Authorization Failed',
+            message: errMsg,
+            ok: false
+          }),
+          { ok: false, error: errMsg },
+          false
+        );
+        return;
+      }
+
+      if (oauthError) {
+        const errMsg = oauthError === 'access_denied'
+          ? 'Google authorization was cancelled.'
+          : (oauthErrorDesc || `Google authorization failed (${oauthError}).`);
+        finishHttp(
+          400,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - Authorization Cancelled",
+            heading: 'Authorization Cancelled',
+            message: errMsg,
+            ok: false
+          }),
+          { ok: false, error: errMsg },
+          true
+        );
+        return;
+      }
+
+      if (!authCode) {
+        const errMsg = 'Google did not return an authorization code. Please try again.';
+        finishHttp(
+          400,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - Authorization Failed",
+            heading: 'Authorization Failed',
+            message: errMsg,
+            ok: false
+          }),
+          { ok: false, error: errMsg },
+          true
+        );
+        return;
+      }
+
+      try {
+        const bodyParams = new URLSearchParams({
+          code: authCode,
+          client_id: clientId,
+          code_verifier: codeVerifier,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code'
+        });
+
+        const tokenRes = await fetchFn(tokenEndpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Accept': 'application/json'
+          },
+          body: bodyParams.toString()
+        });
+
+        let tokenData = {};
+        try {
+          tokenData = await tokenRes.json();
+        } catch (_) {
+          tokenData = {};
+        }
+
+        if (!tokenRes.ok || !tokenData || typeof tokenData.access_token !== 'string' || !tokenData.access_token) {
+          const errMsg = tokenData?.error_description || tokenData?.error || `Failed to complete Google token exchange (HTTP ${tokenRes.status}).`;
+          finishHttp(
+            502,
+            renderYouTubeCallbackHtml({
+              title: "D'Tunes - Authorization Failed",
+              heading: 'Connection Failed',
+              message: errMsg,
+              ok: false
+            }),
+            { ok: false, error: errMsg },
+            true
+          );
+          return;
+        }
+
+        // Return ONLY the access token to renderer memory — never persist to disk or return refresh/ID tokens.
+        finishHttp(
+          200,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - YouTube Music Connected",
+            heading: 'YouTube Music Connected',
+            message: "You can close this tab and return to D'Tunes.",
+            ok: true
+          }),
+          { ok: true, accessToken: tokenData.access_token },
+          true
+        );
+      } catch (err) {
+        const errMsg = (err && err.message) ? `Token exchange error: ${err.message}` : 'Failed to exchange Google authorization code.';
+        finishHttp(
+          502,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - Authorization Failed",
+            heading: 'Connection Failed',
+            message: errMsg,
+            ok: false
+          }),
+          { ok: false, error: errMsg },
+          true
+        );
+      }
+    });
+
+    session.server = server;
+
+    server.on('error', (err) => {
+      settle({ ok: false, error: `Could not start local OAuth listener: ${err.message}` });
+    });
+
+    server.listen(0, '127.0.0.1', () => {
+      if (settled) {
+        cleanupServer();
+        return;
+      }
+      const addr = server.address();
+      const port = addr && typeof addr === 'object' ? addr.port : 0;
+      if (!port) {
+        settle({ ok: false, error: 'Could not bind ephemeral loopback port for YouTube Music OAuth.' });
+        return;
+      }
+
+      session.port = port;
+      redirectUri = `http://127.0.0.1:${port}${YTM_OAUTH_CALLBACK_PATH}`;
+
+      const authUrl = new URL(YTM_OAUTH_AUTH_ENDPOINT);
+      authUrl.searchParams.set('client_id', clientId);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('scope', scope);
+      authUrl.searchParams.set('state', expectedState);
+      authUrl.searchParams.set('code_challenge', codeChallenge);
+      authUrl.searchParams.set('code_challenge_method', codeChallengeMethod);
+      authUrl.searchParams.set('prompt', 'select_account');
+
+      session.timeout = setTimeout(() => {
+        settle({ ok: false, error: 'YouTube Music authorization timed out. Please try again.' });
+      }, timeoutMs);
+      if (typeof session.timeout.unref === 'function') {
+        session.timeout.unref();
+      }
+
+      try {
+        const openResult = shell.openExternal(authUrl.toString());
+        if (openResult && typeof openResult.catch === 'function') {
+          openResult.catch((err) => {
+            settle({ ok: false, error: `Could not open system browser: ${err?.message || err}` });
+          });
+        }
+      } catch (err) {
+        settle({ ok: false, error: `Could not open system browser: ${err?.message || err}` });
+      }
+    });
+  });
+}
+
+// ============================================================
 // OFFLINE LIBRARY (AES-256-GCM, key protected by Windows DPAPI)
 // ============================================================
 const OFFLINE_DIR = path.join(app.getPath('userData'), 'offline_media');
@@ -1864,6 +2265,10 @@ ipcMain.handle('app-start-google-login', (_event, customUrl) => {
   return { ok: true };
 });
 
+ipcMain.handle('app-start-youtube-music-auth', (_event, options) => {
+  return startYouTubeMusicAuth(options);
+});
+
 ipcMain.handle('app-open-external-url', async (_event, targetUrl) => {
   try {
     if (targetUrl) {
@@ -1990,6 +2395,7 @@ app.on('will-quit', () => {
   offlineManager.clearDecryptedTrackCache();
   globalShortcut.unregisterAll();
   stopAuthLoopbackServer();
+  stopYouTubeMusicAuthServer();
   winVolume.dispose();
 });
 
@@ -2006,6 +2412,18 @@ module.exports = {
   startAuthLoopbackServer,
   stopAuthLoopbackServer,
   handleExternalGoogleAuth,
+  generatePkcePair,
+  generateYouTubeAuthState,
+  verifyYouTubeAuthState,
+  startYouTubeMusicAuth,
+  stopYouTubeMusicAuthServer,
+  _getYouTubeAuthState: () => ({
+    active: Boolean(activeYtmAuthSession),
+    server: activeYtmAuthSession ? activeYtmAuthSession.server : null,
+    state: activeYtmAuthSession ? activeYtmAuthSession.state : null,
+    port: activeYtmAuthSession ? activeYtmAuthSession.port : null,
+    hasTimeout: Boolean(activeYtmAuthSession && activeYtmAuthSession.timeout)
+  }),
   _getAuthServerState: () => ({
     authServer,
     activeAuthNonce,
