@@ -493,6 +493,67 @@
     };
   }
 
+  function rewriteGlslArrayConstructors(source) {
+    if (typeof source !== 'string' || source.indexOf('[') === -1) return source;
+    var re = /\b((?:highp|mediump|lowp)\s+)?(vec[234]|ivec[234]|uvec[234]|float|int|uint|mat[234])\s+([A-Za-z_][A-Za-z0-9_]*)\s*\[(\d+)\]\s*=\s*(?:vec[234]|ivec[234]|uvec[234]|float|int|uint|mat[234])\s*\[\d+\]\s*\(/g;
+    var out = '';
+    var lastIdx = 0;
+    var m;
+    while ((m = re.exec(source)) !== null) {
+      var start = m.index;
+      var openParenIdx = re.lastIndex - 1;
+      var depth = 1;
+      var i = openParenIdx + 1;
+      var args = [];
+      var argStart = i;
+      while (i < source.length && depth > 0) {
+        var ch = source.charAt(i);
+        if (ch === '(') depth++;
+        else if (ch === ')') {
+          depth--;
+          if (depth === 0) {
+            args.push(source.slice(argStart, i).trim());
+            break;
+          }
+        } else if (ch === ',' && depth === 1) {
+          args.push(source.slice(argStart, i).trim());
+          argStart = i + 1;
+        }
+        i++;
+      }
+      if (depth !== 0) continue;
+      var j = i + 1;
+      while (j < source.length && /\s/.test(source.charAt(j))) j++;
+      if (source.charAt(j) !== ';') continue;
+
+      var qual = m[1] || '';
+      var type = m[2];
+      var name = m[3];
+      var count = m[4];
+      var replacement = qual + type + ' ' + name + '[' + count + '];\n';
+      for (var k = 0; k < args.length; k++) {
+        replacement += name + '[' + k + '] = ' + args[k] + ';\n';
+      }
+      out += source.slice(lastIdx, start) + replacement;
+      lastIdx = j + 1;
+      re.lastIndex = lastIdx;
+    }
+    if (lastIdx === 0) return source;
+    return out + source.slice(lastIdx);
+  }
+
+  function installShaderCompatHook() {
+    if (typeof WebGL2RenderingContext === 'undefined') return;
+    var proto = WebGL2RenderingContext.prototype;
+    if (proto.__uiuiCompatHooked) return;
+    proto.__uiuiCompatHooked = true;
+    var origShaderSource = proto.shaderSource;
+    proto.shaderSource = function (shader, source) {
+      var patched = rewriteGlslArrayConstructors(source);
+      return origShaderSource.call(this, shader, patched);
+    };
+  }
+
   function installWebGLDebugHook() {
     if (!state.debug || typeof WebGL2RenderingContext === 'undefined') return;
     var proto = WebGL2RenderingContext.prototype;
@@ -530,6 +591,7 @@
   async function boot() {
     if (!shouldBoot()) return false;
     state.debug = isDebugEnabled();
+    installShaderCompatHook();
     installWebGLDebugHook();
 
     var caps = detectCapabilities();
@@ -624,6 +686,7 @@
     detectCapabilities: detectCapabilities,
     resolveAppearanceOverride: resolveAppearanceOverride,
     isSafeArtifactName: isSafeArtifactName,
+    rewriteGlslArrayConstructors: rewriteGlslArrayConstructors,
     teardown: teardown,
     isActive: function () { return state.active; }
   };
