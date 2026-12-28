@@ -183,10 +183,13 @@ test('frontend wiring: Mezzotint API 2 surfaces, songId lyrics param, and Song S
   assert.ok(lyricsJs.includes("queryParams.set('songId'"));
   assert.ok(uiJs.includes('loadApi2Discover'));
   assert.ok(uiJs.includes('startSongStation'));
-  assert.ok(html.includes('id="view-explore"'));
-  assert.ok(html.includes('data-nav="explore"'));
-  assert.ok(html.includes('dist/app.min.js?v=1.5.8'));
-  assert.ok(apiJs.includes('getDiscover'));
-  assert.ok(uiJs.includes('renderExploreView'));
+  const searchJs = fs.readFileSync(path.join(__dirname, '..', 'src/js/search.js'), 'utf8');
+  assert.ok(!html.includes('id="view-explore"'));
+  assert.ok(!html.includes('data-nav="explore"'));
+  assert.ok(html.includes('dist/app.min.js?v=1.5.9'));
+  assert.ok(apiJs.includes('searchTopQuery'));
+  assert.ok(apiJs.includes('/api/catalog/search/top-query'));
+  assert.ok(searchJs.includes('View Artist'));
+  assert.ok(searchJs.includes('View Album'));
   assert.ok(uiJs.includes('quickSearch'));
 });

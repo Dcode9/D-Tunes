@@ -146,6 +146,33 @@
                     }));
                 } catch(e) { return []; }
             },
+            searchTopQuery: async (query) => {
+                if (isNetworkOffline()) return null;
+                const normalizedQ = (query || '').trim();
+                if (!normalizedQ) return null;
+                try {
+                    const data = await jiosaavnAPI.fetchWithRetry(`/api/catalog/search/top-query?query=${encodeURIComponent(normalizedQ)}`);
+                    const list = data?.data?.results || data?.results || [];
+                    const first = Array.isArray(list) ? list[0] : null;
+                    if (!first || !first.id) return null;
+                    const rawType = String(first.type || 'song').toLowerCase();
+                    const type = ['song', 'artist', 'album', 'playlist'].includes(rawType) ? rawType : 'song';
+                    const img = sanitizeImageUrl(
+                        (Array.isArray(first.image) ? (first.image[first.image.length - 1]?.url || first.image[0]?.url) : first.image) || FALLBACK_ART
+                    );
+                    return {
+                        id: String(first.id),
+                        name: utils.decodeHtml(first.title || first.name || ''),
+                        artist: utils.decodeHtml(first.primaryArtists || first.singers || first.description || (type.charAt(0).toUpperCase() + type.slice(1))),
+                        description: utils.decodeHtml(first.description || ''),
+                        img,
+                        type,
+                        fromTopQuery: true,
+                    };
+                } catch (_) {
+                    return null;
+                }
+            },
             searchAll: async (query) => {
                 if (isNetworkOffline()) return { top: null, songs: [], albums: [], artists: [] };
                 const normalizedQ = (query || '').toLowerCase().trim();
@@ -154,16 +181,40 @@
 
                 return runCachedCoalesced(cacheKey, async () => {
                     try {
-                        const [songs, albums, artists] = await Promise.all([
+                        const [topMatch, songs, albums, artists] = await Promise.all([
+                            jiosaavnAPI.searchTopQuery(query),
                             jiosaavnAPI.searchSongs(query, 20),
                             jiosaavnAPI.searchAlbums(query),
                             jiosaavnAPI.searchArtists(query)
                         ]);
 
                         const dedupedSongs = utils.deduplicateSongs(songs || []);
-                        if (dedupedSongs.length === 0) return { top: null, songs: [], albums: albums || [], artists: artists || [] };
-                        const top = dedupedSongs[0];
-                        const remainingSongs = dedupedSongs.slice(1).filter(s => !utils.areDuplicateTracks(s, top)).slice(0, 10);
+                        let top = null;
+                        let remainingSongs = dedupedSongs.slice(0, 10);
+
+                        if (topMatch && topMatch.id && topMatch.name) {
+                            if (topMatch.type === 'song') {
+                                const hydrated = dedupedSongs.find((s) => String(s.id) === String(topMatch.id))
+                                    || dedupedSongs.find((s) => (s.name || '').toLowerCase() === topMatch.name.toLowerCase());
+                                if (hydrated) {
+                                    top = hydrated;
+                                    remainingSongs = dedupedSongs.filter((s) => String(s.id) !== String(top.id) && !utils.areDuplicateTracks(s, top)).slice(0, 10);
+                                }
+                            } else {
+                                top = topMatch;
+                                remainingSongs = dedupedSongs.slice(0, 10);
+                            }
+                        }
+
+                        if (!top && dedupedSongs.length > 0) {
+                            top = dedupedSongs[0];
+                            remainingSongs = dedupedSongs.slice(1).filter(s => !utils.areDuplicateTracks(s, top)).slice(0, 10);
+                        }
+
+                        if (!top && (albums?.length || artists?.length)) {
+                            top = (artists && artists[0]) || (albums && albums[0]) || null;
+                        }
+
                         return { top, songs: remainingSongs, albums: albums || [], artists: artists || [] };
                     } catch(e) {
                         console.warn('[JioSaavn SearchAll] Failed:', e);

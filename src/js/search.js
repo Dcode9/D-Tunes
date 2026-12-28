@@ -418,27 +418,32 @@
                 document.getElementById('search-content').classList.remove('hidden');
                 if(!data.top) { document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>'; return; }
 
-                const topStoreId = songStore.add(data.top);
-                const topBlocked = ui.isOfflineUnavailable(data.top);
-                const topLikeAttr = topBlocked ? '' : `ondblclick="player.likeSong('${utils.escapeJs(data.top.id)}')"`;
-                document.getElementById('search-top-result').innerHTML = `
-                    <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
-                        <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
-                    </div>
-                    <div class="relative z-10 flex flex-col gap-4 ${topBlocked ? 'opacity-45 grayscale' : ''}" ${topBlocked ? 'aria-disabled="true"' : ''}>
-                        <img src="${data.top.img}" class="w-28 h-28 md:w-36 md:h-36 rounded-2xl shadow-2xl object-cover border border-white/10" ${topLikeAttr}>
-                        
-                        <div class="flex flex-col gap-1">
-                            <h2 class="text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight" title="${utils.escapeHtml(data.top.name)}">${utils.escapeHtml(data.top.name)}</h2>
-                            <div class="flex items-center gap-2 text-zinc-300 text-sm mt-1">
-                                <span class="bg-white/10 border border-white/10 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white">${(data.top.type || 'SONG').toUpperCase()}</span>
-                                <span class="font-medium text-zinc-400 line-clamp-1">${utils.escapeHtml(data.top.artist || '')}</span>
-                            </div>
-                        </div>
-                        
-                        ${topBlocked
-                            ? `<div class="mt-2">${ui.notDownloadedBadge('px-3 py-1.5 text-[10px]')}</div>`
-                            : `<div class="mt-2 flex items-center gap-2.5">
+                const topType = String(data.top.type || 'song').toLowerCase();
+                const isContextTop = topType === 'artist' || topType === 'album' || topType === 'playlist';
+                const topStoreId = isContextTop ? '' : songStore.add(data.top);
+                const topBlocked = !isContextTop && ui.isOfflineUnavailable(data.top);
+                const topIdJs = utils.escapeJs(data.top.id);
+                const topNameJs = utils.escapeJs(data.top.name);
+                const topLikeAttr = (isContextTop || topBlocked) ? '' : `ondblclick="player.likeSong('${topIdJs}')"`;
+                const topOpenAction = topType === 'artist'
+                    ? `ui.openArtist('${topIdJs}', '${topNameJs}')`
+                    : (topType === 'album' ? `ui.openAlbum('${topIdJs}')` : '');
+                const topArtRadius = topType === 'artist' ? 'rounded-full' : 'rounded-2xl';
+                const topCardClick = topOpenAction ? `onclick="${topOpenAction}"` : '';
+
+                let topActionsHtml = '';
+                if (topBlocked) {
+                    topActionsHtml = `<div class="mt-2">${ui.notDownloadedBadge('px-3 py-1.5 text-[10px]')}</div>`;
+                } else if (isContextTop) {
+                    const viewLabel = topType === 'artist' ? 'View Artist' : (topType === 'album' ? 'View Album' : '');
+                    topActionsHtml = `<div class="mt-2 flex items-center gap-2.5">
+                            <button class="bg-white text-black px-6 py-2.5 rounded-full font-bold hover:scale-105 active:scale-95 transition flex items-center gap-2 shadow-lg cursor-pointer" onclick="event.stopPropagation(); playContext('${topType}', '${topIdJs}')">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play
+                            </button>
+                            ${viewLabel ? `<button class="px-4 py-2.5 rounded-full bg-white/10 border border-white/15 text-white text-xs font-semibold hover:bg-white/20 active:scale-95 transition cursor-pointer" onclick="event.stopPropagation(); ${topOpenAction}">${viewLabel}</button>` : ''}
+                        </div>`;
+                } else {
+                    topActionsHtml = `<div class="mt-2 flex items-center gap-2.5">
                             <button class="bg-white text-black px-6 py-2.5 rounded-full font-bold hover:scale-105 active:scale-95 transition flex items-center gap-2 shadow-lg" onclick="event.stopPropagation(); ui.playFromQuickSearch('${topStoreId}')">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play
                             </button>
@@ -448,10 +453,28 @@
                             <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Add to queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${topStoreId}'))">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             </button>
-                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Like" onclick="event.stopPropagation(); player.likeSong('${utils.escapeJs(data.top.id)}')">
+                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Like" onclick="event.stopPropagation(); player.likeSong('${topIdJs}')">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
                             </button>
-                        </div>`}
+                        </div>`;
+                }
+
+                document.getElementById('search-top-result').innerHTML = `
+                    <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
+                        <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
+                    </div>
+                    <div class="relative z-10 flex flex-col gap-4 ${topOpenAction ? 'cursor-pointer' : ''} ${topBlocked ? 'opacity-45 grayscale' : ''}" ${topCardClick} ${topBlocked ? 'aria-disabled="true"' : ''}>
+                        <img src="${data.top.img}" class="w-28 h-28 md:w-36 md:h-36 ${topArtRadius} shadow-2xl object-cover border border-white/10" ${topLikeAttr}>
+                        
+                        <div class="flex flex-col gap-1">
+                            <h2 class="text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight" title="${utils.escapeHtml(data.top.name)}">${utils.escapeHtml(data.top.name)}</h2>
+                            <div class="flex items-center gap-2 text-zinc-300 text-sm mt-1">
+                                <span class="bg-white/10 border border-white/10 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider text-white">${topType.toUpperCase()}</span>
+                                <span class="font-medium text-zinc-400 line-clamp-1">${utils.escapeHtml(data.top.artist || '')}</span>
+                            </div>
+                        </div>
+                        
+                        ${topActionsHtml}
                     </div>`;
                 document.getElementById('search-songs-list').innerHTML = data.songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
                 document.getElementById('search-albums-grid').innerHTML = data.albums.map(item => ui.createCard(item)).join('');
