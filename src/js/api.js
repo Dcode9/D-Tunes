@@ -306,6 +306,95 @@
                     source: 'jiosaavn'
                 };
             },
+            getCapabilities: async () => {
+                if (isNetworkOffline()) return { apiVersion: 1, supportsExtended: false, features: {} };
+                return runCachedCoalesced('api2:capabilities', async () => {
+                    try {
+                        const res = await fetch('/api/catalog/capabilities');
+                        if (!res || !res.ok) return { apiVersion: 1, supportsExtended: false, features: {} };
+                        const json = await res.json();
+                        return json && typeof json === 'object' ? json : { apiVersion: 1, supportsExtended: false, features: {} };
+                    } catch (_) {
+                        return { apiVersion: 1, supportsExtended: false, features: {} };
+                    }
+                }, { ttlMs: API_TTL_LONG_MS, shouldCache: (v) => Boolean(v) });
+            },
+            getCharts: async () => {
+                if (isNetworkOffline()) return [];
+                return runCachedCoalesced('api2:charts', async () => {
+                    try {
+                        const res = await fetch('/api/catalog/charts');
+                        if (!res || !res.ok) return [];
+                        const json = await res.json();
+                        const raw = Array.isArray(json?.data) ? json.data : (json?.data?.results || json?.data?.charts || []);
+                        return Array.isArray(raw) ? raw : [];
+                    } catch (_) { return []; }
+                }, { ttlMs: API_TTL_LONG_MS, shouldCache: (v) => Array.isArray(v) && v.length > 0 });
+            },
+            getMoods: async () => {
+                if (isNetworkOffline()) return [];
+                return runCachedCoalesced('api2:moods', async () => {
+                    try {
+                        const res = await fetch('/api/catalog/moods');
+                        if (!res || !res.ok) return [];
+                        const json = await res.json();
+                        const raw = Array.isArray(json?.data) ? json.data : (json?.data?.results || json?.data?.moods || []);
+                        return Array.isArray(raw) ? raw : [];
+                    } catch (_) { return []; }
+                }, { ttlMs: API_TTL_LONG_MS, shouldCache: (v) => Array.isArray(v) && v.length > 0 });
+            },
+            getGenres: async () => {
+                if (isNetworkOffline()) return [];
+                return runCachedCoalesced('api2:genres', async () => {
+                    try {
+                        const res = await fetch('/api/catalog/genres');
+                        if (!res || !res.ok) return [];
+                        const json = await res.json();
+                        const raw = Array.isArray(json?.data) ? json.data : (json?.data?.results || json?.data?.genres || []);
+                        return Array.isArray(raw) ? raw : [];
+                    } catch (_) { return []; }
+                }, { ttlMs: API_TTL_LONG_MS, shouldCache: (v) => Array.isArray(v) && v.length > 0 });
+            },
+            getRadio: async () => {
+                if (isNetworkOffline()) return [];
+                return runCachedCoalesced('api2:radio', async () => {
+                    try {
+                        const res = await fetch('/api/catalog/radio');
+                        if (!res || !res.ok) return [];
+                        const json = await res.json();
+                        const raw = Array.isArray(json?.data) ? json.data : (json?.data?.results || []);
+                        return Array.isArray(raw) ? raw : [];
+                    } catch (_) { return []; }
+                }, { ttlMs: API_TTL_LONG_MS, shouldCache: (v) => Array.isArray(v) && v.length > 0 });
+            },
+            getSongStation: async (id, limit = 20) => {
+                if (isNetworkOffline() || !id) return [];
+                const cacheKey = `api2:station:${id}:${limit}:${getQualityKey()}`;
+                return runCachedCoalesced(cacheKey, async () => {
+                    try {
+                        const res = await fetch(`/api/catalog/songs/${encodeURIComponent(id)}/station?limit=${encodeURIComponent(limit)}`);
+                        if (res && res.ok) {
+                            const json = await res.json();
+                            const list = Array.isArray(json?.data) ? json.data : (json?.data?.results || json?.data?.songs || []);
+                            const songs = list.map(jiosaavnAPI.normalizeSong).filter((s) => s && String(s.id) !== String(id));
+                            if (songs.length > 0) return utils.deduplicateSongs(songs).slice(0, limit);
+                        }
+                    } catch (_) {}
+                    return jiosaavnAPI.getSongSuggestions(id, limit);
+                }, { ttlMs: API_TTL_DEFAULT_MS, shouldCache: (v) => Array.isArray(v) && v.length > 0 });
+            },
+            getRelatedArtists: async (artistId) => {
+                if (isNetworkOffline() || !artistId) return [];
+                return runCachedCoalesced(`api2:artist-related:${artistId}`, async () => {
+                    try {
+                        const res = await fetch(`/api/catalog/artists/${encodeURIComponent(artistId)}/related`);
+                        if (!res || !res.ok) return [];
+                        const json = await res.json();
+                        const raw = Array.isArray(json?.data) ? json.data : (json?.data?.results || json?.data?.artists || []);
+                        return Array.isArray(raw) ? raw : [];
+                    } catch (_) { return []; }
+                }, { ttlMs: API_TTL_LONG_MS, shouldCache: (v) => Array.isArray(v) && v.length > 0 });
+            },
             isStreamingUrl: (url) => !!(url && (url.startsWith('http://') || url.startsWith('https://')))
         };
 

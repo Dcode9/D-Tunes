@@ -893,6 +893,10 @@
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M18 15v6m-3-3h6"/></svg>
                 <span>Add to Queue</span>
             </button>
+            <button id="cm-song-station" class="group">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+                <span>Start Song Station</span>
+            </button>
             <div class="h-px bg-white/10 my-1"></div>
             <button id="cm-add-playlist" class="group">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m8-8H4"/></svg>
@@ -1202,6 +1206,22 @@
                 <div class="relative group/track">
                     <div class="row-blur-left"></div>
                     <div id="trending-grid" class="horizontal-scroll"></div>
+                    <div class="row-blur-right"></div>
+                </div>
+            </section>
+
+            <!-- Explore Moods & Charts (Progressive D-Tunes-API 2 Shelf) -->
+            <section id="section-api2-discover" class="mb-12 hidden">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-4">
+                    <div>
+                        <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">Explore Charts &amp; Moods</h2>
+                        <p class="text-xs text-gray-400 mt-1">Jump straight into live charts and curated moods.</p>
+                    </div>
+                </div>
+                <div id="api2-moods-row" class="hidden flex items-center gap-2 overflow-x-auto custom-scrollbar px-4 md:px-8 mb-5 pb-1"></div>
+                <div class="relative group/track">
+                    <div class="row-blur-left"></div>
+                    <div id="api2-charts-grid" class="horizontal-scroll"></div>
                     <div class="row-blur-right"></div>
                 </div>
             </section>
@@ -1635,6 +1655,12 @@
             <section class="mb-10">
                 <h3 class="text-xl font-medium text-white mb-4">Albums & Singles</h3>
                 <div id="artist-albums-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
+            </section>
+
+            <!-- Related Artists Section (Progressive D-Tunes-API 2) -->
+            <section id="artist-related-section" class="mb-10 hidden">
+                <h3 class="text-xl font-medium text-white mb-4">Fans Also Like</h3>
+                <div id="artist-related-grid" class="horizontal-scroll"></div>
             </section>
         </div>
 

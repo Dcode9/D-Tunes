@@ -88,6 +88,12 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/artists',
   '/api/catalog/playlists',
   '/api/catalog/trending',
+  '/api/catalog/capabilities',
+  '/api/catalog/charts',
+  '/api/catalog/moods',
+  '/api/catalog/genres',
+  '/api/catalog/radio',
+  '/api/catalog/home',
 ]);
 
 const CATALOG_SONG_PATH_RE = /^\/api\/catalog\/songs\/[^/]+$/;
@@ -160,8 +166,9 @@ function isPublicCacheableCatalogPath(pathname, searchParams) {
   if (pathname === '/api/catalog/stream-proxy') return false;
   if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return false;
   if (PUBLIC_CACHEABLE_API_PATHS.has(pathname)) return true;
-  if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
+  if (/^\/api\/catalog\/songs\/[^/]+(?:\/(?:suggestions|station))?$/.test(pathname)) return true;
   if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
+  if (/^\/api\/catalog\/artists\/[^/]+\/related$/.test(pathname)) return true;
   return false;
 }
 
@@ -692,13 +699,17 @@ async function handleApi(req, res, url) {
     const artist = url.searchParams.get('artist') || url.searchParams.get('artist_name') || url.searchParams.get('primary_artists') || '';
     const album = url.searchParams.get('album') || '';
     const duration = Number(url.searchParams.get('duration') || 0);
+    const songId = (url.searchParams.get('songId') || url.searchParams.get('id') || '').trim();
 
     if (!track) {
       return sendJson(res, 400, { error: 'track or title parameter is required' });
     }
 
     try {
-      const result = await lyricsService.fetchLyrics({ track, artist, album, duration });
+      const api2LyricsFetcher = songId && saavnClient.hasExtendedMirror()
+        ? (id) => saavnClient.proxyApi2Lyrics(id)
+        : null;
+      const result = await lyricsService.fetchLyrics({ track, artist, album, duration, songId, api2LyricsFetcher });
       return sendJson(res, 200, {
         lyrics: result,
         success: Boolean(result && (result.syncedLyrics || result.plainLyrics || result.instrumental))
@@ -913,6 +924,60 @@ async function handleApi(req, res, url) {
         try { playlistId = playlistMatch[1] ? decodeURIComponent(rawId) : rawId; } catch { return sendJson(res, 400, { error: 'Invalid playlist id' }); }
         if (!playlistId.trim()) return sendJson(res, 400, { error: 'id parameter is required' });
         const data = await saavnClient.proxyPlaylistDetails(playlistId, { signal });
+        if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/capabilities') {
+        return sendJson(res, 200, saavnClient.getCapabilities());
+      }
+
+      if (url.pathname === '/api/catalog/charts') {
+        const data = await saavnClient.proxyCharts({ signal });
+        if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/moods') {
+        const data = await saavnClient.proxyMoods({ signal });
+        if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/genres') {
+        const data = await saavnClient.proxyGenres({ signal });
+        if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/radio') {
+        const featured = url.searchParams.get('featured') !== 'false';
+        const data = await saavnClient.proxyRadio({ featured, signal });
+        if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/home') {
+        const data = await saavnClient.proxyHome({ signal });
+        if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      const stationMatch = url.pathname.match(/^\/api\/catalog\/songs\/([^/]+)\/station$/);
+      if (stationMatch) {
+        let songId;
+        try { songId = decodeURIComponent(stationMatch[1]); } catch { return sendJson(res, 400, { error: 'Invalid song id' }); }
+        const limit = Number(url.searchParams.get('limit') || 20);
+        const data = await saavnClient.proxySongStation(songId, limit, { signal });
+        if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      const artistRelatedMatch = url.pathname.match(/^\/api\/catalog\/artists\/([^/]+)\/related$/);
+      if (artistRelatedMatch) {
+        let artistId;
+        try { artistId = decodeURIComponent(artistRelatedMatch[1]); } catch { return sendJson(res, 400, { error: 'Invalid artist id' }); }
+        const data = await saavnClient.proxyArtistRelated(artistId, { signal });
         if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }

@@ -780,6 +780,7 @@
                     ? (fn) => window.requestIdleCallback(fn, { timeout: 1200 })
                     : (fn) => setTimeout(fn, 350);
                 scheduleDiscover(() => homeView.renderDiscoverSection());
+                scheduleDiscover(() => { if (window.ui && typeof ui.loadApi2Discover === 'function') ui.loadApi2Discover(); });
                 const isNewUser = state.playHistory.length === 0;
                 
                 // Always render Trending so the homescreen has immediate, vibrant hits for both new and returning users

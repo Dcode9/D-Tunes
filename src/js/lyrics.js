@@ -78,6 +78,7 @@
                         album: track.album || '',
                         duration: String(track.duration || 0)
                     });
+                    if (track.id) queryParams.set('songId', String(track.id));
                     let res = await fetch(`/api/music/lyrics?${queryParams.toString()}`).catch(() => null);
                     let data = null;
                     if (res && res.ok) {
