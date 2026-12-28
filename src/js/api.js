@@ -355,6 +355,18 @@
                     } catch (_) { return []; }
                 }, { ttlMs: API_TTL_LONG_MS, shouldCache: (v) => Array.isArray(v) && v.length > 0 });
             },
+            getDiscover: async () => {
+                if (isNetworkOffline()) return [];
+                return runCachedCoalesced('api2:discover', async () => {
+                    try {
+                        const res = await fetch('/api/catalog/discover');
+                        if (!res || !res.ok) return [];
+                        const json = await res.json();
+                        const raw = Array.isArray(json?.data) ? json.data : (json?.data?.results || json?.data?.discover || []);
+                        return Array.isArray(raw) ? raw : [];
+                    } catch (_) { return []; }
+                }, { ttlMs: API_TTL_LONG_MS, shouldCache: (v) => Array.isArray(v) && v.length > 0 });
+            },
             getRadio: async () => {
                 if (isNetworkOffline()) return [];
                 return runCachedCoalesced('api2:radio', async () => {

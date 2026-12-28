@@ -92,6 +92,7 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/charts',
   '/api/catalog/moods',
   '/api/catalog/genres',
+  '/api/catalog/discover',
   '/api/catalog/radio',
   '/api/catalog/home',
 ]);
@@ -946,6 +947,12 @@ async function handleApi(req, res, url) {
 
       if (url.pathname === '/api/catalog/genres') {
         const data = await saavnClient.proxyGenres({ signal });
+        if (signal.aborted || res.writableEnded) return;
+        return sendJson(res, 200, data);
+      }
+
+      if (url.pathname === '/api/catalog/discover') {
+        const data = await saavnClient.proxyDiscover({ signal });
         if (signal.aborted || res.writableEnded) return;
         return sendJson(res, 200, data);
       }

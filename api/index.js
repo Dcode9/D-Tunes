@@ -22,6 +22,7 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/charts',
   '/api/catalog/moods',
   '/api/catalog/genres',
+  '/api/catalog/discover',
   '/api/catalog/radio',
   '/api/catalog/home',
 ]);

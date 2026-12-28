@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.5.6" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.5.7" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.5.8" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.5.8" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.5.6">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.5.8">
     <script>
       (function () {
         try {
@@ -1072,6 +1072,9 @@
                 <button class="top-nav-btn control-icon-btn hidden md:flex" onclick="ui.switchView('home')" title="Home" aria-label="Go to Home">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 13 20v-4.5a1 1 0 0 0-1-1 1 1 0 0 0-1 1V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 3 20v-9.5Z"/></svg>
                 </button>
+                <button class="top-nav-btn control-icon-btn hidden md:flex" onclick="ui.switchView('explore')" title="Explore" aria-label="Explore Charts, Moods, and Genres">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                </button>
                 
                 <div class="relative flex-1 flex items-center min-w-0">
                     <svg class="search-icon w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
@@ -1444,6 +1447,61 @@
                     <button onclick="player.clearHistory()" class="text-xs font-bold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-300 hover:text-white transition">Clear History</button>
                 </div>
                 <div id="library-history" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
+            </div>
+        </div>
+
+        <!-- ================= EXPLORE VIEW (CHARTS, MOODS, GENRES, DISCOVER, RADIO) ================= -->
+        <div id="view-explore" class="hidden pb-12">
+            <div class="flex flex-wrap items-center justify-between gap-3 px-4 md:px-8 mb-6">
+                <div>
+                    <h2 class="text-2xl md:text-3xl font-semibold text-white tracking-tight">Explore</h2>
+                    <p id="explore-status" class="text-xs md:text-sm text-zinc-400 mt-1">Live charts, moods, genres, and radio stations.</p>
+                </div>
+                <button type="button" onclick="ui.renderExploreView(true)" class="px-3.5 py-2 rounded-full glass-panel border border-white/10 bg-white/5 hover:bg-white/15 text-xs font-medium text-zinc-200 hover:text-white transition flex items-center gap-1.5 cursor-pointer">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    <span>Refresh</span>
+                </button>
+            </div>
+
+            <div id="explore-moods-section" class="mb-7 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-zinc-400">Moods</h3>
+                </div>
+                <div id="explore-moods-row" class="flex gap-2.5 overflow-x-auto no-scrollbar px-4 md:px-8 pb-1"></div>
+            </div>
+
+            <div id="explore-genres-section" class="mb-7 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-zinc-400">Genres</h3>
+                </div>
+                <div id="explore-genres-row" class="flex gap-2.5 overflow-x-auto no-scrollbar px-4 md:px-8 pb-1"></div>
+            </div>
+
+            <div id="explore-charts-section" class="mb-8 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-lg md:text-xl font-semibold text-white">Top Charts</h3>
+                </div>
+                <div class="shelf-container relative group">
+                    <div id="explore-charts-grid" class="horizontal-scroll-shelf flex gap-4 overflow-x-auto no-scrollbar px-4 md:px-8 pb-2"></div>
+                </div>
+            </div>
+
+            <div id="explore-discover-section" class="mb-8 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-lg md:text-xl font-semibold text-white">Discover</h3>
+                </div>
+                <div class="shelf-container relative group">
+                    <div id="explore-discover-grid" class="horizontal-scroll-shelf flex gap-4 overflow-x-auto no-scrollbar px-4 md:px-8 pb-2"></div>
+                </div>
+            </div>
+
+            <div id="explore-radio-section" class="mb-8 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-lg md:text-xl font-semibold text-white">Featured Radio</h3>
+                </div>
+                <div class="shelf-container relative group">
+                    <div id="explore-radio-grid" class="horizontal-scroll-shelf flex gap-4 overflow-x-auto no-scrollbar px-4 md:px-8 pb-2"></div>
+                </div>
             </div>
         </div>
 
@@ -2131,6 +2189,10 @@
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10.6a2.4 2.4 0 01.95-1.92l5.6-4.2a2.4 2.4 0 012.9 0l5.6 4.2A2.4 2.4 0 0120 10.6V18a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 18v-7.4z"/><path d="M9.5 20.5v-5a2.5 2.5 0 015 0v5"/></svg>
             <span class="mobile-nav-label">Home</span>
         </button>
+        <button data-nav="explore" class="flex flex-col items-center gap-1 p-2 text-zinc-400 transition-colors" onclick="ui.switchView('explore'); ui.closeMobileSearch();">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+            <span class="mobile-nav-label">Explore</span>
+        </button>
         <button data-nav="search" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" onclick="ui.openMobileSearch()">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.75"/><path d="M20 20l-4.2-4.2"/></svg>
             <span class="mobile-nav-label">Search</span>
@@ -2326,7 +2388,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.5.6"></script>
+    <script defer src="dist/app.min.js?v=1.5.8"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

@@ -21,6 +21,7 @@
                 const navButtons = document.querySelectorAll('#mobile-nav [data-nav]');
                 const map = {
                     home: 'home',
+                    explore: 'explore',
                     search: 'search',
                     playlist: 'library',
                     album: 'library',
@@ -30,7 +31,7 @@
                     library: 'library',
                     profile: 'profile'
                 };
-                const indexMap = { home: 0, search: 1, library: 2, profile: 3 };
+                const indexMap = { home: 0, explore: 1, search: 2, library: 3, profile: 4 };
                 const active = map[view] || 'home';
                 if (nav) {
                     nav.style.setProperty('--nav-index', String(indexMap[active] ?? 0));
@@ -122,7 +123,7 @@
                         return;
                     }
                 }
-                document.getElementById('view-home').classList.add('hidden'); document.getElementById('view-search').classList.add('hidden'); document.getElementById('view-playlist').classList.add('hidden'); document.getElementById('view-library').classList.add('hidden'); document.getElementById('view-settings').classList.add('hidden'); document.getElementById('view-stats').classList.add('hidden'); document.getElementById('view-album').classList.add('hidden'); document.getElementById('view-artist').classList.add('hidden');
+                document.getElementById('view-home').classList.add('hidden'); document.getElementById('view-search').classList.add('hidden'); document.getElementById('view-playlist').classList.add('hidden'); document.getElementById('view-library').classList.add('hidden'); document.getElementById('view-settings').classList.add('hidden'); document.getElementById('view-stats').classList.add('hidden'); document.getElementById('view-album').classList.add('hidden'); document.getElementById('view-artist').classList.add('hidden'); const viewExplore = document.getElementById('view-explore'); if (viewExplore) viewExplore.classList.add('hidden');
                 const viewReviews = document.getElementById('view-reviews');
                 if (viewReviews) viewReviews.classList.add('hidden');
                 const targetView = document.getElementById(`view-${view}`);
@@ -131,6 +132,7 @@
 
                 if (view === 'stats') statsView.render();
                 if (view === 'library') ui.renderLibrary();
+                if (view === 'explore' && typeof ui.renderExploreView === 'function') ui.renderExploreView();
                 if (view === 'reviews' && window.reviewsManager) reviewsManager.render();
                 if (view === 'search') {
                     const input = document.getElementById('search-input');
@@ -1477,6 +1479,95 @@
                     ui.showToast(`Station ready (${stationSongs.length + 1} tracks)`);
                 } catch (_) {
                     ui.showToast('Could not start station right now.');
+                }
+            },
+            quickSearch: (query) => {
+                const q = String(query || '').trim();
+                if (!q) return;
+                const input = document.getElementById('search-input');
+                if (input) input.value = q;
+                if (typeof searchManager !== 'undefined' && typeof searchManager.performFullSearch === 'function') {
+                    searchManager.performFullSearch(q);
+                } else {
+                    ui.switchView('search');
+                }
+            },
+            renderExploreView: async (force = false) => {
+                const statusEl = document.getElementById('explore-status');
+                const moodsEl = document.getElementById('explore-moods-row');
+                const genresEl = document.getElementById('explore-genres-row');
+                const chartsEl = document.getElementById('explore-charts-grid');
+                const discoverEl = document.getElementById('explore-discover-grid');
+                const radioEl = document.getElementById('explore-radio-grid');
+                if (!chartsEl || !window.jiosaavnAPI) return;
+                if (ui._exploreLoaded && !force) return;
+
+                if (statusEl) statusEl.textContent = 'Loading live charts, moods, genres, and radio...';
+                try {
+                    const [moods, genres, charts, discover, radio] = await Promise.all([
+                        jiosaavnAPI.getMoods(),
+                        jiosaavnAPI.getGenres(),
+                        jiosaavnAPI.getCharts(),
+                        typeof jiosaavnAPI.getDiscover === 'function' ? jiosaavnAPI.getDiscover() : Promise.resolve([]),
+                        jiosaavnAPI.getRadio(),
+                    ]);
+
+                    const renderPills = (el, items, wrapId) => {
+                        const wrap = document.getElementById(wrapId);
+                        if (!el) return;
+                        if (!Array.isArray(items) || items.length === 0) {
+                            if (wrap) wrap.classList.add('hidden');
+                            return;
+                        }
+                        el.innerHTML = items.slice(0, 16).map((item) => {
+                            const label = utils.decodeHtml(item.name || item.title || item.label || '');
+                            if (!label) return '';
+                            return `<button type="button" onclick="ui.quickSearch('${utils.escapeJs(label)}')" class="px-4 py-2 rounded-full glass-panel border border-white/10 bg-white/5 hover:bg-white/15 text-xs font-medium text-zinc-200 hover:text-white transition whitespace-nowrap flex-shrink-0 cursor-pointer">${utils.escapeHtml(label)}</button>`;
+                        }).filter(Boolean).join('');
+                        if (wrap) wrap.classList.remove('hidden');
+                    };
+
+                    const renderCards = (el, items, wrapId, fallbackSub) => {
+                        const wrap = document.getElementById(wrapId);
+                        if (!el) return;
+                        if (!Array.isArray(items) || items.length === 0) {
+                            if (wrap) wrap.classList.add('hidden');
+                            return;
+                        }
+                        el.innerHTML = items.slice(0, 16).map((item) => {
+                            const title = utils.decodeHtml(item.name || item.title || 'Collection');
+                            const subtitle = utils.decodeHtml(item.subtitle || item.language || item.type || fallbackSub);
+                            const img = sanitizeImageUrl(
+                                (Array.isArray(item.image) ? (item.image[item.image.length - 1]?.url || item.image[0]?.url) : item.image) || FALLBACK_ART
+                            );
+                            return `
+                            <div class="scroll-card glass-panel p-3 rounded-2xl w-40 flex-shrink-0 flex flex-col cursor-pointer hover:bg-white/10 transition group" onclick="ui.quickSearch('${utils.escapeJs(title)}')">
+                                <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-zinc-800 shadow-md">
+                                    <img src="${img}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
+                                </div>
+                                <h4 class="font-semibold text-white text-xs truncate">${utils.escapeHtml(title)}</h4>
+                                <p class="text-[11px] text-zinc-400 truncate mt-0.5 capitalize">${utils.escapeHtml(subtitle)}</p>
+                            </div>`;
+                        }).join('');
+                        if (wrap) wrap.classList.remove('hidden');
+                    };
+
+                    renderPills(moodsEl, moods, 'explore-moods-section');
+                    renderPills(genresEl, genres, 'explore-genres-section');
+                    renderCards(chartsEl, charts, 'explore-charts-section', 'Top Chart');
+                    renderCards(discoverEl, discover, 'explore-discover-section', 'Discover');
+                    renderCards(radioEl, radio, 'explore-radio-section', 'Radio Station');
+
+                    const total = (moods?.length || 0) + (genres?.length || 0) + (charts?.length || 0) + (discover?.length || 0) + (radio?.length || 0);
+                    ui._exploreLoaded = total > 0;
+                    if (statusEl) {
+                        statusEl.textContent = total > 0
+                            ? 'Live charts, moods, genres, and radio stations.'
+                            : 'Explore feeds are temporarily unavailable — try refreshing in a moment.';
+                    }
+                    if (window.setupShelfNavButtons) setupShelfNavButtons();
+                } catch (_) {
+                    if (statusEl) statusEl.textContent = 'Could not load Explore feeds right now.';
                 }
             },
             loadApi2Discover: async () => {
