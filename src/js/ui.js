@@ -122,7 +122,7 @@
                         return;
                     }
                 }
-                document.getElementById('view-home').classList.add('hidden'); document.getElementById('view-search').classList.add('hidden'); document.getElementById('view-playlist').classList.add('hidden'); document.getElementById('view-library').classList.add('hidden'); document.getElementById('view-settings').classList.add('hidden'); document.getElementById('view-stats').classList.add('hidden'); document.getElementById('view-album').classList.add('hidden'); document.getElementById('view-artist').classList.add('hidden');
+                document.getElementById('view-home').classList.add('hidden'); document.getElementById('view-search').classList.add('hidden'); document.getElementById('view-playlist').classList.add('hidden'); document.getElementById('view-library').classList.add('hidden'); document.getElementById('view-settings').classList.add('hidden'); document.getElementById('view-stats').classList.add('hidden'); document.getElementById('view-album').classList.add('hidden'); document.getElementById('view-artist').classList.add('hidden'); const viewExplore = document.getElementById('view-explore'); if (viewExplore) viewExplore.classList.add('hidden');
                 const viewReviews = document.getElementById('view-reviews');
                 if (viewReviews) viewReviews.classList.add('hidden');
                 const targetView = document.getElementById(`view-${view}`);
@@ -1426,10 +1426,117 @@
                         }
                     }
 
+                    const relatedSection = document.getElementById('artist-related-section');
+                    const relatedGrid = document.getElementById('artist-related-grid');
+                    if (relatedSection && relatedGrid) {
+                        relatedSection.classList.add('hidden');
+                        relatedGrid.innerHTML = '';
+                        const resolvedArtistId = artistData?.id || artistId;
+                        if (resolvedArtistId && window.jiosaavnAPI && typeof jiosaavnAPI.getRelatedArtists === 'function') {
+                            jiosaavnAPI.getRelatedArtists(resolvedArtistId).then((related) => {
+                                if (!Array.isArray(related) || related.length === 0) return;
+                                relatedGrid.innerHTML = related.slice(0, 12).map((rel) => {
+                                    const rId = utils.escapeJs(rel.id || rel.artistId || '');
+                                    const rName = utils.escapeHtml(utils.decodeHtml(rel.name || rel.title || 'Artist'));
+                                    const rImg = sanitizeImageUrl(
+                                        (Array.isArray(rel.image) ? (rel.image[rel.image.length - 1]?.url || rel.image[0]?.url) : rel.image) || FALLBACK_ART
+                                    );
+                                    return `
+                                    <div class="scroll-card glass-panel p-3 rounded-2xl w-36 flex-shrink-0 flex flex-col items-center text-center cursor-pointer hover:bg-white/10 transition group" onclick="ui.openArtist('${rId}', '${utils.escapeJs(utils.decodeHtml(rel.name || rel.title || 'Artist'))}')">
+                                        <div class="w-24 h-24 rounded-full overflow-hidden mb-2.5 bg-zinc-800 shadow-lg ring-1 ring-white/10">
+                                            <img src="${rImg}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
+                                        </div>
+                                        <p class="text-xs font-semibold text-white truncate w-full">${rName}</p>
+                                        <p class="text-[11px] text-zinc-400 mt-0.5">Artist</p>
+                                    </div>`;
+                                }).join('');
+                                relatedSection.classList.remove('hidden');
+                            }).catch(() => {});
+                        }
+                    }
+
                     updateMarquees();
                 } catch (e) {
                     if (subtitleEl) subtitleEl.textContent = 'Error loading artist details.';
                 }
+            },
+            startSongStation: async (song) => {
+                if (!song || !song.id || !window.jiosaavnAPI) return;
+                ui.showToast(`Starting station for "${song.name || 'Track'}"...`);
+                try {
+                    const stationSongs = await jiosaavnAPI.getSongStation(song.id, 20);
+                    if (!stationSongs || stationSongs.length === 0) {
+                        ui.showToast('No station tracks found right now.');
+                        return;
+                    }
+                    state.queue = [song, ...stationSongs];
+                    state.userQueue = [];
+                    state.idx = 0;
+                    player.playDirect(song);
+                    ui.renderQueue();
+                    ui.showToast(`Station ready (${stationSongs.length + 1} tracks)`);
+                } catch (_) {
+                    ui.showToast('Could not start station right now.');
+                }
+            },
+            quickSearch: (query) => {
+                const q = String(query || '').trim();
+                if (!q) return;
+                const input = document.getElementById('search-input');
+                if (input) input.value = q;
+                if (typeof searchManager !== 'undefined' && typeof searchManager.performFullSearch === 'function') {
+                    searchManager.performFullSearch(q);
+                } else {
+                    ui.switchView('search');
+                }
+            },
+            loadApi2Discover: async () => {
+                const section = document.getElementById('section-api2-discover');
+                const moodsEl = document.getElementById('api2-moods-row');
+                const chartsEl = document.getElementById('api2-charts-grid');
+                if (!section || !moodsEl || !chartsEl || !window.jiosaavnAPI || typeof jiosaavnAPI.getCapabilities !== 'function') return;
+                try {
+                    const caps = await jiosaavnAPI.getCapabilities();
+                    if (!caps || !caps.supportsExtended) return;
+                    const [moods, charts] = await Promise.all([
+                        jiosaavnAPI.getMoods(),
+                        jiosaavnAPI.getCharts(),
+                    ]);
+                    const hasMoods = Array.isArray(moods) && moods.length > 0;
+                    const hasCharts = Array.isArray(charts) && charts.length > 0;
+                    if (!hasMoods && !hasCharts) return;
+
+                    if (hasMoods) {
+                        moodsEl.innerHTML = moods.slice(0, 12).map((m) => {
+                            const label = utils.decodeHtml(m.title || m.name || m.label || '');
+                            if (!label) return '';
+                            return `<button type="button" onclick="ui.quickSearch('${utils.escapeJs(label)}')" class="px-3.5 py-1.5 rounded-full glass-panel border border-white/10 bg-white/5 hover:bg-white/15 text-xs font-medium text-zinc-200 hover:text-white transition whitespace-nowrap flex-shrink-0 cursor-pointer">${utils.escapeHtml(label)}</button>`;
+                        }).filter(Boolean).join('');
+                        moodsEl.classList.remove('hidden');
+                    }
+
+                    if (hasCharts) {
+                        chartsEl.innerHTML = charts.slice(0, 12).map((ch) => {
+                            const title = utils.decodeHtml(ch.title || ch.name || 'Chart');
+                            const subtitle = utils.decodeHtml(ch.subtitle || ch.language || 'Top Chart');
+                            const img = sanitizeImageUrl(
+                                (Array.isArray(ch.image) ? (ch.image[ch.image.length - 1]?.url || ch.image[0]?.url) : ch.image) || FALLBACK_ART
+                            );
+                            const safeQuery = utils.escapeJs(title);
+                            return `
+                            <div class="scroll-card glass-panel p-3 rounded-2xl w-40 flex-shrink-0 flex flex-col cursor-pointer hover:bg-white/10 transition group" onclick="ui.quickSearch('${safeQuery}')">
+                                <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-zinc-800 shadow-md">
+                                    <img src="${img}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy">
+                                </div>
+                                <h4 class="font-semibold text-white text-xs truncate">${utils.escapeHtml(title)}</h4>
+                                <p class="text-[11px] text-zinc-400 truncate mt-0.5">${utils.escapeHtml(subtitle)}</p>
+                            </div>`;
+                        }).join('');
+                    }
+
+                    section.classList.remove('hidden');
+                    if (window.setupShelfNavButtons) setupShelfNavButtons();
+                } catch (_) {}
             },
             activeLibraryTab: 'all',
             switchLibraryTab: (tab) => {

@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.5.6" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.5.7" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.5.9" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.5.9" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.5.6">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.5.9">
     <script>
       (function () {
         try {
@@ -893,6 +893,10 @@
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M18 15v6m-3-3h6"/></svg>
                 <span>Add to Queue</span>
             </button>
+            <button id="cm-song-station" class="group">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+                <span>Start Song Station</span>
+            </button>
             <div class="h-px bg-white/10 my-1"></div>
             <button id="cm-add-playlist" class="group">
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16m8-8H4"/></svg>
@@ -1206,6 +1210,22 @@
                 </div>
             </section>
 
+            <!-- Explore Moods & Charts (Progressive D-Tunes-API 2 Shelf) -->
+            <section id="section-api2-discover" class="mb-12 hidden">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-4">
+                    <div>
+                        <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">Explore Charts &amp; Moods</h2>
+                        <p class="text-xs text-gray-400 mt-1">Jump straight into live charts and curated moods.</p>
+                    </div>
+                </div>
+                <div id="api2-moods-row" class="hidden flex items-center gap-2 overflow-x-auto custom-scrollbar px-4 md:px-8 mb-5 pb-1"></div>
+                <div class="relative group/track">
+                    <div class="row-blur-left"></div>
+                    <div id="api2-charts-grid" class="horizontal-scroll"></div>
+                    <div class="row-blur-right"></div>
+                </div>
+            </section>
+
             <!-- Recently Played Section -->
             <section id="section-recent" class="mb-12 hidden">
                 <div class="flex items-center justify-between px-4 md:px-8 mb-6">
@@ -1427,6 +1447,48 @@
             </div>
         </div>
 
+            <div id="explore-moods-section" class="mb-7 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-zinc-400">Moods</h3>
+                </div>
+                <div id="explore-moods-row" class="flex gap-2.5 overflow-x-auto no-scrollbar px-4 md:px-8 pb-1"></div>
+            </div>
+
+            <div id="explore-genres-section" class="mb-7 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-zinc-400">Genres</h3>
+                </div>
+                <div id="explore-genres-row" class="flex gap-2.5 overflow-x-auto no-scrollbar px-4 md:px-8 pb-1"></div>
+            </div>
+
+            <div id="explore-charts-section" class="mb-8 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-lg md:text-xl font-semibold text-white">Top Charts</h3>
+                </div>
+                <div class="shelf-container relative group">
+                    <div id="explore-charts-grid" class="horizontal-scroll-shelf flex gap-4 overflow-x-auto no-scrollbar px-4 md:px-8 pb-2"></div>
+                </div>
+            </div>
+
+            <div id="explore-discover-section" class="mb-8 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-lg md:text-xl font-semibold text-white">Discover</h3>
+                </div>
+                <div class="shelf-container relative group">
+                    <div id="explore-discover-grid" class="horizontal-scroll-shelf flex gap-4 overflow-x-auto no-scrollbar px-4 md:px-8 pb-2"></div>
+                </div>
+            </div>
+
+            <div id="explore-radio-section" class="mb-8 hidden">
+                <div class="px-4 md:px-8 mb-3 flex items-center justify-between">
+                    <h3 class="text-lg md:text-xl font-semibold text-white">Featured Radio</h3>
+                </div>
+                <div class="shelf-container relative group">
+                    <div id="explore-radio-grid" class="horizontal-scroll-shelf flex gap-4 overflow-x-auto no-scrollbar px-4 md:px-8 pb-2"></div>
+                </div>
+            </div>
+        </div>
+
         <!-- ================= FULL SEARCH VIEW ================= -->
         <div id="view-search" class="hidden pb-12">
             <div id="search-view-header" class="flex items-center justify-between px-4 md:px-8 mb-4">
@@ -1635,6 +1697,12 @@
             <section class="mb-10">
                 <h3 class="text-xl font-medium text-white mb-4">Albums & Singles</h3>
                 <div id="artist-albums-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
+            </section>
+
+            <!-- Related Artists Section (Progressive D-Tunes-API 2) -->
+            <section id="artist-related-section" class="mb-10 hidden">
+                <h3 class="text-xl font-medium text-white mb-4">Fans Also Like</h3>
+                <div id="artist-related-grid" class="horizontal-scroll"></div>
             </section>
         </div>
 
@@ -2300,7 +2368,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.5.6"></script>
+    <script defer src="dist/app.min.js?v=1.5.9"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

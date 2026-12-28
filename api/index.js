@@ -14,10 +14,18 @@ const PUBLIC_CACHEABLE_API_PATHS = new Set([
   '/api/catalog/search/songs',
   '/api/catalog/search/albums',
   '/api/catalog/search/artists',
+  '/api/catalog/search/top-query',
   '/api/catalog/albums',
   '/api/catalog/artists',
   '/api/catalog/playlists',
   '/api/catalog/trending',
+  '/api/catalog/capabilities',
+  '/api/catalog/charts',
+  '/api/catalog/moods',
+  '/api/catalog/genres',
+  '/api/catalog/discover',
+  '/api/catalog/radio',
+  '/api/catalog/home',
 ]);
 
 const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
@@ -66,8 +74,9 @@ function isPublicCacheableCatalogPath(pathname, searchParams) {
   if (pathname === '/api/catalog/stream-proxy') return false;
   if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return false;
   if (PUBLIC_CACHEABLE_API_PATHS.has(pathname)) return true;
-  if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
+  if (/^\/api\/catalog\/songs\/[^/]+(?:\/(?:suggestions|station))?$/.test(pathname)) return true;
   if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
+  if (/^\/api\/catalog\/artists\/[^/]+\/related$/.test(pathname)) return true;
   return false;
 }
 

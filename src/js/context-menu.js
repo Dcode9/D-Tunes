@@ -18,6 +18,14 @@
                 });
                 document.getElementById('cm-play-next').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addNext(s); };
                 document.getElementById('cm-add-queue').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToQueue(s); };
+                const cmSongStation = document.getElementById('cm-song-station');
+                if (cmSongStation) {
+                    cmSongStation.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        menu.classList.add('hidden');
+                        if (s && window.ui && typeof ui.startSongStation === 'function') ui.startSongStation(s);
+                    };
+                }
                 document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
                 document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); menu.classList.add('hidden'); };
                 document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); menu.classList.add('hidden'); };
