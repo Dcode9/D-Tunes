@@ -1091,9 +1091,38 @@
         };
 
         window.playContext = async (type, id) => {
+            const playOfflineFallback = async () => {
+                const facade = typeof window !== 'undefined' ? window.offlineMedia : null;
+                if (!facade) return false;
+                if (type === 'album' && typeof facade.resolveAlbum === 'function') {
+                    const resolved = await facade.resolveAlbum(id, { savedAlbums: state.savedAlbums });
+                    if (resolved && Array.isArray(resolved.songs) && resolved.songs.length > 0) {
+                        player.playCollection(resolved.songs, 0, resolved.title || 'Album', { clearUserQueue: true });
+                        return true;
+                    }
+                } else if (type === 'artist' && typeof facade.resolveArtist === 'function') {
+                    const resolved = await facade.resolveArtist(id, '', {
+                        savedAlbums: state.savedAlbums,
+                        likedArtists: state.likedArtists
+                    });
+                    if (resolved && Array.isArray(resolved.songs) && resolved.songs.length > 0) {
+                        player.playCollection(resolved.songs, 0, resolved.name || 'Artist', { clearUserQueue: true });
+                        return true;
+                    }
+                }
+                return false;
+            };
+
             try {
                 if (type === 'liked' && typeof ui !== 'undefined' && ui.playPlaylist) {
                     await ui.playPlaylist('Liked Songs');
+                    return;
+                }
+                if (typeof isOfflineNow === 'function' && isOfflineNow()) {
+                    const ok = await playOfflineFallback();
+                    if (!ok && typeof ui !== 'undefined' && ui.showToast) {
+                        ui.showToast(`No downloaded tracks available offline for this ${type || 'collection'}`, 'error');
+                    }
                     return;
                 }
                 const data = typeof jiosaavnAPI.fetchCatalog === 'function'
@@ -1108,7 +1137,17 @@
                 if (songs.length > 0) {
                     player.playCollection(songs, 0, contextName, { clearUserQueue: true });
                 }
-            } catch(e) {}
+            } catch (e) {
+                const ok = await playOfflineFallback().catch(() => false);
+                if (!ok && typeof ui !== 'undefined' && ui.showToast) {
+                    ui.showToast(
+                        (typeof isOfflineNow === 'function' && isOfflineNow())
+                            ? `No downloaded tracks available offline for this ${type || 'collection'}`
+                            : `Failed to load ${type || 'collection'} tracks`,
+                        'error'
+                    );
+                }
+            }
         };
 
         const recommendationEvents = {
@@ -2130,34 +2169,90 @@
                 if (ui.showToast) ui.showToast(`Added ${songs.length} tracks to queue`);
             },
             addAlbumNext: async (albumId) => {
+                const resolveLocal = async () => {
+                    const facade = typeof window !== 'undefined' ? window.offlineMedia : null;
+                    if (!facade || typeof facade.resolveAlbum !== 'function') return [];
+                    const resolved = await facade.resolveAlbum(albumId, { savedAlbums: state.savedAlbums });
+                    return Array.isArray(resolved?.songs) ? resolved.songs : [];
+                };
                 try {
-                    const data = typeof jiosaavnAPI.fetchCatalog === 'function'
-                        ? await jiosaavnAPI.fetchCatalog(`/albums?id=${encodeURIComponent(albumId)}`)
-                        : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${encodeURIComponent(albumId)}`);
-                    const songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                    if (songs.length === 0) { if (ui.showToast) ui.showToast('No album songs found', 'error'); return; }
+                    let songs = [];
+                    if (typeof isOfflineNow === 'function' && isOfflineNow()) {
+                        songs = await resolveLocal();
+                    } else {
+                        const data = typeof jiosaavnAPI.fetchCatalog === 'function'
+                            ? await jiosaavnAPI.fetchCatalog(`/albums?id=${encodeURIComponent(albumId)}`)
+                            : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${encodeURIComponent(albumId)}`);
+                        songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    }
+                    if (songs.length === 0) {
+                        if (ui.showToast) ui.showToast(
+                            (typeof isOfflineNow === 'function' && isOfflineNow())
+                                ? 'No downloaded tracks available offline for this album'
+                                : 'No album songs found',
+                            'error'
+                        );
+                        return;
+                    }
                     state.userQueue.unshift(...songs);
                     ui.renderQueue();
                     primeNextTrack();
                     persist.save();
                     if (ui.showToast) ui.showToast(`Added ${songs.length} album tracks to play next`);
                 } catch (e) {
+                    const localSongs = await resolveLocal().catch(() => []);
+                    if (localSongs.length > 0) {
+                        state.userQueue.unshift(...localSongs);
+                        ui.renderQueue();
+                        primeNextTrack();
+                        persist.save();
+                        if (ui.showToast) ui.showToast(`Added ${localSongs.length} album tracks to play next`);
+                        return;
+                    }
                     if (ui.showToast) ui.showToast('Failed to load album tracks', 'error');
                 }
             },
             addAlbumToQueue: async (albumId) => {
+                const resolveLocal = async () => {
+                    const facade = typeof window !== 'undefined' ? window.offlineMedia : null;
+                    if (!facade || typeof facade.resolveAlbum !== 'function') return [];
+                    const resolved = await facade.resolveAlbum(albumId, { savedAlbums: state.savedAlbums });
+                    return Array.isArray(resolved?.songs) ? resolved.songs : [];
+                };
                 try {
-                    const data = typeof jiosaavnAPI.fetchCatalog === 'function'
-                        ? await jiosaavnAPI.fetchCatalog(`/albums?id=${encodeURIComponent(albumId)}`)
-                        : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${encodeURIComponent(albumId)}`);
-                    const songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                    if (songs.length === 0) { if (ui.showToast) ui.showToast('No album songs found', 'error'); return; }
+                    let songs = [];
+                    if (typeof isOfflineNow === 'function' && isOfflineNow()) {
+                        songs = await resolveLocal();
+                    } else {
+                        const data = typeof jiosaavnAPI.fetchCatalog === 'function'
+                            ? await jiosaavnAPI.fetchCatalog(`/albums?id=${encodeURIComponent(albumId)}`)
+                            : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${encodeURIComponent(albumId)}`);
+                        songs = (data.data?.songs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    }
+                    if (songs.length === 0) {
+                        if (ui.showToast) ui.showToast(
+                            (typeof isOfflineNow === 'function' && isOfflineNow())
+                                ? 'No downloaded tracks available offline for this album'
+                                : 'No album songs found',
+                            'error'
+                        );
+                        return;
+                    }
                     state.userQueue.push(...songs);
                     ui.renderQueue();
                     primeNextTrack();
                     persist.save();
                     if (ui.showToast) ui.showToast(`Added ${songs.length} album tracks to queue`);
                 } catch (e) {
+                    const localSongs = await resolveLocal().catch(() => []);
+                    if (localSongs.length > 0) {
+                        state.userQueue.push(...localSongs);
+                        ui.renderQueue();
+                        primeNextTrack();
+                        persist.save();
+                        if (ui.showToast) ui.showToast(`Added ${localSongs.length} album tracks to queue`);
+                        return;
+                    }
                     if (ui.showToast) ui.showToast('Failed to load album tracks', 'error');
                 }
             },

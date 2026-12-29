@@ -23,11 +23,14 @@ test('Beta 1.4: Offline Boot - Instantaneous boot with zero network timeouts', (
     assert.match(searchCode, /return;/, 'search.js returns immediately on offline desktop boot without calling live APIs');
 });
 
-test('Beta 1.4: Offline Home - Downloaded songs on top, cached items below with expiry', () => {
+test('Beta 1.4: Offline Home - Single-owner downloads shelf and cached items below', () => {
     const aiHubCode = fs.readFileSync(path.join(__dirname, '../src/js/ai-hub.js'), 'utf8');
+    const desktopCode = fs.readFileSync(path.join(__dirname, '../src/js/desktop.js'), 'utf8');
 
-    // Verify renderOfflineHome renders downloads and cached library/history
-    assert.match(aiHubCode, /buildDownloadsShelf\(downloads\)/, 'Downloaded songs shelf is placed at top of offline home');
+    // Verify desktop.js owns #section-downloaded-songs and ai-hub.js does not duplicate it
+    assert.match(desktopCode, /function renderDownloadedSongsSection/, 'desktop.js owns #section-downloaded-songs');
+    assert.doesNotMatch(aiHubCode, /function buildDownloadsShelf/, 'ai-hub.js does not duplicate the Downloaded Songs shelf');
+    assert.doesNotMatch(aiHubCode, /function buildOfflineBanner/, 'ai-hub.js does not duplicate the offline banner');
     assert.match(aiHubCode, /buildRecentlyPlayedShelf\(\)/, 'Cached history shelf is rendered');
     assert.match(aiHubCode, /buildLibraryShelf\(\)/, 'Cached library shelf is rendered');
 

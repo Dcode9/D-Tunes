@@ -114,6 +114,40 @@
     return (typeof song.img === 'string' ? song.img : '') || (typeof song.image === 'string' ? song.image : '');
   }
 
+  function extractTrackRelationalMeta(song) {
+    const albumObj = song && song.album && typeof song.album === 'object' ? song.album : null;
+    const album = albumObj ? String(albumObj.name || albumObj.title || '') : String(song?.album || '');
+    const albumId = String(albumObj?.id || song?.albumId || song?.album_id || '').trim();
+    const artistIds = [];
+    const pushArtistId = (val) => {
+      const clean = String(val || '').trim();
+      if (clean && !artistIds.includes(clean)) artistIds.push(clean);
+    };
+    if (Array.isArray(song?.artistIds)) song.artistIds.forEach(pushArtistId);
+    if (Array.isArray(song?.artists?.primary)) song.artists.primary.forEach((a) => pushArtistId(a?.id || a?.artist_id));
+    const rawPrimaryIds = song?.primaryArtistsId || song?.primary_artists_id || '';
+    if (typeof rawPrimaryIds === 'string' && rawPrimaryIds.trim()) {
+      rawPrimaryIds.split(',').forEach(pushArtistId);
+    }
+    pushArtistId(song?.artistId || song?.artist_id);
+    const artistId = artistIds[0] || '';
+    const year = song?.year !== undefined && song?.year !== null ? String(song.year) : '';
+    return { album, albumId, artistId, artistIds, year };
+  }
+
+  function updateOfflinePlatformBadge() {
+    const badge = document.getElementById('offline-mode-platform-badge');
+    if (!badge) return;
+    const facade = window.offlineMedia || null;
+    const desktopNow = isDesktop || Boolean(facade && typeof facade.isDesktopPlatform === 'function' && facade.isDesktopPlatform());
+    const iosNow = Boolean(facade && typeof facade.isIOSPlatform === 'function' && facade.isIOSPlatform());
+    if (desktopNow) {
+      badge.textContent = 'Windows Desktop';
+    } else if (iosNow) {
+      badge.textContent = 'iOS';
+    }
+  }
+
   const DESKTOP_PROXY_CDN_SUFFIXES = ['saavncdn.com', 'cdnsrv.jio.com', 'jiocdn.com'];
 
   function getDesktopProxyOrigin() {
@@ -153,13 +187,17 @@
   }
 
   async function downloadViaNativeWithRecovery(song, id, initialStreamUrl, lyrics) {
+    const relMeta = extractTrackRelationalMeta(song);
     const buildPayload = (url) => ({
       id,
       name: song.name || song.title,
       artist: song.artist || song.primary_artists || '',
-      album: (song.album && typeof song.album === 'object') ? (song.album.name || song.album.title || '') : (song.album || ''),
+      album: relMeta.album,
+      albumId: relMeta.albumId,
+      artistId: relMeta.artistId,
+      artistIds: relMeta.artistIds,
       language: song.language || '',
-      year: song.year !== undefined && song.year !== null ? String(song.year) : '',
+      year: relMeta.year,
       img: resolveArtUrl(song),
       duration: song.duration,
       url,
@@ -196,7 +234,6 @@
 
     return { res, resolvedUrl: activeUrl };
   }
-
   window.dtunesDownloadTrack = async function (song) {
     if (!isOfflineSupported()) return;
     if (!song || !song.id) return;
@@ -316,6 +353,7 @@
         const streamUrl = await resolveStreamUrl(song);
         if (!streamUrl) throw new Error('Could not resolve audio for download');
         const lyrics = await resolveLyricsForDownload(song);
+        const relMeta = extractTrackRelationalMeta(song);
         const { res, resolvedUrl } = await downloadViaNativeWithRecovery(song, id, streamUrl, lyrics);
         if (res && res.cancelled) {
           throw Object.assign(new Error('Download cancelled'), { name: 'AbortError', cancelled: true });
@@ -330,7 +368,12 @@
             name: res.name || song.name || song.title || 'Unknown Track',
             title: res.title || res.name || song.title || song.name || 'Unknown Track',
             artist: res.artist || song.artist || song.primary_artists || '',
-            album: res.album || song.album || '',
+            album: res.album || relMeta.album,
+            albumId: res.albumId || relMeta.albumId,
+            artistId: res.artistId || relMeta.artistId,
+            artistIds: Array.isArray(res.artistIds) ? res.artistIds : relMeta.artistIds,
+            language: res.language || song.language || '',
+            year: res.year || relMeta.year,
             img: res.img || resolveArtUrl(song),
             duration: Number(res.duration ?? song.duration) || 0,
             size: Number(res.size || res.bytes) || 0,
@@ -516,6 +559,7 @@
 
   function applyOfflineModeState(isOffline) {
     if (!isOfflineSupported()) return;
+    updateOfflinePlatformBadge();
     const banner = document.getElementById('offline-mode-banner');
     const trending = document.getElementById('section-trending');
     const downloadedSection = document.getElementById('section-downloaded-songs');
@@ -894,6 +938,7 @@
       window.ui.updateIosA2hsPrompt();
     }
     if (!isOfflineSupported()) return;
+    updateOfflinePlatformBadge();
 
     let initialOffline = (typeof navigator !== 'undefined' && !navigator.onLine);
     if (isDesktop && !initialOffline && api && api.checkNetwork) {

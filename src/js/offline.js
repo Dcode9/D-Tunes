@@ -558,16 +558,32 @@
             };
 
             const metaFromSong = (song, size, savedAt, mime = AUDIO_MIME) => {
-                const rawAlbum = song && typeof song.album === 'object' && song.album !== null
-                    ? (song.album.name || song.album.title || '')
-                    : (song?.album || '');
+                const albumObj = song && song.album && typeof song.album === 'object' ? song.album : null;
+                const albumName = albumObj ? String(albumObj.name || albumObj.title || '').trim() : String(song?.album || '').trim();
+                const albumId = String(albumObj?.id || song?.albumId || song?.album_id || '').trim();
+                const artistIds = [];
+                const pushArtistId = (val) => {
+                    const clean = String(val || '').trim();
+                    if (clean && !artistIds.includes(clean)) artistIds.push(clean);
+                };
+                if (Array.isArray(song?.artistIds)) song.artistIds.forEach(pushArtistId);
+                if (Array.isArray(song?.artists?.primary)) song.artists.primary.forEach((a) => pushArtistId(a?.id || a?.artist_id));
+                const rawPrimaryIds = song?.primaryArtistsId || song?.primary_artists_id || '';
+                if (typeof rawPrimaryIds === 'string' && rawPrimaryIds.trim()) {
+                    rawPrimaryIds.split(',').forEach(pushArtistId);
+                }
+                pushArtistId(song?.artistId || song?.artist_id);
+                const artistId = artistIds[0] || '';
                 const rawYear = song?.year !== undefined && song?.year !== null ? String(song.year).trim() : '';
                 const rawLang = typeof song?.language === 'string' ? song.language.trim() : '';
                 return {
                     id: songId(song),
                     name: song.name || song.title || 'Unknown',
                     artist: song.artist || song.primary_artists || 'Unknown Artist',
-                    album: String(rawAlbum || '').trim(),
+                    album: albumName,
+                    albumId,
+                    artistId,
+                    artistIds,
                     language: rawLang,
                     year: rawYear,
                     img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
