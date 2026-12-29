@@ -736,3 +736,246 @@ test('Offline storage management UI and Electron sign-out IndexedDB preservation
     assert.ok(!signOutMatch[1].includes('indexdb'), 'Electron sign-out must NOT wipe indexdb so offline downloads survive');
 });
 
+test('Offline downloads: 50-chunk stream emits progress without triggering offlineMedia.onChange or readAllMeta before completion', async () => {
+    const chunks = Array.from({ length: 50 }, () => new Uint8Array(256).fill(5));
+    let fakeNow = 1000000;
+    class FakeDate extends Date {
+        static now() { return fakeNow; }
+    }
+    const baseStream = streamResponse(chunks);
+    const origGetReader = baseStream.body.getReader;
+    baseStream.body.getReader = () => {
+        const reader = origGetReader();
+        return {
+            read: async () => {
+                fakeNow += 150;
+                return reader.read();
+            },
+            cancel: reader.cancel
+        };
+    };
+    const store = loadOfflineStore({
+        fetch: async () => baseStream,
+        globals: { Date: FakeDate }
+    });
+    await store.init();
+
+    // Load offline-media.js wired to this real offlineStore
+    const mediaCode = read(path.join(ROOT, 'src', 'js', 'offline-media.js'));
+    const mediaSandbox = {
+        console,
+        window: null,
+        offlineStore: store,
+        navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' },
+        localStorage: { _m: new Map(), getItem(k) { return this._m.get(k) ?? null; }, setItem(k, v) { this._m.set(k, String(v)); }, removeItem(k) { this._m.delete(k); } },
+        document: { getElementById: () => null },
+        Map, Set, Array, Object, String, Number, Boolean, Promise, Error, Date, JSON, Math, RegExp
+    };
+    mediaSandbox.window = mediaSandbox;
+    vm.runInNewContext(mediaCode, mediaSandbox);
+    const offlineMedia = mediaSandbox.offlineMedia;
+    if (typeof offlineMedia.ready === 'function') await offlineMedia.ready();
+
+    let inventoryChangeCount = 0;
+    let progressEventCount = 0;
+    let readAllMetaCallsDuringProgress = 0;
+    const origList = store.list.bind(store);
+    let downloadCompleted = false;
+    store.list = async () => {
+        if (!downloadCompleted) readAllMetaCallsDuringProgress++;
+        return origList();
+    };
+
+    offlineMedia.onChange(() => { inventoryChangeCount++; });
+    offlineMedia.onProgress(() => { progressEventCount++; });
+
+    await offlineMedia.download({
+        id: 'chunk-50',
+        name: 'Fifty Chunks',
+        artist: 'Stream Artist',
+        url: 'https://aac.saavncdn.com/871/chunk50.mp4'
+    });
+    downloadCompleted = true;
+
+    assert.ok(progressEventCount >= 50, `Expected >= 50 progress events, got ${progressEventCount}`);
+    assert.equal(inventoryChangeCount, 1, `Expected exactly 1 inventory onChange on completion, got ${inventoryChangeCount}`);
+    assert.equal(readAllMetaCallsDuringProgress, 0, 'Streaming progress chunks must never trigger readAllMeta/list()');
+
+    // Verify ui.js handleOfflineProgress (registered via facade.onProgress) only updates matching open context menu without rebuilding Downloads/Library/Queue
+    const uiCode = read(path.join(ROOT, 'src', 'js', 'ui.js'));
+    let labelUpdateCount = 0;
+    let renderDownloadsCalls = 0;
+    let renderLibraryCalls = 0;
+    let renderQueueCalls = 0;
+    const uiSandbox = {
+        state: { likedIds: [], libraryIds: [], playHistory: [], queue: [], userQueue: [], currentTrack: null, likedArtists: [] },
+        songStore: {
+            songs: new Map([['s_1', { id: 'chunk-50', name: 'Fifty Chunks' }]]),
+            get(k) { return this.songs.get(k) || null; }
+        },
+        document: {
+            getElementById: (id) => (id === 'context-menu' ? { classList: { contains: () => false } } : null)
+        },
+        addEventListener: () => {},
+        window: null,
+        offlineMedia,
+        ctxMenu: { activeStoreId: 's_1' },
+        updateMarquees() {},
+        console
+    };
+    uiSandbox.window = uiSandbox;
+    vm.runInNewContext(`${uiCode}\n;window.__ui = ui;`, uiSandbox);
+    const uiObj = uiSandbox.__ui;
+    uiObj.updateDownloadContextLabel = () => { labelUpdateCount++; };
+    uiObj.renderDownloads = () => { renderDownloadsCalls++; };
+    uiObj.renderLibrary = () => { renderLibraryCalls++; };
+    uiObj.renderQueue = () => { renderQueueCalls++; };
+
+    offlineMedia.notifyProgress({ type: 'progress', trackId: 'other-track', progress: { status: 'downloading', received: 100, total: 1000 } });
+    assert.equal(labelUpdateCount, 0, 'Non-matching track progress must not update context menu label');
+
+    offlineMedia.notifyProgress({ type: 'progress', trackId: 'chunk-50', progress: { status: 'downloading', received: 500, total: 1000 } });
+    assert.equal(labelUpdateCount, 1, 'Matching open context menu track must update label in place');
+    assert.equal(renderDownloadsCalls, 0, 'Progress tick must not call renderDownloads');
+    assert.equal(renderLibraryCalls, 0, 'Progress tick must not call renderLibrary');
+    assert.equal(renderQueueCalls, 0, 'Progress tick must not call renderQueue');
+
+    // Verify offline.js uses a single multi-store deleteTrackBundle transaction
+    const offlineSrc = read(offlinePath);
+    assert.match(offlineSrc, /const deleteTrackBundle\s*=/, 'offline.js must define deleteTrackBundle');
+    assert.match(offlineSrc, /db\.transaction\(storeNames,\s*'readwrite'\)/, 'deleteTrackBundle must delete across stores in one readwrite transaction');
+});
+
+test('Offline desktop & batched unpin: single IPC refresh, 0 online listTracks, and O(P+K) ref counting', async () => {
+    const mediaCode = read(path.join(ROOT, 'src', 'js', 'offline-media.js'));
+    const desktopCode = read(path.join(ROOT, 'src', 'js', 'desktop.js'));
+
+    // Build 20 tracks owned exclusively by "Big Mix" + 2 shared with "Other Mix"
+    const exclusiveIds = Array.from({ length: 20 }, (_, i) => `ex_${i}`);
+    const sharedIds = ['sh_1', 'sh_2'];
+    const allIds = [...exclusiveIds, ...sharedIds];
+    const nativeList = allIds.map((id) => ({ id, name: `Track ${id}`, artist: 'Artist', size: 1024 }));
+    let ipcOfflineListCalls = 0;
+    let ipcOfflineRemoveCalls = 0;
+    let refreshOfflineStatesCalls = 0;
+
+    const storageMap = new Map([
+        ['dtunes_offline_collections_v1', JSON.stringify({
+            pins: {
+                'playlist:Big Mix': { key: 'playlist:Big Mix', type: 'playlist', name: 'Big Mix', trackIds: allIds },
+                'playlist:Other Mix': { key: 'playlist:Other Mix', type: 'playlist', name: 'Other Mix', trackIds: sharedIds }
+            },
+            explicitTracks: {}
+        })]
+    ]);
+    const listeners = new Map();
+    const sandbox = {
+        console,
+        setTimeout,
+        clearTimeout,
+        URL: globalThis.URL,
+        fetch: async () => ({ ok: true, status: 200 }),
+        navigator: {
+            userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Electron/30.0.0',
+            onLine: true
+        },
+        localStorage: {
+            getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+            setItem: (k, v) => storageMap.set(k, String(v)),
+            removeItem: (k) => storageMap.delete(k)
+        },
+        document: {
+            documentElement: { classList: { add() {}, remove() {}, toggle() {} }, dataset: {} },
+            body: { classList: { add() {}, remove() {}, toggle() {} } },
+            getElementById: (id) => {
+                if (id === 'section-downloaded-songs') {
+                    return { classList: { add() {}, remove() {}, toggle() {} } };
+                }
+                return null;
+            },
+            querySelectorAll: () => [],
+            addEventListener: () => {}
+        },
+        addEventListener: (ev, fn) => {
+            if (!listeners.has(ev)) listeners.set(ev, []);
+            listeners.get(ev).push(fn);
+        },
+        dispatchEvent: (ev) => {
+            const fns = listeners.get(ev.type) || [];
+            fns.forEach((fn) => fn(ev));
+        },
+        CustomEvent: class CustomEvent { constructor(type, opts) { this.type = type; this.detail = opts?.detail; } },
+        electronAPI: {
+            isDesktopApp: true,
+            platform: 'win32',
+            listOfflineTracks: async () => {
+                ipcOfflineListCalls++;
+                return nativeList.slice();
+            },
+            deleteOfflineTrack: async (id) => {
+                ipcOfflineRemoveCalls++;
+                const idx = nativeList.findIndex((t) => t.id === id);
+                if (idx >= 0) nativeList.splice(idx, 1);
+                return { ok: true };
+            },
+            downloadTrack: async () => ({ ok: true }),
+            onWindowState: () => {},
+            onMediaKey: () => {},
+            onUpdateStatus: () => {},
+            onNetworkStatusChanged: () => {}
+        },
+        dtunesDesktop: { isDesktop: true, platform: 'win32' },
+        ui: {
+            refreshOfflineStates: () => { refreshOfflineStatesCalls++; },
+            renderDownloads: () => {},
+            renderLibraryLists: () => {},
+            renderPlaylists: () => {},
+            renderQueue: () => {}
+        },
+        state: {
+            likedIds: [],
+            libraryIds: [],
+            playlists: {},
+            currentTrack: null
+        },
+        songStore: { songs: new Map(), add() { return 's_0'; } },
+        Map, Set, Array, Object, String, Number, Boolean, Promise, Error, Date, JSON, Math, RegExp
+    };
+    sandbox.window = sandbox;
+
+    vm.runInNewContext(mediaCode, sandbox);
+    vm.runInNewContext(desktopCode, sandbox);
+
+    // Wait briefly for desktop.js boot() async refreshOfflineList to finish
+    await new Promise((r) => setTimeout(r, 30));
+
+    // Reset counters after boot
+    ipcOfflineListCalls = 0;
+    refreshOfflineStatesCalls = 0;
+
+    // 1. Online renderDownloadedSongsSection must NOT call offlineMedia.listTracks()
+    let listTracksCalls = 0;
+    const origListTracks = sandbox.offlineMedia.listTracks.bind(sandbox.offlineMedia);
+    sandbox.offlineMedia.listTracks = async () => {
+        listTracksCalls++;
+        return origListTracks();
+    };
+    await sandbox.dtunesRefreshOfflineList();
+    assert.equal(listTracksCalls, 0, 'renderDownloadedSongsSection must not call offlineMedia.listTracks() while online');
+    assert.equal(ipcOfflineListCalls, 1, 'dtunesRefreshOfflineList should invoke offlineList IPC once');
+
+    // 2. Unpin "Big Mix" (20 exclusive + 2 shared tracks)
+    ipcOfflineListCalls = 0;
+    ipcOfflineRemoveCalls = 0;
+    refreshOfflineStatesCalls = 0;
+    let onChangeCount = 0;
+    sandbox.offlineMedia.onChange(() => { onChangeCount++; });
+
+    const res = await sandbox.collectionOffline.unpin('playlist:Big Mix');
+    assert.equal(res.removedCount, 20, 'Should remove all 20 exclusive tracks');
+    assert.equal(res.preservedCount, 2, 'Should keep both shared tracks');
+    assert.equal(ipcOfflineRemoveCalls, 20, 'Should remove 20 tracks via IPC');
+    assert.ok(ipcOfflineListCalls <= 1, `Batched unpin must invoke offline-list IPC at most once, got ${ipcOfflineListCalls}`);
+    assert.equal(onChangeCount, 1, `Batched unpin must emit exactly 1 offlineMedia onChange event, got ${onChangeCount}`);
+});
+

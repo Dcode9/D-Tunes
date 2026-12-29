@@ -173,6 +173,42 @@
             upNextTriggered: false, queueExpanded: false, songDetailsExpanded: false, queueMode: null, sidebarMode: 'queue', fullscreenMode: false, fullscreenTab: 'split', activeQueueTab: 'upnext', mobileSearchOriginView: null, mobileQueueAutoOpened: false, nextTrackPreloadId: null,
             wasPlayingBeforeHidden: false, userPaused: false, historyDirty: false, pendingResumeTime: null
         };
+        function rebuildLikedIdSet(targetState = state) {
+            if (!targetState) return new Set();
+            const arr = Array.isArray(targetState.likedIds) ? targetState.likedIds : [];
+            const set = new Set();
+            for (let i = 0; i < arr.length; i++) {
+                const item = arr[i];
+                if (item === null || item === undefined || item === '') continue;
+                const raw = (typeof item === 'object') ? item.id : item;
+                if (raw !== null && raw !== undefined && raw !== '') {
+                    set.add(String(raw));
+                }
+            }
+            targetState._likedIdSet = set;
+            targetState._likedIdsRef = arr;
+            targetState._likedIdsLen = arr.length;
+            return set;
+        }
+        function getLikedIdSet(targetState = state) {
+            if (!targetState) return new Set();
+            const arr = Array.isArray(targetState.likedIds) ? targetState.likedIds : [];
+            if (
+                !(targetState._likedIdSet instanceof Set) ||
+                targetState._likedIdsRef !== arr ||
+                targetState._likedIdsLen !== arr.length
+            ) {
+                return rebuildLikedIdSet(targetState);
+            }
+            return targetState._likedIdSet;
+        }
+        function isLikedId(songId, targetState = state) {
+            if (songId === null || songId === undefined || songId === '') return false;
+            return getLikedIdSet(targetState).has(String(songId));
+        }
+        state.syncLikedIdsIndex = () => rebuildLikedIdSet(state);
+        state.isLikedId = (songId) => isLikedId(songId, state);
+        rebuildLikedIdSet(state);
         window.state = state;
 
         const deviceMode = {
@@ -811,6 +847,11 @@
             playbackSaveTimer: null,
             applyingRemote: false,
             remoteDirty: new Set(),
+            remoteEvents: new Map(),
+            playlistIdToName: new Map(),
+            MAX_INCREMENTAL_EVENTS: 10,
+            BOUNDED_SLICE_LIMIT: 500,
+            BOUNDED_PLAYLIST_LIMIT: 200,
             remoteRefreshTimer: null,
             cloudChannel: null,
             cloudChannelUserId: null,
@@ -855,33 +896,103 @@
                 if (cloudLibrary.cloudChannelUserId === userId && cloudLibrary.cloudChannel) return;
                 try { if (cloudLibrary.cloudChannel?.unsubscribe) cloudLibrary.cloudChannel.unsubscribe(); } catch (_) {}
                 cloudLibrary.cloudChannelUserId = userId;
-                cloudLibrary.cloudChannel = window.dverse.subscribeToCloud((table) => cloudLibrary.scheduleRemoteRefresh(table));
+                cloudLibrary.cloudChannel = window.dverse.subscribeToCloud((table, payload) => cloudLibrary.scheduleRemoteRefresh(table, payload));
             },
             disconnectRealtime: () => {
                 try { if (cloudLibrary.cloudChannel?.unsubscribe) cloudLibrary.cloudChannel.unsubscribe(); } catch (_) {}
                 cloudLibrary.cloudChannel = null;
                 cloudLibrary.cloudChannelUserId = null;
                 cloudLibrary.remoteDirty.clear();
+                cloudLibrary.remoteEvents.clear();
                 if (cloudLibrary.remoteRefreshTimer) clearTimeout(cloudLibrary.remoteRefreshTimer);
                 cloudLibrary.remoteRefreshTimer = null;
                 cloudLibrary.applyingRemote = false;
                 if (cloudLibrary._healedAttemptedIds) cloudLibrary._healedAttemptedIds.clear();
             },
-            scheduleRemoteRefresh: (table) => {
+            scheduleRemoteRefresh: (table, payload = null) => {
                 if (!table || cloudLibrary.applyingRemote || !cloudLibrary.session) return;
                 cloudLibrary.remoteDirty.add(table);
+                if (!payload || typeof payload !== 'object') {
+                    cloudLibrary.remoteEvents.set(table, null);
+                } else if (cloudLibrary.remoteEvents.get(table) !== null) {
+                    const list = cloudLibrary.remoteEvents.get(table) || [];
+                    list.push(payload);
+                    if (list.length > cloudLibrary.MAX_INCREMENTAL_EVENTS) {
+                        cloudLibrary.remoteEvents.set(table, null);
+                    } else {
+                        cloudLibrary.remoteEvents.set(table, list);
+                    }
+                }
                 if (cloudLibrary.remoteRefreshTimer) clearTimeout(cloudLibrary.remoteRefreshTimer);
                 cloudLibrary.remoteRefreshTimer = setTimeout(() => {
                     cloudLibrary.remoteRefreshTimer = null;
                     if (cloudLibrary.applyingRemote || !cloudLibrary.session) return;
                     const slices = new Set(cloudLibrary.remoteDirty);
+                    const eventMap = new Map(cloudLibrary.remoteEvents);
                     cloudLibrary.remoteDirty.clear();
-                    cloudLibrary.refreshRemoteSlices(slices).catch((error) => console.warn('[DVerse] Realtime refresh failed:', error));
+                    cloudLibrary.remoteEvents.clear();
+                    cloudLibrary.refreshRemoteSlices(slices, eventMap).catch((error) => console.warn('[DVerse] Realtime refresh failed:', error));
                 }, 2000);
             },
-            refreshRemoteSlices: async (slices = new Set()) => {
+            _applyIncrementalTrackEvents: async (events, currentList, fetchByIds) => {
+                if (!Array.isArray(events) || events.length === 0) return { handled: false };
+                const upsertIds = new Set();
+                const deleteIds = new Set();
+                for (const ev of events) {
+                    const eventType = String(ev?.eventType || ev?.type || '').toUpperCase();
+                    const newRow = ev?.new && typeof ev.new === 'object' && Object.keys(ev.new).length > 0 ? ev.new : null;
+                    const oldRow = ev?.old && typeof ev.old === 'object' && Object.keys(ev.old).length > 0 ? ev.old : null;
+                    const rawTrackId = newRow?.track_id ?? oldRow?.track_id ?? '';
+                    const trackId = String(rawTrackId || '').trim();
+                    if (!trackId || (eventType !== 'INSERT' && eventType !== 'UPDATE' && eventType !== 'DELETE')) {
+                        return { handled: false };
+                    }
+                    if (eventType === 'DELETE') {
+                        upsertIds.delete(trackId);
+                        deleteIds.add(trackId);
+                    } else {
+                        deleteIds.delete(trackId);
+                        upsertIds.add(trackId);
+                    }
+                }
+                let nextList = Array.isArray(currentList) ? currentList.slice() : [];
+                if (deleteIds.size > 0) {
+                    nextList = nextList.filter((item) => !deleteIds.has(cloudLibrary.songId(item)));
+                }
+                if (upsertIds.size > 0 && typeof fetchByIds === 'function') {
+                    const fetched = await fetchByIds({ trackIds: Array.from(upsertIds) });
+                    if (Array.isArray(fetched) && fetched.length > 0) {
+                        nextList = cloudLibrary.compactSongs([...fetched, ...nextList]);
+                    }
+                }
+                return { handled: true, nextList };
+            },
+            _applyRealtimeLikes: async (eventMap) => {
+                const inc = await cloudLibrary._applyIncrementalTrackEvents(
+                    typeof eventMap?.get === 'function' ? eventMap.get('dtunes_likes') : null,
+                    state.likedIds,
+                    (opts) => window.dverse.dtunes.listLikes(opts)
+                );
+                if (inc.handled) {
+                    state.likedIds = inc.nextList;
+                    state.syncLikedIdsIndex?.();
+                    try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
+                    return true;
+                }
+                const songs = await window.dverse.dtunes.listLikes({ limit: cloudLibrary.BOUNDED_SLICE_LIMIT });
+                if (songs && songs.length) {
+                    state.likedIds = cloudLibrary.compactSongs([...songs, ...state.likedIds]);
+                    state.syncLikedIdsIndex?.();
+                    try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
+                    return true;
+                }
+                return false;
+            },
+            refreshRemoteSlices: async (slices = new Set(), eventMap = null) => {
                 if (!slices.size || !cloudLibrary.session) return;
                 cloudLibrary.applyingRemote = true;
+                let needsLibraryRender = false;
+                let needsPlaylistsRender = false;
                 try {
                     if (slices.has('dtunes_search_history') && typeof window.dverse?.listRecentSearches === 'function') {
                         const entries = await window.dverse.listRecentSearches(25);
@@ -897,19 +1008,28 @@
                         }
                     }
                     if (slices.has('dtunes_library')) {
-                        const songs = await window.dverse.dtunes.listLibrary();
-                        if (songs && songs.length) {
-                            state.libraryIds = cloudLibrary.compactSongs([...songs, ...state.libraryIds]);
+                        const libEvents = typeof eventMap?.get === 'function' ? eventMap.get('dtunes_library') : null;
+                        const inc = await cloudLibrary._applyIncrementalTrackEvents(
+                            libEvents,
+                            state.libraryIds,
+                            (opts) => window.dverse.dtunes.listLibrary(opts)
+                        );
+                        if (inc.handled) {
+                            state.libraryIds = inc.nextList;
                             try { localStorage.setItem('libraryIds', JSON.stringify(state.libraryIds)); } catch (_) {}
-                            window.ui?.renderLibraryLists?.();
+                            needsLibraryRender = true;
+                        } else {
+                            const songs = await window.dverse.dtunes.listLibrary({ limit: cloudLibrary.BOUNDED_SLICE_LIMIT });
+                            if (songs && songs.length) {
+                                state.libraryIds = cloudLibrary.compactSongs([...songs, ...state.libraryIds]);
+                                try { localStorage.setItem('libraryIds', JSON.stringify(state.libraryIds)); } catch (_) {}
+                                needsLibraryRender = true;
+                            }
                         }
                     }
                     if (slices.has('dtunes_likes')) {
-                        const songs = await window.dverse.dtunes.listLikes();
-                        if (songs && songs.length) {
-                            state.likedIds = cloudLibrary.compactSongs([...songs, ...state.likedIds]);
-                            try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
-                            window.ui?.renderLibraryLists?.();
+                        if (await cloudLibrary._applyRealtimeLikes(eventMap)) {
+                            needsLibraryRender = true;
                             if (typeof window !== 'undefined' && window.collectionOffline && typeof window.collectionOffline.syncPinnedPlaylist === 'function') {
                                 hydrateLikedSongsForOffline()
                                     .then((likedSongs) => window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs))
@@ -923,7 +1043,7 @@
                             if (Array.isArray(albums)) {
                                 state.savedAlbums = cloudLibrary.mergeSavedAlbums(albums, []);
                                 try { localStorage.setItem('savedAlbums', JSON.stringify(state.savedAlbums)); } catch (_) {}
-                                window.ui?.renderLibraryLists?.();
+                                needsLibraryRender = true;
                                 window.ui?.syncActiveAlbumSaveButton?.();
                             }
                         } catch (err) {
@@ -936,7 +1056,7 @@
                             if (Array.isArray(artists)) {
                                 state.likedArtists = cloudLibrary.mergeFollowedArtists(artists, []);
                                 try { localStorage.setItem('likedArtists', JSON.stringify(state.likedArtists)); } catch (_) {}
-                                window.ui?.renderLibraryLists?.();
+                                needsLibraryRender = true;
                                 window.ui?.syncActiveArtistFollowButton?.();
                             }
                         } catch (err) {
@@ -959,23 +1079,97 @@
                         }
                     }
                     if (slices.has('dtunes_playlists') || slices.has('dtunes_playlist_items')) {
-                        const playlists = await window.dverse.dtunes.listPlaylists();
+                        const plEvents = slices.has('dtunes_playlists')
+                            ? (typeof eventMap?.get === 'function' ? eventMap.get('dtunes_playlists') : null)
+                            : [];
+                        const itemEvents = slices.has('dtunes_playlist_items')
+                            ? (typeof eventMap?.get === 'function' ? eventMap.get('dtunes_playlist_items') : null)
+                            : [];
+                        let canIncremental = Array.isArray(plEvents) && Array.isArray(itemEvents)
+                            && (plEvents.length + itemEvents.length) > 0
+                            && (plEvents.length + itemEvents.length) <= cloudLibrary.MAX_INCREMENTAL_EVENTS;
+                        const affectedPlaylistIds = new Set();
+                        const deletedPlaylistNames = new Set();
+                        if (canIncremental) {
+                            for (const ev of plEvents) {
+                                const eventType = String(ev?.eventType || ev?.type || '').toUpperCase();
+                                const pid = String(ev?.new?.id || ev?.old?.id || '').trim();
+                                if (!pid || (eventType !== 'INSERT' && eventType !== 'UPDATE' && eventType !== 'DELETE')) {
+                                    canIncremental = false;
+                                    break;
+                                }
+                                if (eventType === 'DELETE') {
+                                    const name = String(ev?.old?.name || cloudLibrary.playlistIdToName.get(pid) || '').trim();
+                                    if (!name) {
+                                        canIncremental = false;
+                                        break;
+                                    }
+                                    deletedPlaylistNames.add(name);
+                                    affectedPlaylistIds.delete(pid);
+                                    cloudLibrary.playlistIdToName.delete(pid);
+                                } else {
+                                    affectedPlaylistIds.add(pid);
+                                }
+                            }
+                        }
+                        if (canIncremental) {
+                            for (const ev of itemEvents) {
+                                const pid = String(ev?.new?.playlist_id || ev?.old?.playlist_id || '').trim();
+                                if (!pid) {
+                                    canIncremental = false;
+                                    break;
+                                }
+                                affectedPlaylistIds.add(pid);
+                            }
+                        }
+
                         const mergedPlaylists = { ...state.playlists };
                         const mergedStyles = { ...state.playlistStyles };
-                        (playlists || []).forEach((playlist) => {
-                            const localSongs = mergedPlaylists[playlist.name] || [];
-                            mergedPlaylists[playlist.name] = cloudLibrary.compactSongs([...(playlist.songs || []), ...localSongs]);
-                            if (playlist.style && typeof playlist.style === 'object') {
-                                mergedStyles[playlist.name] = { ...(mergedStyles[playlist.name] || {}), ...playlist.style };
+                        if (canIncremental) {
+                            deletedPlaylistNames.forEach((name) => {
+                                delete mergedPlaylists[name];
+                                delete mergedStyles[name];
+                            });
+                            if (affectedPlaylistIds.size > 0) {
+                                const playlists = await window.dverse.dtunes.listPlaylists({ playlistIds: Array.from(affectedPlaylistIds) });
+                                (playlists || []).forEach((playlist) => {
+                                    if (playlist?.id && playlist?.name) {
+                                        cloudLibrary.playlistIdToName.set(String(playlist.id), playlist.name);
+                                    }
+                                    mergedPlaylists[playlist.name] = cloudLibrary.compactSongs([...(playlist.songs || [])]);
+                                    if (playlist.style && typeof playlist.style === 'object') {
+                                        mergedStyles[playlist.name] = { ...(mergedStyles[playlist.name] || {}), ...playlist.style };
+                                    }
+                                });
                             }
-                        });
+                        } else {
+                            const playlists = await window.dverse.dtunes.listPlaylists({ limit: cloudLibrary.BOUNDED_PLAYLIST_LIMIT });
+                            (playlists || []).forEach((playlist) => {
+                                if (playlist?.id && playlist?.name) {
+                                    cloudLibrary.playlistIdToName.set(String(playlist.id), playlist.name);
+                                }
+                                const localSongs = mergedPlaylists[playlist.name] || [];
+                                mergedPlaylists[playlist.name] = cloudLibrary.compactSongs([...(playlist.songs || []), ...localSongs]);
+                                if (playlist.style && typeof playlist.style === 'object') {
+                                    mergedStyles[playlist.name] = { ...(mergedStyles[playlist.name] || {}), ...playlist.style };
+                                }
+                            });
+                        }
                         state.playlists = mergedPlaylists;
                         state.playlistStyles = mergedStyles;
                         try {
                             localStorage.setItem('playlists', JSON.stringify(state.playlists));
                             localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
                         } catch (_) {}
-                        window.ui?.renderPlaylists?.();
+                        needsPlaylistsRender = true;
+                    }
+                    if (needsPlaylistsRender || needsLibraryRender) {
+                        if (typeof window.ui?.scheduleLibraryRender === 'function') {
+                            window.ui.scheduleLibraryRender({ playlists: needsPlaylistsRender, libraryLists: needsLibraryRender });
+                        } else {
+                            if (needsPlaylistsRender) window.ui?.renderPlaylists?.();
+                            if (needsLibraryRender) window.ui?.renderLibraryLists?.();
+                        }
                     }
                     cloudLibrary.healUnknownTracks().catch(() => {});
                 } finally {
@@ -1216,7 +1410,11 @@
                     if (hRes.mutated) { state.playHistory = hRes.next; historyChanged = true; }
 
                     const lRes = patchList(state.likedIds);
-                    if (lRes.mutated) { state.likedIds = lRes.next; likesChanged = true; }
+                    if (lRes.mutated) {
+                        state.likedIds = lRes.next;
+                        if (typeof state.syncLikedIdsIndex === 'function') state.syncLikedIdsIndex();
+                        likesChanged = true;
+                    }
 
                     const libRes = patchList(state.libraryIds);
                     if (libRes.mutated) { state.libraryIds = libRes.next; libraryChanged = true; }
@@ -1719,6 +1917,7 @@
                 state.loaded = false;
                 state.currentTrack = null;
                 state.likedIds = [];
+                if (typeof state.syncLikedIdsIndex === 'function') state.syncLikedIdsIndex();
                 state.libraryIds = [];
                 state.savedAlbums = [];
                 state.likedArtists = [];
@@ -2044,6 +2243,7 @@
                     } else if (!localOwnedByCurrentUser) {
                         state.likedIds = [];
                     }
+                    if (typeof state.syncLikedIdsIndex === 'function') state.syncLikedIdsIndex();
                     if (library && library.length > 0) {
                         state.libraryIds = cloudLibrary.compactSongs([...(library || []), ...baseLibraryIds]);
                     } else if (!localOwnedByCurrentUser) {
@@ -2063,6 +2263,9 @@
                     const mergedPlaylists = { ...basePlaylists };
                     const mergedStyles = { ...basePlaylistStyles };
                     (playlists || []).forEach((playlist) => {
+                        if (playlist?.id && playlist?.name) {
+                            cloudLibrary.playlistIdToName.set(String(playlist.id), playlist.name);
+                        }
                         const localSongs = mergedPlaylists[playlist.name] || [];
                         mergedPlaylists[playlist.name] = cloudLibrary.compactSongs([...(playlist.songs || []), ...localSongs]);
                         if (playlist.style && typeof playlist.style === 'object') {

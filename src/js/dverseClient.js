@@ -1474,6 +1474,9 @@
     };
   }
 
+  const SLIM_TRACK_SELECT = 'dtunes_tracks(id,title,artist,album,duration_ms,artwork_url,source,year:metadata->>year,language:metadata->>language)';
+  const PLAYLIST_COLUMNS = 'id,name,style,updated_at,created_at,share_token,share_enabled,shared_at';
+
   function songFromTrack(track, fallbackId = null) {
     const t = Array.isArray(track) ? track[0] : track;
     const effectiveId = stripTrackPrefix(t?.id || fallbackId || '');
@@ -1532,15 +1535,20 @@
         ? (durationSecRaw > 100000 ? Math.round(durationSecRaw / 1000) : Math.round(durationSecRaw))
         : undefined);
     const source = t.source || meta.source || 'jiosaavn';
+    const yearRaw = t.year ?? meta.year;
+    const year = (yearRaw !== undefined && yearRaw !== null && String(yearRaw).trim() !== '') ? String(yearRaw).trim() : undefined;
+    const languageRaw = t.language ?? meta.language;
+    const language = (typeof languageRaw === 'string' && languageRaw.trim()) ? languageRaw.trim() : undefined;
 
     return {
-      ...meta,
       id: effectiveId,
       name: title,
       title,
       artist,
       album,
       ...(duration ? { duration, duration_ms: duration * 1000 } : {}),
+      ...(year ? { year } : {}),
+      ...(language ? { language } : {}),
       img: artwork,
       artwork_url: artwork,
       source
@@ -1676,7 +1684,7 @@
       const offset = Number.isInteger(options?.offset) && options.offset >= 0 ? options.offset : null;
       let query = client
         .from('dtunes_history')
-        .select('played_at, started_at, ended_at, duration_ms, track_id, context, dtunes_tracks(*)')
+        .select(`played_at, started_at, ended_at, duration_ms, track_id, ${SLIM_TRACK_SELECT}`)
         .eq('user_id', session.user.id)
         .order('played_at', { ascending: false });
       if (offset !== null && typeof query.range === 'function') {
@@ -1761,16 +1769,39 @@
     return true;
   }
 
-  async function listLikes() {
+  async function listLikes(options = null) {
     if (!client) return [];
     const session = currentSession || await getSession();
     if (!session?.user?.id) return [];
     try {
-      const { data, error } = await client
+      let query = client
         .from('dtunes_likes')
-        .select('created_at, track_id, dtunes_tracks(*)')
-        .eq('user_id', session.user.id)
-        .order('created_at', { ascending: false });
+        .select(`created_at, track_id, ${SLIM_TRACK_SELECT}`)
+        .eq('user_id', session.user.id);
+      if (options && typeof options === 'object') {
+        const trackId = options.trackId ? stripTrackPrefix(options.trackId) : '';
+        const trackIds = Array.isArray(options.trackIds)
+          ? Array.from(new Set(options.trackIds.map((id) => stripTrackPrefix(id)).filter(Boolean)))
+          : [];
+        if (trackId && typeof query.eq === 'function') {
+          query = query.eq('track_id', trackId);
+        } else if (trackIds.length === 1 && typeof query.eq === 'function') {
+          query = query.eq('track_id', trackIds[0]);
+        } else if (trackIds.length > 1 && typeof query.in === 'function') {
+          query = query.in('track_id', trackIds);
+        }
+      }
+      query = query.order('created_at', { ascending: false });
+      if (options && typeof options === 'object') {
+        const safeLimit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : null;
+        const offset = Number.isInteger(options.offset) && options.offset >= 0 ? options.offset : null;
+        if (safeLimit !== null && offset !== null && typeof query.range === 'function') {
+          query = query.range(offset, offset + safeLimit - 1);
+        } else if (safeLimit !== null && typeof query.limit === 'function') {
+          query = query.limit(safeLimit);
+        }
+      }
+      const { data, error } = await query;
       if (error) {
         console.warn('[DVerse] listLikes select error:', error.message);
         return [];
@@ -1836,16 +1867,39 @@
     return true;
   }
 
-  async function listLibrary() {
+  async function listLibrary(options = null) {
     if (!client) return [];
     const session = currentSession || await getSession();
     if (!session?.user?.id) return [];
     try {
-      const { data, error } = await client
+      let query = client
         .from('dtunes_library')
-        .select('created_at, track_id, dtunes_tracks(*)')
-        .eq('user_id', session.user.id)
-        .order('created_at', { ascending: false });
+        .select(`created_at, track_id, ${SLIM_TRACK_SELECT}`)
+        .eq('user_id', session.user.id);
+      if (options && typeof options === 'object') {
+        const trackId = options.trackId ? stripTrackPrefix(options.trackId) : '';
+        const trackIds = Array.isArray(options.trackIds)
+          ? Array.from(new Set(options.trackIds.map((id) => stripTrackPrefix(id)).filter(Boolean)))
+          : [];
+        if (trackId && typeof query.eq === 'function') {
+          query = query.eq('track_id', trackId);
+        } else if (trackIds.length === 1 && typeof query.eq === 'function') {
+          query = query.eq('track_id', trackIds[0]);
+        } else if (trackIds.length > 1 && typeof query.in === 'function') {
+          query = query.in('track_id', trackIds);
+        }
+      }
+      query = query.order('created_at', { ascending: false });
+      if (options && typeof options === 'object') {
+        const safeLimit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : null;
+        const offset = Number.isInteger(options.offset) && options.offset >= 0 ? options.offset : null;
+        if (safeLimit !== null && offset !== null && typeof query.range === 'function') {
+          query = query.range(offset, offset + safeLimit - 1);
+        } else if (safeLimit !== null && typeof query.limit === 'function') {
+          query = query.limit(safeLimit);
+        }
+      }
+      const { data, error } = await query;
       if (error) {
         console.warn('[DVerse] listLibrary select error:', error.message);
         return [];
@@ -2122,7 +2176,7 @@
       const fetchLimit = Math.max(limit * 3, 60);
       const { data, error } = await client
         .from('dtunes_search_history')
-        .select('id, query, searched_at, track_id, dtunes_tracks(*)')
+        .select(`id, query, searched_at, track_id, ${SLIM_TRACK_SELECT}`)
         .eq('user_id', session.user.id)
         .order('searched_at', { ascending: false })
         .limit(fetchLimit);
@@ -2216,7 +2270,7 @@
       const fetchLimit = Math.max(limit * 3, 60);
       const { data, error } = await client
         .from('dtunes_search_history')
-        .select('id, searched_at, query, track_id, dtunes_tracks(*)')
+        .select(`id, searched_at, query, track_id, ${SLIM_TRACK_SELECT}`)
         .eq('user_id', session.user.id)
         .order('searched_at', { ascending: false })
         .limit(fetchLimit);
@@ -2297,16 +2351,39 @@
     return clearSearchHistoryRemote();
   }
 
-  async function listPlaylists() {
+  async function listPlaylists(options = null) {
     if (!client) return [];
     const session = currentSession || await getSession();
     if (!session?.user?.id) return [];
     try {
-      const { data, error } = await client
+      let query = client
         .from('dtunes_playlists')
-        .select('*, dtunes_playlist_items(position, track_id, dtunes_tracks(*))')
-        .eq('user_id', session.user.id)
-        .order('updated_at', { ascending: false });
+        .select(`${PLAYLIST_COLUMNS}, dtunes_playlist_items(position, track_id, ${SLIM_TRACK_SELECT})`)
+        .eq('user_id', session.user.id);
+      if (options && typeof options === 'object') {
+        const playlistId = options.playlistId ? String(options.playlistId).trim() : '';
+        const playlistIds = Array.isArray(options.playlistIds)
+          ? Array.from(new Set(options.playlistIds.map((id) => String(id || '').trim()).filter(Boolean)))
+          : [];
+        if (playlistId && typeof query.eq === 'function') {
+          query = query.eq('id', playlistId);
+        } else if (playlistIds.length === 1 && typeof query.eq === 'function') {
+          query = query.eq('id', playlistIds[0]);
+        } else if (playlistIds.length > 1 && typeof query.in === 'function') {
+          query = query.in('id', playlistIds);
+        }
+      }
+      query = query.order('updated_at', { ascending: false });
+      if (options && typeof options === 'object') {
+        const safeLimit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : null;
+        const offset = Number.isInteger(options.offset) && options.offset >= 0 ? options.offset : null;
+        if (safeLimit !== null && offset !== null && typeof query.range === 'function') {
+          query = query.range(offset, offset + safeLimit - 1);
+        } else if (safeLimit !== null && typeof query.limit === 'function') {
+          query = query.limit(safeLimit);
+        }
+      }
+      const { data, error } = await query;
       if (error) {
         console.warn('[DVerse] listPlaylists select error:', error.message);
         return [];
@@ -2441,7 +2518,7 @@
     if (!session) return [];
     const { data, error } = await client
       .from('dtunes_listening_stats')
-      .select('play_count, total_duration_ms, last_played_at, dtunes_tracks(*)')
+      .select(`play_count, total_duration_ms, last_played_at, ${SLIM_TRACK_SELECT}`)
       .eq('user_id', session.user.id)
       .order('total_duration_ms', { ascending: false })
       .limit(limit);
@@ -2481,7 +2558,7 @@
         const to = from + pageSize - 1;
         const { data, error } = await client
           .from('dtunes_history')
-          .select('played_at, duration_ms, track_id, dtunes_tracks(*)')
+          .select(`played_at, duration_ms, track_id, ${SLIM_TRACK_SELECT}`)
           .eq('user_id', userId)
           .gte('played_at', startIso)
           .lte('played_at', endIso)
@@ -2499,7 +2576,7 @@
       fetchYearHistory(),
       client
         .from('dtunes_listening_stats')
-        .select('play_count, total_duration_ms, last_played_at, track_id, dtunes_tracks(*)')
+        .select(`play_count, total_duration_ms, last_played_at, track_id, ${SLIM_TRACK_SELECT}`)
         .eq('user_id', userId)
         .order('play_count', { ascending: false })
         .limit(500),
@@ -2739,7 +2816,9 @@
       fetchListeningDaily,
       fetchWrappedData,
       fetchProfile,
-      updateProfile
+      updateProfile,
+      SLIM_TRACK_SELECT,
+      PLAYLIST_COLUMNS
     }
   };
   window.dispatchEvent(new CustomEvent('dverse:ready', { detail: { configured: ready } }));

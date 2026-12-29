@@ -113,7 +113,9 @@ test('dverseClient songFromTrack prefers canonical columns over stale placeholde
       artist: 'Unknown Artist',
       album: null,
       img: 'DTunes.svg',
-      extraTag: 'preserved',
+      year: '2013',
+      language: 'hindi',
+      extraTag: 'dropped',
     },
   });
 
@@ -124,7 +126,9 @@ test('dverseClient songFromTrack prefers canonical columns over stale placeholde
   assert.equal(song.album, 'Aashiqui 2');
   assert.equal(song.img, 'https://c.saavncdn.com/42/cover-500x500.jpg');
   assert.equal(song.duration, 262);
-  assert.equal(song.extraTag, 'preserved');
+  assert.equal(song.year, '2013');
+  assert.equal(song.language, 'hindi');
+  assert.equal(song.extraTag, undefined);
   assert.equal(dverse.dtunes.isTrackIncomplete(song), false);
 });
 

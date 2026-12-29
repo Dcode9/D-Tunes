@@ -590,5 +590,171 @@ test('Cloud Sync Hardening Suite', async (t) => {
         assert.ok(httpRequests <= 15, `First-time import must take <= 15 requests, took ${httpRequests}`);
         assert.equal(historyInserts, 50, 'First-time import should upload all 50 history items in 1 batch');
     });
+
+    await t.test('Slim PostgREST projections: all 9 dverseClient queries and shareService exclude wildcard joins and raw metadata', () => {
+        const dverseSrc = fs.readFileSync(path.join(ROOT, 'src/js/dverseClient.js'), 'utf8');
+        const shareSrc = fs.readFileSync(path.join(ROOT, 'lib/shareService.js'), 'utf8');
+
+        assert.doesNotMatch(dverseSrc, /dtunes_tracks\(\*\)/, 'dverseClient.js must not select dtunes_tracks(*)');
+        assert.doesNotMatch(dverseSrc, /select\(\s*['"`]\*\s*,\s*dtunes_playlist_items/i, 'listPlaylists must not select * on dtunes_playlists');
+        assert.match(dverseSrc, /SLIM_TRACK_SELECT/, 'dverseClient.js must define SLIM_TRACK_SELECT');
+        assert.match(dverseSrc, /PLAYLIST_COLUMNS/, 'dverseClient.js must define PLAYLIST_COLUMNS');
+
+        // listHistory must omit unused context column
+        const listHistoryBlock = dverseSrc.match(/async function listHistory[\s\S]*?return \(data \|\| \[\]\)/);
+        assert.ok(listHistoryBlock, 'listHistory should exist');
+        assert.doesNotMatch(listHistoryBlock[0], /\bcontext\b/, 'listHistory must not project unused context column');
+
+        // shareService must not project raw metadata blob
+        const shareService = require(path.join(ROOT, 'lib/shareService.js'));
+        assert.ok(shareService.SHARED_TRACK_SELECT, 'shareService must export SHARED_TRACK_SELECT');
+        assert.doesNotMatch(shareService.SHARED_TRACK_SELECT, /(^|,)metadata(,|$)/, 'SHARED_TRACK_SELECT must not fetch full metadata JSONB');
+        assert.doesNotMatch(shareSrc, /dtunes_tracks\([^)]*\bmetadata\b[^-]/, 'shareService must not select raw metadata column');
+
+        // mapSupabasePlaylistRowToTracks supports projected year/meta_album/meta_duration
+        const mapped = shareService.mapSupabasePlaylistRowToTracks({
+            dtunes_playlist_items: [{
+                position: 0,
+                track_id: 'tr_1',
+                dtunes_tracks: {
+                    id: 'tr_1',
+                    title: 'Midnight',
+                    artist: 'Luna',
+                    artwork_url: 'https://img.test/a.jpg',
+                    stream_url: 'https://audio.test/a.mp4',
+                    duration_sec: 0,
+                    year: '2025',
+                    meta_album: 'Night Sky',
+                    meta_duration: '215'
+                }
+            }]
+        });
+        assert.equal(mapped.length, 1);
+        assert.equal(mapped[0].year, '2025');
+        assert.equal(mapped[0].album, 'Night Sky');
+        assert.equal(mapped[0].duration, 215);
+    });
+
+    await t.test('songFromTrack strips arbitrary metadata blobs while preserving allowlisted year and language', () => {
+        const { dverse } = loadDverseClientWithMock();
+        const hugeBlob = 'x'.repeat(3000);
+        const tracks = Array.from({ length: 1000 }, (_, i) => ({
+            id: `track_${i}`,
+            title: `Song ${i}`,
+            artist: `Artist ${i}`,
+            album: `Album ${i}`,
+            duration_sec: 210,
+            artwork_url: `https://c.saavncdn.com/${i}.jpg`,
+            stream_url: `https://aac.saavncdn.com/${i}.mp4`,
+            metadata: {
+                year: '2024',
+                language: 'hindi',
+                downloadUrl: Array.from({ length: 5 }, (_, q) => ({ quality: `${q}`, url: hugeBlob })),
+                artists: { primary: [{ name: 'Dup', bio: hugeBlob }] },
+                rawPayload: hugeBlob
+            }
+        }));
+        const songs = tracks.map((t) => dverse.dtunes.songFromTrack(t));
+        assert.equal(songs[0].year, '2024');
+        assert.equal(songs[0].language, 'hindi');
+        assert.equal(songs[0].downloadUrl, undefined, 'songFromTrack must not spread downloadUrl');
+        assert.equal(songs[0].rawPayload, undefined, 'songFromTrack must not spread arbitrary metadata keys');
+        const serializedBytes = Buffer.byteLength(JSON.stringify(songs), 'utf8');
+        assert.ok(serializedBytes < 400 * 1024, `1,000 songs serialized must be < 400 KB, got ${serializedBytes} bytes`);
+    });
+
+    await t.test('Realtime incremental delta sync updates likes/library/playlists without full-table queries and falls back cleanly', async () => {
+        const env = createTestEnvironment();
+        const sandbox = env.window;
+        sandbox.window = sandbox;
+        sandbox.document = env.document;
+        sandbox.localStorage = env.localStorage;
+        sandbox.sessionStorage = env.sessionStorage;
+        sandbox.navigator = env.navigator;
+        sandbox.console = console;
+        sandbox.setTimeout = setTimeout;
+        sandbox.clearTimeout = clearTimeout;
+
+        let libraryListCalls = 0;
+        let playlistRenderCalls = 0;
+        let scheduledRenderCalls = 0;
+        const listLikesOpts = [];
+        const listLibraryOpts = [];
+        const listPlaylistsOpts = [];
+
+        sandbox.ui = {
+            getCurrentView: () => 'library',
+            renderLibraryLists: () => { libraryListCalls++; },
+            renderPlaylists: () => { playlistRenderCalls++; },
+            scheduleLibraryRender: (opts) => {
+                scheduledRenderCalls++;
+                if (opts?.playlists) playlistRenderCalls++;
+                if (opts?.libraryLists) libraryListCalls++;
+            }
+        };
+        sandbox.dverse = {
+            dtunes: {
+                listLikes: async (opts) => {
+                    listLikesOpts.push(opts || null);
+                    if (opts?.trackIds) {
+                        return opts.trackIds.map((id) => ({ id, name: `Liked ${id}`, artist: 'A' }));
+                    }
+                    return [{ id: 'fallback_like', name: 'Fallback Like', artist: 'A' }];
+                },
+                listLibrary: async (opts) => {
+                    listLibraryOpts.push(opts || null);
+                    if (opts?.trackIds) {
+                        return opts.trackIds.map((id) => ({ id, name: `Lib ${id}`, artist: 'A' }));
+                    }
+                    return [{ id: 'fallback_lib', name: 'Fallback Lib', artist: 'A' }];
+                },
+                listPlaylists: async (opts) => {
+                    listPlaylistsOpts.push(opts || null);
+                    if (opts?.playlistIds) {
+                        return opts.playlistIds.map((pid) => ({
+                            id: pid,
+                            name: 'Road Trip',
+                            style: { color: '#00f' },
+                            songs: [{ id: 'p_song_1', name: 'Road Song', artist: 'B' }]
+                        }));
+                    }
+                    return [{ id: 'pl-all', name: 'All Mix', style: null, songs: [] }];
+                }
+            }
+        };
+
+        const stateCode = fs.readFileSync(path.join(ROOT, 'src/js/state.js'), 'utf8');
+        vm.runInNewContext(`${stateCode}\n;window.__state = state; window.__cloudLibrary = cloudLibrary;`, sandbox);
+        const state = sandbox.__state;
+        const cloudLibrary = sandbox.__cloudLibrary;
+        cloudLibrary.session = { user: { id: 'u1' } };
+        state.likedIds = [{ id: 'existing_1', name: 'Existing 1', artist: 'A' }];
+        state.libraryIds = [{ id: 'lib_old', name: 'Lib Old', artist: 'A' }];
+        state.playlists = {};
+        state.playlistStyles = {};
+
+        // 1. Incremental INSERT on dtunes_likes + DELETE on dtunes_library + INSERT on dtunes_playlist_items
+        const events = new Map([
+            ['dtunes_likes', [{ eventType: 'INSERT', new: { track_id: 'new_like_1' } }]],
+            ['dtunes_library', [{ eventType: 'DELETE', old: { track_id: 'lib_old' } }]],
+            ['dtunes_playlist_items', [{ eventType: 'INSERT', new: { playlist_id: 'pl-42', track_id: 'p_song_1' } }]]
+        ]);
+        await cloudLibrary.refreshRemoteSlices(new Set(['dtunes_likes', 'dtunes_library', 'dtunes_playlist_items']), events);
+
+        assert.deepEqual(JSON.parse(JSON.stringify(listLikesOpts[0])), { trackIds: ['new_like_1'] }, 'dtunes_likes INSERT must fetch only the inserted trackId');
+        assert.equal(listLibraryOpts.length, 0, 'dtunes_library DELETE must apply locally with 0 network reads');
+        assert.deepEqual(JSON.parse(JSON.stringify(listPlaylistsOpts[0])), { playlistIds: ['pl-42'] }, 'dtunes_playlist_items INSERT must fetch only the affected playlistId');
+        assert.equal(state.likedIds.some((s) => s.id === 'new_like_1'), true);
+        assert.equal(state.libraryIds.length, 0);
+        assert.ok(Array.isArray(state.playlists['Road Trip']));
+        assert.equal(scheduledRenderCalls, 1, 'refreshRemoteSlices must coalesce all slice updates into a single library render pass');
+
+        // 2. Incomplete DELETE payload (missing track_id) falls back to bounded slice refresh
+        const badEvents = new Map([
+            ['dtunes_likes', [{ eventType: 'DELETE', old: {} }]]
+        ]);
+        await cloudLibrary.refreshRemoteSlices(new Set(['dtunes_likes']), badEvents);
+        assert.deepEqual(JSON.parse(JSON.stringify(listLikesOpts[1])), { limit: cloudLibrary.BOUNDED_SLICE_LIMIT }, 'Incomplete DELETE payload must fall back to bounded listLikes({ limit })');
+    });
 });
 
