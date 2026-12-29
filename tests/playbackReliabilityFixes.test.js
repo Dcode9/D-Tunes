@@ -908,3 +908,408 @@ test('Solution 6: missing playable URL auto-skips to next playable track and cap
     assert.ok(capEnv.toasts.some((t) => /audio unavailable|no audio stream/i.test(t.msg)), 'Must notify user with a toast when stopping');
 });
 
+test('Audio Stream Reliability S1: requestPlay recovers errored audio and network-paused audio with saved position', async () => {
+    const refreshCalls = [];
+    const playUrls = [];
+    const env = createPlaybackSandbox({
+        audioOptions: {
+            onPlay: (audio) => {
+                playUrls.push(audio.src);
+                if (audio.src.includes('expired-1.mp4')) {
+                    const err = new Error('Expired stream');
+                    err.name = 'NotSupportedError';
+                    throw err;
+                }
+            },
+        },
+    });
+    env.sandbox.URL = URL;
+    env.sandbox.location = { protocol: 'https:', origin: 'https://tunes.d-verse.in' };
+    env.sandbox.jiosaavnAPI.getStreamProxyUrl = (u) => `https://tunes.d-verse.in/api/catalog/stream-proxy?url=${encodeURIComponent(u)}`;
+    env.sandbox.jiosaavnAPI.getSong = async (id, opts) => {
+        refreshCalls.push({ id, opts });
+        return {
+            id,
+            name: 'Errored Track',
+            artist: 'Artist',
+            url: 'https://aac.saavncdn.com/fresh-1.mp4',
+            duration: 240,
+        };
+    };
+
+    const track = {
+        id: 'err-resume-1',
+        name: 'Errored Track',
+        artist: 'Artist',
+        url: 'https://aac.saavncdn.com/expired-1.mp4',
+        duration: 240,
+    };
+    env.state.currentTrack = track;
+    env.state.queue = [track];
+    env.state.idx = 0;
+    env.state.loaded = true;
+    env.state.playing = false;
+    env.audio.src = track.url;
+    env.audio.currentTime = 42;
+    env.audio.duration = 240;
+    env.audio.error = { code: 2 };
+
+    await env.sandbox.requestPlay();
+    assert.equal(env.state.playing, true, 'requestPlay must recover errored audio and set playing = true');
+    assert.equal(refreshCalls.length, 1, 'requestPlay recovery must refresh expired URL');
+    assert.equal(refreshCalls[0].opts.refresh, true);
+    assert.ok(env.audio.src.includes('fresh-1.mp4'), 'Active src must be the refreshed URL');
+
+    env.audio.currentTime = 0;
+    env.audio.dispatchEvent('loadedmetadata');
+    assert.equal(env.audio.currentTime, 42, 'Deferred seek must restore saved resume position (42s)');
+
+    // Network-paused marker resume consumes _playbackPausedDueToNetwork.position
+    env.audio.error = null;
+    env.state.playing = false;
+    env.state._playbackPausedDueToNetwork = { trackId: 'err-resume-1', position: 88 };
+    await env.sandbox.requestPlay();
+    assert.equal(env.state._playbackPausedDueToNetwork, null, 'Consumed network pause marker must be cleared');
+    assert.equal(env.state.playing, true, 'Network-paused resume must recover playback');
+    env.audio.currentTime = 0;
+    env.audio.dispatchEvent('loadedmetadata');
+    assert.equal(env.audio.currentTime, 88, 'Deferred seek must restore network-paused position (88s)');
+});
+
+test('Audio Stream Reliability S1: requestPlay routes expired URL rejection to recovery and preserves NotAllowedError/AbortError', async () => {
+    const refreshCalls = [];
+    const env = createPlaybackSandbox({
+        audioOptions: {
+            onPlay: (audio) => {
+                if (audio.src.includes('stale-cdn.mp4')) {
+                    const err = new Error('Source expired');
+                    err.name = 'NotSupportedError';
+                    throw err;
+                }
+            },
+        },
+    });
+    env.sandbox.URL = URL;
+    env.sandbox.location = { protocol: 'https:', origin: 'https://tunes.d-verse.in' };
+    env.sandbox.jiosaavnAPI.getStreamProxyUrl = (u) => `https://tunes.d-verse.in/api/catalog/stream-proxy?url=${encodeURIComponent(u)}`;
+    env.sandbox.jiosaavnAPI.getSong = async (id, opts) => {
+        refreshCalls.push({ id, opts });
+        return {
+            id,
+            name: 'Stale Track',
+            artist: 'Artist',
+            url: 'https://aac.saavncdn.com/refreshed-cdn.mp4',
+            duration: 210,
+        };
+    };
+
+    const track = {
+        id: 'stale-1',
+        name: 'Stale Track',
+        artist: 'Artist',
+        url: 'https://aac.saavncdn.com/stale-cdn.mp4',
+        duration: 210,
+    };
+    env.state.currentTrack = track;
+    env.state.queue = [track];
+    env.state.idx = 0;
+    env.state.loaded = true;
+    env.state.playing = false;
+    env.audio.src = track.url;
+    env.audio.currentTime = 61;
+    env.audio.duration = 210;
+
+    await env.sandbox.requestPlay();
+    assert.equal(env.state.playing, true, 'Rejected non-policy play() must recover via unified recovery');
+    assert.equal(refreshCalls.length, 1);
+    env.audio.currentTime = 0;
+    env.audio.dispatchEvent('loadedmetadata');
+    assert.equal(env.audio.currentTime, 61, 'Recovered play() must restore saved position (61s)');
+
+    // NotAllowedError and AbortError must NOT trigger recovery or skip tracks
+    for (const errName of ['NotAllowedError', 'AbortError']) {
+        let getSongCount = 0;
+        const policyEnv = createPlaybackSandbox({
+            audioOptions: {
+                onPlay: () => {
+                    const err = new Error(errName);
+                    err.name = errName;
+                    throw err;
+                },
+            },
+        });
+        policyEnv.sandbox.jiosaavnAPI.getSong = async () => {
+            getSongCount += 1;
+            return { id: 'p1', url: 'https://aac.saavncdn.com/other.mp4' };
+        };
+        const t1 = { id: 'p1', name: 'Policy Track', artist: 'A', url: 'https://aac.saavncdn.com/p1.mp4', duration: 180 };
+        const t2 = { id: 'p2', name: 'Next Track', artist: 'B', url: 'https://aac.saavncdn.com/p2.mp4', duration: 180 };
+        policyEnv.state.currentTrack = t1;
+        policyEnv.state.queue = [t1, t2];
+        policyEnv.state.idx = 0;
+        policyEnv.state.loaded = true;
+        policyEnv.audio.src = t1.url;
+
+        await policyEnv.sandbox.requestPlay();
+        assert.equal(policyEnv.state.playing, false, `${errName} must reset state.playing to false`);
+        assert.equal(getSongCount, 0, `${errName} must not trigger URL refresh recovery`);
+        assert.equal(policyEnv.state.currentTrack.id, 'p1', `${errName} must not auto-skip to next track`);
+    }
+
+    // Offline non-downloaded track shows toast instead of skipping
+    const offlineEnv = createPlaybackSandbox();
+    offlineEnv.sandbox.__dtunesIsOffline = () => true;
+    const tOff1 = { id: 'off-1', name: 'Online Only', artist: 'A', url: 'https://aac.saavncdn.com/off1.mp4', duration: 180 };
+    const tOff2 = { id: 'off-2', name: 'Next Track', artist: 'B', url: 'https://aac.saavncdn.com/off2.mp4', duration: 180 };
+    offlineEnv.state.currentTrack = tOff1;
+    offlineEnv.state.queue = [tOff1, tOff2];
+    offlineEnv.state.idx = 0;
+    offlineEnv.state.loaded = true;
+    offlineEnv.audio.src = tOff1.url;
+    await offlineEnv.sandbox.requestPlay();
+    assert.equal(offlineEnv.state.playing, false);
+    assert.equal(offlineEnv.state.currentTrack.id, 'off-1', 'Offline blocked requestPlay must not skip tracks');
+    assert.ok(offlineEnv.toasts.some((t) => /not downloaded/i.test(t.msg)), 'Offline blocked requestPlay must show offline toast');
+});
+
+test('Audio Stream Reliability S2: concurrent error event during playDirect CORS failure runs one coordinator loop and preserves proxy playback past 400ms', async () => {
+    const srcWrites = [];
+    const refreshCalls = [];
+    let listeningStarts = 0;
+    let recEvents = 0;
+    let persistSaves = 0;
+    let playAttempts = 0;
+
+    const env = createPlaybackSandbox({
+        audioOptions: {
+            onPlay: async (audio) => {
+                playAttempts += 1;
+                srcWrites.push(audio.src);
+                if (playAttempts === 1) {
+                    // Simulate browser dispatching an audio 'error' event while initial play() rejects
+                    audio.error = { code: 2 };
+                    audio.dispatchEvent('error');
+                    const err = new Error('CORS blocked');
+                    err.name = 'NotSupportedError';
+                    throw err;
+                }
+                assert.ok(audio.src.includes('/api/catalog/stream-proxy?url='), 'Startup fallback must switch to stream-proxy');
+            },
+        },
+    });
+    env.sandbox.URL = URL;
+    env.sandbox.location = { protocol: 'https:', origin: 'https://tunes.d-verse.in' };
+    env.sandbox.jiosaavnAPI.getStreamProxyUrl = (u) => `https://tunes.d-verse.in/api/catalog/stream-proxy?url=${encodeURIComponent(u)}`;
+    env.sandbox.jiosaavnAPI.getSong = async (id, opts) => {
+        if (opts && opts.refresh) refreshCalls.push({ id, opts });
+        return null;
+    };
+    env.sandbox.listeningSession = { start: () => { listeningStarts += 1; }, setPlaying() {}, finalize() {} };
+    const vmRecEvents = vm.runInContext('recommendationEvents', env.ctx);
+    const origRecord = vmRecEvents.record.bind(vmRecEvents);
+    vmRecEvents.record = (...args) => { recEvents += 1; return origRecord(...args); };
+    const origSave = env.sandbox.persist.save;
+    env.sandbox.persist.save = (...args) => { persistSaves += 1; return origSave(...args); };
+
+    // Bind Web Audio first
+    env.audio.crossOrigin = 'anonymous';
+    env.audio.src = 'https://aac.saavncdn.com/init.mp4';
+    vm.runInContext('setupAudioContext();', env.ctx);
+
+    const track = {
+        id: 'race-cors-1',
+        name: 'CORS Race Track',
+        artist: 'Artist',
+        url: 'https://aac.saavncdn.com/cors-race.mp4',
+        duration: 200,
+    };
+    env.state.queue = [track];
+    env.state.idx = 0;
+
+    await env.sandbox.player.playDirect(track);
+
+    // Wait past the old 400ms Stage 1 timer window
+    await new Promise((r) => setTimeout(r, 460));
+
+    assert.equal(playAttempts, 2, 'Exactly 2 play attempts (initial + stream-proxy) must occur with zero competing retries');
+    assert.equal(refreshCalls.length, 0, 'Zero redundant ?refresh=1 calls when stream-proxy succeeds');
+    assert.ok(env.audio.src.includes('/api/catalog/stream-proxy?url='), 'Working stream-proxy src must remain intact past 400ms');
+    assert.equal(env.state.playing, true, 'Playback must remain active');
+    assert.equal(env.state.playHistory.filter((t) => t.id === 'race-cors-1').length, 1, 'playHistory must record track once');
+    assert.equal(listeningStarts, 1, 'listeningSession.start must run once');
+    assert.equal(recEvents, 1, 'recommendationEvents.record must run once');
+    assert.ok(persistSaves >= 1, 'persist.save must execute');
+});
+
+test('Audio Stream Reliability S2: expired 403 startup recovery via ?refresh=1 keeps state.loading true until play starts and runs bookkeeping once', async () => {
+    const loadingStatesDuringRecovery = [];
+    let listeningStarts = 0;
+    let recEvents = 0;
+    let refreshCalls = 0;
+
+    const env = createPlaybackSandbox({
+        audioOptions: {
+            onPlay: async (audio) => {
+                if (audio.src.includes('expired-403.mp4')) {
+                    audio.error = { code: 4 };
+                    audio.dispatchEvent('error');
+                    const err = new Error('HTTP 403');
+                    err.name = 'NotSupportedError';
+                    throw err;
+                }
+            },
+        },
+    });
+    env.sandbox.URL = URL;
+    env.sandbox.location = { protocol: 'https:', origin: 'https://tunes.d-verse.in' };
+    env.sandbox.jiosaavnAPI.getStreamProxyUrl = (u) => `https://tunes.d-verse.in/api/catalog/stream-proxy?url=${encodeURIComponent(u)}`;
+    env.sandbox.jiosaavnAPI.getSong = async (id, opts) => {
+        if (opts && opts.refresh) {
+            refreshCalls += 1;
+            loadingStatesDuringRecovery.push(env.state.loading);
+            return {
+                id,
+                name: 'Refreshed Track',
+                artist: 'Artist',
+                url: 'https://aac.saavncdn.com/fresh-403-ok.mp4',
+                duration: 215,
+            };
+        }
+        return null;
+    };
+    env.sandbox.listeningSession = { start: () => { listeningStarts += 1; }, setPlaying() {}, finalize() {} };
+    const vmRecEvents = vm.runInContext('recommendationEvents', env.ctx);
+    const origRecord = vmRecEvents.record.bind(vmRecEvents);
+    vmRecEvents.record = (...args) => { recEvents += 1; return origRecord(...args); };
+
+    const track1 = { id: 'exp-403-1', name: 'Expired 403', artist: 'Artist', url: 'https://aac.saavncdn.com/expired-403.mp4', duration: 215 };
+    const track2 = { id: 'next-prime-2', name: 'Next Track', artist: 'Artist', url: 'https://aac.saavncdn.com/next2.mp4', duration: 190 };
+    env.state.queue = [track1, track2];
+    env.state.idx = 0;
+
+    await env.sandbox.player.playDirect(track1);
+
+    assert.equal(refreshCalls, 1, 'Expired 403 startup must trigger one ?refresh=1 call');
+    assert.deepEqual(loadingStatesDuringRecovery, [true], 'state.loading must stay true during startup recovery');
+    assert.equal(env.state.loading, false, 'state.loading must clear after audio starts');
+    assert.equal(env.state.playing, true, 'Playback must be active after ?refresh=1 recovery');
+    assert.equal(env.state.playHistory.filter((t) => t.id === 'exp-403-1').length, 1, 'playHistory must run once');
+    assert.equal(listeningStarts, 1, 'listeningSession.start must run once');
+    assert.equal(recEvents, 1, 'recommendationEvents.record must run once');
+});
+
+test('Audio Stream Reliability S2: slow stream-proxy (>400ms) during startup is never aborted by a competing retry', async () => {
+    let playAttempts = 0;
+    const env = createPlaybackSandbox({
+        audioOptions: {
+            onPlay: async (audio) => {
+                playAttempts += 1;
+                if (playAttempts === 1) {
+                    audio.error = { code: 2 };
+                    audio.dispatchEvent('error');
+                    const err = new Error('CORS fail');
+                    err.name = 'NotSupportedError';
+                    throw err;
+                }
+                // Simulate slow stream-proxy taking 450ms to resolve
+                await new Promise((r) => setTimeout(r, 450));
+            },
+        },
+    });
+    env.sandbox.URL = URL;
+    env.sandbox.location = { protocol: 'https:', origin: 'https://tunes.d-verse.in' };
+    env.sandbox.jiosaavnAPI.getStreamProxyUrl = (u) => `https://tunes.d-verse.in/api/catalog/stream-proxy?url=${encodeURIComponent(u)}`;
+
+    const track = { id: 'slow-proxy-1', name: 'Slow Proxy', artist: 'Artist', url: 'https://aac.saavncdn.com/slow.mp4', duration: 200 };
+    env.state.queue = [track];
+    env.state.idx = 0;
+
+    await env.sandbox.player.playDirect(track);
+    assert.equal(playAttempts, 2, 'Slow proxy (>400ms) must not be interrupted by a competing retry');
+    assert.equal(env.state.playing, true, 'Slow proxy playback must complete cleanly');
+    assert.ok(env.audio.src.includes('/api/catalog/stream-proxy?url='), 'Active src must remain the slow stream-proxy URL');
+});
+
+test('Audio Stream Reliability S3: media error on corrupt dtunes-media:// track removes local copy, skips local retry, and recovers online via ?refresh=1', async () => {
+    const removedIds = [];
+    const playUrls = [];
+    const refreshCalls = [];
+    let offlineAvailable = true;
+
+    const env = createPlaybackSandbox({
+        audioOptions: {
+            onPlay: async (audio) => {
+                playUrls.push(audio.src);
+                if (audio.src.startsWith('dtunes-media://')) {
+                    const err = new Error('MEDIA_ERR_DECODE');
+                    err.name = 'NotSupportedError';
+                    throw err;
+                }
+            },
+        },
+    });
+    env.sandbox.URL = URL;
+    env.sandbox.location = { protocol: 'https:', origin: 'https://tunes.d-verse.in' };
+    env.sandbox.offlineMedia = {
+        isAvailable: () => offlineAvailable,
+        resolvePlayUrl: async (t) => (offlineAvailable ? `dtunes-media://track/${t.id}` : null),
+        remove: async (id) => {
+            removedIds.push(String(id));
+            offlineAvailable = false;
+            return true;
+        },
+    };
+    env.sandbox.jiosaavnAPI.getSong = async (id, opts) => {
+        refreshCalls.push({ id, opts });
+        return {
+            id,
+            name: 'Corrupt Local Track',
+            artist: 'Artist',
+            url: 'https://aac.saavncdn.com/recovered-online.mp4',
+            duration: 210,
+        };
+    };
+
+    const track = {
+        id: 'corrupt-local-1',
+        name: 'Corrupt Local Track',
+        artist: 'Artist',
+        url: 'dtunes-media://track/corrupt-local-1',
+        isOffline: true,
+        duration: 210,
+    };
+    env.state.currentTrack = track;
+    env.state.queue = [track];
+    env.state.idx = 0;
+    env.state.loaded = true;
+    env.state.playing = true;
+    env.audio.src = 'dtunes-media://track/corrupt-local-1';
+    env.audio.error = { code: 3 }; // MEDIA_ERR_DECODE
+
+    // Trigger error event on corrupt local track
+    env.audio.dispatchEvent('error');
+    await new Promise((r) => setTimeout(r, 40));
+
+    assert.deepEqual(removedIds, ['corrupt-local-1'], 'Corrupt dtunes-media:// file must be removed via offlineMedia.remove');
+    assert.equal(playUrls.some((u) => u.startsWith('dtunes-media://')), false, 'Must skip retrying the broken dtunes-media:// URL in Stage 0/1');
+    assert.equal(refreshCalls.length, 1, 'Must advance directly to Stage 2 online ?refresh=1');
+    assert.equal(refreshCalls[0].opts.refresh, true);
+    assert.equal(env.audio.src, 'https://aac.saavncdn.com/recovered-online.mp4', 'Must recover to fresh online stream');
+
+    // User abort (audio.error.code === 1) must NOT delete valid offline track
+    const removedOnAbort = [];
+    const abortEnv = createPlaybackSandbox();
+    abortEnv.sandbox.offlineMedia = {
+        isAvailable: () => true,
+        resolvePlayUrl: async (t) => `dtunes-media://track/${t.id}`,
+        remove: async (id) => { removedOnAbort.push(id); return true; },
+    };
+    abortEnv.state.currentTrack = { id: 'valid-local-1', name: 'Valid', artist: 'A', url: 'dtunes-media://track/valid-local-1', isOffline: true };
+    abortEnv.audio.src = 'dtunes-media://track/valid-local-1';
+    abortEnv.audio.error = { code: 1 }; // MEDIA_ERR_ABORTED
+    abortEnv.audio.dispatchEvent('error');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(removedOnAbort, [], 'User-initiated abort (code 1) must never delete valid offline track');
+});
+
+

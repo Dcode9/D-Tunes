@@ -114,6 +114,87 @@
     return (typeof song.img === 'string' ? song.img : '') || (typeof song.image === 'string' ? song.image : '');
   }
 
+  const DESKTOP_PROXY_CDN_SUFFIXES = ['saavncdn.com', 'cdnsrv.jio.com', 'jiocdn.com'];
+
+  function getDesktopProxyOrigin() {
+    try {
+      if (window.location && /^https?:$/i.test(window.location.protocol)) {
+        return window.location.origin;
+      }
+    } catch (_) {}
+    return 'https://tunes.d-verse.in';
+  }
+
+  function buildDesktopStreamProxyUrl(rawUrl) {
+    if (window.jiosaavnAPI && typeof window.jiosaavnAPI.getStreamProxyUrl === 'function') {
+      return window.jiosaavnAPI.getStreamProxyUrl(rawUrl);
+    }
+    if (typeof rawUrl !== 'string') return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.includes('/api/catalog/stream-proxy')) return null;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol !== 'https:') return null;
+      const host = parsed.hostname.toLowerCase();
+      if (!DESKTOP_PROXY_CDN_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) {
+        return null;
+      }
+      return `${getDesktopProxyOrigin()}/api/catalog/stream-proxy?url=${encodeURIComponent(trimmed)}`;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function isExpiredOrMissingDownloadResult(res) {
+    if (!res || res.success) return false;
+    const status = Number(res.status) || 0;
+    if (status === 403 || status === 404) return true;
+    return /\bHTTP\s+(403|404)\b/i.test(String(res.error || ''));
+  }
+
+  async function downloadViaNativeWithRecovery(song, id, initialStreamUrl, lyrics) {
+    const buildPayload = (url) => ({
+      id,
+      name: song.name || song.title,
+      artist: song.artist || song.primary_artists || '',
+      album: song.album || '',
+      img: resolveArtUrl(song),
+      duration: song.duration,
+      url,
+      lyrics: lyrics || undefined
+    });
+
+    let activeUrl = initialStreamUrl;
+    let res = await api.downloadTrack(buildPayload(activeUrl));
+    if (res && res.success) {
+      return { res, resolvedUrl: activeUrl };
+    }
+
+    if (isExpiredOrMissingDownloadResult(res) && window.jiosaavnAPI && typeof window.jiosaavnAPI.getSong === 'function') {
+      try {
+        const refreshed = await window.jiosaavnAPI.getSong(id, { refresh: true });
+        if (refreshed && typeof refreshed.url === 'string' && /^https?:/i.test(refreshed.url)) {
+          activeUrl = refreshed.url;
+          res = await api.downloadTrack(buildPayload(activeUrl));
+          if (res && res.success) {
+            return { res, resolvedUrl: activeUrl };
+          }
+        }
+      } catch (_) {}
+    }
+
+    const proxyUrl = buildDesktopStreamProxyUrl(activeUrl);
+    if (proxyUrl && proxyUrl !== activeUrl) {
+      const proxyRes = await api.downloadTrack(buildPayload(proxyUrl));
+      if (proxyRes && proxyRes.success) {
+        return { res: proxyRes, resolvedUrl: proxyUrl };
+      }
+      res = proxyRes || res;
+    }
+
+    return { res, resolvedUrl: activeUrl };
+  }
+
   window.dtunesDownloadTrack = async function (song) {
     if (!isOfflineSupported()) return;
     if (!song || !song.id) return;
@@ -131,19 +212,12 @@
       return;
     }
     if (window.ui && ui.showToast) ui.showToast(`Downloading "${song.name || song.title || "track"}"...`);
+    let fallbackUrl = streamUrl;
     try {
       if (isDesktop && api && api.downloadTrack) {
         const lyrics = await resolveLyricsForDownload(song);
-        const res = await api.downloadTrack({
-          id,
-          name: song.name || song.title,
-          artist: song.artist || song.primary_artists || "",
-          album: song.album || "",
-          img: resolveArtUrl(song),
-          duration: song.duration,
-          url: streamUrl,
-          lyrics: lyrics || undefined
-        });
+        const { res, resolvedUrl } = await downloadViaNativeWithRecovery(song, id, streamUrl, lyrics);
+        fallbackUrl = resolvedUrl || streamUrl;
         if (res && res.success) {
           await refreshOfflineList();
           if (window.ui && ui.showToast) ui.showToast(`Saved "${res.name || song.name || "track"}" for offline`);
@@ -151,7 +225,7 @@
         }
       }
       if (window.offlineStore) {
-        await offlineStore.download({ ...song, url: streamUrl });
+        await offlineStore.download({ ...song, url: fallbackUrl });
         if (isDesktop) await refreshOfflineList();
         if (window.ui && ui.showToast) ui.showToast(`Saved "${song.name || song.title || "track"}" for offline`);
       }
@@ -240,16 +314,10 @@
         const streamUrl = await resolveStreamUrl(song);
         if (!streamUrl) throw new Error('Could not resolve audio for download');
         const lyrics = await resolveLyricsForDownload(song);
-        const res = await api.downloadTrack({
-          id,
-          name: song.name || song.title,
-          artist: song.artist || song.primary_artists || '',
-          album: song.album || '',
-          img: resolveArtUrl(song),
-          duration: song.duration,
-          url: streamUrl,
-          lyrics: lyrics || undefined
-        });
+        const { res, resolvedUrl } = await downloadViaNativeWithRecovery(song, id, streamUrl, lyrics);
+        if (resolvedUrl && resolvedUrl !== streamUrl) {
+          song.url = resolvedUrl;
+        }
         if (res && res.success) {
           await refreshOfflineList();
           return res;

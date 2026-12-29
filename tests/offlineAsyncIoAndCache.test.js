@@ -188,11 +188,18 @@ describe('Async Offline I/O, In-Memory Index Cache, and Bounded Track LRU Cache'
         offlineKeyFile: env.offlineKeyFile,
         fs: wrappedFs,
         net: {
-          fetch: async (urlStr) => ({
-            ok: true,
-            status: 200,
-            arrayBuffer: async () => Buffer.from(`ftyp-audio-${urlStr}`).buffer
-          })
+          fetch: async (urlStr) => {
+            const payload = Buffer.concat([
+              Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]),
+              Buffer.from(`audio-${urlStr}`)
+            ]);
+            return {
+              ok: true,
+              status: 200,
+              headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'audio/mp4' : null) },
+              arrayBuffer: async () => payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength)
+            };
+          }
         }
       });
 
@@ -361,11 +368,16 @@ describe('Async Offline I/O, In-Memory Index Cache, and Bounded Track LRU Cache'
         maxCacheBytes: 10 * 1024,
         maxCacheItems: 3,
         net: {
-          fetch: async () => ({
-            ok: true,
-            status: 200,
-            arrayBuffer: async () => Buffer.alloc(4 * 1024, 0x5a).buffer
-          })
+          fetch: async () => {
+            const payload = Buffer.alloc(4 * 1024, 0x5a);
+            payload.write('ftyp', 4, 'binary');
+            return {
+              ok: true,
+              status: 200,
+              headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'audio/mp4' : null) },
+              arrayBuffer: async () => payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength)
+            };
+          }
         }
       });
 
@@ -503,7 +515,10 @@ describe('Async Offline I/O, In-Memory Index Cache, and Bounded Track LRU Cache'
 
     const env = createTempEnv();
     try {
-      const audioPayload = Buffer.from('FAKE-AAC-AUDIO-STREAM-DATA');
+      const audioPayload = Buffer.concat([
+        Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]),
+        Buffer.from('AAC-AUDIO-STREAM-DATA')
+      ]);
       const mgr = loaded.createOfflineManager({
         offlineDir: env.offlineDir,
         offlineIndexPath: env.offlineIndexPath,
@@ -572,6 +587,395 @@ describe('Async Offline I/O, In-Memory Index Cache, and Bounded Track LRU Cache'
     } finally {
       env.cleanup();
     }
+  });
+
+  test('12. handleDownloadTrack rejects HTML/JSON, truncated Content-Length, unrecognized bytes, and timeouts without updating offline_index.json', async () => {
+    const env = createTempEnv();
+    try {
+      const validMp4 = Buffer.concat([
+        Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]),
+        Buffer.alloc(64, 0x33)
+      ]);
+      const toAB = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const makeHeaders = (obj) => ({
+        get: (k) => {
+          const lower = String(k).toLowerCase();
+          for (const [hk, hv] of Object.entries(obj)) {
+            if (hk.toLowerCase() === lower) return hv;
+          }
+          return null;
+        }
+      });
+
+      const responses = {
+        'https://cdn.example.com/html.mp4': async () => ({
+          ok: true,
+          status: 200,
+          headers: makeHeaders({ 'content-type': 'text/html; charset=utf-8' }),
+          arrayBuffer: async () => toAB(Buffer.from('<html><body>403 Forbidden</body></html>'))
+        }),
+        'https://cdn.example.com/json.mp4': async () => ({
+          ok: true,
+          status: 200,
+          headers: makeHeaders({ 'content-type': 'application/json' }),
+          arrayBuffer: async () => toAB(Buffer.from('{"error":"expired"}'))
+        }),
+        'https://cdn.example.com/truncated.mp4': async () => ({
+          ok: true,
+          status: 200,
+          headers: makeHeaders({ 'content-type': 'audio/mp4', 'content-length': String(validMp4.length + 500) }),
+          arrayBuffer: async () => toAB(validMp4)
+        }),
+        'https://cdn.example.com/garbage.mp4': async () => ({
+          ok: true,
+          status: 200,
+          headers: makeHeaders({ 'content-type': 'application/octet-stream' }),
+          arrayBuffer: async () => toAB(Buffer.from('NOT-AN-AUDIO-CONTAINER-PAYLOAD'))
+        }),
+        'https://cdn.example.com/hang.mp4': (_url, opts) => new Promise((_resolve, reject) => {
+          if (opts && opts.signal) {
+            opts.signal.addEventListener('abort', () => {
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            }, { once: true });
+          }
+        })
+      };
+
+      const mgr = loaded.createOfflineManager({
+        offlineDir: env.offlineDir,
+        offlineIndexPath: env.offlineIndexPath,
+        offlineKeyFile: env.offlineKeyFile,
+        audioFetchTimeoutMs: 40,
+        net: {
+          fetch: (urlStr, opts) => responses[urlStr](urlStr, opts)
+        }
+      });
+
+      const rHtml = await mgr.handleDownloadTrack({ id: 'bad-html', name: 'HTML', url: 'https://cdn.example.com/html.mp4' });
+      assert.equal(rHtml.success, false);
+      assert.equal(rHtml.reason, 'invalid-content-type');
+
+      const rJson = await mgr.handleDownloadTrack({ id: 'bad-json', name: 'JSON', url: 'https://cdn.example.com/json.mp4' });
+      assert.equal(rJson.success, false);
+      assert.equal(rJson.reason, 'invalid-content-type');
+
+      const rTrunc = await mgr.handleDownloadTrack({ id: 'bad-trunc', name: 'Truncated', url: 'https://cdn.example.com/truncated.mp4' });
+      assert.equal(rTrunc.success, false);
+      assert.equal(rTrunc.reason, 'truncated-body');
+
+      const rGarbage = await mgr.handleDownloadTrack({ id: 'bad-garbage', name: 'Garbage', url: 'https://cdn.example.com/garbage.mp4' });
+      assert.equal(rGarbage.success, false);
+      assert.equal(rGarbage.reason, 'invalid-audio-data');
+
+      const rTimeout = await mgr.handleDownloadTrack({ id: 'bad-timeout', name: 'Timeout', url: 'https://cdn.example.com/hang.mp4' });
+      assert.equal(rTimeout.success, false);
+      assert.equal(rTimeout.reason, 'timeout');
+
+      assert.equal(fs.existsSync(env.offlineIndexPath), false, 'Rejected downloads must not create or update offline_index.json');
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  test('13. handleDownloadTrack stitches multi-part HTTP 206 responses and rejects mismatched Content-Range', async () => {
+    const env = createTempEnv();
+    try {
+      const fullAudio = Buffer.alloc(120);
+      fullAudio.write('\x00\x00\x00\x20ftypM4A ', 0, 'binary');
+      for (let i = 12; i < fullAudio.length; i++) fullAudio[i] = (i * 7 + 3) & 0xff;
+      const toAB = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+      const makeHeaders = (obj) => ({
+        get: (k) => {
+          const lower = String(k).toLowerCase();
+          for (const [hk, hv] of Object.entries(obj)) {
+            if (hk.toLowerCase() === lower) return hv;
+          }
+          return null;
+        }
+      });
+
+      const seenHeaders = [];
+      const mgr = loaded.createOfflineManager({
+        offlineDir: env.offlineDir,
+        offlineIndexPath: env.offlineIndexPath,
+        offlineKeyFile: env.offlineKeyFile,
+        net: {
+          fetch: async (urlStr, opts = {}) => {
+            seenHeaders.push(opts.headers || {});
+            if (urlStr.includes('mismatch')) {
+              if (!opts.headers?.Range) {
+                return {
+                  ok: true,
+                  status: 206,
+                  headers: makeHeaders({ 'content-type': 'audio/mp4', 'content-range': 'bytes 0-39/120', 'etag': '"e1"' }),
+                  arrayBuffer: async () => toAB(fullAudio.subarray(0, 40))
+                };
+              }
+              return {
+                ok: true,
+                status: 206,
+                headers: makeHeaders({ 'content-type': 'audio/mp4', 'content-range': 'bytes 50-119/120' }),
+                arrayBuffer: async () => toAB(fullAudio.subarray(50, 120))
+              };
+            }
+
+            const range = opts.headers?.Range || '';
+            if (!range) {
+              return {
+                ok: true,
+                status: 206,
+                headers: makeHeaders({ 'content-type': 'audio/mp4', 'content-range': 'bytes 0-39/120', 'etag': '"abc123"' }),
+                arrayBuffer: async () => toAB(fullAudio.subarray(0, 40))
+              };
+            }
+            if (range === 'bytes=40-') {
+              return {
+                ok: true,
+                status: 206,
+                headers: makeHeaders({ 'content-type': 'audio/mp4', 'content-range': 'bytes 40-79/120' }),
+                arrayBuffer: async () => toAB(fullAudio.subarray(40, 80))
+              };
+            }
+            return {
+              ok: true,
+              status: 206,
+              headers: makeHeaders({ 'content-type': 'audio/mp4', 'content-range': 'bytes 80-119/120' }),
+              arrayBuffer: async () => toAB(fullAudio.subarray(80, 120))
+            };
+          }
+        }
+      });
+
+      const okRes = await mgr.handleDownloadTrack({ id: 'stitch-1', name: 'Stitched', url: 'https://cdn.example.com/stitch.mp4' });
+      assert.equal(okRes.success, true);
+      assert.equal(okRes.size, fullAudio.length);
+      assert.equal(seenHeaders[1].Range, 'bytes=40-');
+      assert.equal(seenHeaders[1]['If-Range'], '"abc123"');
+      assert.equal(seenHeaders[2].Range, 'bytes=80-');
+      assert.equal(seenHeaders[2]['If-Range'], '"abc123"');
+
+      // Decrypt and verify byte-exact stitched buffer
+      const protoResp = await mgr.handleProtocolRequest(makeRequest('dtunes-media://track/stitch-1'));
+      assert.equal(protoResp.status, 200);
+      const served = Buffer.from(await protoResp.arrayBuffer());
+      assert.equal(Buffer.compare(served, fullAudio), 0, 'Stitched HTTP 206 buffer must match full audio byte-for-byte');
+
+      // Mismatched Content-Range must fail without indexing
+      const badRes = await mgr.handleDownloadTrack({ id: 'stitch-bad', name: 'Bad Range', url: 'https://cdn.example.com/mismatch.mp4' });
+      assert.equal(badRes.success, false);
+      assert.equal(badRes.reason, 'invalid-content-range');
+      const idx = await mgr.readOfflineIndex();
+      assert.equal(idx['stitch-bad'], undefined);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  test('14. handleDownloadTrack writes .dtune atomically via .tmp + rename and cleans up .tmp on write failure', async () => {
+    const env = createTempEnv();
+    try {
+      const validMp4 = Buffer.concat([
+        Buffer.from([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]),
+        Buffer.alloc(32, 0x77)
+      ]);
+      const toAB = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+
+      const renamedFiles = [];
+      let failRename = false;
+      const wrappedFs = {
+        ...fs,
+        promises: {
+          ...fs.promises,
+          rename: async (src, dest) => {
+            renamedFiles.push({ src, dest });
+            if (failRename && String(dest).endsWith('.dtune')) {
+              throw new Error('Simulated disk rename failure');
+            }
+            return fs.promises.rename(src, dest);
+          }
+        }
+      };
+
+      const mgr = loaded.createOfflineManager({
+        offlineDir: env.offlineDir,
+        offlineIndexPath: env.offlineIndexPath,
+        offlineKeyFile: env.offlineKeyFile,
+        fs: wrappedFs,
+        net: {
+          fetch: async () => ({
+            ok: true,
+            status: 200,
+            headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'audio/mp4' : null) },
+            arrayBuffer: async () => toAB(validMp4)
+          })
+        }
+      });
+
+      const ok = await mgr.handleDownloadTrack({ id: 'atomic-ok', name: 'Atomic OK', url: 'https://cdn.example.com/ok.mp4' });
+      assert.equal(ok.success, true);
+      assert.ok(
+        renamedFiles.some((r) => String(r.src).endsWith('.tmp') && String(r.dest).endsWith('atomic-ok.dtune')),
+        '.dtune file must be written via .tmp + rename'
+      );
+
+      failRename = true;
+      const fail = await mgr.handleDownloadTrack({ id: 'atomic-fail', name: 'Atomic Fail', url: 'https://cdn.example.com/fail.mp4' });
+      assert.equal(fail.success, false);
+      const files = await fs.promises.readdir(env.offlineDir);
+      assert.equal(files.some((f) => f.includes('atomic-fail')), false, 'Failed atomic write must leave no partial .dtune or .tmp file');
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  test('15. desktop.js refreshes expired URL once on HTTP 403/404 and supports stream-proxy fallback', async () => {
+    const vm = require('node:vm');
+    const desktopSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src/js/desktop.js'), 'utf8');
+
+    const downloadCalls = [];
+    const getSongCalls = [];
+    let registeredProvider = null;
+
+    const sandbox = {
+      URL,
+      console: { log() {}, warn() {}, error() {} },
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 1,
+      clearInterval: () => {},
+      CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+      navigator: { onLine: true, userAgent: 'Electron' },
+      location: { protocol: 'https:', origin: 'https://tunes.d-verse.in' },
+      document: {
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener: () => {},
+        body: { classList: { add() {}, remove() {}, toggle() {}, contains: () => false } }
+      },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      electronAPI: {
+        isDesktopApp: true,
+        listOfflineTracks: async () => [],
+        downloadTrack: async (payload) => {
+          downloadCalls.push(payload.url);
+          if (payload.url.includes('expired-403.mp4')) {
+            return { success: false, status: 403, reason: 'http-error', error: 'HTTP 403' };
+          }
+          if (payload.url.includes('direct-fail-proxy-ok.mp4') && !payload.url.includes('/api/catalog/stream-proxy')) {
+            return { success: false, status: 502, reason: 'http-error', error: 'HTTP 502' };
+          }
+          return { success: true, id: payload.id, name: payload.name, size: 1024 };
+        },
+        deleteOfflineTrack: async () => ({ success: true }),
+        onSystemVolumeChanged: () => {},
+        onNetworkStatusChanged: () => {},
+        checkNetwork: async () => true
+      },
+      offlineMedia: {
+        isPlatformSupported: () => true,
+        isAvailable: () => false,
+        registerProvider: (name, provider) => { if (name === 'electron-native') registeredProvider = provider; },
+        notifyChange: () => {}
+      },
+      jiosaavnAPI: {
+        getSong: async (id, opts) => {
+          getSongCalls.push({ id, opts });
+          return { id, url: 'https://aac.saavncdn.com/refreshed-desktop.mp4' };
+        },
+        getStreamProxyUrl: (u) => `https://tunes.d-verse.in/api/catalog/stream-proxy?url=${encodeURIComponent(u)}`
+      },
+      ui: { showToast: () => {} },
+      addEventListener: () => {},
+      dispatchEvent: () => {}
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    const ctx = vm.createContext(sandbox);
+    vm.runInContext(desktopSrc, ctx, { filename: 'src/js/desktop.js' });
+
+    assert.ok(registeredProvider, 'electron-native provider must be registered');
+
+    // Case 1: HTTP 403 triggers single getSong(id, { refresh: true }) and retries native download
+    const res403 = await registeredProvider.download({
+      id: 'desk-403',
+      name: 'Expired Desktop Track',
+      url: 'https://aac.saavncdn.com/expired-403.mp4'
+    });
+    assert.equal(res403.success, true);
+    assert.equal(getSongCalls.length, 1);
+    assert.equal(getSongCalls[0].id, 'desk-403');
+    assert.equal(getSongCalls[0].opts.refresh, true);
+    assert.deepEqual(downloadCalls.slice(0, 2), [
+      'https://aac.saavncdn.com/expired-403.mp4',
+      'https://aac.saavncdn.com/refreshed-desktop.mp4'
+    ]);
+
+    // Case 2: Direct CDN 502 falls back to stream-proxy
+    downloadCalls.length = 0;
+    const resProxy = await registeredProvider.download({
+      id: 'desk-proxy',
+      name: 'Proxy Desktop Track',
+      url: 'https://aac.saavncdn.com/direct-fail-proxy-ok.mp4'
+    });
+    assert.equal(resProxy.success, true);
+    assert.equal(downloadCalls.length, 2);
+    assert.ok(downloadCalls[1].includes('/api/catalog/stream-proxy?url='), 'Must retry via stream-proxy when direct CDN fails');
+  });
+
+  test('16. offline-media.js downloadCollection times out a hung track without blocking remaining tracks', async () => {
+    const vm = require('node:vm');
+    const offlineMediaSrc = fs.readFileSync(path.resolve(__dirname, '..', 'src/js/offline-media.js'), 'utf8');
+
+    const downloaded = new Set();
+    const sandbox = {
+      console: { log() {}, warn() {}, error() {} },
+      setTimeout,
+      clearTimeout,
+      navigator: { onLine: true, userAgent: 'Windows Electron' },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      electronAPI: { isDesktopApp: true },
+      isDTunesDesktop: true,
+      addEventListener: () => {},
+      dispatchEvent: () => {}
+    };
+    sandbox.window = sandbox;
+    sandbox.globalThis = sandbox;
+    const ctx = vm.createContext(sandbox);
+    vm.runInContext(offlineMediaSrc, ctx, { filename: 'src/js/offline-media.js' });
+
+    sandbox.offlineMedia.registerProvider('mock-desktop', {
+      priority: 100,
+      supported: () => true,
+      canDownload: () => true,
+      isAvailable: (id) => downloaded.has(String(id)),
+      download: async (song) => {
+        if (song.id === 'hung-track') {
+          return new Promise(() => {}); // Never settles
+        }
+        downloaded.add(String(song.id));
+        return { success: true, id: song.id };
+      }
+    });
+
+    const result = await sandbox.offlineMedia.collectionOffline.pinAndDownload('playlist:test-timeout', {
+      type: 'playlist',
+      name: 'Timeout Test',
+      trackTimeoutMs: 40,
+      songs: [
+        { id: 'hung-track', name: 'Hung' },
+        { id: 'fast-1', name: 'Fast 1' },
+        { id: 'fast-2', name: 'Fast 2' }
+      ]
+    });
+
+    assert.equal(result.status, 'partial');
+    assert.equal(result.completed, 2, 'Non-hung tracks must complete');
+    assert.equal(result.failed, 1, 'Hung track must fail after per-track timeout');
+    assert.equal(downloaded.has('fast-1'), true);
+    assert.equal(downloaded.has('fast-2'), true);
   });
 
   test('cleanup main loader temp dir', () => {
