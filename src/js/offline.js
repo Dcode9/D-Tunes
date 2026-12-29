@@ -28,6 +28,7 @@
             const inFlight = new Map();
             const progress = new Map();
             const listeners = new Set();
+            const progressListeners = new Set();
             const downloadedIds = new Set();
             const downloadedSizes = new Map();
 
@@ -260,6 +261,26 @@
                 await txDone(tx);
             };
 
+            const deleteTrackBundle = async (id) => {
+                const db = await openDb();
+                if (!db) {
+                    memoryTracks.delete(id);
+                    memoryMeta.delete(metaKey(id));
+                    memoryArtwork.delete(id);
+                    memoryLyrics.delete(id);
+                    return;
+                }
+                const storeNames = [TRACK_STORE, META_STORE];
+                if (db.objectStoreNames.contains(ARTWORK_STORE)) storeNames.push(ARTWORK_STORE);
+                if (db.objectStoreNames.contains(LYRICS_STORE)) storeNames.push(LYRICS_STORE);
+                const tx = db.transaction(storeNames, 'readwrite');
+                tx.objectStore(TRACK_STORE).delete(id);
+                tx.objectStore(META_STORE).delete(metaKey(id));
+                if (storeNames.includes(ARTWORK_STORE)) tx.objectStore(ARTWORK_STORE).delete(id);
+                if (storeNames.includes(LYRICS_STORE)) tx.objectStore(LYRICS_STORE).delete(id);
+                await txDone(tx);
+            };
+
             const clearRecords = async () => {
                 const db = await openDb();
                 if (!db) {
@@ -327,10 +348,20 @@
                 progress.set(id, { ...current, ...patch });
             };
 
-            const notify = () => {
+            const notify = (detail = null) => {
+                const event = {
+                    type: (detail && detail.type) || 'inventory',
+                    trackId: detail && detail.trackId !== undefined ? detail.trackId : null,
+                    progress: detail && detail.progress !== undefined ? detail.progress : null
+                };
                 listeners.forEach((listener) => {
-                    try { listener(offlineStore); } catch (_) {}
+                    try { listener(offlineStore, event); } catch (_) {}
                 });
+                if (event.type === 'progress') {
+                    progressListeners.forEach((listener) => {
+                        try { listener(offlineStore, event); } catch (_) {}
+                    });
+                }
             };
 
             const metaFromSong = (song, size, savedAt) => ({
@@ -582,7 +613,7 @@
                         total: progressTotal || totalReceived,
                         status: finalizeStatus ? 'encrypting' : 'downloading'
                     });
-                    notify();
+                    notify({ type: 'progress', trackId: id, progress: progress.get(id) || null });
                     return new Uint8Array(buffer);
                 }
                 const reader = stream.getReader();
@@ -615,7 +646,7 @@
                     const now = Date.now();
                     if (now - lastNotifyAt >= NOTIFY_THROTTLE_MS || (progressTotal > 0 && totalReceived >= progressTotal)) {
                         lastNotifyAt = now;
-                        notify();
+                        notify({ type: 'progress', trackId: id, progress: progress.get(id) || null });
                     }
                 }
                 abortCheck();
@@ -631,7 +662,7 @@
                     total: progressTotal || totalReceived,
                     status: finalizeStatus ? 'encrypting' : 'downloading'
                 });
-                notify();
+                notify({ type: 'progress', trackId: id, progress: progress.get(id) || null });
                 return merged;
             };
 
@@ -722,7 +753,7 @@
                     offset += segment.byteLength;
                 }
                 setProgress(id, { received: nextOffset, total, status: 'encrypting' });
-                notify();
+                notify({ type: 'progress', trackId: id, progress: progress.get(id) || null });
                 return merged.buffer;
             };
 
@@ -750,7 +781,7 @@
                     : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
 
                 setProgress(id, { received: 0, total: 0, status: 'downloading' });
-                notify();
+                notify({ type: 'progress', trackId: id, progress: progress.get(id) || null });
 
                 const promise = (async () => {
                     try {
@@ -778,7 +809,7 @@
                         downloadedIds.add(id);
                         downloadedSizes.set(id, meta.size);
                         setProgress(id, { received: meta.size, total: meta.size, status: 'done' });
-                        notify();
+                        notify({ type: 'inventory', trackId: id, progress: progress.get(id) || null });
                         return meta;
                     } catch (err) {
                         setProgress(id, {
@@ -787,7 +818,7 @@
                             status: controller.signal.aborted ? 'cancelled' : 'error',
                             error: err && err.message ? err.message : 'Download failed'
                         });
-                        notify();
+                        notify({ type: 'progress', trackId: id, progress: progress.get(id) || null });
                         throw err;
                     } finally {
                         inFlight.delete(id);
@@ -795,7 +826,7 @@
                             const last = progress.get(id);
                             if (last && last.status !== 'downloading' && last.status !== 'encrypting') {
                                 progress.delete(id);
-                                notify();
+                                notify({ type: 'progress', trackId: id, progress: null });
                             }
                         }, 3000);
                     }
@@ -811,10 +842,7 @@
                 if (inFlight.has(key)) {
                     try { inFlight.get(key).controller.abort(); } catch (_) {}
                 }
-                await deleteTrackRecord(key);
-                await deleteMeta(metaKey(key));
-                await deleteArtworkRecord(key).catch(() => {});
-                await deleteLyricsRecord(key).catch(() => {});
+                await deleteTrackBundle(key);
                 downloadedIds.delete(key);
                 downloadedSizes.delete(key);
                 progress.delete(key);
@@ -824,13 +852,13 @@
                     try {
                         if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.deleteOfflineTrack === 'function') {
                             await window.electronAPI.deleteOfflineTrack(key);
-                            if (typeof window.dtunesRefreshOfflineList === 'function') {
+                            if (!options.skipRefresh && typeof window.dtunesRefreshOfflineList === 'function') {
                                 await window.dtunesRefreshOfflineList();
                             }
                         }
                     } catch (_) {}
                 }
-                if (!options.silent) notify();
+                if (!options.silent) notify({ type: 'inventory', trackId: key });
             };
 
             const getPlayUrl = async (id) => {
@@ -861,7 +889,7 @@
                             downloadedSizes.set(String(meta.id), Number(meta.size) || 0);
                         }
                     });
-                    notify();
+                    notify({ type: 'inventory', trackId: null });
                     return offlineStore;
                 },
                 download,
@@ -957,7 +985,7 @@
                     return key ? progress.get(key) || null : null;
                 },
                 notifyExternalChange: () => {
-                    notify();
+                    notify({ type: 'inventory', trackId: null });
                 },
                 formatProgress: (state) => {
                     if (!state) return '';
@@ -986,17 +1014,22 @@
                     progress.clear();
                     Array.from(blobUrls.keys()).forEach(releaseUrl);
                     Array.from(artworkBlobUrls.keys()).forEach(releaseArtworkUrl);
-                    notify();
+                    notify({ type: 'inventory', trackId: null });
                 },
                 onChange: (listener) => {
                     if (typeof listener !== 'function') return () => {};
                     listeners.add(listener);
                     return () => listeners.delete(listener);
                 },
+                onProgress: (listener) => {
+                    if (typeof listener !== 'function') return () => {};
+                    progressListeners.add(listener);
+                    return () => progressListeners.delete(listener);
+                },
                 supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
                 isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
                 releaseUrl,
-                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
+                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, deleteTrackBundle, metaKey, dbName: DB_NAME }
             };
 
             return offlineStore;

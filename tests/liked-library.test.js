@@ -121,8 +121,18 @@ test('ui.syncTrackLikeButtons updates duplicate track rows and normalizes numeri
     const other = createMockBtn({ 'data-like-song-id': '99', 'data-song-name': 'Other' }, ['track-like-btn'], true);
     const island = createMockBtn({ 'data-like-song-id': '42', 'data-song-name': 'Track 42' }, ['np-heart'], false);
 
-    ctx.document.querySelectorAll = (sel) => (sel === '[data-like-song-id]' ? [btn1, btn2, other, island] : []);
+    const allBtns = [btn1, btn2, other, island];
+    const queriedSelectors = [];
+    ctx.document.querySelectorAll = (sel) => {
+        queriedSelectors.push(sel);
+        if (sel === '[data-like-song-id]') return allBtns;
+        const m = String(sel).match(/^\[data-like-song-id="(.+)"\]$/);
+        if (!m) return [];
+        const unescaped = m[1].replace(/\\(.)/g, '$1');
+        return allBtns.filter((b) => b.getAttribute('data-like-song-id') === unescaped);
+    };
     ui.syncTrackLikeButtons(42, true);
+    assert.ok(queriedSelectors.some((s) => s.includes('data-like-song-id="42"')), 'syncTrackLikeButtons must use targeted attribute selector');
 
     for (const b of [btn1, btn2]) {
         assert.equal(b.classList.contains('is-liked'), true);
@@ -141,6 +151,161 @@ test('ui.syncTrackLikeButtons updates duplicate track rows and normalizes numeri
     assert.equal(btn1._svg.getAttribute('fill'), 'none');
     assert.equal(island.classList.contains('is-liked'), false);
     assert.equal(island._svg.getAttribute('fill'), 'currentColor');
+});
+
+test('ui.syncTrackLikeButtons safely escapes special CSS characters in track IDs', () => {
+    const weirdId = 'tr"a\\ck[1]:foo';
+    const specialBtn = createMockBtn({ 'data-like-song-id': weirdId, 'data-song-name': 'Weird Track' }, ['track-like-btn'], true);
+    const otherBtn = createMockBtn({ 'data-like-song-id': 'normal', 'data-song-name': 'Normal' }, ['track-like-btn'], true);
+    const allBtns = [specialBtn, otherBtn];
+    let lastSelector = '';
+    ctx.document.querySelectorAll = (sel) => {
+        lastSelector = sel;
+        const m = String(sel).match(/^\[data-like-song-id="(.+)"\]$/);
+        if (!m) return [];
+        const unescaped = m[1].replace(/\\(.)/g, '$1');
+        return allBtns.filter((b) => b.getAttribute('data-like-song-id') === unescaped);
+    };
+    ui.syncTrackLikeButtons(weirdId, true);
+    assert.ok(lastSelector.startsWith('[data-like-song-id="') && lastSelector.endsWith('"]'));
+    assert.equal(specialBtn.classList.contains('is-liked'), true);
+    assert.equal(specialBtn.getAttribute('aria-pressed'), 'true');
+    assert.equal(otherBtn.classList.contains('is-liked'), false);
+});
+
+test('liked ID Set mirror stays in sync across array replacement, push, splice, and player.isLiked', () => {
+    const pState = {
+        likedIds: [{ id: 'a1' }, 'b2'],
+        libraryIds: [],
+        queue: [],
+        userQueue: [],
+        playHistory: [],
+        currentTrack: null
+    };
+    const pCtx = {
+        state: pState,
+        songStore: { songs: new Map(), getByTrackId: () => null },
+        localStorage: { setItem() {}, getItem: () => null },
+        cloudLibrary: { setLiked() {}, setLibrary() {} },
+        recommendationEvents: { record() {} },
+        document: { getElementById: () => null },
+        ui: {
+            renderLibraryLists() {},
+            renderPlaylists() {},
+            scheduleLibraryRender() {},
+            updateMetadata() {},
+            syncTrackLikeButtons() {}
+        },
+        String,
+        JSON
+    };
+    vm.createContext(pCtx);
+    const likeBlock = playerSrc.match(/likeSong:\s*\(songId\s*=\s*null\)\s*=>\s*\{[\s\S]*?isLiked:\s*\(songId\)\s*=>\s*\{[\s\S]*?\n            \},/);
+    vm.runInContext(`const player = { isInLibrary: () => true, ${likeBlock[0]} }; globalThis.player = player;`, pCtx);
+
+    assert.equal(pCtx.player.isLiked('a1'), true);
+    assert.equal(pCtx.player.isLiked('b2'), true);
+    assert.equal(pCtx.player.isLiked('c3'), false);
+
+    // Direct .push() mutation
+    pState.likedIds.push({ id: 'c3' });
+    assert.equal(pCtx.player.isLiked('c3'), true, 'Set mirror must self-heal after direct .push()');
+
+    // Direct .splice() mutation
+    pState.likedIds.splice(0, 1);
+    assert.equal(pCtx.player.isLiked('a1'), false, 'Set mirror must self-heal after direct .splice()');
+    assert.equal(pCtx.player.isLiked('b2'), true);
+
+    // Direct array replacement
+    pState.likedIds = [{ id: 'z9' }];
+    assert.equal(pCtx.player.isLiked('z9'), true, 'Set mirror must self-heal after array replacement');
+    assert.equal(pCtx.player.isLiked('b2'), false);
+});
+
+test('Library DOM renders defer while #view-library is hidden and coalesce into single pass on scrollToLibrary', () => {
+    const viewLibClasses = new Set(['hidden']);
+    const viewLibEl = {
+        classList: {
+            contains: (c) => viewLibClasses.has(c),
+            add: (c) => viewLibClasses.add(c),
+            remove: (c) => viewLibClasses.delete(c)
+        },
+        scrollIntoView() {}
+    };
+    const playlistsGrid = { innerHTML: '' };
+    const fullPlaylistsGrid = { innerHTML: '' };
+    const fullLikedList = { innerHTML: '' };
+    const libSongs = { innerHTML: '' };
+    const domMap = new Map([
+        ['view-library', viewLibEl],
+        ['playlists-grid', playlistsGrid],
+        ['full-playlists-grid', fullPlaylistsGrid],
+        ['full-liked-list', fullLikedList],
+        ['library-songs', libSongs]
+    ]);
+    const hState = {
+        likedIds: [{ id: 'l1', name: 'Liked 1', artist: 'A' }],
+        libraryIds: [],
+        playHistory: [],
+        queue: [],
+        userQueue: [],
+        currentTrack: null,
+        likedArtists: [],
+        savedAlbums: [],
+        playlists: { Mix: [{ id: 'l1', name: 'Liked 1', artist: 'A' }] },
+        playlistStyles: {},
+        currentView: 'home'
+    };
+    let likedListRenderCount = 0;
+    let playlistGridRenderCount = 0;
+    const hCtx = {
+        state: hState,
+        songStore: { songs: new Map(), counter: 0, add(s) { const id = 's_' + this.counter++; this.songs.set(id, s); return id; } },
+        document: { getElementById: (id) => domMap.get(id) || null, querySelectorAll: () => [] },
+        utils: { escapeHtml: (v) => String(v ?? ''), escapeJs: (v) => String(v ?? ''), formatTime: () => '3:00' },
+        sanitizeImageUrl: (u) => u || 'DTunes.svg',
+        FALLBACK_ART: 'DTunes.svg',
+        updateMarquees() {},
+        console
+    };
+    vm.createContext(hCtx);
+    vm.runInContext(src + ';globalThis.ui=ui;', hCtx);
+    const hUi = hCtx.ui;
+    hUi.createSongPill = (s) => `<song>${s.id}</song>`;
+    hUi.updateLibraryStats = () => {};
+    hUi.renderDownloads = () => {};
+    hUi.closeMobileSearch = () => {};
+    hUi.switchView = (v) => {
+        hState.currentView = v;
+        if (v === 'library') {
+            viewLibClasses.delete('hidden');
+            hUi.renderLibrary();
+        }
+    };
+
+    Object.defineProperty(fullLikedList, 'innerHTML', {
+        get() { return this._html || ''; },
+        set(v) { likedListRenderCount++; this._html = v; }
+    });
+    Object.defineProperty(playlistsGrid, 'innerHTML', {
+        get() { return this._html || ''; },
+        set(v) { playlistGridRenderCount++; this._html = v; }
+    });
+
+    // While #view-library is hidden, renderPlaylists and renderLibraryLists defer without touching innerHTML
+    hUi.renderPlaylists();
+    hUi.renderLibraryLists();
+    assert.equal(likedListRenderCount, 0, 'Hidden #view-library must defer renderLibraryLists');
+    assert.equal(playlistGridRenderCount, 0, 'Hidden #view-library must defer renderPlaylists');
+    assert.equal(hUi._playlistsDirty, true);
+    assert.equal(hUi._libraryListsDirty, true);
+
+    // Navigating to library via scrollToLibrary renders once (not twice)
+    hUi.scrollToLibrary();
+    assert.equal(likedListRenderCount, 1, 'scrollToLibrary must render library lists exactly once');
+    assert.equal(playlistGridRenderCount, 1, 'scrollToLibrary must render playlists exactly once');
+    assert.equal(hUi._playlistsDirty, false);
+    assert.equal(hUi._libraryListsDirty, false);
 });
 
 test('track renderers emit unified CSP-safe like buttons and omit them when offline unavailable', () => {

@@ -60,12 +60,12 @@
         offlineIds.add(String(entry.id));
         offlineMeta.set(String(entry.id), entry);
       });
-      window.dispatchEvent(new CustomEvent('dtunes:offline-changed', { detail: { list, ids: offlineIds } }));
-      if (window.offlineStore && typeof window.offlineStore.notifyExternalChange === 'function') {
-        window.offlineStore.notifyExternalChange();
-      } else if (window.offlineMedia && typeof window.offlineMedia.notifyChange === 'function') {
+      if (window.offlineMedia && typeof window.offlineMedia.notifyChange === 'function') {
         window.offlineMedia.notifyChange();
+      } else if (window.offlineStore && typeof window.offlineStore.notifyExternalChange === 'function') {
+        window.offlineStore.notifyExternalChange();
       }
+      window.dispatchEvent(new CustomEvent('dtunes:offline-changed', { detail: { list, ids: offlineIds } }));
     } catch (err) {
       /* ignore */
     }
@@ -233,7 +233,7 @@
         offlineMeta.forEach((entry) => { bytes += Number(entry && (entry.size || entry.bytes)) || 0; });
         return { count: offlineIds.size, bytes };
       },
-      download: async (song) => {
+      download: async (song, options = {}) => {
         if (!api || typeof api.downloadTrack !== 'function') return false;
         const id = String(song.saavn_id || song.id || '').trim();
         if (!id) throw new Error('This track is missing an id, so it cannot be saved offline.');
@@ -251,19 +251,36 @@
           lyrics: lyrics || undefined
         });
         if (res && res.success) {
-          await refreshOfflineList();
+          offlineIds.add(id);
+          offlineMeta.set(id, {
+            id,
+            name: res.name || song.name || song.title || 'Unknown Track',
+            title: res.title || res.name || song.title || song.name || 'Unknown Track',
+            artist: res.artist || song.artist || song.primary_artists || '',
+            album: res.album || song.album || '',
+            img: res.img || resolveArtUrl(song),
+            duration: Number(res.duration ?? song.duration) || 0,
+            size: Number(res.size || res.bytes) || 0,
+            savedAt: res.savedAt || res.saved_at || new Date().toISOString(),
+            ...res
+          });
+          if (!options || !options.skipRefresh) {
+            await refreshOfflineList();
+          }
           return res;
         }
         return false;
       },
-      remove: async (id) => {
+      remove: async (id, options = {}) => {
         if (!api || typeof api.deleteOfflineTrack !== 'function') return false;
         const key = String(id);
         const res = await api.deleteOfflineTrack(key);
         if (res && res.success) {
           offlineIds.delete(key);
           offlineMeta.delete(key);
-          await refreshOfflineList();
+          if (!options || !options.skipRefresh) {
+            await refreshOfflineList();
+          }
           return true;
         }
         return false;
@@ -344,6 +361,18 @@
 
   function renderDownloadedSongsSection() {
     if (!isOfflineSupported()) return;
+    const isOffline = (window.dtunesNetwork && window.dtunesNetwork.isOffline()) || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (!isOffline) {
+      const section = document.getElementById('section-downloaded-songs');
+      if (section) section.classList.add('hidden');
+      if (isDesktop && window.songStore && songStore.set) {
+        offlineMeta.forEach((song) => {
+          const appSong = toAppOfflineSong(song);
+          songStore.set(String(appSong.id), appSong);
+        });
+      }
+      return;
+    }
     const token = ++downloadedShelfToken;
     if (isDesktop) {
       const syncNative = Array.from(offlineMeta.values());
@@ -811,13 +840,15 @@
     }
     if (window.offlineMedia && typeof window.offlineMedia.onChange === 'function') {
       window.offlineMedia.onChange(() => {
+        patchPlayback();
+        renderDownloadedSongsSection();
+      });
+    } else {
+      window.addEventListener('dtunes:offline-changed', () => {
+        patchPlayback();
         renderDownloadedSongsSection();
       });
     }
-    window.addEventListener('dtunes:offline-changed', () => {
-      patchPlayback();
-      renderDownloadedSongsSection();
-    });
   }
 
   if (document.readyState === 'loading') {

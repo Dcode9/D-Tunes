@@ -7,6 +7,7 @@
         const offlineMedia = (() => {
             const providers = new Map();
             const listeners = new Set();
+            const progressListeners = new Set();
             let suppressNotifyDepth = 0;
 
             const normalizeId = (trackOrId) => {
@@ -26,6 +27,17 @@
                 if (suppressNotifyDepth > 0) return;
                 listeners.forEach((listener) => {
                     try { listener(offlineMedia); } catch (_) {}
+                });
+            };
+
+            const notifyProgress = (detail = null) => {
+                const event = {
+                    type: 'progress',
+                    trackId: detail && detail.trackId !== undefined ? detail.trackId : null,
+                    progress: detail && detail.progress !== undefined ? detail.progress : null
+                };
+                progressListeners.forEach((listener) => {
+                    try { listener(offlineMedia, event); } catch (_) {}
                 });
             };
 
@@ -136,7 +148,13 @@
                 });
 
                 if (typeof offlineStore.onChange === 'function') {
-                    offlineStore.onChange(() => notifyChange());
+                    offlineStore.onChange((_store, event) => {
+                        if (event && event.type === 'progress') {
+                            notifyProgress(event);
+                            return;
+                        }
+                        notifyChange();
+                    });
                 }
             }
 
@@ -345,7 +363,13 @@
                     if (typeof provider.download !== 'function') continue;
                     if (typeof provider.canDownload === 'function' && !provider.canDownload()) continue;
                     try {
-                        const result = await provider.download(track);
+                        suppressNotifyDepth += 1;
+                        let result;
+                        try {
+                            result = await provider.download(track, options);
+                        } finally {
+                            suppressNotifyDepth = Math.max(0, suppressNotifyDepth - 1);
+                        }
                         if (result !== false) {
                             if (!options || !options._fromCollection) {
                                 const id = normalizeId(track);
@@ -379,7 +403,7 @@
                             const holds = typeof provider.isAvailable === 'function' ? provider.isAvailable(id) : true;
                             if (!holds) continue;
                             if (typeof provider.remove === 'function') {
-                                await provider.remove(id);
+                                await provider.remove(id, options);
                                 removedAny = true;
                             }
                         } catch (_) {}
@@ -387,7 +411,7 @@
                     if (!providers.has('electron-native') && typeof window !== 'undefined' && typeof window.dtunesIsOfflineTrack === 'function' && window.dtunesIsOfflineTrack(id)) {
                         if (window.electronAPI && typeof window.electronAPI.deleteOfflineTrack === 'function') {
                             await window.electronAPI.deleteOfflineTrack(id);
-                            if (typeof window.dtunesRefreshOfflineList === 'function') {
+                            if (!options.skipRefresh && typeof window.dtunesRefreshOfflineList === 'function') {
                                 await window.dtunesRefreshOfflineList();
                             }
                             removedAny = true;
@@ -433,6 +457,12 @@
                 if (typeof listener !== 'function') return () => {};
                 listeners.add(listener);
                 return () => listeners.delete(listener);
+            };
+
+            const onProgress = (listener) => {
+                if (typeof listener !== 'function') return () => {};
+                progressListeners.add(listener);
+                return () => progressListeners.delete(listener);
             };
 
             // ============================================
@@ -490,6 +520,41 @@
                     delete registry.explicitTracks[norm];
                     saveRegistry();
                 }
+            };
+
+            const buildTrackRefCountMap = (excludeKey = null) => {
+                const counts = new Map();
+                Object.keys(registry.explicitTracks).forEach((id) => {
+                    if (registry.explicitTracks[id]) {
+                        counts.set(id, (counts.get(id) || 0) + 1);
+                    }
+                });
+                Object.keys(registry.pins).forEach((k) => {
+                    if (excludeKey && k === excludeKey) return;
+                    const pin = registry.pins[k];
+                    if (pin && Array.isArray(pin.trackIds)) {
+                        const seenInPin = new Set();
+                        for (let i = 0; i < pin.trackIds.length; i++) {
+                            const id = pin.trackIds[i];
+                            if (!id || seenInPin.has(id)) continue;
+                            seenInPin.add(id);
+                            counts.set(id, (counts.get(id) || 0) + 1);
+                        }
+                    }
+                });
+                return counts;
+            };
+
+            const isNativeTrackAvailable = (id) => {
+                const nativeProvider = providers.get('electron-native');
+                if (nativeProvider && typeof nativeProvider.isAvailable === 'function') {
+                    try { return Boolean(nativeProvider.isAvailable(id)); } catch (_) {}
+                }
+                return Boolean(
+                    typeof window !== 'undefined'
+                    && typeof window.dtunesIsOfflineTrack === 'function'
+                    && window.dtunesIsOfflineTrack(id)
+                );
             };
 
             const getTrackRefCount = (trackOrId, excludeKey = null) => {
@@ -705,15 +770,32 @@
                 let removedCount = 0;
                 let preservedCount = 0;
                 if (removeUnreferenced && trackIds.length > 0) {
-                    for (const id of trackIds) {
-                        if (getTrackRefCount(id) === 0) {
-                            try {
-                                const removed = await remove(id, { _fromCollection: true });
-                                if (removed) removedCount += 1;
-                            } catch (_) {}
-                        } else {
-                            preservedCount += 1;
+                    const refCounts = buildTrackRefCountMap();
+                    let removedNative = false;
+                    suppressNotifyDepth += 1;
+                    try {
+                        for (const id of trackIds) {
+                            if ((refCounts.get(id) || 0) === 0) {
+                                const wasNative = isNativeTrackAvailable(id);
+                                try {
+                                    const removed = await remove(id, { _fromCollection: true, skipRefresh: true });
+                                    if (removed) {
+                                        removedCount += 1;
+                                        if (wasNative) removedNative = true;
+                                    }
+                                } catch (_) {}
+                            } else {
+                                preservedCount += 1;
+                            }
                         }
+                        if (removedNative && typeof window !== 'undefined' && typeof window.dtunesRefreshOfflineList === 'function') {
+                            try { await window.dtunesRefreshOfflineList(); } catch (_) {}
+                        }
+                    } finally {
+                        suppressNotifyDepth = Math.max(0, suppressNotifyDepth - 1);
+                    }
+                    if (removedCount > 0) {
+                        notifyChange();
                     }
                 }
                 notifyCollectionChange(safeKey);
@@ -738,12 +820,32 @@
 
                 // Clean up orphaned tracks removed from this pinned playlist
                 let removedOrphans = 0;
-                for (const oldId of oldIds) {
-                    if (!newIdSet.has(oldId) && getTrackRefCount(oldId) === 0) {
-                        try {
-                            const removed = await remove(oldId, { _fromCollection: true });
-                            if (removed) removedOrphans += 1;
-                        } catch (_) {}
+                const orphanCandidates = oldIds.filter((oldId) => !newIdSet.has(oldId));
+                if (orphanCandidates.length > 0) {
+                    const refCounts = buildTrackRefCountMap();
+                    let removedNative = false;
+                    suppressNotifyDepth += 1;
+                    try {
+                        for (const oldId of orphanCandidates) {
+                            if ((refCounts.get(oldId) || 0) === 0) {
+                                const wasNative = isNativeTrackAvailable(oldId);
+                                try {
+                                    const removed = await remove(oldId, { _fromCollection: true, skipRefresh: true });
+                                    if (removed) {
+                                        removedOrphans += 1;
+                                        if (wasNative) removedNative = true;
+                                    }
+                                } catch (_) {}
+                            }
+                        }
+                        if (removedNative && typeof window !== 'undefined' && typeof window.dtunesRefreshOfflineList === 'function') {
+                            try { await window.dtunesRefreshOfflineList(); } catch (_) {}
+                        }
+                    } finally {
+                        suppressNotifyDepth = Math.max(0, suppressNotifyDepth - 1);
+                    }
+                    if (removedOrphans > 0) {
+                        notifyChange();
                     }
                 }
 
@@ -948,7 +1050,9 @@
                 requestPersistentStorage,
                 isPlatformSupported,
                 onChange,
+                onProgress,
                 notifyChange,
+                notifyProgress,
                 collectionOffline
             };
         })();
