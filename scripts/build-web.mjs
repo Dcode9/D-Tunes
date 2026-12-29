@@ -58,12 +58,13 @@ fs.writeFileSync(twUtilIn, '@tailwind components;\n@tailwind utilities;\n', 'utf
 execFileSync(twBin, ['-c', path.join(ROOT, 'tailwind.config.js'), '-i', twBaseIn, '-o', twBaseOut, '--minify'], { cwd: ROOT, stdio: 'inherit' });
 execFileSync(twBin, ['-c', path.join(ROOT, 'tailwind.config.js'), '-i', twUtilIn, '-o', twUtilOut, '--minify'], { cwd: ROOT, stdio: 'inherit' });
 
-// 2. Combine base -> control-tokens.css -> styles.css -> components/utilities and minify via esbuild
+// 2. Combine base -> control-tokens.css -> styles.css -> components/utilities -> motion-tokens.css and minify via esbuild
 const twBaseCss = fs.readFileSync(twBaseOut, 'utf8');
 const controlTokensCss = fs.readFileSync(path.join(ROOT, 'src/css/control-tokens.css'), 'utf8');
 const stylesCss = fs.readFileSync(path.join(ROOT, 'src/css/styles.css'), 'utf8');
+const motionTokensCss = fs.readFileSync(path.join(ROOT, 'src/css/motion-tokens.css'), 'utf8');
 const twUtilCss = fs.readFileSync(twUtilOut, 'utf8');
-const appCssRes = esbuild.transformSync(`${twBaseCss}\n${controlTokensCss}\n${stylesCss}\n${twUtilCss}`, {
+const appCssRes = esbuild.transformSync(`${twBaseCss}\n${controlTokensCss}\n${stylesCss}\n${twUtilCss}\n${motionTokensCss}`, {
   loader: 'css',
   minify: true,
   target: ['chrome100', 'safari15', 'firefox100'],
@@ -71,14 +72,15 @@ const appCssRes = esbuild.transformSync(`${twBaseCss}\n${controlTokensCss}\n${st
 const appCss = emitHashedAsset('app.min.css', appCssRes.code);
 for (const tmp of [twBaseIn, twBaseOut, twUtilIn, twUtilOut]) fs.unlinkSync(tmp);
 
-// 3. Minify glass-ios.css and wrapped.css
+// 3. Minify glass-ios.css and wrapped.css (bundling motion-tokens.css into wrapped.min.css)
 const cssOutputs = [appCss];
-for (const [srcRel, logicalName] of [
-  ['src/css/glass-ios.css', 'glass-ios.min.css'],
-  ['src/css/wrapped.css', 'wrapped.min.css'],
+for (const [srcRel, logicalName, appendMotion] of [
+  ['src/css/glass-ios.css', 'glass-ios.min.css', false],
+  ['src/css/wrapped.css', 'wrapped.min.css', true],
 ]) {
   const raw = fs.readFileSync(path.join(ROOT, srcRel), 'utf8');
-  const min = esbuild.transformSync(raw, {
+  const source = appendMotion ? `${raw}\n${motionTokensCss}` : raw;
+  const min = esbuild.transformSync(source, {
     loader: 'css',
     minify: true,
     target: ['chrome100', 'safari15', 'firefox100'],

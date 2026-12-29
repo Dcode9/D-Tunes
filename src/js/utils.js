@@ -560,6 +560,20 @@
         let _pendingMarqueeAll = false;
         const _pendingMarqueeRoots = new Set();
 
+        const isReducedMotionActive = () => {
+            try {
+                const docEl = typeof document !== 'undefined' ? document.documentElement : null;
+                const attr = docEl && typeof docEl.getAttribute === 'function' ? docEl.getAttribute('data-reduced-motion') : null;
+                if (attr === 'true') return true;
+                if (attr === 'false') return false;
+                if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+                    return !!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                }
+            } catch (_) {}
+            return false;
+        };
+        if (typeof window !== 'undefined') window.isReducedMotionActive = isReducedMotionActive;
+
         const updateMarquees = (rootEl = document) => {
             if (!rootEl || rootEl === document) {
                 _pendingMarqueeAll = true;
@@ -585,6 +599,15 @@
                     if (!root || typeof root.querySelectorAll !== 'function') continue;
                     const found = root.querySelectorAll('.marquee-container');
                     for (let i = 0; i < found.length; i++) containerSet.add(found[i]);
+                }
+
+                if (isReducedMotionActive()) {
+                    containerSet.forEach((container) => {
+                        const text = container.querySelector('.marquee-text');
+                        container.classList.remove('is-overflowing');
+                        if (text) text.classList.remove('is-overflowing');
+                    });
+                    return;
                 }
 
                 const updates = [];
@@ -628,3 +651,4 @@
                 }
             });
         };
+        if (typeof window !== 'undefined') window.updateMarquees = updateMarquees;

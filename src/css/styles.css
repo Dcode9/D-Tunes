@@ -1120,6 +1120,21 @@
             outline: 2px solid var(--dt-control-focus, #7cc0ff);
             outline-offset: 2px;
         }
+
+        /* Prevent iOS Safari automatic focus zoom on mobile inputs without locking viewport scaling (WCAG 2.2 SC 1.4.4 / C17) */
+        html[data-ui-mode="mobile"] input[type="text"],
+        html[data-ui-mode="mobile"] input[type="search"],
+        html[data-ui-mode="mobile"] input[type="email"],
+        html[data-ui-mode="mobile"] input[type="number"],
+        html[data-ui-mode="mobile"] input[type="password"],
+        html[data-ui-mode="mobile"] input[type="url"],
+        html[data-ui-mode="mobile"] input[type="tel"],
+        html[data-ui-mode="mobile"] textarea,
+        html[data-ui-mode="mobile"] .search-input,
+        html[data-ui-mode="mobile"] input.dt-control,
+        html[data-ui-mode="mobile"] textarea.dt-control {
+            font-size: max(1rem, 16px);
+        }
         .search-icon {
             position: absolute;
             left: 0.8rem;

@@ -192,3 +192,66 @@ test('Mobile Quick Search Dropdown: clips overflow above keyboard-docked MZB min
         'ui.js must expose --mobile-visual-height from VisualViewport for exact keyboard-aware dropdown height'
     );
 });
+
+test('Viewport scaling (WCAG 2.2 SC 1.4.4): no public HTML page locks zoom and mobile inputs keep 16px floor', () => {
+    const { PUBLIC_STATIC_FILES, PUBLIC_STATIC_DIRS } = require('../lib/staticAllowlist');
+    const htmlFiles = [];
+
+    for (const file of PUBLIC_STATIC_FILES) {
+        if (file.endsWith('.html')) {
+            const full = path.join(ROOT, file);
+            if (fs.existsSync(full)) htmlFiles.push(file);
+        }
+    }
+
+    const walkHtml = (relDir) => {
+        const fullDir = path.join(ROOT, relDir);
+        if (!fs.existsSync(fullDir)) return;
+        for (const entry of fs.readdirSync(fullDir, { withFileTypes: true })) {
+            const childRel = `${relDir}/${entry.name}`;
+            if (entry.isDirectory()) walkHtml(childRel);
+            else if (entry.isFile() && entry.name.endsWith('.html')) htmlFiles.push(childRel);
+        }
+    };
+
+    for (const dir of PUBLIC_STATIC_DIRS) {
+        if (dir === 'dist') continue;
+        walkHtml(dir);
+    }
+
+    assert.ok(htmlFiles.includes('index.html'), 'index.html must be scanned');
+    assert.ok(htmlFiles.includes('auth.html'), 'auth.html must be scanned');
+    assert.ok(htmlFiles.includes('auth/index.html'), 'auth/index.html must be scanned');
+
+    for (const relPath of htmlFiles) {
+        const content = read(relPath);
+        const metaTags = content.match(/<meta\b[^>]*name=["']viewport["'][^>]*>/gi) || [];
+        for (const tag of metaTags) {
+            const contentMatch = tag.match(/content=["']([^"']+)["']/i);
+            assert.ok(contentMatch, `${relPath} viewport meta tag must declare content attribute`);
+            const vp = contentMatch[1];
+            assert.ok(!/user-scalable\s*=\s*(no|0)\b/i.test(vp), `${relPath} must not disable user-scalable zoom: ${vp}`);
+            const maxScaleMatch = vp.match(/maximum-scale\s*=\s*([0-9.]+)/i);
+            if (maxScaleMatch) {
+                assert.ok(
+                    parseFloat(maxScaleMatch[1]) >= 2,
+                    `${relPath} must not set maximum-scale below 2 (got ${maxScaleMatch[1]})`
+                );
+            }
+        }
+    }
+
+    const indexHtml = read('index.html');
+    assert.match(
+        indexHtml,
+        /<meta\s+name="viewport"\s+content="[^"]*interactive-widget=resizes-content[^"]*"/i,
+        'index.html must preserve interactive-widget=resizes-content'
+    );
+
+    const css = read('src/css/styles.css');
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+input\[type="text"\][\s\S]*?\.search-input[\s\S]*?font-size:\s*max\(1rem,\s*16px\);/,
+        'styles.css must set a 16px mobile input font-size floor to prevent iOS Safari focus auto-zoom'
+    );
+});

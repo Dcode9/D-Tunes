@@ -2045,6 +2045,8 @@ async function renderOfflineHome(container) {
             const audioQualitySelect = document.getElementById('setting-audio-quality');
             if (audioQualitySelect) audioQualitySelect.value = state.quality || 'high';
             if (ui.syncAutoplayToggles) ui.syncAutoplayToggles();
+            if (ui.syncReducedMotionToggles) ui.syncReducedMotionToggles();
+            if (ui.syncKeyboardShortcutsToggles) ui.syncKeyboardShortcutsToggles();
 
             if (ui.renderEqualizerSettings) ui.renderEqualizerSettings();
             if (ui.renderPlaylists) ui.renderPlaylists();

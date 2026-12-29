@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <base href="/">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
     <title>D'Tunes</title>
 <meta name="description" content="Ad-free music with high-quality audio and custom recommendations. Vibe Mix on Windows and web; downloaded songs on Windows, coming to Android.">
 <meta property="og:type" content="website">
@@ -41,12 +41,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.3bba28c3.min.css" as="style">
-    <link rel="preload" href="dist/app.ec4054fe.min.js" as="script">
+    <link rel="preload" href="dist/app.009c8ba5.min.css" as="style">
+    <link rel="preload" href="dist/app.3ecdc93a.min.js" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.3bba28c3.min.css">
+    <link rel="stylesheet" href="dist/app.009c8ba5.min.css">
     <link rel="stylesheet" href="dist/glass-ios.7a1ce7bf.min.css">
 
 </head>
@@ -1599,7 +1599,7 @@
                         </div>
                         <div class="relative z-10 w-full flex flex-col min-w-0">
                             <div class="marquee-container mb-1 w-full"><h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white marquee-text" id="album-view-title" tabindex="-1">Album Name</h1></div>
-                            <p class="text-zinc-200 text-sm mb-1 font-semibold cursor-pointer hover:text-white hover:underline transition" id="album-view-artist">Artist</p>
+                            <button type="button" class="self-start text-left text-zinc-200 text-sm mb-1 font-semibold cursor-pointer hover:text-white hover:underline transition bg-transparent border-0 p-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7cc0ff] disabled:opacity-60 disabled:cursor-default disabled:no-underline" id="album-view-artist">Artist</button>
                             <p class="text-zinc-400 mb-5 text-xs font-medium" id="album-view-meta">2024 • 12 songs • 42 min</p>
 
                             <div class="flex flex-col gap-2.5 w-full">
@@ -1722,7 +1722,7 @@
                     </button>
                     <p class="text-xs font-semibold uppercase tracking-widest text-zinc-400 mb-1">Song</p>
                     <h1 id="song-view-title" tabindex="-1" class="text-2xl md:text-4xl font-bold text-white mb-2 truncate">Loading song...</h1>
-                    <p id="song-view-artist" class="text-sm text-zinc-300 font-medium mb-1 cursor-pointer hover:underline"></p>
+                    <button type="button" id="song-view-artist" class="block mx-auto md:mx-0 text-sm text-zinc-300 font-medium mb-1 cursor-pointer hover:underline bg-transparent border-0 p-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7cc0ff] disabled:opacity-60 disabled:cursor-default disabled:no-underline"></button>
                     <p id="song-view-meta" class="text-xs text-zinc-400 mb-6"></p>
                     <div class="flex flex-wrap items-center justify-center md:justify-start gap-2.5">
                         <button id="song-view-play" type="button" class="px-7 py-3 rounded-full bg-white text-black text-sm font-bold hover:bg-zinc-200 active:scale-95 transition flex items-center gap-2 cursor-pointer">
@@ -1788,6 +1788,32 @@
                             <p class="text-xs text-zinc-400">Keep listening to similar tracks automatically when your queue ends.</p>
                         </div>
                         <button id="setting-autoplay-toggle" type="button" role="switch" aria-checked="true" aria-label="Toggle Autoplay" data-autoplay-switch="1" data-action="ui.toggleAutoplay" class="dtunes-switch flex-shrink-0">
+                            <span class="dtunes-switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Reduce Motion -->
+                <div class="border-t border-white/10 pt-6">
+                    <div class="p-4 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                            <h3 class="text-sm font-semibold text-white">Reduce Motion</h3>
+                            <p class="text-xs text-zinc-400">Stop scrolling titles, pulsing equalizers, and continuous Wrapped animations.</p>
+                        </div>
+                        <button id="setting-reduced-motion-toggle" type="button" role="switch" aria-checked="false" aria-label="Toggle Reduce Motion" data-reduced-motion-switch="1" data-action="ui.toggleReducedMotion" class="dtunes-switch flex-shrink-0">
+                            <span class="dtunes-switch-thumb" aria-hidden="true"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Keyboard Shortcuts -->
+                <div class="border-t border-white/10 pt-6">
+                    <div class="p-4 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                            <h3 class="text-sm font-semibold text-white">Keyboard Shortcuts</h3>
+                            <p class="text-xs text-zinc-400">Use single-key playback shortcuts (Space, J, K, L, M, F, Q, E, /). Escape and media keys always stay active.</p>
+                        </div>
+                        <button id="setting-keyboard-shortcuts-toggle" type="button" role="switch" aria-checked="true" aria-label="Toggle Keyboard Shortcuts" data-keyboard-shortcuts-switch="1" data-action="ui.toggleKeyboardShortcuts" class="dtunes-switch flex-shrink-0">
                             <span class="dtunes-switch-thumb" aria-hidden="true"></span>
                         </button>
                     </div>
@@ -2422,7 +2448,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.ec4054fe.min.js"></script>
+    <script defer src="dist/app.3ecdc93a.min.js"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

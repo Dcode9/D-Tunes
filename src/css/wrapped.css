@@ -12,7 +12,7 @@
 
   --ink: #ffffff;
   --ink-muted: rgba(255, 255, 255, 0.72);
-  --ink-faint: rgba(255, 255, 255, 0.44);
+  --ink-faint: rgba(255, 255, 255, 0.54);
   --accent: #d4ff00;
   --accent-ink: #070709;
   --bg-top: #09090d;
@@ -881,6 +881,15 @@ html, body {
 @keyframes pulseHalo {
   0%, 100% { transform: scale(1); opacity: 0.65; }
   50% { transform: scale(1.07); opacity: 0.25; }
+}
+
+#story-shell.is-paused .bg-watermark,
+#story-shell.is-paused .bg-ribbon,
+#story-shell.is-paused .bg-rings,
+#story-shell.is-paused .bg-rings::before,
+#story-shell.is-paused .vinyl-disc,
+#story-shell.is-paused .artist-halo-ring {
+  animation-play-state: paused;
 }
 
 .artist-portrait {

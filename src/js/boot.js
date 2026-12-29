@@ -190,3 +190,39 @@
     else if (isAndroid) document.documentElement.setAttribute('data-os', 'android');
   } catch (_) {}
 })();
+
+(function () {
+  try {
+    var STORAGE_KEY = 'dtunesReducedMotion';
+    var mql = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    var apply = function () {
+      var pref = 'system';
+      try {
+        var raw = localStorage.getItem(STORAGE_KEY);
+        if (raw === 'reduce' || raw === 'no-preference' || raw === 'system') pref = raw;
+      } catch (_) {}
+      var osReduce = !!(mql && mql.matches);
+      if (pref === 'reduce' || (pref === 'system' && osReduce)) {
+        document.documentElement.setAttribute('data-reduced-motion', 'true');
+      } else if (pref === 'no-preference') {
+        document.documentElement.setAttribute('data-reduced-motion', 'false');
+      } else {
+        document.documentElement.removeAttribute('data-reduced-motion');
+      }
+    };
+    apply();
+    if (mql) {
+      var onChange = function () {
+        apply();
+        if (typeof window.ui !== 'undefined' && typeof window.ui.syncReducedMotionToggles === 'function') {
+          window.ui.syncReducedMotionToggles();
+        }
+        if (typeof window.updateMarquees === 'function') {
+          window.updateMarquees(document);
+        }
+      };
+      if (typeof mql.addEventListener === 'function') mql.addEventListener('change', onChange);
+      else if (typeof mql.addListener === 'function') mql.addListener(onChange);
+    }
+  } catch (_) {}
+})();

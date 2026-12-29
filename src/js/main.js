@@ -984,9 +984,34 @@
             });
 
             // Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)
+            const SPACE_BYPASS_SELECTOR = 'button, a[href], select, summary, input, textarea, [contenteditable], [role="button"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"]';
+            const ARROW_BYPASS_SELECTOR = 'select, input, textarea, [contenteditable], [role="slider"], [role="listbox"], [role="menu"], [role="radiogroup"], [role="tablist"], [role="combobox"]';
+            const SINGLE_CHAR_SHORTCUTS = new Set([' ', 'a', 'd', 'j', 'k', 'l', 'f', 'q', 'e', '/', 'm']);
+
             document.addEventListener('keydown', (e) => {
-                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
-                const key = e.key.toLowerCase();
+                if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+                const target = e.target;
+                const hasClosest = Boolean(target && typeof target.closest === 'function');
+                if (
+                    target &&
+                    (target.tagName === 'INPUT' ||
+                        target.tagName === 'TEXTAREA' ||
+                        target.isContentEditable ||
+                        (hasClosest && target.closest('[contenteditable]')))
+                ) {
+                    return;
+                }
+                const key = String(e.key || '').toLowerCase();
+                if (key === ' ' && hasClosest && target.closest(SPACE_BYPASS_SELECTOR)) return;
+                if (
+                    (key === 'arrowup' || key === 'arrowdown' || key === 'arrowleft' || key === 'arrowright') &&
+                    hasClosest &&
+                    target.closest(ARROW_BYPASS_SELECTOR)
+                ) {
+                    return;
+                }
+                if (state.keyboardShortcutsEnabled === false && SINGLE_CHAR_SHORTCUTS.has(key)) return;
+
                 switch(key) {
                     case ' ':
                         e.preventDefault();
@@ -1026,11 +1051,6 @@
                     case 'f':
                         ui.toggleFullscreenPlayer();
                         break;
-                    case 'escape':
-                        if (state.fullscreenMode) {
-                            ui.toggleFullscreenPlayer(false);
-                        }
-                        break;
                     case 'q':
                         ui.toggleQueueBarButton();
                         break;
@@ -1049,6 +1069,10 @@
                         player.toggleMute();
                         break;
                     case 'escape':
+                        if (state.fullscreenMode) {
+                            ui.toggleFullscreenPlayer(false);
+                            return;
+                        }
                         ui.toggleLyricsModal(false);
                         ui.toggleEqualizerModal(false);
                         if (document.body.classList.contains('mobile-player-open')) ui.toggleMobilePlayer(false);

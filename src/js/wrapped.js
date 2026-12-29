@@ -564,9 +564,12 @@
     const nextPaused = typeof forceState === 'boolean' ? forceState : !appState.paused;
     if (nextPaused === appState.paused) return;
     appState.paused = nextPaused;
+    const shell = $('story-shell');
+    if (shell) shell.classList.toggle('is-paused', appState.paused);
     const btn = $('btn-pause');
     if (btn) {
       btn.setAttribute('aria-label', appState.paused ? 'Resume story' : 'Pause story');
+      btn.setAttribute('aria-pressed', String(appState.paused));
       btn.innerHTML = appState.paused
         ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>'
         : '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
@@ -1072,7 +1075,35 @@
     });
   }
 
+  function applyReducedMotionPreference() {
+    try {
+      let pref = 'system';
+      try {
+        const raw = localStorage.getItem('dtunesReducedMotion');
+        if (raw === 'reduce' || raw === 'no-preference' || raw === 'system') pref = raw;
+      } catch (_) {}
+      const mql = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+      const osReduce = !!(mql && mql.matches);
+      if (pref === 'reduce' || (pref === 'system' && osReduce)) {
+        document.documentElement.setAttribute('data-reduced-motion', 'true');
+      } else if (pref === 'no-preference') {
+        document.documentElement.setAttribute('data-reduced-motion', 'false');
+      } else {
+        document.documentElement.removeAttribute('data-reduced-motion');
+      }
+      if (mql && !applyReducedMotionPreference._bound) {
+        applyReducedMotionPreference._bound = true;
+        const onChange = () => applyReducedMotionPreference();
+        if (typeof mql.addEventListener === 'function') mql.addEventListener('change', onChange);
+        else if (typeof mql.addListener === 'function') mql.addListener(onChange);
+      }
+    } catch (_) {}
+  }
+
+  applyReducedMotionPreference();
+
   async function init() {
+    applyReducedMotionPreference();
     wireInteractions();
 
     const params = new URLSearchParams(window.location.search || '');
