@@ -733,6 +733,8 @@
                 const qualityEl = document.getElementById('setting-audio-quality');
                 if (qualityEl) qualityEl.value = state.quality;
                 if (ui.syncAutoplayToggles) ui.syncAutoplayToggles();
+                if (ui.syncReducedMotionToggles) ui.syncReducedMotionToggles();
+                if (ui.syncKeyboardShortcutsToggles) ui.syncKeyboardShortcutsToggles();
                 ui.renderEqualizerSettings();
                 
                 ui.renderPlaylists(); ui.renderLibraryLists();

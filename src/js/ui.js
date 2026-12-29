@@ -814,6 +814,33 @@
                     if (enabled && typeof primeNextTrack === 'function') {
                         primeNextTrack();
                     }
+                } else if (key === 'reducedMotion' || key === 'reducedMotionPreference') {
+                    let pref = 'system';
+                    if (val === 'reduce' || val === 'no-preference' || val === 'system') pref = val;
+                    else pref = (val === true || val === 'true' || val === '1' || val === 1) ? 'reduce' : 'no-preference';
+                    state.reducedMotionPreference = pref;
+                    if (typeof safeStorage !== 'undefined' && safeStorage.set) safeStorage.set('dtunesReducedMotion', pref);
+                    else if (typeof localStorage !== 'undefined') localStorage.setItem('dtunesReducedMotion', pref);
+                    if (typeof document !== 'undefined' && document.documentElement) {
+                        const osReduce = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+                            ? !!window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                            : false;
+                        if (pref === 'reduce' || (pref === 'system' && osReduce)) {
+                            document.documentElement.setAttribute('data-reduced-motion', 'true');
+                        } else if (pref === 'no-preference') {
+                            document.documentElement.setAttribute('data-reduced-motion', 'false');
+                        } else {
+                            document.documentElement.removeAttribute('data-reduced-motion');
+                        }
+                    }
+                    if (typeof ui.syncReducedMotionToggles === 'function') ui.syncReducedMotionToggles();
+                    if (typeof updateMarquees === 'function' && typeof document !== 'undefined') updateMarquees(document);
+                } else if (key === 'keyboardShortcuts' || key === 'keyboardShortcutsEnabled') {
+                    const enabled = val === true || val === 'true' || val === '1' || val === 1;
+                    state.keyboardShortcutsEnabled = enabled;
+                    if (typeof safeStorage !== 'undefined' && safeStorage.set) safeStorage.set('keyboardShortcutsEnabled', String(enabled));
+                    else if (typeof localStorage !== 'undefined') localStorage.setItem('keyboardShortcutsEnabled', String(enabled));
+                    if (typeof ui.syncKeyboardShortcutsToggles === 'function') ui.syncKeyboardShortcutsToggles();
                 }
             },
             toggleAutoplay: () => {
@@ -823,6 +850,37 @@
                 const enabled = state.autoplayEnabled !== false;
                 const switches = typeof document !== 'undefined' && document.querySelectorAll
                     ? document.querySelectorAll('[data-autoplay-switch="1"], #setting-autoplay-toggle, #queue-autoplay-toggle')
+                    : [];
+                switches.forEach((el) => {
+                    el.setAttribute('aria-checked', String(enabled));
+                    if (el.classList) el.classList.toggle('is-on', enabled);
+                });
+            },
+            toggleReducedMotion: () => {
+                const active = typeof isReducedMotionActive === 'function'
+                    ? isReducedMotionActive()
+                    : (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-reduced-motion') === 'true');
+                ui.updateSettings('reducedMotion', active ? 'no-preference' : 'reduce');
+            },
+            syncReducedMotionToggles: () => {
+                const active = typeof isReducedMotionActive === 'function'
+                    ? isReducedMotionActive()
+                    : (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-reduced-motion') === 'true');
+                const switches = typeof document !== 'undefined' && document.querySelectorAll
+                    ? document.querySelectorAll('[data-reduced-motion-switch="1"], #setting-reduced-motion-toggle')
+                    : [];
+                switches.forEach((el) => {
+                    el.setAttribute('aria-checked', String(active));
+                    if (el.classList) el.classList.toggle('is-on', active);
+                });
+            },
+            toggleKeyboardShortcuts: () => {
+                ui.updateSettings('keyboardShortcuts', state.keyboardShortcutsEnabled === false);
+            },
+            syncKeyboardShortcutsToggles: () => {
+                const enabled = state.keyboardShortcutsEnabled !== false;
+                const switches = typeof document !== 'undefined' && document.querySelectorAll
+                    ? document.querySelectorAll('[data-keyboard-shortcuts-switch="1"], #setting-keyboard-shortcuts-toggle')
                     : [];
                 switches.forEach((el) => {
                     el.setAttribute('aria-checked', String(enabled));
@@ -1741,11 +1799,13 @@
                     if (titleEl) titleEl.textContent = songName;
                     ui.updateViewTitle('song', songName);
                     if (artistEl) {
+                        const firstArtist = String(songArtist || '').split(',')[0].trim();
+                        const hasValidArtist = Boolean(firstArtist && firstArtist.toLowerCase() !== 'unknown artist');
                         artistEl.textContent = songArtist;
-                        artistEl.onclick = () => {
-                            const firstArtist = String(songArtist).split(',')[0].trim();
-                            if (firstArtist) ui.openArtist('', firstArtist);
-                        };
+                        artistEl.disabled = !hasValidArtist;
+                        artistEl.onclick = hasValidArtist ? () => {
+                            ui.openArtist('', firstArtist);
+                        } : null;
                     }
                     if (metaEl) {
                         metaEl.textContent = [song.album, song.year, durText].filter(Boolean).join(' • ');
@@ -1860,12 +1920,14 @@
                     if (titleEl) titleEl.textContent = title;
                     ui.updateViewTitle('album', title);
                     if (artistEl) {
+                        const firstArtist = String(artist || '').split(',')[0].trim();
+                        const hasValidArtist = Boolean(artistId || (firstArtist && firstArtist.toLowerCase() !== 'unknown artist'));
                         artistEl.textContent = artist;
-                        artistEl.onclick = () => {
-                            const firstArtist = String(artist || '').split(',')[0].trim();
+                        artistEl.disabled = !hasValidArtist;
+                        artistEl.onclick = hasValidArtist ? () => {
                             if (artistId) ui.openArtist(artistId, firstArtist || artist);
                             else if (firstArtist) ui.openArtist('', firstArtist);
-                        };
+                        } : null;
                     }
                     
                     let totalSec = songs.reduce((acc, s) => acc + (parseInt(s.duration) || 0), 0);

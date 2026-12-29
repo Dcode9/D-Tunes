@@ -145,6 +145,11 @@
             shuffle: safeStorage.get('playShuffle') === 'true',
             repeat: parseInt(safeStorage.get('playRepeat', '0'), 10) || 0,
             autoplayEnabled: safeStorage.get('autoplayEnabled', 'true') !== 'false',
+            reducedMotionPreference: (() => {
+                const raw = safeStorage.get('dtunesReducedMotion', 'system');
+                return (raw === 'reduce' || raw === 'no-preference' || raw === 'system') ? raw : 'system';
+            })(),
+            keyboardShortcutsEnabled: safeStorage.get('keyboardShortcutsEnabled', 'true') !== 'false',
             shuffledOrder: [], shufflePointer: 0, _audioRetryCount: 0,
             currentTrack: null,
             likedIds: safeStorage.getJSON('likedIds', []),

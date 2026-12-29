@@ -225,6 +225,12 @@
           ui.updateSettings('autoplay', !state.autoplayEnabled);
         }
         return;
+      case 'ui.toggleReducedMotion':
+        if (typeof ui !== 'undefined' && ui.toggleReducedMotion) ui.toggleReducedMotion();
+        return;
+      case 'ui.toggleKeyboardShortcuts':
+        if (typeof ui !== 'undefined' && ui.toggleKeyboardShortcuts) ui.toggleKeyboardShortcuts();
+        return;
       case 'ui.clearAllData':
         ui.clearAllData();
         return;
