@@ -276,8 +276,50 @@
         }
     }
 
+    let _pendingPostImportRefresh = false;
+    let _dailyMixInvalidateTimer = null;
+    const DAILY_MIX_INVALIDATE_DEBOUNCE_MS = 1500;
+
     function clearDailyMixCache() {
         try { localStorage.removeItem(DAILY_MIXES_CACHE_KEY); } catch (_) {}
+    }
+
+    function deleteTodayCloudDailyMixes() {
+        _dailyMixInvalidateTimer = null;
+        try {
+            const uid = window.cloudLibrary?.session?.user?.id;
+            const supabase = window.dverse?.supabase;
+            if (!uid || !supabase || typeof supabase.from !== 'function') return;
+            markLocalMixWrite();
+            const req = supabase
+                .from('dtunes_daily_mixes')
+                .delete()
+                .eq('user_id', uid)
+                .eq('date_key', localDateKey());
+            if (req && typeof req.then === 'function') {
+                req.then(() => {}, () => {});
+            }
+        } catch (_) {}
+    }
+
+    function invalidateDailyMixesForTasteChange(options = {}) {
+        clearDailyMixCache();
+        _lastRenderedUserId = null;
+        _lastRenderedDateKey = null;
+        _cachedDailyPlaylists = null;
+        _pendingPostImportRefresh = true;
+
+        if (_dailyMixInvalidateTimer) {
+            clearTimeout(_dailyMixInvalidateTimer);
+            _dailyMixInvalidateTimer = null;
+        }
+        if (options && options.immediate) {
+            deleteTodayCloudDailyMixes();
+            return;
+        }
+        const timer = setTimeout(deleteTodayCloudDailyMixes, DAILY_MIX_INVALIDATE_DEBOUNCE_MS);
+        if (timer && typeof timer.unref === 'function') timer.unref();
+        _dailyMixInvalidateTimer = timer;
     }
 
     function formatCacheExpiry(expiresAt) {
@@ -501,10 +543,11 @@
         }
     }
 
-    async function fetchDailyMixesFromApi(userId) {
+    async function fetchDailyMixesFromApi(userId, options = {}) {
         if (!window.ai || typeof window.ai.fetchServerMixes !== 'function') return null;
         const disliked = state.dislikedSongs || [];
         const taste = await buildDailyMixTastePayload();
+        const shouldRefresh = Boolean(options.forceRefresh || _pendingPostImportRefresh);
         const mixes = await window.ai.fetchServerMixes({
             userId,
             limit: 20,
@@ -512,7 +555,8 @@
             sessionHistory: (state.playHistory || []).slice(0, 10),
             dislikedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
             negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : '').filter(Boolean),
-            taste: taste || undefined
+            taste: taste || undefined,
+            forceRefresh: shouldRefresh || undefined
         });
         if (!mixes || mixes.length === 0) return null;
         const playlists = [];
@@ -532,15 +576,17 @@
         return playlists.length > 0 ? playlists : null;
     }
 
-    async function loadYourMix(userId) {
+    async function loadYourMix(userId, options = {}) {
         try {
             let mix = null;
+            const shouldRefresh = Boolean(options.forceRefresh || _pendingPostImportRefresh);
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
                 const serverMixes = await window.ai.fetchServerMixes({
                     userId,
                     type: 'your-mix',
                     limit: 20,
-                    currentQueueIds: state.queue || []
+                    currentQueueIds: state.queue || [],
+                    forceRefresh: shouldRefresh || undefined
                 });
                 if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
             }
@@ -550,6 +596,7 @@
             if (!mix) return null;
             const songs = await hydrateApiSongs(mix.songs);
             if (songs.length < 2) return null;
+            if (shouldRefresh) _pendingPostImportRefresh = false;
             return {
                 key: mix.key || 'your-mix',
                 mixKey: mix.key || 'your-mix',
@@ -1742,7 +1789,8 @@ async function renderOfflineHome(container) {
             const supabase = window.dverse?.supabase;
 
             // 3. First check Supabase for today's saved mixes
-            if (!forceRefresh && supabase) {
+            const effectiveForceRefresh = Boolean(forceRefresh || _pendingPostImportRefresh);
+            if (!effectiveForceRefresh && supabase) {
                 try {
                     const { data, error } = await supabase
                         .from('dtunes_daily_mixes')
@@ -1760,7 +1808,7 @@ async function renderOfflineHome(container) {
 
             // 4. If not generated for today, generate and hydrate
             if (!playlists || playlists.length === 0) {
-                playlists = await fetchDailyMixesFromApi(userId);
+                playlists = await fetchDailyMixesFromApi(userId, { forceRefresh: effectiveForceRefresh });
 
                 if (!playlists || playlists.length === 0) {
                     const history = state.playHistory || [];
@@ -2029,7 +2077,10 @@ async function renderOfflineHome(container) {
         openMixFeedback,
         submitMixFeedback,
         getMixRating,
-        refreshDailyMixesFromCloud
+        refreshDailyMixesFromCloud,
+        clearDailyMixCache,
+        invalidateDailyMixesForTasteChange,
+        loadYourMix
     };
 
     // Override homeView cleanly
@@ -2308,8 +2359,12 @@ async function renderOfflineHome(container) {
         _lastConnectivityOffline = offline;
         if (!document.getElementById('ai-hub-container')) return;
         const refreshHome = async () => {
-            if (!offline && window.cloudLibrary?.init) {
-                try { await window.cloudLibrary.init(); } catch (_) {}
+            if (!offline) {
+                if (window.cloudLibrary && typeof window.cloudLibrary.handleReconnect === 'function') {
+                    try { await window.cloudLibrary.handleReconnect(); } catch (_) {}
+                } else if (window.cloudLibrary?.init) {
+                    try { await window.cloudLibrary.init(); } catch (_) {}
+                }
             }
             await renderAIHome();
             renderQuickAccessGrid();

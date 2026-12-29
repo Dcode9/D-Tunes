@@ -973,6 +973,15 @@
                         if (newlyAdded > 0) {
                             localStorage.setItem('likedArtists', JSON.stringify(state.likedArtists));
                         }
+                        let artistsCloudSynced = false;
+                        if (matchedArtists.length > 0 && window.cloudLibrary?.session && typeof window.dverse?.dtunes?.setFollowedArtistsBatch === 'function') {
+                            try {
+                                await window.dverse.dtunes.setFollowedArtistsBatch(matchedArtists);
+                                artistsCloudSynced = true;
+                            } catch (syncErr) {
+                                console.warn('[YTMusic] Failed to sync followed artists to cloud:', syncErr);
+                            }
+                        }
                         totalArtistsAdded = newlyAdded;
                         ytMusicImporter.appendProgressRow(
                             rowId,
@@ -980,9 +989,14 @@
                             newlyAdded > 0
                                 ? `Added ${newlyAdded} new artists (${matchedArtists.length} matched total)`
                                 : `${matchedArtists.length} matched (already in your library)`,
-                            newlyAdded > 0 ? 'Added' : 'Done',
+                            newlyAdded > 0 ? (artistsCloudSynced ? 'Synced' : 'Added') : 'Done',
                             newlyAdded > 0 ? 'ytm-badge-matched' : 'ytm-badge-searching'
                         );
+                    }
+
+                    // Invalidate daily mix caches so Home refreshes with imported taste
+                    if ((totalPlaylistsCreated > 0 || totalArtistsAdded > 0) && window.aiHome && typeof window.aiHome.invalidateDailyMixesForTasteChange === 'function') {
+                        window.aiHome.invalidateDailyMixesForTasteChange({ immediate: true });
                     }
 
                     // Refresh UI
@@ -1009,8 +1023,8 @@
                             : 'No matching tracks or new artists were found for the selected items.';
                     }
                     if (summarySync) {
-                        if (cloudSyncedCount > 0) {
-                            summarySync.textContent = `Synced ${cloudSyncedCount} playlist${cloudSyncedCount === 1 ? '' : 's'} to your D'Tunes cloud account. Liked Artists are saved on this device.`;
+                        if (cloudSyncedCount > 0 || (window.cloudLibrary?.session && totalArtistsAdded > 0)) {
+                            summarySync.textContent = `Synced your imported library to your D'Tunes cloud account. Daily Mixes will refresh on your next Home visit.`;
                         } else if (totalPlaylistsCreated > 0 || totalArtistsAdded > 0) {
                             summarySync.textContent = 'Saved locally on this device. Sign in to D\'Tunes to sync playlists across devices.';
                         } else {

@@ -90,6 +90,9 @@
                     state.playlists[baseName] = jioSongs;
                     localStorage.setItem('playlists', JSON.stringify(state.playlists));
                     cloudLibrary.savePlaylist(baseName);
+                    if (window.aiHome && typeof window.aiHome.invalidateDailyMixesForTasteChange === 'function') {
+                        window.aiHome.invalidateDailyMixesForTasteChange({ immediate: true });
+                    }
                     
                     ui.toggleSpotifyModal(false);
                     ui.renderPlaylists();
@@ -335,6 +338,9 @@
                 localStorage.setItem('playlists', JSON.stringify(state.playlists));
                 if (window.cloudLibrary && cloudLibrary.savePlaylist) {
                     cloudLibrary.savePlaylist(name);
+                }
+                if (window.aiHome && typeof window.aiHome.invalidateDailyMixesForTasteChange === 'function') {
+                    window.aiHome.invalidateDailyMixesForTasteChange({ immediate: true });
                 }
                 ui.toggleSpotifyModal(false);
                 ui.renderPlaylists();

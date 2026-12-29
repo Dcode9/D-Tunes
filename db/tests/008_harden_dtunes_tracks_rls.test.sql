@@ -1151,4 +1151,39 @@ begin;
   end $$;
 commit;
 
+-- Apply migration 022 (expanded taste snapshot RPC reading collections) twice for idempotency.
+\i db/migrations/022_expand_taste_snapshot_rpc.sql
+\i db/migrations/022_expand_taste_snapshot_rpc.sql
+
+do $$
+declare
+  rpc_definer boolean;
+begin
+  select p.prosecdef into rpc_definer
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'get_user_taste_snapshot';
+  if rpc_definer is distinct from false then
+    raise exception 'Expected get_user_taste_snapshot to remain SECURITY INVOKER after migration 022';
+  end if;
+end $$;
+
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  do $$
+  declare
+    snap jsonb;
+  begin
+    select public.get_user_taste_snapshot(24, 90, 500, 300) into snap;
+    if jsonb_typeof(snap->'profile') <> 'object'
+      or jsonb_typeof(snap->'userSongScores') <> 'array'
+      or jsonb_typeof(snap->'recentEvents') <> 'array'
+      or jsonb_typeof(snap->'playlists') <> 'array' then
+      raise exception 'Unexpected expanded taste snapshot shape: %', snap;
+    end if;
+  end $$;
+commit;
+
 

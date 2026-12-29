@@ -487,6 +487,7 @@
                 if (!modal) return;
                 const willOpen = show !== undefined ? Boolean(show) : modal.classList.contains('hidden');
                 if (willOpen) {
+                    ui._vibeIsTimeCapsule = false;
                     modal.classList.remove('hidden');
                     const input = document.getElementById('vibe-input');
                     if (input) {
@@ -501,10 +502,13 @@
                         btn.classList.remove('opacity-50', 'pointer-events-none');
                     }
                 } else {
+                    ui._vibeIsTimeCapsule = false;
                     modal.classList.add('hidden');
                 }
             },
+            _vibeIsTimeCapsule: false,
             selectVibeChip: (text, isTimeCapsule = false) => {
+                ui._vibeIsTimeCapsule = isTimeCapsule === true || isTimeCapsule === 'true';
                 const input = document.getElementById('vibe-input');
                 if (input) {
                     input.value = text;
@@ -521,10 +525,21 @@
                 });
             },
             submitVibeMix: async () => {
+                const isOffline = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline())
+                    || (typeof navigator !== 'undefined' && navigator.onLine === false);
+                if (isOffline) {
+                    if (ui.showToast) {
+                        ui.showToast('You are offline. Reconnect to curate a Vibe Mix.', 'error');
+                    }
+                    return;
+                }
+
                 const input = document.getElementById('vibe-input');
                 const promptVal = input ? input.value.trim() : '';
                 const infuseTaste = document.getElementById('vibe-infuse-taste')?.checked ?? true;
-                const isTimeCapsule = promptVal.toLowerCase().includes('time capsule') || promptVal.toLowerCase().includes('forgotten');
+                const isTimeCapsule = Boolean(ui._vibeIsTimeCapsule)
+                    || promptVal.toLowerCase().includes('time capsule')
+                    || promptVal.toLowerCase().includes('forgotten');
 
                 const statusEl = document.getElementById('vibe-loading-status');
                 const statusText = document.getElementById('vibe-loading-text');
@@ -552,9 +567,14 @@
                         throw new Error('Could not generate tracks for this vibe.');
                     }
 
-                    if (statusText) statusText.textContent = 'Verifying audio streams & artwork...';
-
                     const hydrated = [];
+                    const hasValidArt = (img) => Boolean(img && !String(img).includes('DTunes.svg') && (typeof FALLBACK_ART === 'undefined' || img !== FALLBACK_ART));
+                    const needsClientSearch = generated.songs.some((s) => !(s && (s.url || s.play_url) && hasValidArt(s.img || s.image_url || s.artwork_url)));
+
+                    if (needsClientSearch && statusText) {
+                        statusText.textContent = 'Verifying audio streams & artwork...';
+                    }
+
                     const searchFn = (window.aiHome && window.aiHome.searchTrackData) || (async (title, artist) => {
                         if (window.jiosaavnAPI?.searchSongs) {
                             const res = await window.jiosaavnAPI.searchSongs(`${title} ${artist}`, 1);
@@ -564,9 +584,21 @@
                     });
 
                     for (const s of generated.songs) {
-                        const matched = await searchFn(s.title, s.artist);
-                        if (matched && matched.url && matched.img && !matched.img.includes('DTunes.svg') && matched.img !== FALLBACK_ART) {
-                            const appSong = window.recommendationClient ? window.recommendationClient.toAppSong(matched) : matched;
+                        if (!s) continue;
+                        const normalized = window.recommendationClient && typeof window.recommendationClient.toAppSong === 'function'
+                            ? window.recommendationClient.toAppSong(s)
+                            : s;
+                        if (normalized && normalized.url && hasValidArt(normalized.img)) {
+                            if (!hydrated.some(h => h.id === normalized.id)) {
+                                hydrated.push(normalized);
+                            }
+                            continue;
+                        }
+                        const matched = await searchFn(s.title || s.name || '', s.artist || s.primary_artists || '');
+                        if (matched && matched.url && hasValidArt(matched.img)) {
+                            const appSong = window.recommendationClient && typeof window.recommendationClient.toAppSong === 'function'
+                                ? window.recommendationClient.toAppSong(matched)
+                                : matched;
                             if (!hydrated.some(h => h.id === appSong.id)) {
                                 hydrated.push(appSong);
                             }
@@ -5809,6 +5841,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
             };
             const handleNetworkReconnect = () => {
                 refreshOfflineStates();
+                if (window.cloudLibrary && typeof window.cloudLibrary.handleReconnect === 'function') {
+                    window.cloudLibrary.handleReconnect().catch(() => {});
+                }
                 reconcilePinnedCollections();
             };
             window.addEventListener('online', handleNetworkReconnect);
