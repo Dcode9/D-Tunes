@@ -1207,6 +1207,9 @@ const OFFLINE_MAGIC = Buffer.from('DTUNE1');
 const OFFLINE_MASTER_SALT = Buffer.from('DTunes.Offline.MasterSecret.v1.4', 'utf8');
 const OFFLINE_TRACK_CACHE_MAX_BYTES = 32 * 1024 * 1024; // 32 MiB
 const OFFLINE_TRACK_CACHE_MAX_ITEMS = 3;
+const OFFLINE_MAX_TRACK_BYTES = 200 * 1024 * 1024; // 200 MiB
+const OFFLINE_AUDIO_FETCH_TIMEOUT_MS = 30000;
+const OFFLINE_ARTWORK_FETCH_TIMEOUT_MS = 10000;
 
 function offlineFileName(id) {
   return `${String(id).replace(/[^a-zA-Z0-9_-]/g, '_')}.dtune`;
@@ -1230,7 +1233,7 @@ function extractArtworkUrl(data) {
 }
 
 function detectAudioMime(buf) {
-  if (!buf || buf.length < 8) return 'audio/mp4';
+  if (!buf || buf.length < 4) return null;
   if (buf.length >= 12 && buf.subarray(4, 8).toString('binary') === 'ftyp') {
     return 'audio/mp4';
   }
@@ -1243,7 +1246,13 @@ function detectAudioMime(buf) {
   if (buf.subarray(0, 4).toString('binary') === 'fLaC') {
     return 'audio/flac';
   }
-  return 'audio/mp4';
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('binary') === 'RIFF' && buf.subarray(8, 12).toString('binary') === 'WAVE') {
+    return 'audio/wav';
+  }
+  if (buf[0] === 0x1A && buf[1] === 0x45 && buf[2] === 0xDF && buf[3] === 0xA3) {
+    return 'audio/webm';
+  }
+  return null;
 }
 
 function detectImageMime(buf) {
@@ -1260,6 +1269,9 @@ function createOfflineManager(options = {}) {
   const offlineKeyFile = options.offlineKeyFile || OFFLINE_KEY_FILE;
   const maxCacheBytes = Number.isFinite(options.maxCacheBytes) ? options.maxCacheBytes : OFFLINE_TRACK_CACHE_MAX_BYTES;
   const maxCacheItems = Number.isFinite(options.maxCacheItems) ? options.maxCacheItems : OFFLINE_TRACK_CACHE_MAX_ITEMS;
+  const maxTrackBytes = Number.isFinite(options.maxTrackBytes) && options.maxTrackBytes > 0 ? options.maxTrackBytes : OFFLINE_MAX_TRACK_BYTES;
+  const audioFetchTimeoutMs = Number.isFinite(options.audioFetchTimeoutMs) && options.audioFetchTimeoutMs > 0 ? options.audioFetchTimeoutMs : OFFLINE_AUDIO_FETCH_TIMEOUT_MS;
+  const artworkFetchTimeoutMs = Number.isFinite(options.artworkFetchTimeoutMs) && options.artworkFetchTimeoutMs > 0 ? options.artworkFetchTimeoutMs : OFFLINE_ARTWORK_FETCH_TIMEOUT_MS;
   const fsMod = options.fs || fs;
   const safeStorageMod = options.safeStorage || safeStorage;
   const netMod = options.net || net;
@@ -1545,7 +1557,7 @@ function createOfflineManager(options = {}) {
     const loadPromise = (async () => {
       const encrypted = await fsMod.promises.readFile(filePath);
       const buffer = await decryptBuffer(encrypted);
-      const mime = detectAudioMime(buffer);
+      const mime = detectAudioMime(buffer) || 'audio/mp4';
       const record = { buffer, mime, mtimeMs };
       if (getTrackGeneration(id) === startGen) {
         setCachedTrack(id, record);
@@ -1603,11 +1615,341 @@ function createOfflineManager(options = {}) {
     return { success: true, cancelled: true };
   }
 
+  function getResponseHeader(response, name) {
+    if (!response || !response.headers) return null;
+    if (typeof response.headers.get === 'function') {
+      return response.headers.get(name);
+    }
+    const lower = String(name).toLowerCase();
+    for (const [k, v] of Object.entries(response.headers)) {
+      if (String(k).toLowerCase() === lower) return v;
+    }
+    return null;
+  }
+
+  function isInvalidAudioContentType(contentType) {
+    if (!contentType || typeof contentType !== 'string') return false;
+    const mime = contentType.split(';')[0].trim().toLowerCase();
+    if (!mime) return false;
+    if (mime.startsWith('audio/') || mime === 'application/octet-stream' || mime === 'binary/octet-stream' || mime === 'video/mp4') {
+      return false;
+    }
+    return true;
+  }
+
+  function parseContentRangeHeader(headerValue) {
+    if (typeof headerValue !== 'string' || !headerValue.trim()) {
+      const err = new Error('Partial response is missing Content-Range header');
+      err.reason = 'invalid-content-range';
+      throw err;
+    }
+    const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(headerValue.trim());
+    if (!match) {
+      const err = new Error('Partial response returned a malformed Content-Range header');
+      err.reason = 'invalid-content-range';
+      throw err;
+    }
+    if (match[3] === '*') {
+      const err = new Error('Partial response has an unknown total track size');
+      err.reason = 'invalid-content-range';
+      throw err;
+    }
+    const start = Number.parseInt(match[1], 10);
+    const end = Number.parseInt(match[2], 10);
+    const total = Number.parseInt(match[3], 10);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(total) || start < 0 || end < start || total <= 0 || end >= total) {
+      const err = new Error('Partial response returned invalid Content-Range bounds');
+      err.reason = 'invalid-content-range';
+      throw err;
+    }
+    if (total > maxTrackBytes) {
+      const err = new Error('Track exceeds maximum offline size limit');
+      err.reason = 'track-too-large';
+      throw err;
+    }
+    return { start, end, total };
+  }
+
+  async function fetchWithBoundedTimeout(url, fetchOptions, timeoutMs, externalSignal) {
+    const controller = new AbortController();
+    let timedOut = false;
+    let externallyAborted = Boolean(externalSignal && externalSignal.aborted);
+    const onExternalAbort = () => {
+      externallyAborted = true;
+      try { controller.abort(); } catch (_) {}
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        try { controller.abort(); } catch (_) {}
+      } else if (typeof externalSignal.addEventListener === 'function') {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { controller.abort(); } catch (_) {}
+    }, timeoutMs);
+
+    const makeAbortOrTimeoutError = () => {
+      if (externallyAborted || (externalSignal && externalSignal.aborted)) {
+        const err = new Error('Download cancelled');
+        err.name = 'AbortError';
+        err.cancelled = true;
+        err.reason = 'cancelled';
+        err.status = 0;
+        return err;
+      }
+      const err = new Error(`Download timed out after ${timeoutMs}ms`);
+      err.reason = 'timeout';
+      err.status = 0;
+      return err;
+    };
+
+    const detachExternal = () => {
+      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        try { externalSignal.removeEventListener('abort', onExternalAbort); } catch (_) {}
+      }
+    };
+
+    try {
+      const response = await new Promise((resolve, reject) => {
+        const onAbort = () => reject(makeAbortOrTimeoutError());
+        if (controller.signal.aborted) {
+          onAbort();
+          return;
+        }
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+        Promise.resolve(netMod.fetch(url, { ...fetchOptions, signal: controller.signal }))
+          .then((res) => {
+            controller.signal.removeEventListener('abort', onAbort);
+            resolve(res);
+          })
+          .catch((err) => {
+            controller.signal.removeEventListener('abort', onAbort);
+            if (externallyAborted || (externalSignal && externalSignal.aborted) || timedOut || (err && err.name === 'AbortError')) {
+              reject(makeAbortOrTimeoutError());
+            } else {
+              reject(err);
+            }
+          });
+      });
+
+      const readArrayBuffer = async () => {
+        return new Promise((resolve, reject) => {
+          const onAbort = () => reject(makeAbortOrTimeoutError());
+          if (controller.signal.aborted) {
+            onAbort();
+            return;
+          }
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          Promise.resolve(response.arrayBuffer())
+            .then((ab) => {
+              controller.signal.removeEventListener('abort', onAbort);
+              resolve(ab);
+            })
+            .catch((err) => {
+              controller.signal.removeEventListener('abort', onAbort);
+              if (externallyAborted || (externalSignal && externalSignal.aborted) || timedOut || (err && err.name === 'AbortError')) {
+                reject(makeAbortOrTimeoutError());
+              } else {
+                reject(err);
+              }
+            });
+        });
+      };
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        detachExternal();
+      };
+      return { response, readArrayBuffer, cleanup };
+    } catch (err) {
+      clearTimeout(timer);
+      detachExternal();
+      throw err;
+    }
+  }
+
+  async function writeFileAtomically(targetPath, data, encoding) {
+    await fsMod.promises.mkdir(path.dirname(targetPath), { recursive: true });
+    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    try {
+      if (encoding) {
+        await fsMod.promises.writeFile(tmpPath, data, encoding);
+      } else {
+        await fsMod.promises.writeFile(tmpPath, data);
+      }
+      await fsMod.promises.rename(tmpPath, targetPath);
+    } catch (err) {
+      try {
+        await fsMod.promises.unlink(tmpPath);
+      } catch (_) {}
+      throw err;
+    }
+  }
+
+  async function downloadValidatedAudioBuffer(streamUrl, externalSignal) {
+    const baseHeaders = {
+      'User-Agent': MODERN_CHROME_UA,
+      'Accept': '*/*',
+      'Referer': 'https://www.jiosaavn.com/'
+    };
+
+    const initialFetch = await fetchWithBoundedTimeout(streamUrl, { headers: baseHeaders }, audioFetchTimeoutMs, externalSignal);
+    let plain;
+    let finalStatus = 0;
+
+    try {
+      const response = initialFetch.response;
+      finalStatus = Number(response?.status) || 0;
+      if (!response || !response.ok) {
+        const err = new Error(`HTTP ${finalStatus || 'network error'}`);
+        err.status = finalStatus;
+        err.reason = 'http-error';
+        throw err;
+      }
+
+      const contentType = getResponseHeader(response, 'content-type');
+      if (isInvalidAudioContentType(contentType)) {
+        const err = new Error(`Unexpected Content-Type: ${contentType}`);
+        err.status = finalStatus;
+        err.reason = 'invalid-content-type';
+        throw err;
+      }
+
+      if (finalStatus === 206) {
+        const firstRange = parseContentRangeHeader(getResponseHeader(response, 'content-range'));
+        if (firstRange.start !== 0) {
+          const err = new Error('Initial partial response did not start at byte 0');
+          err.status = finalStatus;
+          err.reason = 'invalid-content-range';
+          throw err;
+        }
+        const total = firstRange.total;
+        const etag = getResponseHeader(response, 'etag');
+        const firstBuf = Buffer.from(await initialFetch.readArrayBuffer());
+        initialFetch.cleanup();
+
+        const expectedFirstLen = firstRange.end - firstRange.start + 1;
+        if (!firstBuf.length || firstBuf.length !== expectedFirstLen || firstBuf.length > total) {
+          const err = new Error('Partial response body length did not match Content-Range');
+          err.status = finalStatus;
+          err.reason = 'truncated-body';
+          throw err;
+        }
+
+        const segments = [firstBuf];
+        let nextOffset = firstBuf.length;
+
+        while (nextOffset < total) {
+          const chunkHeaders = { ...baseHeaders, Range: `bytes=${nextOffset}-` };
+          if (etag) chunkHeaders['If-Range'] = etag;
+          const chunkFetch = await fetchWithBoundedTimeout(streamUrl, { headers: chunkHeaders }, audioFetchTimeoutMs, externalSignal);
+          try {
+            const chunkRes = chunkFetch.response;
+            const chunkStatus = Number(chunkRes?.status) || 0;
+            if (!chunkRes || chunkStatus !== 206) {
+              const err = new Error(`Chunked download failed (HTTP ${chunkStatus || 'network error'})`);
+              err.status = chunkStatus;
+              err.reason = 'http-error';
+              throw err;
+            }
+            const chunkContentType = getResponseHeader(chunkRes, 'content-type');
+            if (isInvalidAudioContentType(chunkContentType)) {
+              const err = new Error(`Unexpected chunk Content-Type: ${chunkContentType}`);
+              err.status = chunkStatus;
+              err.reason = 'invalid-content-type';
+              throw err;
+            }
+            const chunkRange = parseContentRangeHeader(getResponseHeader(chunkRes, 'content-range'));
+            if (chunkRange.start !== nextOffset || chunkRange.total !== total) {
+              const err = new Error('Partial response returned mismatched byte range');
+              err.status = chunkStatus;
+              err.reason = 'invalid-content-range';
+              throw err;
+            }
+            const chunkBuf = Buffer.from(await chunkFetch.readArrayBuffer());
+            const expectedChunkLen = chunkRange.end - chunkRange.start + 1;
+            if (!chunkBuf.length || chunkBuf.length !== expectedChunkLen) {
+              const err = new Error('Partial response chunk was truncated');
+              err.status = chunkStatus;
+              err.reason = 'truncated-body';
+              throw err;
+            }
+            if (nextOffset + chunkBuf.length > total || nextOffset + chunkBuf.length > maxTrackBytes) {
+              const err = new Error('Partial response exceeded declared track size');
+              err.status = chunkStatus;
+              err.reason = 'track-too-large';
+              throw err;
+            }
+            segments.push(chunkBuf);
+            nextOffset += chunkBuf.length;
+          } finally {
+            chunkFetch.cleanup();
+          }
+        }
+
+        plain = Buffer.concat(segments, total);
+      } else {
+        const declaredLenRaw = getResponseHeader(response, 'content-length');
+        let declaredLen = null;
+        if (declaredLenRaw !== null && declaredLenRaw !== undefined && String(declaredLenRaw).trim() !== '') {
+          const parsedLen = Number.parseInt(String(declaredLenRaw).trim(), 10);
+          if (!Number.isSafeInteger(parsedLen) || parsedLen < 0) {
+            const err = new Error('Invalid Content-Length header');
+            err.status = finalStatus;
+            err.reason = 'invalid-content-length';
+            throw err;
+          }
+          if (parsedLen > maxTrackBytes) {
+            const err = new Error('Track exceeds maximum offline size limit');
+            err.status = finalStatus;
+            err.reason = 'track-too-large';
+            throw err;
+          }
+          declaredLen = parsedLen;
+        }
+
+        plain = Buffer.from(await initialFetch.readArrayBuffer());
+        if (!plain.length) {
+          const err = new Error('Empty audio data');
+          err.status = finalStatus;
+          err.reason = 'empty-body';
+          throw err;
+        }
+        if (plain.length > maxTrackBytes) {
+          const err = new Error('Track exceeds maximum offline size limit');
+          err.status = finalStatus;
+          err.reason = 'track-too-large';
+          throw err;
+        }
+        if (declaredLen !== null && plain.length !== declaredLen) {
+          const err = new Error(`Truncated audio response (received ${plain.length} of ${declaredLen} bytes)`);
+          err.status = finalStatus;
+          err.reason = 'truncated-body';
+          throw err;
+        }
+      }
+    } finally {
+      initialFetch.cleanup();
+    }
+
+    const detectedMime = detectAudioMime(plain);
+    if (!detectedMime) {
+      const err = new Error('Unrecognized audio data');
+      err.status = finalStatus;
+      err.reason = 'invalid-audio-data';
+      throw err;
+    }
+
+    return plain;
+  }
+
   async function handleDownloadTrack(data = {}) {
     const trackId = String(data.id || data.trackId || '').trim();
     const streamUrl = data.url || data.streamUrl || '';
-    if (!trackId) return { success: false, error: 'Missing track id' };
-    if (!streamUrl) return { success: false, error: 'Missing stream URL' };
+    if (!trackId) return { success: false, status: 0, reason: 'invalid-input', error: 'Missing track id' };
+    if (!streamUrl) return { success: false, status: 0, reason: 'invalid-input', error: 'Missing stream URL' };
     const controller = typeof AbortController === 'function'
       ? new AbortController()
       : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
@@ -1621,25 +1963,11 @@ function createOfflineManager(options = {}) {
       if (writtenLyricsFile) await unlinkIfExists(path.join(offlineDir, writtenLyricsFile));
     };
     try {
-      const response = await netMod.fetch(streamUrl, {
-        signal: controller.signal,
-        headers: {
-          'User-Agent': MODERN_CHROME_UA,
-          'Accept': '*/*',
-          'Referer': 'https://www.jiosaavn.com/'
-        }
-      });
+      const plain = await downloadValidatedAudioBuffer(streamUrl, controller.signal);
       if (controller.signal.aborted) {
         await cleanupPartialFiles();
         return { success: false, cancelled: true };
       }
-      if (!response.ok) return { success: false, error: `HTTP ${response.status}` };
-      const plain = Buffer.from(await response.arrayBuffer());
-      if (controller.signal.aborted) {
-        await cleanupPartialFiles();
-        return { success: false, cancelled: true };
-      }
-      if (!plain.length) return { success: false, error: 'Empty audio data' };
 
       await fsMod.promises.mkdir(offlineDir, { recursive: true });
       const file = offlineFileName(trackId);
@@ -1648,7 +1976,7 @@ function createOfflineManager(options = {}) {
         await cleanupPartialFiles();
         return { success: false, cancelled: true };
       }
-      await fsMod.promises.writeFile(path.join(offlineDir, file), encrypted);
+      await writeFileAtomically(path.join(offlineDir, file), encrypted);
       writtenAudioFile = file;
       evictCachedTrack(trackId);
 
@@ -1656,17 +1984,23 @@ function createOfflineManager(options = {}) {
       const imgUrl = extractArtworkUrl(data);
       if (imgUrl && !controller.signal.aborted) {
         try {
-          const artResp = await netMod.fetch(imgUrl, {
-            signal: controller.signal,
-            headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' }
-          });
-          if (artResp.ok && !controller.signal.aborted) {
-            const artBuf = Buffer.from(await artResp.arrayBuffer());
-            if (artBuf.length > 0 && !controller.signal.aborted) {
-              artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
-              await fsMod.promises.writeFile(path.join(offlineDir, artFile), artBuf);
-              writtenArtFile = artFile;
+          const artFetch = await fetchWithBoundedTimeout(
+            imgUrl,
+            { headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' } },
+            artworkFetchTimeoutMs,
+            controller.signal
+          );
+          try {
+            if (artFetch.response && artFetch.response.ok && !controller.signal.aborted) {
+              const artBuf = Buffer.from(await artFetch.readArrayBuffer());
+              if (artBuf.length > 0 && !controller.signal.aborted) {
+                artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
+                await writeFileAtomically(path.join(offlineDir, artFile), artBuf);
+                writtenArtFile = artFile;
+              }
             }
+          } finally {
+            artFetch.cleanup();
           }
         } catch (artErr) {
           if (!controller.signal.aborted) {
@@ -1685,7 +2019,7 @@ function createOfflineManager(options = {}) {
       if (normalizedLyrics) {
         try {
           lyricsFile = offlineLyricsFileName(trackId);
-          await fsMod.promises.writeFile(path.join(offlineDir, lyricsFile), JSON.stringify(normalizedLyrics), 'utf8');
+          await writeFileAtomically(path.join(offlineDir, lyricsFile), JSON.stringify(normalizedLyrics), 'utf8');
           writtenLyricsFile = lyricsFile;
         } catch (lyricsErr) {
           lyricsFile = null;
@@ -1737,7 +2071,12 @@ function createOfflineManager(options = {}) {
         return { success: false, cancelled: true };
       }
       console.error('[Offline] Download failed:', err);
-      return { success: false, error: err.message };
+      return {
+        success: false,
+        status: Number.isFinite(err?.status) ? err.status : 0,
+        reason: err?.reason || 'download-error',
+        error: err?.message || 'Download failed'
+      };
     } finally {
       if (activeDownloadControllers.get(trackId) === controller) {
         activeDownloadControllers.delete(trackId);

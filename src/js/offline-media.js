@@ -553,7 +553,31 @@
                 return true;
             };
 
-            const runBatchJob = async (key, { type = 'playlist', name = '', songs = [] } = {}) => {
+            const DEFAULT_BATCH_TRACK_TIMEOUT_MS = 90000;
+
+            const withTrackTimeout = (promise, timeoutMs) => {
+                if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise;
+                let timer = null;
+                return new Promise((resolve, reject) => {
+                    timer = setTimeout(() => {
+                        const err = new Error(`Track download timed out after ${timeoutMs}ms`);
+                        err.code = 'DOWNLOAD_TIMEOUT';
+                        reject(err);
+                    }, timeoutMs);
+                    Promise.resolve(promise).then(
+                        (val) => {
+                            clearTimeout(timer);
+                            resolve(val);
+                        },
+                        (err) => {
+                            clearTimeout(timer);
+                            reject(err);
+                        }
+                    );
+                });
+            };
+
+            const runBatchJob = async (key, { type = 'playlist', name = '', songs = [], trackTimeoutMs = DEFAULT_BATCH_TRACK_TIMEOUT_MS } = {}) => {
                 const uniqueSongs = dedupeSongs(songs);
                 collectionSongsCache.set(key, uniqueSongs);
 
@@ -613,7 +637,7 @@
                         }
                         if (trackId) job.inFlightIds.add(trackId);
                         try {
-                            await download(song, { _fromCollection: true });
+                            await withTrackTimeout(download(song, { _fromCollection: true }), trackTimeoutMs);
                             if (!registry.pins[key]) {
                                 if (trackId && getTrackRefCount(trackId) === 0) {
                                     try { await remove(trackId, { _fromCollection: true }); } catch (_) {}
@@ -666,7 +690,7 @@
                 };
             };
 
-            const pinAndDownload = async (key, { type = 'playlist', name = '', songs = [] } = {}) => {
+            const pinAndDownload = async (key, { type = 'playlist', name = '', songs = [], trackTimeoutMs = DEFAULT_BATCH_TRACK_TIMEOUT_MS } = {}) => {
                 const safeKey = String(key || '').trim();
                 if (!safeKey) return { error: 'Invalid collection key' };
                 if (!isPlatformSupported()) {
@@ -692,7 +716,7 @@
                 saveRegistry();
                 notifyCollectionChange(safeKey);
 
-                return runBatchJob(safeKey, { type, name: String(name || safeKey), songs: uniqueSongs });
+                return runBatchJob(safeKey, { type, name: String(name || safeKey), songs: uniqueSongs, trackTimeoutMs });
             };
 
             const cancel = (key) => {

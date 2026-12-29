@@ -16,6 +16,39 @@
         }
         let isPlaybackPending = false;
         let isAudioRecoveryPending = false;
+        let playbackCoordinator = {
+            requestId: 0,
+            owner: null, // null | 'startup' | 'recovery'
+            phase: 'idle', // 'idle' | 'starting' | 'recovering' | 'playing' | 'failed' | 'aborted'
+            finalizedRequestId: -1,
+            deferredErrorForRequestId: -1
+        };
+        const isStartupOwnedForCurrentRequest = () => (
+            playbackCoordinator.requestId === playRequestId
+            && playbackCoordinator.owner === 'startup'
+            && playbackCoordinator.phase === 'starting'
+        );
+        const isCoordinatorBusyForCurrentRequest = () => (
+            playbackCoordinator.requestId === playRequestId
+            && (playbackCoordinator.owner === 'startup' || playbackCoordinator.owner === 'recovery')
+        );
+        const isNonRetryablePlayError = (err) => {
+            const name = err?.name || '';
+            return name === 'AbortError' || name === 'NotAllowedError';
+        };
+        const removeCorruptOfflineTrack = async (trackId) => {
+            const id = getNormalizedTrackId(trackId);
+            if (!id) return false;
+            try {
+                if (typeof offlineMedia !== 'undefined' && offlineMedia && typeof offlineMedia.remove === 'function') {
+                    return Boolean(await offlineMedia.remove(id).catch(() => false));
+                }
+                if (typeof window !== 'undefined' && window.offlineMedia && typeof window.offlineMedia.remove === 'function') {
+                    return Boolean(await window.offlineMedia.remove(id).catch(() => false));
+                }
+            } catch (_) {}
+            return false;
+        };
         let activeAutoplayToken = 0;
         let activeAutoplayRequestId = -1;
         let autoplayPrefetchPromise = null;
@@ -514,14 +547,74 @@
         const requestPlay = async () => {
             if (!state.loaded && !state.currentTrack) return;
             state.userPaused = false;
-            if (state.currentTrack && (!audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:') || String(audio.src).startsWith('dtunes-media://')))) {
-                const pendingResume = Number.isFinite(state.pendingResumeTime) && state.pendingResumeTime > 0
-                    ? state.pendingResumeTime
-                    : 0;
+            const resolveSavedResumeTime = () => {
+                let resumeTime = 0;
+                if (Number.isFinite(state.pendingResumeTime) && state.pendingResumeTime > 0) {
+                    resumeTime = state.pendingResumeTime;
+                } else if (
+                    state._playbackPausedDueToNetwork
+                    && state.currentTrack
+                    && String(state._playbackPausedDueToNetwork.trackId) === String(state.currentTrack.id)
+                    && Number.isFinite(state._playbackPausedDueToNetwork.position)
+                    && state._playbackPausedDueToNetwork.position >= 0
+                ) {
+                    resumeTime = state._playbackPausedDueToNetwork.position;
+                } else {
+                    resumeTime = Math.max(0, Number(audio.currentTime) || 0);
+                }
                 state.pendingResumeTime = null;
+                if (
+                    state._playbackPausedDueToNetwork
+                    && state.currentTrack
+                    && String(state._playbackPausedDueToNetwork.trackId) === String(state.currentTrack.id)
+                ) {
+                    state._playbackPausedDueToNetwork = null;
+                }
+                return resumeTime;
+            };
+
+            if (state.currentTrack && isOfflineBlockedTrack(state.currentTrack)) {
+                notifyOfflineBlockedTrack(state.currentTrack);
+                state.playing = false;
+                state.loading = false;
+                ui.setPlayerLoading(false);
+                ui.updatePlayBtn();
+                return;
+            }
+
+            if (state.currentTrack && (!audio.src || !(jiosaavnAPI.isStreamingUrl(audio.src) || String(audio.src).startsWith('blob:') || String(audio.src).startsWith('dtunes-media://')))) {
+                const pendingResume = resolveSavedResumeTime();
                 await player.playDirect(state.currentTrack, pendingResume > 0 ? { startTime: pendingResume } : undefined);
                 return;
             }
+
+            const hasNonAbortAudioError = Boolean(audio.error && audio.error.code !== 1 && audio.error.code !== 0);
+            const hasNetworkPauseMarker = Boolean(
+                state._playbackPausedDueToNetwork
+                && state.currentTrack
+                && String(state._playbackPausedDueToNetwork.trackId) === String(state.currentTrack.id)
+            );
+            if (state.currentTrack && (hasNonAbortAudioError || hasNetworkPauseMarker)) {
+                const resumePos = resolveSavedResumeTime();
+                if (!isAudioRecoveryPending) {
+                    const recovered = await runUnifiedPlaybackRecovery({
+                        reason: hasNetworkPauseMarker ? 'network-resume' : 'errored-resume',
+                        resumeTimeOverride: resumePos,
+                        skipInitialDelay: true
+                    });
+                    if (recovered) {
+                        state.playing = true;
+                        ui.updatePlayBtn();
+                    } else if (!isAudioRecoveryPending) {
+                        state.playing = false;
+                        state.loading = false;
+                        ui.setPlayerLoading(false);
+                        ui.updatePlayBtn();
+                    }
+                }
+                return;
+            }
+
             try {
                 if (!isAudioContextInitialized) setupAudioContext();
                 if (audioContext && audioContext.state === 'suspended') {
@@ -532,11 +625,41 @@
                 state.playing = true;
                 ui.updatePlayBtn();
             } catch (e) {
-                console.warn('[DTunes] Playback failed, resetting state:', e);
-                state.playing = false;
-                state.loading = false;
-                ui.setPlayerLoading(false);
-                ui.updatePlayBtn();
+                if (isNonRetryablePlayError(e) || !state.currentTrack || state.userPaused) {
+                    console.warn('[DTunes] Playback failed, resetting state:', e);
+                    state.playing = false;
+                    state.loading = false;
+                    ui.setPlayerLoading(false);
+                    ui.updatePlayBtn();
+                    return;
+                }
+                if (isOfflineBlockedTrack(state.currentTrack)) {
+                    notifyOfflineBlockedTrack(state.currentTrack);
+                    state.playing = false;
+                    state.loading = false;
+                    ui.setPlayerLoading(false);
+                    ui.updatePlayBtn();
+                    return;
+                }
+                if (isAudioRecoveryPending) {
+                    return;
+                }
+                console.warn('[DTunes] Playback rejected, routing to recovery:', e);
+                const resumePos = resolveSavedResumeTime();
+                const recovered = await runUnifiedPlaybackRecovery({
+                    reason: 'play-rejected',
+                    resumeTimeOverride: resumePos,
+                    skipInitialDelay: true
+                });
+                if (recovered) {
+                    state.playing = true;
+                    ui.updatePlayBtn();
+                } else {
+                    state.playing = false;
+                    state.loading = false;
+                    ui.setPlayerLoading(false);
+                    ui.updatePlayBtn();
+                }
             }
         };
 
@@ -548,10 +671,102 @@
             ui.updatePlayBtn();
         };
 
-        const runUnifiedPlaybackRecovery = async ({ reason = 'error', resumeTimeOverride = null, skipInitialDelay = false } = {}) => {
+        const finalizeSuccessfulPlayback = (requestId, track) => {
+            if (requestId !== playRequestId) return false;
+            if (playbackCoordinator.finalizedRequestId === requestId) return false;
+            const activeTrack = track || state.currentTrack;
+            if (!activeTrack) return false;
+
+            playbackCoordinator.finalizedRequestId = requestId;
+            playbackCoordinator.phase = 'playing';
+            playbackCoordinator.owner = null;
+
+            consecutiveMissingUrlSkips = 0;
+            state._audioRetryCount = 0;
+            state.playing = true;
+            state.loading = false;
+            ui.setPlayerLoading(false);
+            ui.updatePlayBtn();
+
+            const isRepeatStart = recommendationEvents.lastStartedSongId === activeTrack.id && Date.now() - recommendationEvents.currentPlayStartAt < 15 * 60 * 1000;
+            recommendationEvents.currentPlayStartAt = Date.now();
+            recommendationEvents.lastStartedSongId = activeTrack.id;
+            recommendationEvents.completedSongId = null;
+            recommendationEvents.record(isRepeatStart ? 'repeat' : (recommendationEvents.contextForTrack(activeTrack).source === 'search' ? 'search_play' : 'play_start'), activeTrack, {
+                songDurationSeconds: activeTrack.duration,
+                context: recommendationEvents.contextForTrack(activeTrack),
+            });
+
+            if (!isAudioContextInitialized) setupAudioContext();
+            if (audioContext && audioContext.state === 'suspended') {
+                audioContext.resume().catch(err => console.warn('[DTunes] Could not resume audioContext in playDirect:', err));
+            }
+            applyEqualizer();
+
+            ui.updateMetadata(state.currentTrack);
+            ui.renderQueue();
+            primeNextTrack();
+            if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
+            if (typeof viz !== 'undefined') viz.start();
+
+            const nowPlayedIso = new Date().toISOString();
+            const trackWithTime = { ...state.currentTrack, playedAt: nowPlayedIso, played_at: nowPlayedIso };
+            state.playHistory = state.playHistory.filter(t => t.id !== activeTrack.id);
+            state.playHistory.unshift(trackWithTime);
+            if (state.playHistory.length > 100) state.playHistory.pop();
+            localStorage.setItem('playHistory', JSON.stringify(state.playHistory));
+
+            if (typeof searchManager !== 'undefined' && searchManager.addToRecentSearches) {
+                const isSearchView = (typeof ui !== 'undefined' && ui.getCurrentView && ui.getCurrentView() === 'search') || document.body.classList.contains('mobile-search-open');
+                if (isSearchView || activeTrack.source === 'search' || activeTrack.isSearchResult) {
+                    searchManager.addToRecentSearches(activeTrack);
+                }
+            }
+
+            if (window.listeningSession) listeningSession.start(state.currentTrack);
+            const historyListEl = document.getElementById('history-list');
+            const isHistoryVisible = Boolean(
+                (state.activeQueueTab === 'history' && state.queueExpanded) ||
+                (historyListEl && historyListEl.offsetParent !== null)
+            );
+            if (isHistoryVisible) {
+                state.historyDirty = false;
+                ui.renderHistory();
+            } else {
+                state.historyDirty = true;
+                const scheduleIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+                    ? window.requestIdleCallback
+                    : (fn) => setTimeout(fn, 250);
+                scheduleIdle(() => {
+                    if (state.historyDirty) {
+                        state.historyDirty = false;
+                        ui.renderHistory();
+                    }
+                });
+            }
+            if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
+            if (!document.getElementById('view-home').classList.contains('hidden')) homeView.renderRecentlyPlayed();
+            persist.save();
+            return true;
+        };
+
+        const runUnifiedPlaybackRecovery = async ({
+            reason = 'error',
+            resumeTimeOverride = null,
+            skipInitialDelay = false,
+            fromStartup = false,
+            initialUrlOverride = null,
+            trackOverride = null,
+            requestIdOverride = null
+        } = {}) => {
             if (!state.currentTrack || isAudioRecoveryPending) return false;
-            const recoveryRequestId = playRequestId;
-            const trackId = state.currentTrack.id;
+            if (!fromStartup && isStartupOwnedForCurrentRequest()) return false;
+
+            const recoveryRequestId = requestIdOverride !== null && requestIdOverride !== undefined
+                ? requestIdOverride
+                : playRequestId;
+            const activeTrack = trackOverride || state.currentTrack;
+            const trackId = activeTrack.id;
             const resumeTime = Number.isFinite(resumeTimeOverride) && resumeTimeOverride >= 0
                 ? resumeTimeOverride
                 : Math.max(0, audio.currentTime || 0);
@@ -562,25 +777,36 @@
                 || String(state.currentTrack.id) !== String(trackId)
             );
 
+            playbackCoordinator.requestId = recoveryRequestId;
+            playbackCoordinator.owner = 'recovery';
+            playbackCoordinator.phase = 'recovering';
             isAudioRecoveryPending = true;
             clearOnlineStallWatchdog();
             state.loading = true;
             ui.setPlayerLoading(true);
             state._audioRetryCount = (state._audioRetryCount || 0) + 1;
 
-            const tryLoadAndPlay = async (urlToPlay) => {
+            const tryLoadAndPlay = async (urlToPlay, { stripCrossOrigin = false } = {}) => {
                 if (!urlToPlay || isRecoveryAborted()) return 'aborted';
-                audio.crossOrigin = 'anonymous';
+                if (stripCrossOrigin) {
+                    audio.removeAttribute('crossorigin');
+                    audio.crossOrigin = null;
+                } else {
+                    audio.crossOrigin = 'anonymous';
+                }
                 audio.src = urlToPlay;
                 audio.load();
                 if (resumeTime > 0) {
                     attachDeferredSeek(resumeTime, recoveryRequestId);
                 }
-                if (state.playing || !state.userPaused) {
+                if (fromStartup || state.playing || !state.userPaused) {
                     try {
                         await audio.play();
                     } catch (playErr) {
-                        if (playErr?.name === 'AbortError' && recoveryRequestId !== playRequestId) {
+                        if (isNonRetryablePlayError(playErr)) {
+                            if (playErr?.name === 'NotAllowedError') {
+                                return 'not-allowed';
+                            }
                             return 'aborted';
                         }
                         if (isRecoveryAborted()) return 'aborted';
@@ -591,67 +817,198 @@
                 return 'ok';
             };
 
+            let lastStatus = 'failed';
+            let succeeded = false;
+
             try {
-                // Stage 0: Offline copy is always preferred over the network
-                if (isTrackAvailableOffline(state.currentTrack)) {
-                    const offlineUrl = await resolveOfflineTrackUrl(state.currentTrack).catch(() => null);
-                    if (isRecoveryAborted()) return false;
-                    if (offlineUrl) {
-                        const status = await tryLoadAndPlay(offlineUrl);
-                        if (status === 'ok') return true;
-                        if (status === 'aborted') return false;
+                const failedSrc = String(initialUrlOverride || audio.src || state.currentTrack.url || '');
+                const isLocalMediaFailure = failedSrc.startsWith('dtunes-media://track/');
+                let skipOfflineAndLocalRetry = false;
+                if (isLocalMediaFailure && !(audio.error && audio.error.code === 1) && !isRecoveryAborted()) {
+                    await removeCorruptOfflineTrack(trackId);
+                    skipOfflineAndLocalRetry = true;
+                    if (state.currentTrack && String(state.currentTrack.id) === String(trackId)) {
+                        state.currentTrack.isOffline = false;
+                        if (String(state.currentTrack.url || '').startsWith('dtunes-media://')) {
+                            state.currentTrack.url = '';
+                        }
+                    }
+                    if (isRecoveryAborted()) {
+                        lastStatus = 'aborted';
+                        return false;
                     }
                 }
 
-                // Stage 1: Direct stream retry at saved position
-                const initialUrl = state.currentTrack.url;
-                if (initialUrl && !String(initialUrl).includes('/api/catalog/stream-proxy')) {
+                // Stage 0: Offline copy is always preferred over the network (unless local copy just failed)
+                if (!skipOfflineAndLocalRetry && isTrackAvailableOffline(state.currentTrack)) {
+                    const offlineUrl = await resolveOfflineTrackUrl(state.currentTrack).catch(() => null);
+                    if (isRecoveryAborted()) {
+                        lastStatus = 'aborted';
+                        return false;
+                    }
+                    if (offlineUrl && offlineUrl !== failedSrc) {
+                        const status = await tryLoadAndPlay(offlineUrl);
+                        lastStatus = status;
+                        if (status === 'ok') {
+                            succeeded = true;
+                            if (fromStartup) finalizeSuccessfulPlayback(recoveryRequestId, state.currentTrack);
+                            return true;
+                        }
+                        if (status === 'aborted' || status === 'not-allowed') return false;
+                    }
+                }
+
+                const initialUrl = skipOfflineAndLocalRetry
+                    ? ''
+                    : (initialUrlOverride || state.currentTrack.url || '');
+
+                if (fromStartup) {
+                    const isWebAudioBound = typeof isAudioContextInitialized !== 'undefined' && Boolean(isAudioContextInitialized);
+                    let triedProxyUrl = null;
+
+                    // Startup Stage A: Stream proxy fallback immediately (no 400ms startup delay)
+                    if (isProxyEligibleUrl(initialUrl)) {
+                        const proxyUrl = buildStreamProxyUrl(initialUrl);
+                        if (proxyUrl) {
+                            triedProxyUrl = proxyUrl;
+                            console.warn('[DTunes] Retrying startup audio play via stream proxy');
+                            const status = await tryLoadAndPlay(proxyUrl);
+                            lastStatus = status;
+                            if (status === 'ok') {
+                                succeeded = true;
+                                finalizeSuccessfulPlayback(recoveryRequestId, state.currentTrack);
+                                return true;
+                            }
+                            if (status === 'aborted' || status === 'not-allowed') return false;
+                        }
+                    }
+
+                    // Startup Stage B: Cache-bypassed URL refresh (?refresh=1) when online
+                    if (!isOfflineNow() && typeof jiosaavnAPI !== 'undefined' && typeof jiosaavnAPI.getSong === 'function') {
+                        const refreshed = await jiosaavnAPI.getSong(trackId, { refresh: true }).catch(() => null);
+                        if (isRecoveryAborted()) {
+                            lastStatus = 'aborted';
+                            return false;
+                        }
+                        if (refreshed?.url) {
+                            state.currentTrack.url = refreshed.url;
+                            const status = await tryLoadAndPlay(refreshed.url);
+                            lastStatus = status;
+                            if (status === 'ok') {
+                                succeeded = true;
+                                finalizeSuccessfulPlayback(recoveryRequestId, state.currentTrack);
+                                return true;
+                            }
+                            if (status === 'aborted' || status === 'not-allowed') return false;
+
+                            if (isProxyEligibleUrl(refreshed.url)) {
+                                const refreshedProxyUrl = buildStreamProxyUrl(refreshed.url);
+                                if (refreshedProxyUrl && refreshedProxyUrl !== triedProxyUrl) {
+                                    const proxyStatus = await tryLoadAndPlay(refreshedProxyUrl);
+                                    lastStatus = proxyStatus;
+                                    if (proxyStatus === 'ok') {
+                                        succeeded = true;
+                                        finalizeSuccessfulPlayback(recoveryRequestId, state.currentTrack);
+                                        return true;
+                                    }
+                                    if (proxyStatus === 'aborted' || proxyStatus === 'not-allowed') return false;
+                                }
+                            }
+                        }
+                    }
+
+                    // Startup Stage C: Unbound no-CORS fallback (only when Web Audio is not bound)
+                    if (!isWebAudioBound && initialUrl && !String(initialUrl).startsWith('dtunes-media://') && !String(initialUrl).includes('/api/catalog/stream-proxy')) {
+                        console.warn('[DTunes] Retrying audio play without crossOrigin');
+                        const status = await tryLoadAndPlay(initialUrl, { stripCrossOrigin: true });
+                        lastStatus = status;
+                        if (status === 'ok') {
+                            succeeded = true;
+                            finalizeSuccessfulPlayback(recoveryRequestId, state.currentTrack);
+                            return true;
+                        }
+                        if (status === 'aborted' || status === 'not-allowed') return false;
+                    }
+
+                    return false;
+                }
+
+                // Mid-stream Stage 1: Direct stream retry at saved position
+                if (!skipOfflineAndLocalRetry && initialUrl && !String(initialUrl).includes('/api/catalog/stream-proxy')) {
                     if (!skipInitialDelay) {
                         await new Promise((r) => setTimeout(r, 400));
-                        if (isRecoveryAborted()) return false;
+                        if (isRecoveryAborted()) {
+                            lastStatus = 'aborted';
+                            return false;
+                        }
                     }
                     const status = await tryLoadAndPlay(initialUrl);
-                    if (status === 'ok') return true;
-                    if (status === 'aborted') return false;
+                    lastStatus = status;
+                    if (status === 'ok') {
+                        succeeded = true;
+                        return true;
+                    }
+                    if (status === 'aborted' || status === 'not-allowed') return false;
                 }
 
-                // Stage 2: Cache-bypassed URL refresh (?refresh=1), at most once per recovery cycle
+                // Mid-stream Stage 2: Cache-bypassed URL refresh (?refresh=1), at most once per recovery cycle
                 let refreshedUrl = null;
-                if (typeof jiosaavnAPI !== 'undefined' && typeof jiosaavnAPI.getSong === 'function') {
+                if (!isOfflineNow() && typeof jiosaavnAPI !== 'undefined' && typeof jiosaavnAPI.getSong === 'function') {
                     const refreshed = await jiosaavnAPI.getSong(trackId, { refresh: true }).catch(() => null);
-                    if (isRecoveryAborted()) return false;
+                    if (isRecoveryAborted()) {
+                        lastStatus = 'aborted';
+                        return false;
+                    }
                     if (refreshed?.url) {
                         refreshedUrl = refreshed.url;
                         state.currentTrack.url = refreshed.url;
                         const status = await tryLoadAndPlay(refreshed.url);
-                        if (status === 'ok') return true;
-                        if (status === 'aborted') return false;
+                        lastStatus = status;
+                        if (status === 'ok') {
+                            succeeded = true;
+                            return true;
+                        }
+                        if (status === 'aborted' || status === 'not-allowed') return false;
                     }
                 }
 
-                // Stage 3: Stream proxy fallback (/api/catalog/stream-proxy), at most once per recovery cycle
+                // Mid-stream Stage 3: Stream proxy fallback (/api/catalog/stream-proxy), at most once per recovery cycle
                 const proxyCandidate = refreshedUrl || initialUrl;
-                if (isProxyEligibleUrl(proxyCandidate)) {
+                if (!isOfflineNow() && isProxyEligibleUrl(proxyCandidate)) {
                     const proxyUrl = buildStreamProxyUrl(proxyCandidate);
                     if (proxyUrl) {
                         const status = await tryLoadAndPlay(proxyUrl);
-                        if (status === 'ok') return true;
-                        if (status === 'aborted') return false;
+                        lastStatus = status;
+                        if (status === 'ok') {
+                            succeeded = true;
+                            return true;
+                        }
+                        if (status === 'aborted' || status === 'not-allowed') return false;
                     }
                 }
 
-                // Stage 4: Exhausted all recovery stages -> advance to next track
-                if (!isRecoveryAborted() && reason !== 'network-restored') {
+                // Mid-stream Stage 4: Exhausted all recovery stages -> advance to next track
+                if (!isRecoveryAborted() && reason !== 'network-restored' && lastStatus !== 'not-allowed') {
                     player.next();
                 }
                 return false;
             } catch (_) {
-                if (!isRecoveryAborted() && reason !== 'network-restored') {
+                if (!fromStartup && !isRecoveryAborted() && reason !== 'network-restored' && lastStatus !== 'not-allowed') {
                     player.next();
                 }
                 return false;
             } finally {
                 isAudioRecoveryPending = false;
+                if (playbackCoordinator.requestId === recoveryRequestId && playbackCoordinator.owner === 'recovery') {
+                    playbackCoordinator.owner = null;
+                    if (succeeded) {
+                        playbackCoordinator.phase = 'playing';
+                    } else if (lastStatus === 'aborted' || isRecoveryAborted()) {
+                        playbackCoordinator.phase = 'aborted';
+                    } else {
+                        playbackCoordinator.phase = 'failed';
+                    }
+                }
                 if (recoveryRequestId === playRequestId) {
                     state.loading = false;
                     ui.setPlayerLoading(false);
@@ -687,6 +1044,11 @@
                 if (window.ui && ui.showToast) {
                     ui.showToast('Offline — streaming paused. Downloaded songs are ready to play.', 'warning', 4000);
                 }
+                return;
+            }
+
+            if (isStartupOwnedForCurrentRequest()) {
+                playbackCoordinator.deferredErrorForRequestId = playRequestId;
                 return;
             }
 
@@ -1092,6 +1454,10 @@
                     persist.cancelHydration();
                 }
                 const currentRequestId = ++playRequestId;
+                playbackCoordinator.requestId = currentRequestId;
+                playbackCoordinator.owner = 'startup';
+                playbackCoordinator.phase = 'starting';
+                playbackCoordinator.deferredErrorForRequestId = -1;
                 cancelPendingDeferredSeek();
                 clearOnlineStallWatchdog();
                 state.pendingResumeTime = null;
@@ -1169,117 +1535,38 @@
                     try {
                         await audio.play();
                     } catch (playErr) {
+                        if (currentRequestId !== playRequestId) {
+                            if (playbackCoordinator.requestId === currentRequestId) {
+                                playbackCoordinator.phase = 'aborted';
+                                playbackCoordinator.owner = null;
+                            }
+                            return false;
+                        }
+                        if (isNonRetryablePlayError(playErr)) {
+                            if (playbackCoordinator.requestId === currentRequestId) {
+                                playbackCoordinator.phase = playErr?.name === 'AbortError' ? 'aborted' : 'failed';
+                                playbackCoordinator.owner = null;
+                            }
+                            throw playErr;
+                        }
+                        const recovered = await runUnifiedPlaybackRecovery({
+                            reason: 'startup-fallback',
+                            resumeTimeOverride: startTime > 0 ? startTime : null,
+                            skipInitialDelay: true,
+                            fromStartup: true,
+                            initialUrlOverride: urlToPlay,
+                            trackOverride: state.currentTrack || track,
+                            requestIdOverride: currentRequestId
+                        });
                         if (currentRequestId !== playRequestId) return false;
-                        const errName = playErr?.name || '';
-                        const isNonCorsPlayErr = errName === 'AbortError' || errName === 'NotAllowedError';
-                        const isWebAudioBound = typeof isAudioContextInitialized !== 'undefined' && Boolean(isAudioContextInitialized);
-                        let playedViaFallback = false;
-
-                        if (!isNonCorsPlayErr && isProxyEligibleUrl(urlToPlay)) {
-                            const proxyUrl = buildStreamProxyUrl(urlToPlay);
-                            if (proxyUrl) {
-                                try {
-                                    console.warn('[DTunes] Retrying audio play via stream proxy:', playErr);
-                                    audio.crossOrigin = 'anonymous';
-                                    audio.src = proxyUrl;
-                                    audio.load();
-                                    if (startTime > 0) {
-                                        attachDeferredSeek(startTime, currentRequestId);
-                                    }
-                                    await audio.play();
-                                    if (currentRequestId !== playRequestId) return false;
-                                    playedViaFallback = true;
-                                } catch (proxyErr) {
-                                    if (currentRequestId !== playRequestId) return false;
-                                    playErr = proxyErr;
-                                }
-                            }
+                        if (recovered) {
+                            return true;
                         }
-
-                        if (!playedViaFallback) {
-                            if (audio.crossOrigin && !isNonCorsPlayErr && !isWebAudioBound) {
-                                console.warn('[DTunes] Retrying audio play without crossOrigin:', playErr);
-                                audio.removeAttribute('crossorigin');
-                                audio.crossOrigin = null;
-                                audio.src = urlToPlay;
-                                audio.load();
-                                if (startTime > 0) {
-                                    attachDeferredSeek(startTime, currentRequestId);
-                                }
-                                await audio.play();
-                            } else {
-                                throw playErr;
-                            }
-                        }
+                        throw playErr;
                     }
                     if (currentRequestId !== playRequestId) return false;
 
-                    consecutiveMissingUrlSkips = 0;
-                    state._audioRetryCount = 0;
-                    state.playing = true;
-                    state.loading = false;
-                    ui.setPlayerLoading(false);
-                    ui.updatePlayBtn();
-
-                    const isRepeatStart = recommendationEvents.lastStartedSongId === track.id && Date.now() - recommendationEvents.currentPlayStartAt < 15 * 60 * 1000;
-                    recommendationEvents.currentPlayStartAt = Date.now();
-                    recommendationEvents.lastStartedSongId = track.id;
-                    recommendationEvents.completedSongId = null;
-                    recommendationEvents.record(isRepeatStart ? 'repeat' : (recommendationEvents.contextForTrack(track).source === 'search' ? 'search_play' : 'play_start'), track, {
-                        songDurationSeconds: track.duration,
-                        context: recommendationEvents.contextForTrack(track),
-                    });
-                    
-                    if (!isAudioContextInitialized) setupAudioContext();
-                    if (audioContext && audioContext.state === 'suspended') {
-                        audioContext.resume().catch(err => console.warn('[DTunes] Could not resume audioContext in playDirect:', err));
-                    }
-                    applyEqualizer();
-                    
-                    ui.updateMetadata(state.currentTrack);
-                    ui.renderQueue();
-                    primeNextTrack(); 
-                    if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
-                    if (typeof viz !== 'undefined') viz.start();
-                    
-                    const nowPlayedIso = new Date().toISOString();
-                    const trackWithTime = { ...state.currentTrack, playedAt: nowPlayedIso, played_at: nowPlayedIso };
-                    state.playHistory = state.playHistory.filter(t => t.id !== track.id);
-                    state.playHistory.unshift(trackWithTime);
-                    if(state.playHistory.length > 100) state.playHistory.pop();
-                    localStorage.setItem('playHistory', JSON.stringify(state.playHistory));
-
-                    if (typeof searchManager !== 'undefined' && searchManager.addToRecentSearches) {
-                        const isSearchView = (typeof ui !== 'undefined' && ui.getCurrentView && ui.getCurrentView() === 'search') || document.body.classList.contains('mobile-search-open');
-                        if (isSearchView || track.source === 'search' || track.isSearchResult) {
-                            searchManager.addToRecentSearches(track);
-                        }
-                    }
-                    
-                    if (window.listeningSession) listeningSession.start(state.currentTrack);
-                    const historyListEl = document.getElementById('history-list');
-                    const isHistoryVisible = Boolean(
-                        (state.activeQueueTab === 'history' && state.queueExpanded) ||
-                        (historyListEl && historyListEl.offsetParent !== null)
-                    );
-                    if (isHistoryVisible) {
-                        state.historyDirty = false;
-                        ui.renderHistory();
-                    } else {
-                        state.historyDirty = true;
-                        const scheduleIdle = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
-                            ? window.requestIdleCallback
-                            : (fn) => setTimeout(fn, 250);
-                        scheduleIdle(() => {
-                            if (state.historyDirty) {
-                                state.historyDirty = false;
-                                ui.renderHistory();
-                            }
-                        });
-                    }
-                    if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
-                    if(!document.getElementById('view-home').classList.contains('hidden')) homeView.renderRecentlyPlayed();
-                    persist.save();
+                    finalizeSuccessfulPlayback(currentRequestId, state.currentTrack || track);
                     return true;
                 };
 
@@ -1352,11 +1639,22 @@
                     }
                 } catch (error) {
                     if (currentRequestId === playRequestId) {
-                        console.error('[DTunes] Error playing track:', error);
-                        state.playing = false;
-                        state.loading = false;
-                        ui.setPlayerLoading(false);
-                        ui.updatePlayBtn();
+                        if (playbackCoordinator.requestId === currentRequestId && playbackCoordinator.owner === 'startup') {
+                            playbackCoordinator.owner = null;
+                            if (playbackCoordinator.phase === 'starting') {
+                                playbackCoordinator.phase = error?.name === 'AbortError' ? 'aborted' : 'failed';
+                            }
+                        }
+                        const isTerminalForCurrent = !isAudioRecoveryPending
+                            && playbackCoordinator.requestId === currentRequestId
+                            && (playbackCoordinator.phase === 'failed' || playbackCoordinator.phase === 'aborted');
+                        if (isTerminalForCurrent) {
+                            console.error('[DTunes] Error playing track:', error);
+                            state.playing = false;
+                            state.loading = false;
+                            ui.setPlayerLoading(false);
+                            ui.updatePlayBtn();
+                        }
 
                         if (error && error.message === 'No audio URL found') {
                             consecutiveMissingUrlSkips += 1;
@@ -1387,6 +1685,9 @@
                     clearTimeout(safetyTimer);
                     if (currentRequestId === playRequestId) {
                         isPlaybackPending = false;
+                        if (playbackCoordinator.requestId === currentRequestId && playbackCoordinator.owner === 'startup') {
+                            playbackCoordinator.owner = null;
+                        }
                     }
                 }
             },
@@ -1969,7 +2270,7 @@
                     onlineStallWatchdogTimer = setTimeout(() => {
                         onlineStallWatchdogTimer = null;
                         if (stallReqId !== playRequestId || !state.playing || state.userPaused || !state.currentTrack) return;
-                        if (audio.paused || audio.ended || isOfflineNow() || isAudioRecoveryPending) return;
+                        if (audio.paused || audio.ended || isOfflineNow() || isAudioRecoveryPending || isPlaybackPending || isCoordinatorBusyForCurrentRequest()) return;
                         const currentPos = Math.max(0, audio.currentTime || 0);
                         if (Math.abs(currentPos - stalledAtTime) < 0.25) {
                             runUnifiedPlaybackRecovery({
