@@ -468,6 +468,28 @@
 
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || song.primary_artists || song.artist || 'Unknown Artist';
+                const artistIdList = [];
+                const pushArtistId = (val) => {
+                    const clean = String(val || '').trim();
+                    if (clean && !artistIdList.includes(clean)) artistIdList.push(clean);
+                };
+                if (Array.isArray(song.artists?.primary)) {
+                    song.artists.primary.forEach((a) => pushArtistId(a?.id || a?.artist_id));
+                }
+                if (Array.isArray(song.artists?.featured)) {
+                    song.artists.featured.forEach((a) => pushArtistId(a?.id || a?.artist_id));
+                }
+                if (Array.isArray(song.artistIds)) {
+                    song.artistIds.forEach(pushArtistId);
+                }
+                const rawPrimaryArtistIds = song.primaryArtistsId || song.primary_artists_id || '';
+                if (typeof rawPrimaryArtistIds === 'string' && rawPrimaryArtistIds.trim()) {
+                    rawPrimaryArtistIds.split(',').forEach(pushArtistId);
+                } else if (Array.isArray(rawPrimaryArtistIds)) {
+                    rawPrimaryArtistIds.forEach(pushArtistId);
+                }
+                pushArtistId(song.artistId || song.artist_id);
+                const artistId = artistIdList[0] || '';
                 const albumObj = song.album && typeof song.album === 'object' ? song.album : null;
                 const rawAlbumName = albumObj ? (albumObj.name || albumObj.title || '') : (typeof song.album === 'string' ? song.album : '');
                 const rawAlbumId = albumObj?.id || song.albumId || song.album_id || '';
@@ -476,6 +498,8 @@
                     : (typeof song.image === 'string' ? song.image : (song.img || song.image_url));
                 return {
                     id: String(songId), name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
+                    artistId,
+                    artistIds: artistIdList,
                     album: rawAlbumName ? utils.decodeHtml(rawAlbumName) : '',
                     albumId: rawAlbumId ? String(rawAlbumId) : '',
                     year: song.year ? String(song.year) : '',

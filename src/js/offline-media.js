@@ -804,6 +804,52 @@
 
             const getPinnedKeys = () => Object.keys(registry.pins);
 
+            const getPin = (key) => {
+                const safeKey = String(key || '').trim();
+                const pin = safeKey ? registry.pins[safeKey] : null;
+                if (!pin) return null;
+                return {
+                    key: pin.key || safeKey,
+                    type: pin.type || (safeKey.includes(':') ? safeKey.split(':')[0] : 'playlist'),
+                    name: pin.name || safeKey,
+                    trackIds: Array.isArray(pin.trackIds) ? [...pin.trackIds] : [],
+                    pinnedAt: pin.pinnedAt || 0
+                };
+            };
+
+            const getPinsByType = (type) => {
+                const safeType = String(type || '').trim().toLowerCase();
+                if (!safeType) return [];
+                const prefix = `${safeType}:`;
+                return Object.keys(registry.pins)
+                    .filter((k) => {
+                        const pin = registry.pins[k];
+                        return (pin && String(pin.type || '').toLowerCase() === safeType) || k.startsWith(prefix);
+                    })
+                    .map((k) => getPin(k))
+                    .filter(Boolean);
+            };
+
+            const pruneMixPins = async (activeMixKeys = [], { prefix = 'mix:' } = {}) => {
+                const safePrefix = String(prefix || 'mix:');
+                const activeSet = new Set(
+                    (Array.isArray(activeMixKeys) ? activeMixKeys : [])
+                        .map((k) => String(k || '').trim())
+                        .filter(Boolean)
+                );
+                const staleKeys = getPinnedKeys().filter((k) => k.startsWith(safePrefix) && !activeSet.has(k));
+                let prunedPins = 0;
+                let removedTracks = 0;
+                let preservedTracks = 0;
+                for (const key of staleKeys) {
+                    const res = await unpin(key, { removeUnreferenced: true });
+                    prunedPins += 1;
+                    removedTracks += Number(res?.removedCount) || 0;
+                    preservedTracks += Number(res?.preservedCount) || 0;
+                }
+                return { prunedPins, removedTracks, preservedTracks, prunedKeys: staleKeys };
+            };
+
             let syncAllPinnedPromise = null;
             const syncAllPinned = (resolveSongs) => {
                 if (!isPlatformSupported()) {
@@ -919,12 +965,307 @@
                 handlePlaylistDeleted,
                 isPinned,
                 getPinnedKeys,
+                getPin,
+                getPinsByType,
+                pruneMixPins,
                 getState,
                 getTrackRefCount,
                 isTrackReferenced,
                 markExplicitTrack,
                 unmarkExplicitTrack,
                 onChange: onCollectionChange
+            };
+
+            // ============================================
+            // SHARED OFFLINE ENTITY RESOLVER
+            // ============================================
+            const normalizeTextKey = (value) => String(value || '')
+                .trim()
+                .toLowerCase()
+                .replace(/\s+/g, ' ');
+
+            const extractArtistNames = (rawArtist) => String(rawArtist || '')
+                .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)
+                .map((part) => normalizeTextKey(part))
+                .filter(Boolean);
+
+            const extractTrackArtistIds = (track) => {
+                const ids = [];
+                const push = (v) => {
+                    const clean = String(v || '').trim();
+                    if (clean && !ids.includes(clean)) ids.push(clean);
+                };
+                if (Array.isArray(track?.artistIds)) track.artistIds.forEach(push);
+                if (Array.isArray(track?.artists?.primary)) track.artists.primary.forEach((a) => push(a?.id || a?.artist_id));
+                const rawPrimary = track?.primaryArtistsId || track?.primary_artists_id || '';
+                if (typeof rawPrimary === 'string' && rawPrimary.trim()) {
+                    rawPrimary.split(',').forEach(push);
+                }
+                push(track?.artistId || track?.artist_id);
+                return ids;
+            };
+
+            const toResolvedOfflineTrack = (track) => {
+                if (!track) return null;
+                const id = normalizeId(track);
+                if (!id) return null;
+                const syncUrl = resolvePlayUrlSync(id);
+                const albumObj = track.album && typeof track.album === 'object' ? track.album : null;
+                const album = albumObj ? String(albumObj.name || albumObj.title || '') : String(track.album || '');
+                const albumId = String(albumObj?.id || track.albumId || track.album_id || '').trim();
+                const artistIds = extractTrackArtistIds(track);
+                return {
+                    ...track,
+                    id,
+                    name: track.name || track.title || 'Unknown Track',
+                    title: track.title || track.name || 'Unknown Track',
+                    artist: track.artist || 'Unknown Artist',
+                    album,
+                    albumId,
+                    artistId: artistIds[0] || '',
+                    artistIds,
+                    year: track.year ? String(track.year) : '',
+                    img: track.img || track.image || '',
+                    duration: Number(track.duration) || 0,
+                    url: syncUrl || track.url || '',
+                    isOffline: true
+                };
+            };
+
+            const resolveSong = async (songId, options = {}) => {
+                const cleanId = normalizeId(songId);
+                if (!cleanId) return null;
+                const tracks = await listTracks();
+                const match = tracks.find((t) => normalizeId(t) === cleanId);
+                if (match) return toResolvedOfflineTrack(match);
+
+                const store = options.songStore || (typeof window !== 'undefined' ? window.songStore : null);
+                if (store && isAvailable(cleanId)) {
+                    let stored = null;
+                    if (typeof store.get === 'function') {
+                        stored = store.get(cleanId) || store.get(`song:${cleanId}`) || null;
+                    }
+                    if (!stored && store.songs && typeof store.songs.values === 'function') {
+                        for (const candidate of store.songs.values()) {
+                            if (normalizeId(candidate) === cleanId) {
+                                stored = candidate;
+                                break;
+                            }
+                        }
+                    }
+                    if (stored) return toResolvedOfflineTrack(stored);
+                }
+                return null;
+            };
+
+            const resolveAlbum = async (albumId, options = {}) => {
+                const cleanId = String(albumId || '').trim();
+                const fallbackName = String(options.fallbackName || '').trim();
+                if (!cleanId && !fallbackName) return null;
+
+                const savedAlbums = Array.isArray(options.savedAlbums)
+                    ? options.savedAlbums
+                    : (typeof window !== 'undefined' && Array.isArray(window.state?.savedAlbums) ? window.state.savedAlbums : []);
+                const savedAlbum = savedAlbums.find((a) => {
+                    const aid = String(a?.id || a?.album_id || a?.albumId || '').trim();
+                    return cleanId && aid === cleanId;
+                }) || null;
+
+                const pin = cleanId ? getPin(`album:${cleanId}`) : null;
+                const allTracks = await listTracks();
+                const byId = new Map();
+                allTracks.forEach((t) => {
+                    const tid = normalizeId(t);
+                    if (tid) byId.set(tid, toResolvedOfflineTrack(t));
+                });
+
+                const songs = [];
+                const addedIds = new Set();
+                const pushTrack = (t) => {
+                    if (!t || !t.id || addedIds.has(t.id)) return;
+                    addedIds.add(t.id);
+                    songs.push(t);
+                };
+
+                // 1. Preserve pinned album track ordering first
+                if (pin && Array.isArray(pin.trackIds)) {
+                    pin.trackIds.forEach((tid) => {
+                        const track = byId.get(String(tid));
+                        if (track) pushTrack(track);
+                    });
+                }
+
+                // 2. Match any downloaded tracks by relational albumId
+                if (cleanId) {
+                    byId.forEach((track) => {
+                        if (track.albumId && track.albumId === cleanId) {
+                            pushTrack(track);
+                        }
+                    });
+                }
+
+                // 3. Legacy fallback: match by normalized album name when albumId is empty
+                const targetNames = [
+                    savedAlbum?.title,
+                    savedAlbum?.name,
+                    pin?.name,
+                    fallbackName
+                ].map(normalizeTextKey).filter(Boolean);
+                if (targetNames.length > 0) {
+                    const targetSet = new Set(targetNames);
+                    byId.forEach((track) => {
+                        if (track.albumId && cleanId && track.albumId !== cleanId) return;
+                        const trackAlbumKey = normalizeTextKey(track.album);
+                        if (trackAlbumKey && targetSet.has(trackAlbumKey)) {
+                            pushTrack(track);
+                        }
+                    });
+                }
+
+                if (songs.length === 0 && !pin && !savedAlbum) return null;
+
+                const firstTrack = songs[0] || null;
+                const title = String(
+                    savedAlbum?.title || savedAlbum?.name || pin?.name || firstTrack?.album || fallbackName || 'Album'
+                ).trim();
+                const artist = String(
+                    savedAlbum?.artist || firstTrack?.artist || 'Artist'
+                ).trim();
+                const artistId = String(savedAlbum?.artistId || firstTrack?.artistId || '').trim();
+                const img = String(savedAlbum?.img || savedAlbum?.artwork_url || firstTrack?.img || '').trim();
+                const year = String(savedAlbum?.year || firstTrack?.year || '').trim();
+
+                return {
+                    id: cleanId || firstTrack?.albumId || '',
+                    title,
+                    name: title,
+                    artist,
+                    artistId,
+                    img,
+                    year,
+                    songs,
+                    isPinned: Boolean(pin),
+                    isOfflineResolved: true
+                };
+            };
+
+            const resolveArtist = async (artistId, fallbackName = '', options = {}) => {
+                const cleanId = String(artistId || '').trim();
+                const cleanFallback = String(fallbackName || '').trim();
+                const likedArtists = Array.isArray(options.likedArtists)
+                    ? options.likedArtists
+                    : (typeof window !== 'undefined' && Array.isArray(window.state?.likedArtists) ? window.state.likedArtists : []);
+                const savedAlbums = Array.isArray(options.savedAlbums)
+                    ? options.savedAlbums
+                    : (typeof window !== 'undefined' && Array.isArray(window.state?.savedAlbums) ? window.state.savedAlbums : []);
+
+                const followedMatch = likedArtists.find((a) => {
+                    if (!a) return false;
+                    const aid = String(a.id || a.artist_id || '').trim();
+                    const aname = normalizeTextKey(a.name);
+                    if (cleanId && aid === cleanId) return true;
+                    if (cleanFallback && aname && aname === normalizeTextKey(cleanFallback)) return true;
+                    return false;
+                }) || null;
+
+                const resolvedName = String(
+                    cleanFallback || followedMatch?.name || ''
+                ).trim();
+                const targetNameKey = normalizeTextKey(resolvedName);
+                const canonicalId = cleanId || String(followedMatch?.id || followedMatch?.artist_id || '').trim();
+
+                const allTracks = (await listTracks()).map(toResolvedOfflineTrack).filter(Boolean);
+                const matchedSongs = allTracks.filter((track) => {
+                    if (canonicalId && (track.artistId === canonicalId || track.artistIds.includes(canonicalId))) {
+                        return true;
+                    }
+                    if (targetNameKey) {
+                        const names = extractArtistNames(track.artist);
+                        if (names.includes(targetNameKey) || normalizeTextKey(track.artist) === targetNameKey) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+
+                const displayName = resolvedName
+                    || (matchedSongs[0]?.artist ? String(matchedSongs[0].artist).split(',')[0].trim() : '')
+                    || 'Artist';
+                const displayNameKey = normalizeTextKey(displayName);
+
+                // Collect matching saved or pinned albums for this artist
+                const albumsByKey = new Map();
+                const addAlbum = (alb) => {
+                    if (!alb) return;
+                    const aid = String(alb.id || alb.album_id || alb.albumId || '').trim();
+                    const title = String(alb.title || alb.name || '').trim();
+                    if (!aid && !title) return;
+                    const mapKey = aid || `name:${normalizeTextKey(title)}`;
+                    if (!albumsByKey.has(mapKey)) {
+                        albumsByKey.set(mapKey, {
+                            id: aid,
+                            title: title || 'Album',
+                            name: title || 'Album',
+                            artist: alb.artist || displayName,
+                            img: alb.img || alb.artwork_url || '',
+                            year: alb.year ? String(alb.year) : '',
+                            type: 'album'
+                        });
+                    }
+                };
+
+                savedAlbums.forEach((alb) => {
+                    const albArtistId = String(alb?.artistId || alb?.artist_id || '').trim();
+                    const albArtistNames = extractArtistNames(alb?.artist);
+                    const matchesId = Boolean(canonicalId && albArtistId && albArtistId === canonicalId);
+                    const matchesName = Boolean(displayNameKey && (albArtistNames.includes(displayNameKey) || normalizeTextKey(alb?.artist) === displayNameKey));
+                    if (matchesId || matchesName) {
+                        addAlbum(alb);
+                    }
+                });
+
+                const albumPins = getPinsByType('album');
+                const matchedSongIdSet = new Set(matchedSongs.map((s) => s.id));
+                albumPins.forEach((pin) => {
+                    const hasMatchedTrack = pin.trackIds.some((tid) => matchedSongIdSet.has(String(tid)));
+                    if (hasMatchedTrack) {
+                        const albId = pin.key.startsWith('album:') ? pin.key.slice('album:'.length) : pin.key;
+                        const firstMatched = matchedSongs.find((s) => pin.trackIds.includes(s.id));
+                        addAlbum({
+                            id: albId,
+                            title: pin.name || firstMatched?.album || 'Album',
+                            artist: firstMatched?.artist || displayName,
+                            img: firstMatched?.img || '',
+                            year: firstMatched?.year || ''
+                        });
+                    }
+                });
+
+                // Also include albums derived directly from matched downloaded tracks that have an albumId
+                matchedSongs.forEach((song) => {
+                    if (song.albumId) {
+                        addAlbum({
+                            id: song.albumId,
+                            title: song.album || 'Album',
+                            artist: song.artist || displayName,
+                            img: song.img || '',
+                            year: song.year || ''
+                        });
+                    }
+                });
+
+                const img = String(
+                    followedMatch?.img || followedMatch?.artwork_url || matchedSongs[0]?.img || ''
+                ).trim();
+
+                return {
+                    id: canonicalId || displayName,
+                    name: displayName,
+                    img,
+                    songs: matchedSongs,
+                    albums: Array.from(albumsByKey.values()),
+                    isOfflineResolved: true
+                };
             };
 
             return {
@@ -949,6 +1290,9 @@
                 isPlatformSupported,
                 onChange,
                 notifyChange,
+                resolveAlbum,
+                resolveArtist,
+                resolveSong,
                 collectionOffline
             };
         })();

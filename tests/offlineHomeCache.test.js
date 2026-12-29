@@ -106,7 +106,7 @@ function cachedMix(expiresAt) {
     };
 }
 
-test('Offline home: downloaded songs render above cached Made For You with expiry', async () => {
+test('Offline home: cached Made For You renders without duplicating banner or downloads shelf', async () => {
     const env = createTestEnvironment();
     const future = new Date(Date.now() + 6 * 3600000).toISOString();
     env.localStorage.setItem(DAILY_MIX_CACHE_KEY, JSON.stringify(cachedMix(future)));
@@ -121,18 +121,18 @@ test('Offline home: downloaded songs render above cached Made For You with expir
     await context.window.aiHome.renderAIHome();
 
     const html = env.document.getElementById('ai-hub-container').innerHTML;
-    assert.ok(html.includes('Offline mode'), 'Offline banner must render');
-    assert.ok(html.includes('Downloaded Songs'), 'Downloads shelf must render');
-    assert.ok(html.includes('Downloaded One'), 'Downloaded songs must be listed');
+    assert.equal(html.includes('Offline mode'), false, 'ai-hub must not inject a duplicate offline banner');
+    assert.equal(html.includes('Downloaded Songs'), false, 'ai-hub must not inject a duplicate Downloads shelf');
+    assert.equal(env.document.getElementById('section-downloaded-songs').classList.contains('hidden'), false,
+        'Single-owner #section-downloaded-songs must remain visible offline');
     assert.ok(html.includes('Made For You'), 'Made For You header must render');
     assert.ok(html.includes('Golden Hour'), 'Cached daily mix must render offline');
+    assert.ok(html.includes('0/2 offline'), 'Cached daily mix must show accurate offline track count');
     assert.equal(html.includes('expires'), false, 'Cache expiry must never be exposed');
     assert.equal(html.includes('Saved on this device ·'), false, 'Cache diagnostics must not be user-facing');
-    assert.ok(html.indexOf('Downloaded Songs') < html.indexOf('Made For You'),
-        'Downloaded songs must sit above cached content');
 });
 
-test('Offline home: expired Made For You cache is hidden but downloads remain', async () => {
+test('Offline home: expired Made For You cache is hidden while #section-downloaded-songs stays visible', async () => {
     const env = createTestEnvironment();
     const past = new Date(Date.now() - 3600000).toISOString();
     env.localStorage.setItem(DAILY_MIX_CACHE_KEY, JSON.stringify(cachedMix(past)));
@@ -147,12 +147,13 @@ test('Offline home: expired Made For You cache is hidden but downloads remain', 
     await context.window.aiHome.renderAIHome();
 
     const html = env.document.getElementById('ai-hub-container').innerHTML;
-    assert.ok(html.includes('Downloaded One'), 'Downloads still render');
+    assert.equal(env.document.getElementById('section-downloaded-songs').classList.contains('hidden'), false,
+        '#section-downloaded-songs stays visible when Made For You cache expires');
     assert.equal(html.includes('Golden Hour'), false, 'Expired cache must not render');
     assert.ok(html.includes('not saved on this device yet'), 'Empty offline message must explain the cache');
 });
 
-test('Offline home: downloads lead, Recently Played is local, network shelves are hidden', async () => {
+test('Offline home: Recently Played precedes cached mixes, network shelves are hidden, downloads shelf stays unhidden', async () => {
     const env = createTestEnvironment();
     const future = new Date(Date.now() + 6 * 3600000).toISOString();
     env.localStorage.setItem(DAILY_MIX_CACHE_KEY, JSON.stringify(cachedMix(future)));
@@ -178,9 +179,9 @@ test('Offline home: downloads lead, Recently Played is local, network shelves ar
     await context.window.aiHome.renderAIHome();
 
     const html = env.document.getElementById('ai-hub-container').innerHTML;
-    assert.ok(html.includes('Offline mode'), 'Offline message must render');
-    assert.ok(html.indexOf('Downloaded Songs') < html.indexOf('Recently Played'),
-        'Downloaded songs must lead the offline home');
+    assert.equal(html.includes('Offline mode'), false, 'ai-hub must not render a duplicate offline banner');
+    assert.equal(env.document.getElementById('section-downloaded-songs').classList.contains('hidden'), false,
+        'Single-owner #section-downloaded-songs must not be hidden offline');
     assert.ok(html.indexOf('Recently Played') < html.indexOf('Made For You'),
         'Local history must come before cached mixes');
     assert.ok(html.includes('Stream Only'), 'History still renders (gated) offline');

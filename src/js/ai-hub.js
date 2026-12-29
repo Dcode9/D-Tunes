@@ -51,6 +51,45 @@
         return String(raw).trim() || 'mix';
     }
 
+    function getOfflineMixKey(playlist, fallbackIndex = 0) {
+        const base = getMixKey(playlist) || `daily-${fallbackIndex + 1}`;
+        const slug = String(base)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || `daily-${fallbackIndex + 1}`;
+        return `mix:daily:${slug}`;
+    }
+
+    function isSongAvailableOffline(song) {
+        if (!song) return false;
+        const id = song.saavn_id || song.id;
+        if (!id) return false;
+        if (window.offlineMedia && typeof window.offlineMedia.isAvailable === 'function') {
+            return Boolean(window.offlineMedia.isAvailable(song));
+        }
+        if (window.offlineStore && typeof window.offlineStore.isDownloaded === 'function') {
+            return Boolean(window.offlineStore.isDownloaded(id));
+        }
+        if (typeof window.dtunesIsOfflineTrack === 'function') {
+            return Boolean(window.dtunesIsOfflineTrack(id));
+        }
+        return false;
+    }
+
+    function getCollectionOfflineFacade() {
+        if (window.offlineMedia && window.offlineMedia.collectionOffline) return window.offlineMedia.collectionOffline;
+        if (window.collectionOffline) return window.collectionOffline;
+        return null;
+    }
+
+    function pruneStaleDailyMixPins(activePlaylists = []) {
+        const col = getCollectionOfflineFacade();
+        if (!col || typeof col.pruneMixPins !== 'function') return;
+        const activeKeys = (Array.isArray(activePlaylists) ? activePlaylists : [])
+            .map((pl, idx) => getOfflineMixKey(pl, idx));
+        col.pruneMixPins(activeKeys, { prefix: 'mix:daily:' }).catch(() => {});
+    }
+
     function readMixFeedbackState() {
         if (mixFeedbackState) return mixFeedbackState;
         try {
@@ -249,7 +288,10 @@
             if (!data || !Array.isArray(data.playlists) || data.playlists.length === 0) return null;
             const expiresAt = Date.parse(data.expiresAt);
             const isCacheValid = Number.isFinite(expiresAt) && expiresAt > Date.now();
-            if (!isCacheValid) return null;
+            if (!isCacheValid) {
+                pruneStaleDailyMixPins([]);
+                return null;
+            }
             activeExpiryTs = expiresAt;
             return data;
         } catch (_) {
@@ -269,6 +311,7 @@
                 playlists
             };
             localStorage.setItem(DAILY_MIXES_CACHE_KEY, JSON.stringify(payload));
+            pruneStaleDailyMixPins(playlists);
             return payload;
         } catch (e) {
             console.warn('[Daily Mixes] Could not save offline cache:', e);
@@ -1303,6 +1346,156 @@
         });
     }
 
+    function buildMixOfflineControlsMarkup(playlistId, mixCollectionKey, songs) {
+        if (!supportsOfflineDownloads()) return '';
+        const col = getCollectionOfflineFacade();
+        const st = (col && typeof col.getState === 'function')
+            ? col.getState(mixCollectionKey, songs)
+            : { pinned: false, status: 'idle', total: songs.length, completed: songs.filter(isSongAvailableOffline).length, failed: 0, canRetry: false };
+
+        const isDownloading = st.status === 'downloading';
+        const isDownloaded = st.pinned && st.status === 'downloaded';
+
+        let btnClass = 'bg-white/10 hover:bg-white/20 text-zinc-100 border border-white/10';
+        let iconSvg = '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>';
+        let label = 'Download';
+
+        if (isDownloading) {
+            btnClass = 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+            iconSvg = '<svg width="13" height="13" class="animate-spin text-emerald-400" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"/></svg>';
+            label = `${st.completed}/${st.total}`;
+        } else if (isDownloaded) {
+            btnClass = 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30';
+            iconSvg = '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
+            label = 'Downloaded';
+        } else if (st.pinned && st.status === 'cancelled') {
+            label = `Paused ${st.completed}/${st.total}`;
+        } else if (st.pinned && st.status === 'partial') {
+            label = `${st.completed}/${st.total} saved`;
+        }
+
+        const cancelHtml = isDownloading
+            ? `<button type="button" data-action="aiHome.cancelMixDownload" data-arg="${playlistId}" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 text-[11px] font-semibold transition cursor-pointer" aria-label="Cancel mix download">Cancel</button>`
+            : '';
+        const retryHtml = (!isDownloading && st.canRetry)
+            ? `<button type="button" data-action="aiHome.retryMixDownload" data-arg="${playlistId}" class="px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-semibold transition cursor-pointer" aria-label="Retry failed mix downloads">Retry</button>`
+            : '';
+
+        return `
+            <button type="button" data-action="aiHome.toggleMixDownload" data-arg="${playlistId}" class="px-3 py-1 rounded-full active:scale-95 transition text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${btnClass}" aria-label="${isDownloaded ? 'Remove offline mix download' : 'Download mix for offline'}">
+                ${iconSvg}
+                <span>${label}</span>
+            </button>
+            ${cancelHtml}
+            ${retryHtml}
+        `;
+    }
+
+    function buildMixOfflineBadgeMarkup(songs, { forceShow = false } = {}) {
+        const total = Array.isArray(songs) ? songs.length : 0;
+        if (total === 0) return '';
+        const offlineCount = songs.filter(isSongAvailableOffline).length;
+        if (!forceShow && offlineCount === 0) return '';
+        const allReady = offlineCount === total;
+        const badgeClass = allReady
+            ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+            : 'bg-white/10 border border-white/10 text-zinc-400';
+        return `<span class="text-[11px] px-2.5 py-0.5 rounded-full font-semibold shrink-0 ${badgeClass}">${offlineCount}/${total} offline</span>`;
+    }
+
+    function updateMixOfflineControls(targetKey = null) {
+        if (typeof document === 'undefined') return;
+        document.querySelectorAll('[data-mix-offline-controls]').forEach((wrap) => {
+            const key = wrap.getAttribute('data-mix-offline-controls');
+            if (targetKey && key && key !== targetKey) return;
+            const playlistId = wrap.getAttribute('data-playlist-id');
+            const item = aiPlaylistsStore.get(playlistId);
+            if (!item) return;
+            wrap.innerHTML = buildMixOfflineControlsMarkup(playlistId, key, item.songs || []);
+        });
+        document.querySelectorAll('[data-mix-offline-badge]').forEach((badgeWrap) => {
+            const key = badgeWrap.getAttribute('data-mix-offline-badge');
+            if (targetKey && key && key !== targetKey) return;
+            const playlistId = badgeWrap.getAttribute('data-playlist-id');
+            const item = aiPlaylistsStore.get(playlistId);
+            if (!item) return;
+            const isOffline = badgeWrap.getAttribute('data-offline-mode') === 'true';
+            const col = getCollectionOfflineFacade();
+            const st = col && typeof col.getState === 'function' ? col.getState(key, item.songs || []) : null;
+            badgeWrap.innerHTML = buildMixOfflineBadgeMarkup(item.songs || [], {
+                forceShow: isOffline || Boolean(st && (st.pinned || st.status === 'downloading'))
+            });
+        });
+    }
+
+    async function toggleMixDownload(playlistId) {
+        if (!supportsOfflineDownloads()) return;
+        const item = aiPlaylistsStore.get(playlistId);
+        const col = getCollectionOfflineFacade();
+        if (!item || !col) return;
+        const key = item.offlineCollectionKey || getOfflineMixKey(item);
+        const title = item.categoryTitle || item.title || 'Daily Mix';
+        const songs = Array.isArray(item.songs) ? item.songs : [];
+        const st = col.getState(key, songs);
+
+        if (st.status === 'downloading') {
+            col.cancel(key);
+            if (window.ui?.showToast) ui.showToast(`Cancelled download for "${title}"`);
+            updateMixOfflineControls(key);
+            return;
+        }
+        if (st.pinned) {
+            if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+                const ok = window.confirm(`Remove offline download for "${title}"? Tracks used by other downloaded collections will be kept.`);
+                if (!ok) return;
+            }
+            const res = await col.unpin(key, { removeUnreferenced: true });
+            if (window.ui?.showToast) ui.showToast(`Removed offline download for "${title}" (${res.removedCount} track${res.removedCount === 1 ? '' : 's'} freed)`);
+            updateMixOfflineControls(key);
+            return;
+        }
+        if (!songs.length) return;
+        if (window.ui?.showToast) ui.showToast(`Downloading "${title}" (0/${songs.length})...`);
+        const res = await col.pinAndDownload(key, { type: 'mix', name: title, songs });
+        if (res.cancelled) {
+            if (window.ui?.showToast) ui.showToast(`Cancelled "${title}" (${res.completed}/${res.total} saved)`);
+        } else if (res.failed > 0) {
+            if (window.ui?.showToast) ui.showToast(`Downloaded ${res.completed}/${res.total} in "${title}" (${res.failed} failed)`, 'error');
+        } else {
+            if (window.ui?.showToast) ui.showToast(`Saved "${title}" for offline (${res.completed}/${res.total})`, 'success');
+        }
+        updateMixOfflineControls(key);
+    }
+
+    function cancelMixDownload(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        const col = getCollectionOfflineFacade();
+        if (!item || !col) return;
+        const key = item.offlineCollectionKey || getOfflineMixKey(item);
+        const title = item.categoryTitle || item.title || 'Daily Mix';
+        if (col.cancel(key)) {
+            if (window.ui?.showToast) ui.showToast(`Cancelled download for "${title}"`);
+            updateMixOfflineControls(key);
+        }
+    }
+
+    async function retryMixDownload(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        const col = getCollectionOfflineFacade();
+        if (!item || !col) return;
+        const key = item.offlineCollectionKey || getOfflineMixKey(item);
+        const title = item.categoryTitle || item.title || 'Daily Mix';
+        const songs = Array.isArray(item.songs) ? item.songs : [];
+        if (window.ui?.showToast) ui.showToast(`Retrying failed downloads for "${title}"...`);
+        const res = await col.retryFailed(key, songs);
+        if (res.failed > 0) {
+            if (window.ui?.showToast) ui.showToast(`Downloaded ${res.completed}/${res.total} in "${title}" (${res.failed} failed)`, 'error');
+        } else if (!res.cancelled) {
+            if (window.ui?.showToast) ui.showToast(`Saved "${title}" for offline (${res.completed}/${res.total})`, 'success');
+        }
+        updateMixOfflineControls(key);
+    }
+
     function renderPlaylistView(container, playlists, options = {}) {
         const {
             userId = null,
@@ -1339,9 +1532,24 @@
 
             if (validSongs.length === 0) continue;
 
+            const mixCollectionKey = getOfflineMixKey(playlist, pIdx);
+            const offlineCount = validSongs.filter(isSongAvailableOffline).length;
+            const colFacade = getCollectionOfflineFacade();
+            const mixColState = colFacade && typeof colFacade.getState === 'function'
+                ? colFacade.getState(mixCollectionKey, validSongs)
+                : null;
+            const offlineRowDimClass = (offline && offlineCount === 0) ? 'opacity-75' : '';
+            const mixOfflineControlsHtml = supportsOfflineDownloads()
+                ? `<span data-mix-offline-controls="${utils.escapeHtml(mixCollectionKey)}" data-playlist-id="${playlistId}" class="inline-flex items-center gap-1.5">${buildMixOfflineControlsMarkup(playlistId, mixCollectionKey, validSongs)}</span>`
+                : '';
+            const mixOfflineBadgeHtml = buildMixOfflineBadgeMarkup(validSongs, {
+                forceShow: offline || Boolean(mixColState && (mixColState.pinned || mixColState.status === 'downloading'))
+            });
+
             aiPlaylistsStore.set(playlistId, {
                 ...playlist,
-                songs: validSongs
+                songs: validSongs,
+                offlineCollectionKey: mixCollectionKey
             });
 
             // Extract 4 genuine cover art images for the 2x2 collage (no fallback art)
@@ -1367,14 +1575,16 @@
 
             sectionsHtml += `
                 <div class="mb-10 animate-fade-in" data-ai-mix="true">
-                    <!-- Playlist Row Header: Title + Mix Feedback -->
-                    <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
-                        <div class="min-w-0">
+                    <!-- Playlist Row Header: Title + Offline Status + Mix Controls -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-4 md:px-8 mb-4">
+                        <div class="min-w-0 flex items-center gap-2.5 flex-wrap">
                             <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2 truncate">
                                 <span class="truncate">${utils.escapeHtml(playlist.categoryTitle || playlist.title)}</span>
                             </h3>
+                            <span data-mix-offline-badge="${utils.escapeHtml(mixCollectionKey)}" data-playlist-id="${playlistId}" data-offline-mode="${offline ? 'true' : 'false'}">${mixOfflineBadgeHtml}</span>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
+                        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                            ${mixOfflineControlsHtml}
                             <button type="button" data-action="aiHome.shareMix" data-arg="${playlistId}" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white" title="Share this mix" aria-label="Share this mix">
                                 <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                             </button>
@@ -1387,7 +1597,7 @@
                         </div>
                     </div>
 
-                    <div class="relative group/track">
+                    <div class="relative group/track ${offlineRowDimClass}">
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
                             <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
@@ -1407,7 +1617,7 @@
                                     </div>
                                 </div>
                                 <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
-                                    <p class="text-[11px] text-zinc-400 font-medium truncate pointer-events-none">${validSongs.length} Tracks</p>
+                                    <p class="text-[11px] text-zinc-400 font-medium truncate pointer-events-none">${offline && offlineCount === 0 ? 'Requires internet' : `${validSongs.length} Tracks`}</p>
                                     ${offline ? '' : `<div class="relative z-20 flex items-center gap-1.5">
                                         <button type="button" data-action="aiHome.playEntirePlaylist" data-arg="${playlistId}" data-stop="1" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
@@ -1478,49 +1688,6 @@
 
         if (window.updateMarquees) updateMarquees();
         if (window.setupShelfNavButtons) setupShelfNavButtons();
-    }
-
-    function buildOfflineBanner(downloads) {
-        const count = downloads.length;
-        return `
-            <div class="px-4 md:px-8 mb-6 animate-fade-in">
-                <div class="rounded-2xl border border-amber-400/20 bg-amber-500/10 px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-                    <div class="w-10 h-10 rounded-full bg-amber-400/15 border border-amber-400/25 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-5 h-5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728M5.636 18.364a9 9 0 010-12.728M8.464 8.464a5 5 0 000 7.072m7.072 0a5 5 0 000-7.072M12 12h.01"/></svg>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <h2 class="text-sm font-bold text-white tracking-tight">Offline mode</h2>
-                        <p class="text-xs text-amber-100/70 mt-0.5">You're connected to this device only. ${count ? `${count} downloaded ${count === 1 ? 'song' : 'songs'} play without internet — cached content is shown below.` : 'Download songs while online to play them here without internet.'}</p>
-                    </div>
-                    <button data-action="ui.switchView" data-arg="library" class="px-4 py-2 rounded-full bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 text-xs font-bold transition flex-shrink-0">Open Library</button>
-                </div>
-            </div>
-        `;
-    }
-
-    function buildDownloadsShelf(downloads) {
-        const cards = downloads.map(song => ui.createCard(song)).join('');
-        const content = downloads.length
-            ? `<div class="relative group/track">
-                    <div class="row-blur-left"></div>
-                    <div class="horizontal-scroll px-4 md:px-8 gap-4">${cards}</div>
-                    <div class="row-blur-right"></div>
-               </div>`
-            : `<div class="px-4 md:px-8">
-                    <div class="glass-panel rounded-xl px-5 py-6 text-sm text-neutral-400">No downloaded songs yet. Tap the download icon on any song while online and it will appear here.</div>
-               </div>`;
-
-        return `
-            <div class="mb-10 animate-fade-in">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-4">
-                    <div>
-                        <h3 class="text-xl font-bold text-white tracking-tight">Downloaded Songs</h3>
-                        <p class="text-xs text-gray-400 mt-0.5">${downloads.length ? `${downloads.length} ${downloads.length === 1 ? 'song' : 'songs'} saved on this device — plays without a connection.` : 'Your offline collection lives here.'}</p>
-                    </div>
-                </div>
-                ${content}
-            </div>
-        `;
     }
 
     function buildLibraryShelf() {
@@ -1655,7 +1822,12 @@ async function renderOfflineHome(container) {
         document.getElementById("section-quick-access")?.classList.add("hidden");
         document.getElementById("section-home-playlists")?.classList.add("hidden");
         document.getElementById("wrapped-2026-banner")?.classList.add("hidden");
-        document.getElementById("section-downloaded-songs")?.classList.add("hidden");
+
+        // Keep #offline-mode-banner and #section-downloaded-songs as the single
+        // owner of offline Home banner + Downloaded Songs shelf (managed by desktop.js).
+        if (typeof window.dtunesRenderDownloadedSongs === "function") {
+            try { window.dtunesRenderDownloadedSongs(); } catch (_) {}
+        }
 
         const cached = readDailyMixCache();
         const playlistSource = cached?.playlists || [];
@@ -1665,9 +1837,9 @@ async function renderOfflineHome(container) {
             todayKey: cached?.dateKey || localDateKey(),
             expiresAt: cached?.expiresAt || null,
             offline: true,
-            prependHtml: buildOfflineBanner(downloads) + buildDownloadsShelf(downloads) + buildRecentlyPlayedShelf() + buildLibraryShelf() + buildCachedTrendingShelf(),
+            prependHtml: buildRecentlyPlayedShelf() + buildLibraryShelf() + buildCachedTrendingShelf(),
             description: cached
-                ? "Your daily mixes, ready for offline listening."
+                ? "Downloaded mixes play offline. Other cached mixes require a connection."
                 : "Daily mixes appear here automatically after you open D-Tunes online.",
             emptyMessage: "Made For You is not saved on this device yet. Open D-Tunes with a connection once and today's mixes will be cached here automatically."
         });
@@ -2029,8 +2201,27 @@ async function renderOfflineHome(container) {
         openMixFeedback,
         submitMixFeedback,
         getMixRating,
-        refreshDailyMixesFromCloud
+        refreshDailyMixesFromCloud,
+        toggleMixDownload,
+        cancelMixDownload,
+        retryMixDownload,
+        updateMixOfflineControls,
+        getOfflineMixKey
     };
+
+    const colFacadeForEvents = getCollectionOfflineFacade();
+    if (colFacadeForEvents && typeof colFacadeForEvents.onChange === 'function') {
+        colFacadeForEvents.onChange((changedKey) => {
+            if (!changedKey || String(changedKey).startsWith('mix:')) {
+                updateMixOfflineControls(changedKey || null);
+            }
+        });
+    }
+    if (window.offlineMedia && typeof window.offlineMedia.onChange === 'function') {
+        window.offlineMedia.onChange(() => {
+            updateMixOfflineControls();
+        });
+    }
 
     // Override homeView cleanly
     if (typeof homeView !== 'undefined') {

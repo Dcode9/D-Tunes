@@ -922,7 +922,11 @@
                     state.discoverMixes[key] = songs;
                 }
                 const coverMarkup = ui.generateAbstractCoverMarkup({ ...meta, key }, songs);
-                ui.openGeneratedPlaylist(meta.title, songs, coverMarkup);
+                ui.openGeneratedPlaylist(meta.title, songs, coverMarkup, {
+                    isAi: true,
+                    collectionKey: `mix:${key}`,
+                    collectionType: 'mix'
+                });
             },
             playDiscoverMix: async (key) => {
                 const DISCOVER_MIX_TITLES = {

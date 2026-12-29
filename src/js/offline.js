@@ -333,18 +333,41 @@
                 });
             };
 
-            const metaFromSong = (song, size, savedAt) => ({
-                id: songId(song),
-                name: song.name || song.title || 'Unknown',
-                artist: song.artist || 'Unknown Artist',
-                img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
-                duration: Number(song.duration) || 0,
-                quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
-                size: Number(size) || 0,
-                mime: AUDIO_MIME,
-                savedAt,
-                source: 'offline'
-            });
+            const metaFromSong = (song, size, savedAt) => {
+                const albumObj = song && song.album && typeof song.album === 'object' ? song.album : null;
+                const albumName = albumObj ? String(albumObj.name || albumObj.title || '') : String(song?.album || '');
+                const albumId = String(albumObj?.id || song?.albumId || song?.album_id || '').trim();
+                const artistIds = [];
+                const pushArtistId = (val) => {
+                    const clean = String(val || '').trim();
+                    if (clean && !artistIds.includes(clean)) artistIds.push(clean);
+                };
+                if (Array.isArray(song?.artistIds)) song.artistIds.forEach(pushArtistId);
+                if (Array.isArray(song?.artists?.primary)) song.artists.primary.forEach((a) => pushArtistId(a?.id || a?.artist_id));
+                const rawPrimaryIds = song?.primaryArtistsId || song?.primary_artists_id || '';
+                if (typeof rawPrimaryIds === 'string' && rawPrimaryIds.trim()) {
+                    rawPrimaryIds.split(',').forEach(pushArtistId);
+                }
+                pushArtistId(song?.artistId || song?.artist_id);
+                const artistId = artistIds[0] || '';
+                return {
+                    id: songId(song),
+                    name: song.name || song.title || 'Unknown',
+                    artist: song.artist || 'Unknown Artist',
+                    album: albumName,
+                    albumId,
+                    artistId,
+                    artistIds,
+                    year: song?.year ? String(song.year) : '',
+                    img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
+                    duration: Number(song.duration) || 0,
+                    quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
+                    size: Number(size) || 0,
+                    mime: AUDIO_MIME,
+                    savedAt,
+                    source: 'offline'
+                };
+            };
 
             const blobUrlFor = (id, bytes, mime) => {
                 if (blobUrls.has(id)) return blobUrls.get(id);
