@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.2-beta11-f3c4dd77';
+const VERSION = 'dtunes-shell-v1.5.2-beta11-5cbae4b5';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -23,9 +23,9 @@ const SHELL = [
   '/assets/mezzotint-grain.png',
   '/assets/mezzotint-grain.png?v=1.5.2',
   '/assets/mezzotint-grain.png?v=1.8.1',
-  '/dist/app.009c8ba5.min.css',
+  '/dist/app.069907b2.min.css',
   '/dist/glass-ios.7a1ce7bf.min.css',
-  '/dist/app.3ecdc93a.min.js',
+  '/dist/app.fe484650.min.js',
   '/src/js/boot.js',
   '/src/js/boot.js?v=1.5.6',
   '/wrapped/index.html',

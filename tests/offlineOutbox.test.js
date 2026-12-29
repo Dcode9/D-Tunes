@@ -149,7 +149,7 @@ test('offlineStore.metaFromSong preserves album, language, and year on iOS; desk
   const mainSrc = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
 
   assert.match(offlineSrc, /const metaFromSong =[\s\S]*?album:[\s\S]*?language:[\s\S]*?year:/);
-  assert.match(desktopSrc, /api\.downloadTrack\(\{[\s\S]*?language:[\s\S]*?year:/);
+  assert.match(desktopSrc, /(?:api\.downloadTrack\(\{|const buildPayload = \(url\) => \(\{)[\s\S]*?language:[\s\S]*?year:[\s\S]*?api\.downloadTrack\(/);
   assert.match(mainSrc, /normalizedLanguage[\s\S]*?normalizedYear[\s\S]*?language:\s*normalizedLanguage[\s\S]*?year:\s*normalizedYear/);
 });
 
