@@ -200,12 +200,40 @@ test('Cloud Sync Hardening Suite', async (t) => {
         assert.equal(rpcCalls[0].params.p_name, 'Road Trip');
         assert.equal(rpcCalls[0].params.p_tracks.length, 105);
         assert.equal(rpcCalls[0].params.p_tracks[0].id, 'track_1');
+        assert.deepEqual(Object.keys(rpcCalls[0].params.p_tracks[0]), ['id'], 'savePlaylist must send minimal { id }-only track objects in p_tracks');
+        assert.equal('title' in rpcCalls[0].params.p_tracks[0], false);
+        assert.equal('artist' in rpcCalls[0].params.p_tracks[0], false);
+        assert.equal('album' in rpcCalls[0].params.p_tracks[0], false);
+        assert.equal('artwork_url' in rpcCalls[0].params.p_tracks[0], false);
+        assert.equal('metadata' in rpcCalls[0].params.p_tracks[0], false);
         assert.deepEqual(JSON.parse(JSON.stringify(rpcCalls[0].params.p_style)), { color: '#ff0066' });
 
         // Second save with same tracks should hit session cache (0 additional register calls)
         await dverse.dtunes.savePlaylist('Road Trip', songs.slice(0, 3), null);
         assert.equal(registerBodies.length, 2, 'already-registered tracks should be served from session cache');
         assert.equal(rpcCalls.length, 2);
+    });
+
+    await t.test('Migration 023_optimize_playlist_save_diff.sql keeps SECURITY INVOKER, avoids dtunes_tracks writes, uses set-based diff, and preserves NULL user_id backfill', () => {
+        const sqlPath = path.join(ROOT, 'db/migrations/023_optimize_playlist_save_diff.sql');
+        assert.ok(fs.existsSync(sqlPath), '023_optimize_playlist_save_diff.sql must exist');
+        const sql = fs.readFileSync(sqlPath, 'utf8');
+        const sqlCode = sql.replace(/--.*$/gm, '');
+
+        assert.match(sqlCode, /create or replace function public\.save_playlist_atomic\(/i);
+        assert.match(sqlCode, /create or replace function public\.dtunes_playlist_items_set_user_id\(/i);
+        assert.doesNotMatch(sqlCode, /insert\s+into\s+public\.dtunes_tracks/i, '023 must not insert into public.dtunes_tracks');
+        assert.doesNotMatch(sqlCode, /security\s+definer/i, '023 must not weaken RPCs to SECURITY DEFINER');
+        assert.doesNotMatch(sqlCode, /on\s+conflict[\s\S]*do\s+update/i, '023 must avoid ON CONFLICT DO UPDATE on existing playlist items');
+        assert.match(sqlCode, /security\s+invoker/i);
+        assert.match(sqlCode, /v_user_id uuid := auth\.uid\(\)/i);
+        assert.match(sqlCode, /new\.user_id\s+is\s+not\s+null\s+and\s+v_auth_uid\s+is\s+not\s+null\s+and\s+new\.user_id\s*=\s*v_auth_uid/i);
+        assert.match(sqlCode, /if\s+new\.user_id\s+is\s+null\s+then\s+new\.user_id\s*:=\s*v_owner/i);
+        assert.match(sqlCode, /delete\s+from\s+public\.dtunes_playlist_items[\s\S]*not\s+exists/i);
+        assert.match(sqlCode, /update\s+public\.dtunes_playlist_items[\s\S]*position\s+is\s+distinct\s+from/i);
+        assert.match(sqlCode, /insert\s+into\s+public\.dtunes_playlist_items[\s\S]*not\s+exists/i);
+        assert.match(sqlCode, /revoke\s+all\s+on\s+function\s+public\.save_playlist_atomic\(text, jsonb, jsonb, uuid\)\s+from\s+public/i);
+        assert.match(sqlCode, /grant\s+execute\s+on\s+function\s+public\.save_playlist_atomic\(text, jsonb, jsonb, uuid\)\s+to\s+authenticated/i);
     });
 
     await t.test('savePlaylist aborts before calling save_playlist_atomic when track registration fails', async () => {

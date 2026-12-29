@@ -45,6 +45,38 @@ const versions = deduplicateSongs([
 ]);
 assert.equal(versions.length, 3);
 
+// Same-reference ID short-circuit preserves exact object identity
+const sameRef = Object.freeze({ id: 'same-1', title: 'Starlight', artist: 'Muse', album: 'Black Holes', duration: 240, url: 'https://cdn.example.com/s.mp3', img: 'https://cdn.example.com/s-500x500.jpg' });
+const sameRefRes = deduplicateSongs([sameRef, sameRef]);
+assert.equal(sameRefRes.length, 1);
+assert.equal(sameRefRes[0], sameRef);
+
+// Unicode dashes, HTML entities in artist/title, and feat./with tags
+assert.equal(cleanTitle('Blinding Lights \u2013 Single'), 'blinding lights');
+assert.equal(cleanTitle('Stay (with Justin Bieber)'), 'stay');
+assert.equal(areDuplicateTracks(
+  { title: 'Tum Hi Ho \u2014 From &quot;Aashiqui 2&quot;', artist: 'Arijit Singh &amp; Mithoon', duration: 262 },
+  { title: 'Tum Hi Ho', artist: 'Mithoon, Arijit Singh', duration: 262 },
+), true);
+
+// Root-prefix match with shared artist and missing artist
+const rootPrefixShared = deduplicateSongs([
+  { id: 'rp-1', title: 'Kesariya (From "Brahmastra")', artist: 'Arijit Singh', album: 'Brahmastra', duration: 268, url: 'https://cdn.example.com/1.mp3', img: 'https://cdn.example.com/1-500x500.jpg' },
+  { id: 'rp-2', title: 'Kesariya - Film Version', artist: 'Arijit Singh', album: '2026 Hits', duration: 268, url: 'https://cdn.example.com/2.mp3', img: 'https://cdn.example.com/2-500x500.jpg' },
+]);
+assert.equal(rootPrefixShared.length, 1);
+assert.equal(rootPrefixShared[0].id, 'rp-1');
+
+const missingArtistMatch = deduplicateSongs([
+  { id: 'ma-1', title: 'Blinding Lights', artist: '', album: 'After Hours', duration: 200, url: 'https://cdn.example.com/a.mp3', img: 'https://cdn.example.com/a-500x500.jpg' },
+  { id: 'ma-2', title: 'Blinding Lights (Bonus Track)', artist: 'The Weeknd', album: 'After Hours', duration: 200, url: 'https://cdn.example.com/b.mp3', img: 'https://cdn.example.com/b-500x500.jpg' },
+]);
+assert.equal(missingArtistMatch.length, 1);
+assert.equal(missingArtistMatch[0].artist, 'The Weeknd');
+
+// Non-ASCII Unicode titles preserve full Unicode normalization
+assert.equal(cleanTitle('Caf\u00e9 del Mar (Official Audio)'), 'caf\u00e9 del mar');
+
 if (allPassed) {
   console.log('ALL DEDUP TESTS PASSED!');
 } else {

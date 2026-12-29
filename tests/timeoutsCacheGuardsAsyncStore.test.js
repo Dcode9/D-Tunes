@@ -489,3 +489,87 @@ test('jsonStore: evicts least-recently-updated user_taste_profiles and strips un
   }
 });
 
+test('jsonStore: defers taste rebuilds lazily with exact parity after eviction and zero per-write Array.sort calls at caps', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dtunes-lazy-taste-'));
+  const origCwd = process.cwd();
+  const prevEnv = {
+    DTUNES_STORE_MAX_USER_EVENTS: process.env.DTUNES_STORE_MAX_USER_EVENTS,
+    DTUNES_STORE_MAX_SONGS: process.env.DTUNES_STORE_MAX_SONGS,
+    DTUNES_STORE_MAX_USER_SONG_SCORES: process.env.DTUNES_STORE_MAX_USER_SONG_SCORES,
+    DTUNES_STORE_MAX_USER_TASTE_PROFILES: process.env.DTUNES_STORE_MAX_USER_TASTE_PROFILES,
+    DTUNES_STORE_SAVE_DEBOUNCE_MS: process.env.DTUNES_STORE_SAVE_DEBOUNCE_MS,
+  };
+
+  process.chdir(tmpDir);
+  process.env.DTUNES_STORE_MAX_USER_EVENTS = '6';
+  process.env.DTUNES_STORE_MAX_SONGS = '5';
+  process.env.DTUNES_STORE_MAX_USER_SONG_SCORES = '5';
+  process.env.DTUNES_STORE_MAX_USER_TASTE_PROFILES = '4';
+  process.env.DTUNES_STORE_SAVE_DEBOUNCE_MS = '60000';
+  store.clearStoreCache();
+
+  // Seed store at cap first
+  for (let i = 1; i <= 6; i += 1) {
+    store.recordEvent({
+      userId: i <= 3 ? 'user-evict' : `user-other-${i}`,
+      song: {
+        saavn_id: `seed-${i}`,
+        title: `Seed ${i}`,
+        primary_artists: i <= 3 ? 'Old Artist' : `Artist ${i}`,
+        language: i <= 3 ? 'tamil' : 'hindi',
+        album: `Album ${i}`,
+        year: 2020,
+      },
+      eventType: 'play_complete',
+    });
+  }
+
+  const origSort = Array.prototype.sort;
+  let sortCalls = 0;
+  Array.prototype.sort = function (...args) {
+    sortCalls += 1;
+    return origSort.apply(this, args);
+  };
+
+  try {
+    // Write 8 more events at steady-state caps: old 'user-evict' events should be evicted
+    for (let i = 1; i <= 8; i += 1) {
+      store.recordEvent({
+        userId: 'user-evict',
+        song: {
+          saavn_id: `new-${i}`,
+          title: `New ${i}`,
+          primary_artists: 'New Artist',
+          language: 'punjabi',
+          album: 'New Album',
+          year: 2024,
+        },
+        eventType: 'play_complete',
+      });
+    }
+
+    assert.equal(sortCalls, 0, 'steady-state recordEvent at caps must not call Array.prototype.sort');
+
+    const data = store.load();
+    assert.equal(data.user_events.length, 6);
+    assert.equal(data.songs.length, 5);
+    assert.equal(data.user_song_scores.length, 5);
+
+    // Lazy getTasteProfile must reflect only surviving events (no evicted 'Old Artist' / 'tamil')
+    const profile = store.getTasteProfile('user-evict');
+    assert.equal(profile.language_scores_json.tamil, undefined, 'evicted events must not appear in lazy taste profile');
+    assert.ok(profile.language_scores_json.punjabi > 0, 'surviving events must be reflected in lazy taste profile');
+    assert.ok(profile.artist_scores_json['New Artist'] > 0);
+    assert.equal(profile.artist_scores_json['Old Artist'], undefined);
+  } finally {
+    Array.prototype.sort = origSort;
+    store.clearStoreCache();
+    process.chdir(origCwd);
+    for (const [key, val] of Object.entries(prevEnv)) {
+      if (val === undefined) delete process.env[key];
+      else process.env[key] = val;
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

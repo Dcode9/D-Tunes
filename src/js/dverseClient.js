@@ -2345,12 +2345,19 @@
     const session = currentSession || await getSession();
     if (!client || !session || !name) return null;
 
-    const normalizedSongs = (songs || []).filter((song) => song && (typeof song === 'string' || song.id || song.track_id || song.trackId));
-    const tracks = normalizedSongs.map(normalizeTrack).filter((t) => t && t.id);
-
-    if (tracks.length) {
-      await registerCatalogTracks(tracks.map((t) => t.id), { throwOnError: true });
+    const trackIds = [];
+    for (const song of (songs || [])) {
+      if (!song) continue;
+      const rawId = typeof song === 'object' ? (song.id ?? song.track_id ?? song.trackId ?? '') : song;
+      const id = stripTrackPrefix(rawId);
+      if (id) trackIds.push(id);
     }
+
+    if (trackIds.length) {
+      await registerCatalogTracks(trackIds, { throwOnError: true });
+    }
+
+    const tracks = trackIds.map((id) => ({ id }));
 
     const { data, error } = await client.rpc('save_playlist_atomic', {
       p_name: name,

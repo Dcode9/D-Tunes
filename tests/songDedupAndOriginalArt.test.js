@@ -305,6 +305,78 @@ test('Backend combined compilation regex matches all compilation categories and 
   }
 });
 
+test('Backend deduplicateSongs handles ID hits with differing fields, missing artists, and Various Artists parity', () => {
+  // ID hit with differing release metadata (clean title + original album + URL wins over noisy/missing-URL copy)
+  const idHitResult = dedup.deduplicateSongs([
+    Object.freeze({
+      id: 'same-id-1',
+      title: 'Blinding Lights (Official Audio)',
+      artist: 'The Weeknd',
+      album: '2026 Hits',
+      year: '2026',
+      duration: 200,
+      img: 'https://cdn.example.com/hits-500x500.jpg',
+      url: '',
+    }),
+    Object.freeze({
+      id: 'same-id-1',
+      title: 'Blinding Lights',
+      artist: 'The Weeknd',
+      album: 'After Hours',
+      year: '2020',
+      duration: 200,
+      img: 'https://cdn.example.com/after-hours-500x500.jpg',
+      url: 'https://cdn.example.com/orig.mp4',
+    }),
+  ]);
+  assert.equal(idHitResult.length, 1);
+  assert.equal(idHitResult[0].album, 'After Hours');
+  assert.equal(idHitResult[0].url, 'https://cdn.example.com/orig.mp4');
+  assert.equal(idHitResult[0].img, 'https://cdn.example.com/after-hours-500x500.jpg');
+
+  // Missing-artist track matches titled track in either order and preserves earliest index
+  const missingFirst = dedup.deduplicateSongs([
+    { id: 't1', title: 'The Night We Met', artist: '', album: 'Strange Trails', duration: 208, url: 'https://cdn.example.com/1.mp4', img: 'https://cdn.example.com/1-500x500.jpg' },
+    { id: 't2', title: 'The Night We Met (Official Audio)', artist: 'Lord Huron', album: 'Strange Trails', duration: 208, url: 'https://cdn.example.com/2.mp4', img: 'https://cdn.example.com/2-500x500.jpg' },
+  ]);
+  assert.equal(missingFirst.length, 1);
+  assert.equal(missingFirst[0].artist, 'Lord Huron');
+
+  const missingSecond = dedup.deduplicateSongs([
+    { id: 't3', title: 'The Night We Met', artist: 'Lord Huron', album: 'Strange Trails', duration: 208, url: 'https://cdn.example.com/1.mp4', img: 'https://cdn.example.com/1-500x500.jpg' },
+    { id: 't4', title: 'The Night We Met (Official Audio)', artist: '', album: '2026 Hits', duration: 208, url: 'https://cdn.example.com/2.mp4', img: 'https://cdn.example.com/2-500x500.jpg' },
+  ]);
+  assert.equal(missingSecond.length, 1);
+  assert.equal(missingSecond[0].id, 't3');
+
+  // Various Artists does NOT match via root-prefix when titles differ
+  const vaDistinct = dedup.deduplicateSongs([
+    { id: 'va-a', title: 'The Rhythm', artist: 'Various Artists', album: 'Top Hits 2026', duration: 210 },
+    { id: 'va-b', title: 'The Rhythm Of Love', artist: 'Indie Band', album: 'Studio', duration: 210 },
+  ]);
+  assert.equal(vaDistinct.length, 2);
+});
+
+test('Backend deduplicateSongs scales near-linearly on 2,000 unique tracks sharing leading word "The"', () => {
+  const tracks = Array.from({ length: 2000 }, (_, i) => ({
+    id: `the-track-${i}`,
+    title: `The Unique Track ${i}`,
+    artist: `Performer${i}`,
+    album: `Studio Album ${i}`,
+    year: '2022',
+    duration: 200 + (i % 40),
+    img: 'https://cdn.example.com/art-500x500.jpg',
+    url: `https://cdn.example.com/audio-${i}.mp4`,
+  }));
+
+  const t0 = performance.now();
+  const result = dedup.deduplicateSongs(tracks);
+  const elapsedMs = performance.now() - t0;
+
+  assert.equal(result.length, 2000);
+  assert.ok(elapsedMs < 250, `Expected near-linear 2,000-track "The" dedup (<250ms), took ${elapsedMs.toFixed(2)}ms`);
+});
+
 
 
 

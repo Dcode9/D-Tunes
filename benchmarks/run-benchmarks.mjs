@@ -289,7 +289,9 @@ async function benchmarkBackend(dir) {
   // 4c. jsonStore 30-event write benchmark (isolated temp dir)
   const tmpStoreDir = `/tmp/dtunes-store-bench-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   fs.mkdirSync(tmpStoreDir, { recursive: true });
-  process.env.DTUNES_DATA_DIR = tmpStoreDir;
+  const origBenchCwd = process.cwd();
+  process.chdir(tmpStoreDir);
+  if (typeof store.clearStoreCache === 'function') store.clearStoreCache();
   const tStore0 = performance.now();
   for (let i = 0; i < 30; i++) {
     store.recordEvent({
@@ -300,6 +302,75 @@ async function benchmarkBackend(dir) {
     });
   }
   const storeWriteMs = performance.now() - tStore0;
+
+  // 4c-ii. jsonStore steady-state 30-event write benchmark at default caps (1000 songs, 2000 events, 2000 scores, 500 profiles)
+  if (typeof store.clearStoreCache === 'function') store.clearStoreCache();
+  const steadyDir = path.join(tmpStoreDir, 'steady');
+  fs.mkdirSync(path.join(steadyDir, 'data'), { recursive: true });
+  process.chdir(steadyDir);
+  const nowMs = Date.now();
+  fs.writeFileSync(path.join(steadyDir, 'data', 'recommendations.json'), JSON.stringify({
+    nextSongId: 1001,
+    nextEventId: 2001,
+    songs: Array.from({ length: 1000 }, (_, i) => ({
+      id: i + 1,
+      saavn_id: `ss_song_${i}`,
+      title: `Song ${i}`,
+      name: `Song ${i}`,
+      primary_artists: `Artist ${i % 50}`,
+      artist: `Artist ${i % 50}`,
+      album: `Album ${i % 40}`,
+      language: i % 2 === 0 ? 'hindi' : 'english',
+      year: 2020,
+      duration_seconds: 200,
+      duration: 200,
+      created_at: new Date(nowMs - (1000 - i) * 1000).toISOString(),
+      updated_at: new Date(nowMs - (1000 - i) * 1000).toISOString(),
+    })),
+    user_events: Array.from({ length: 2000 }, (_, i) => ({
+      id: i + 1,
+      user_id: 'ss_user_hot',
+      song_id: (i % 1000) + 1,
+      event_type: 'play_complete',
+      created_at: new Date(nowMs - (2000 - i) * 1000).toISOString(),
+      context: {},
+    })),
+    user_song_scores: Array.from({ length: 2000 }, (_, i) => ({
+      user_id: `ss_user_${Math.floor(i / 1000)}`,
+      song_id: (i % 1000) + 1,
+      saavn_id: `ss_song_${i % 1000}`,
+      score: 5,
+      play_count: 1,
+      complete_count: 1,
+      skip_count: 0,
+      like_count: 0,
+      repeat_count: 0,
+      last_played_at: new Date(nowMs - (2000 - i) * 1000).toISOString(),
+      updated_at: new Date(nowMs - (2000 - i) * 1000).toISOString(),
+    })),
+    user_taste_profiles: Array.from({ length: 500 }, (_, i) => ({
+      user_id: `ss_user_${i}`,
+      language_scores_json: { hindi: 10 },
+      artist_scores_json: {},
+      album_scores_json: {},
+      decade_scores_json: {},
+      mood_scores_json: {},
+      updated_at: new Date(nowMs - (500 - i) * 1000).toISOString(),
+    })),
+    recommendation_cache: [],
+  }));
+  store.load();
+  const tSteady0 = performance.now();
+  for (let i = 0; i < 30; i++) {
+    store.recordEvent({
+      userId: 'ss_user_hot',
+      eventType: 'play_complete',
+      song: { saavn_id: `ss_song_${i}`, title: `Song ${i}`, artist: `Artist ${i % 50}`, language: 'hindi' },
+    });
+  }
+  const storeSteadyStateWriteMs = performance.now() - tSteady0;
+  if (typeof store.clearStoreCache === 'function') store.clearStoreCache();
+  process.chdir(origBenchCwd);
   fs.rmSync(tmpStoreDir, { recursive: true, force: true });
 
   // 4d. Simulated 80ms upstream RTT waterfall benchmark for Daily Mixes hydration (6 mixes x 5 songs)
@@ -364,6 +435,7 @@ async function benchmarkBackend(dir) {
     dedupResultCount: dedupOut.length,
     recEngine500Ms: recEngineMs,
     store30EventsMs: storeWriteMs,
+    storeSteadyState30EventsMs: storeSteadyStateWriteMs,
     dailyMixHydrationMs,
   };
 }

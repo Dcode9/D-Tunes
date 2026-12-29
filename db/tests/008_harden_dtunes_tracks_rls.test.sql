@@ -1186,4 +1186,96 @@ begin;
   end $$;
 commit;
 
+-- Apply migration 023 (diff-based save_playlist_atomic and fast-path owner trigger) twice for idempotency.
+\i db/migrations/023_optimize_playlist_save_diff.sql
+\i db/migrations/023_optimize_playlist_save_diff.sql
+
+do $$
+declare
+  rpc_definer boolean;
+begin
+  select p.prosecdef into rpc_definer
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname = 'save_playlist_atomic';
+  if rpc_definer is distinct from false then
+    raise exception 'Expected save_playlist_atomic to remain SECURITY INVOKER';
+  end if;
+end $$;
+
+begin;
+  set local role authenticated;
+  select set_config('request.jwt.claim.sub', '11111111-2222-4333-8444-555555555555', true);
+
+  do $$
+  declare
+    pl public.dtunes_playlists;
+    cnt integer;
+    pos0 text;
+    pos1 text;
+  begin
+    -- Initial save with minimal { id } objects (including duplicate and jiosaavn:// prefix)
+    pl := public.save_playlist_atomic(
+      'Diff Test Playlist',
+      '[{"id":"jiosaavn://track-1"},{"id":"track-2"},{"id":"track-1"}]'::jsonb,
+      '{"color":"#112233"}'::jsonb,
+      null
+    );
+
+    select count(*) into cnt from public.dtunes_playlist_items where playlist_id = pl.id;
+    if cnt <> 2 then
+      raise exception 'Expected 2 deduplicated playlist items, got %', cnt;
+    end if;
+
+    -- Metadata-only update with identical tracks preserves all items
+    pl := public.save_playlist_atomic(
+      'Diff Test Playlist',
+      '[{"id":"track-1"},{"id":"track-2"}]'::jsonb,
+      '{"color":"#445566"}'::jsonb,
+      pl.id
+    );
+    select count(*) into cnt from public.dtunes_playlist_items where playlist_id = pl.id;
+    if cnt <> 2 then
+      raise exception 'Expected 2 playlist items after style update, got %', cnt;
+    end if;
+
+    -- Reorder tracks updates positions accurately
+    pl := public.save_playlist_atomic(
+      'Diff Test Playlist',
+      '[{"id":"track-2"},{"id":"track-1"}]'::jsonb,
+      null,
+      pl.id
+    );
+    select track_id into pos0 from public.dtunes_playlist_items where playlist_id = pl.id and position = 0;
+    select track_id into pos1 from public.dtunes_playlist_items where playlist_id = pl.id and position = 1;
+    if pos0 <> 'track-2' or pos1 <> 'track-1' then
+      raise exception 'Expected reordered tracks [track-2, track-1], got [%, %]', pos0, pos1;
+    end if;
+
+    -- Remove last track leaves 1 row
+    pl := public.save_playlist_atomic(
+      'Diff Test Playlist',
+      '[{"id":"track-2"}]'::jsonb,
+      null,
+      pl.id
+    );
+    select count(*) into cnt from public.dtunes_playlist_items where playlist_id = pl.id;
+    if cnt <> 1 then
+      raise exception 'Expected 1 playlist item after removal, got %', cnt;
+    end if;
+
+    -- Legacy NULL user_id backfill still works
+    insert into public.dtunes_playlist_items (playlist_id, track_id, position, user_id)
+    values (pl.id, 'track-1', 1, null);
+    select count(*) into cnt
+    from public.dtunes_playlist_items
+    where playlist_id = pl.id
+      and track_id = 'track-1'
+      and user_id = '11111111-2222-4333-8444-555555555555'::uuid;
+    if cnt <> 1 then
+      raise exception 'Expected legacy NULL user_id to be backfilled to playlist owner';
+    end if;
+  end $$;
+commit;
+
 
