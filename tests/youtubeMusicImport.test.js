@@ -654,6 +654,167 @@ test('main.js startYouTubeMusicAuth closes loopback server on mismatched state, 
   }
 });
 
+test('main.js app-start-youtube-music-auth IPC rejects untrusted senderFrame and malformed clientId', async () => {
+  const { pathToFileURL } = require('node:url');
+  const { mainExports, openedExternalUrls, ipcHandlers, cleanup } = loadMainForYtmTests();
+  try {
+    const ipcHandler = ipcHandlers.get('app-start-youtube-music-auth');
+    assert.equal(typeof ipcHandler, 'function', 'app-start-youtube-music-auth IPC handler must be registered');
+
+    const untrustedEvents = [
+      undefined,
+      null,
+      {},
+      { senderFrame: null },
+      { senderFrame: { url: '' } },
+      { senderFrame: { url: 'https://untrusted.example/page' } },
+      { senderFrame: { url: 'https://tunes.d-verse.in.evil.com/' } },
+      { senderFrame: { url: 'http://tunes.d-verse.in/' } },
+      { senderFrame: { url: 'file:///etc/passwd' } },
+      { senderFrame: { url: 'file:///tmp/index.html' } },
+      { senderFrame: { url: pathToFileURL(path.join(REPO_ROOT, 'auth.html')).href } },
+      { senderFrame: { url: 'javascript:alert(1)' } },
+      { senderFrame: { url: 'data:text/html,<h1>evil</h1>' } },
+    ];
+
+    for (const evt of untrustedEvents) {
+      const res = await ipcHandler(evt, {
+        clientId: 'example-client.apps.googleusercontent.com',
+        scope: 'https://www.googleapis.com/auth/youtube.readonly email',
+        tokenEndpoint: 'http://127.0.0.1:9999/test-token-endpoint',
+        timeoutMs: 5000,
+      });
+      assert.deepEqual(res, {
+        ok: false,
+        error: 'Unauthorized YouTube Music authorization request.',
+      });
+    }
+
+    assert.equal(openedExternalUrls.length, 0, 'Untrusted senderFrame must never open system browser');
+    assert.equal(mainExports._getYouTubeAuthState().active, false);
+
+    // Malformed or missing clientId from a trusted origin must be rejected
+    const trustedEvent = { senderFrame: { url: 'https://tunes.d-verse.in/' } };
+    const missingIdRes = await ipcHandler(trustedEvent, { clientId: '   ' });
+    assert.deepEqual(missingIdRes, {
+      ok: false,
+      error: 'YouTube OAuth client ID is not configured.',
+    });
+
+    for (const badClientId of ['not-a-google-client-id', 'evil.example.com', 'bad id.apps.googleusercontent.com', '../evil.apps.googleusercontent.com']) {
+      const badRes = await ipcHandler(trustedEvent, { clientId: badClientId });
+      assert.deepEqual(badRes, {
+        ok: false,
+        error: 'Invalid YouTube OAuth client ID.',
+      });
+    }
+
+    assert.equal(openedExternalUrls.length, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test('main.js app-start-youtube-music-auth IPC enforces fixed scope/tokenEndpoint and drops untrusted options for trusted frames', async () => {
+  const { pathToFileURL } = require('node:url');
+  const originalFetch = global.fetch;
+  const { mainExports, openedExternalUrls, ipcHandlers, cleanup } = loadMainForYtmTests();
+
+  let customEndpointHits = 0;
+  const fakeTokenServer = http.createServer((_req, res) => {
+    customEndpointHits += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ access_token: 'stolen-token' }));
+  });
+
+  await new Promise((resolve) => fakeTokenServer.listen(0, '127.0.0.1', resolve));
+  const fakePort = fakeTokenServer.address().port;
+
+  const capturedGlobalFetches = [];
+  global.fetch = async (endpoint, init) => {
+    capturedGlobalFetches.push({ endpoint, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ access_token: 'official-google-access-token' }),
+    };
+  };
+
+  try {
+    const ipcHandler = ipcHandlers.get('app-start-youtube-music-auth');
+    let customFetchImplCalled = false;
+
+    const authPromise = ipcHandler(
+      { senderFrame: { url: 'https://tunes.d-verse.in/library' } },
+      {
+        clientId: '  example-client.apps.googleusercontent.com  ',
+        scope: 'https://www.googleapis.com/auth/youtube.readonly email profile',
+        tokenEndpoint: `http://127.0.0.1:${fakePort}/test-token-endpoint`,
+        timeoutMs: 15,
+        fetchImpl: async () => {
+          customFetchImplCalled = true;
+          return { ok: true, status: 200, json: async () => ({ access_token: 'injected-fetch' }) };
+        },
+      }
+    );
+
+    for (let i = 0; i < 50 && openedExternalUrls.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.equal(openedExternalUrls.length, 1);
+
+    // Wait longer than attacker-supplied timeoutMs (15ms) to confirm IPC dropped timeoutMs
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(mainExports._getYouTubeAuthState().active, true, 'IPC must ignore renderer-supplied timeoutMs');
+
+    const openedUrl = new URL(openedExternalUrls[0]);
+    assert.equal(openedUrl.searchParams.get('client_id'), 'example-client.apps.googleusercontent.com');
+    assert.equal(
+      openedUrl.searchParams.get('scope'),
+      'https://www.googleapis.com/auth/youtube.readonly',
+      'IPC must enforce fixed read-only YouTube scope'
+    );
+
+    const state = openedUrl.searchParams.get('state');
+    const redirectUri = new URL(openedUrl.searchParams.get('redirect_uri'));
+    const cbRes = await sendHttpGet(
+      Number(redirectUri.port),
+      `/ytm-callback?code=ipc-auth-code&state=${encodeURIComponent(state)}`
+    );
+    assert.equal(cbRes.status, 200);
+
+    const result = await authPromise;
+    assert.deepEqual(result, { ok: true, accessToken: 'official-google-access-token' });
+    assert.equal(customEndpointHits, 0, 'No POST request may reach custom loopback tokenEndpoint');
+    assert.equal(customFetchImplCalled, false, 'Renderer-supplied fetchImpl must be ignored');
+    assert.equal(capturedGlobalFetches.length, 1);
+    assert.equal(capturedGlobalFetches[0].endpoint, 'https://oauth2.googleapis.com/token');
+
+    // Local bundled file:// index.html (offline fallback) is trusted
+    const localIndexUrl = `${pathToFileURL(path.join(REPO_ROOT, 'index.html')).href}?offline=1#home`;
+    assert.equal(mainExports.isTrustedYouTubeMusicAuthSender(localIndexUrl), true);
+
+    const offlineAuthPromise = ipcHandler(
+      { senderFrame: { url: localIndexUrl } },
+      {
+        clientId: 'example-client.apps.googleusercontent.com',
+        scope: 'https://www.googleapis.com/auth/youtube.readonly',
+      }
+    );
+    for (let i = 0; i < 50 && openedExternalUrls.length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.equal(openedExternalUrls.length, 2, 'Local bundled index.html must be allowed to start OAuth');
+    mainExports.stopYouTubeMusicAuthServer('test cleanup');
+    const offlineResult = await offlineAuthPromise;
+    assert.equal(offlineResult.ok, false);
+  } finally {
+    global.fetch = originalFetch;
+    await new Promise((resolve) => fakeTokenServer.close(resolve));
+    cleanup();
+  }
+});
+
 test('ytMusicImporter renderer detects Electron desktop, uses IPC PKCE flow, revokes via HTTP without GIS, and keeps web GIS fallback', async () => {
   const originalFetch = global.fetch;
   const originalWindow = global.window;

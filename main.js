@@ -772,6 +772,43 @@ const YTM_OAUTH_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
 const YTM_OAUTH_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
 const YTM_OAUTH_CALLBACK_PATH = '/ytm-callback';
 const YTM_OAUTH_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const YTM_OAUTH_CLIENT_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}\.apps\.googleusercontent\.com$/;
+const LOCAL_INDEX_FILE_PATH = path.resolve(__dirname, 'index.html');
+
+function isTrustedYouTubeMusicAuthSender(senderUrl) {
+  if (typeof senderUrl !== 'string' || !senderUrl.trim()) return false;
+  let parsed;
+  try {
+    parsed = new URL(senderUrl.trim());
+  } catch (_) {
+    return false;
+  }
+
+  if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+    return isTrustedAuthOrigin(parsed.origin);
+  }
+
+  if (parsed.protocol === 'file:') {
+    if (parsed.username || parsed.password) return false;
+    try {
+      const resolvedFilePath = path.resolve(url.fileURLToPath(parsed));
+      if (process.platform === 'win32') {
+        return resolvedFilePath.toLowerCase() === LOCAL_INDEX_FILE_PATH.toLowerCase();
+      }
+      return resolvedFilePath === LOCAL_INDEX_FILE_PATH;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+function isValidYouTubeOAuthClientId(clientId) {
+  if (typeof clientId !== 'string') return false;
+  const trimmed = clientId.trim();
+  return trimmed.length > 0 && YTM_OAUTH_CLIENT_ID_REGEX.test(trimmed);
+}
 
 let activeYtmAuthSession = null;
 
@@ -904,15 +941,11 @@ function startYouTubeMusicAuth(options = {}) {
     return Promise.resolve({ ok: false, error: 'YouTube OAuth client ID is not configured.' });
   }
 
-  const scope = typeof opts.scope === 'string' && opts.scope.trim()
-    ? opts.scope.trim()
-    : YTM_OAUTH_SCOPE;
+  const scope = YTM_OAUTH_SCOPE;
   const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
     ? Number(opts.timeoutMs)
     : YTM_OAUTH_TIMEOUT_MS;
-  const tokenEndpoint = typeof opts.tokenEndpoint === 'string' && opts.tokenEndpoint.trim()
-    ? opts.tokenEndpoint.trim()
-    : YTM_OAUTH_TOKEN_ENDPOINT;
+  const tokenEndpoint = YTM_OAUTH_TOKEN_ENDPOINT;
   const fetchFn = typeof opts.fetchImpl === 'function'
     ? opts.fetchImpl
     : (net && typeof net.fetch === 'function' ? net.fetch.bind(net) : global.fetch);
@@ -2265,8 +2298,31 @@ ipcMain.handle('app-start-google-login', (_event, customUrl) => {
   return { ok: true };
 });
 
-ipcMain.handle('app-start-youtube-music-auth', (_event, options) => {
-  return startYouTubeMusicAuth(options);
+ipcMain.handle('app-start-youtube-music-auth', (event, options) => {
+  const senderUrl = event && event.senderFrame ? event.senderFrame.url : '';
+  if (!isTrustedYouTubeMusicAuthSender(senderUrl)) {
+    return Promise.resolve({
+      ok: false,
+      error: 'Unauthorized YouTube Music authorization request.'
+    });
+  }
+
+  const opts = options && typeof options === 'object' ? options : {};
+  const clientId = typeof opts.clientId === 'string' ? opts.clientId.trim() : '';
+  if (!clientId) {
+    return Promise.resolve({
+      ok: false,
+      error: 'YouTube OAuth client ID is not configured.'
+    });
+  }
+  if (!isValidYouTubeOAuthClientId(clientId)) {
+    return Promise.resolve({
+      ok: false,
+      error: 'Invalid YouTube OAuth client ID.'
+    });
+  }
+
+  return startYouTubeMusicAuth({ clientId });
 });
 
 ipcMain.handle('app-open-external-url', async (_event, targetUrl) => {
@@ -2415,6 +2471,8 @@ module.exports = {
   generatePkcePair,
   generateYouTubeAuthState,
   verifyYouTubeAuthState,
+  isTrustedYouTubeMusicAuthSender,
+  isValidYouTubeOAuthClientId,
   startYouTubeMusicAuth,
   stopYouTubeMusicAuthServer,
   _getYouTubeAuthState: () => ({
