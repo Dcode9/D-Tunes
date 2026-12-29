@@ -526,3 +526,211 @@ test('Cloud hydration, realtime likes, and UI reconnect listeners wire pinned co
     // player.likeSong wires syncPinnedPlaylist('Liked Songs', likedSongs)
     assert.ok(playerJs.includes("window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs)"));
 });
+
+test('syncAllPinned reconciles pinned albums via async resolver on reconnect', async () => {
+    const env = loadOfflineMediaWithProvider({
+        platform: 'windows',
+        onLine: true,
+        initialSaved: ['alb-1']
+    });
+
+    const albumTracks = [
+        { id: 'alb-1', name: 'Album Track 1' },
+        { id: 'alb-2', name: 'Album Track 2' },
+        { id: 'alb-3', name: 'Album Track 3' }
+    ];
+
+    // Seed a partial pinned album
+    env.localStorage.setItem('dtunes_offline_collections_v1', JSON.stringify({
+        pins: {
+            'album:9001': { key: 'album:9001', type: 'album', name: 'Partial Album', trackIds: ['alb-1', 'alb-2', 'alb-3'], pinnedAt: 1 }
+        },
+        explicitTracks: {}
+    }));
+
+    // Re-load environment with seeded pin
+    const seededEnv = (() => {
+        const saved = new Set(['alb-1']);
+        const downloadLog = [];
+        const localStorage = env.localStorage;
+        const navigator = { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 0, onLine: true };
+        const win = { navigator, electronAPI: { isDesktopApp: true }, isDTunesDesktop: true };
+        const context = vm.createContext({
+            window: win, navigator, localStorage, console,
+            Map, Set, Date, JSON, Math, Number, String, Object, Array, Error, Promise, RegExp, Boolean, isNaN, parseInt, setTimeout, clearTimeout
+        });
+        vm.runInContext(read('src/js/offline-media.js'), context, { filename: 'offline-media.js' });
+        win.offlineMedia.registerProvider('mock', {
+            priority: 100,
+            isAvailable: (id) => saved.has(String(id)),
+            download: async (track) => {
+                const id = String(track.id);
+                downloadLog.push(id);
+                saved.add(id);
+                return true;
+            },
+            remove: async (id) => saved.delete(String(id)),
+            supported: () => true
+        });
+        return { collectionOffline: win.collectionOffline, saved, downloadLog };
+    })();
+
+    const res = await seededEnv.collectionOffline.syncAllPinned(async (identifier, key) => {
+        if (key === 'album:9001') {
+            await new Promise((r) => setTimeout(r, 5));
+            return albumTracks;
+        }
+        return null;
+    });
+
+    assert.equal(res.syncedCount, 1, 'Pinned album must be synced on reconnect');
+    assert.deepEqual(seededEnv.downloadLog, ['alb-2', 'alb-3'], 'Only missing album tracks should be downloaded');
+    assert.equal(seededEnv.saved.has('alb-2'), true);
+    assert.equal(seededEnv.saved.has('alb-3'), true);
+});
+
+test('collectionOffline.cancel aborts in-flight provider downloads and unpin leaves zero orphans on late completion', async () => {
+    const saved = new Set();
+    const cancelledIds = [];
+    const removedIds = [];
+    const pendingResolvers = new Map();
+    const localStorage = createMockLocalStorage();
+    const navigator = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5, onLine: true };
+    const win = { navigator };
+    const context = vm.createContext({
+        window: win, navigator, localStorage, console,
+        Map, Set, Date, JSON, Math, Number, String, Object, Array, Error, Promise, RegExp, Boolean, isNaN, parseInt, setTimeout, clearTimeout
+    });
+    vm.runInContext(read('src/js/offline-media.js'), context, { filename: 'offline-media.js' });
+
+    win.offlineMedia.registerProvider('abortable', {
+        priority: 100,
+        isAvailable: (id) => saved.has(String(id)),
+        download: (track) => new Promise((resolve, reject) => {
+            const id = String(track.id);
+            pendingResolvers.set(id, { resolve, reject });
+        }),
+        cancel: (id) => {
+            const key = String(id);
+            cancelledIds.push(key);
+            const entry = pendingResolvers.get(key);
+            if (entry) {
+                pendingResolvers.delete(key);
+                entry.reject(Object.assign(new Error('Download cancelled'), { name: 'AbortError', cancelled: true }));
+                return true;
+            }
+            return false;
+        },
+        remove: async (id) => {
+            const key = String(id);
+            removedIds.push(key);
+            saved.delete(key);
+            return true;
+        },
+        supported: () => true
+    });
+
+    // 1. Test cancel() aborts active track and does not count it as failed
+    const jobPromise = win.collectionOffline.pinAndDownload('playlist:AbortTest', {
+        type: 'playlist',
+        name: 'AbortTest',
+        songs: [{ id: 'ab-1', name: 'One' }, { id: 'ab-2', name: 'Two' }]
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(win.collectionOffline.cancel('playlist:AbortTest'), true);
+    const jobRes = await jobPromise;
+    assert.equal(jobRes.status, 'cancelled');
+    assert.equal(jobRes.failed, 0, 'Aborted download must not be counted as failed');
+    assert.ok(cancelledIds.includes('ab-1'), 'cancel() must propagate abort to provider for in-flight track');
+
+    // 2. Test unpin() mid-download where provider ignores cancel and finishes late -> late track cleaned up, zero orphans
+    const lateSaved = new Set();
+    let finishLate = null;
+    win.offlineMedia.registerProvider('abortable', {
+        priority: 100,
+        isAvailable: (id) => lateSaved.has(String(id)),
+        download: (track) => new Promise((resolve) => {
+            finishLate = () => {
+                lateSaved.add(String(track.id));
+                resolve(true);
+            };
+        }),
+        cancel: () => false,
+        remove: async (id) => {
+            lateSaved.delete(String(id));
+            return true;
+        },
+        supported: () => true
+    });
+
+    const unpinJob = win.collectionOffline.pinAndDownload('playlist:UnpinRace', {
+        type: 'playlist',
+        name: 'UnpinRace',
+        songs: [{ id: 'race-1', name: 'Race Track' }]
+    });
+    await new Promise((r) => setTimeout(r, 15));
+    const unpinPromise = win.collectionOffline.unpin('playlist:UnpinRace', { removeUnreferenced: true });
+    finishLate();
+    await Promise.all([unpinJob, unpinPromise]);
+    assert.equal(lateSaved.has('race-1'), false, 'Late-completing track after unpin must be cleaned up with zero orphans');
+});
+
+test('hydrateLikedSongsForOffline hydrates string IDs online and preserves unresolved string IDs offline without pruning', async () => {
+    const stateSrc = read('src/js/state.js');
+    const fnStart = stateSrc.indexOf('async function hydrateLikedSongsForOffline(');
+    assert.ok(fnStart !== -1, 'state.js must define hydrateLikedSongsForOffline');
+    const fnEnd = stateSrc.indexOf('if (typeof window !== \'undefined\') {', fnStart);
+    const fnCode = stateSrc.slice(fnStart, fnEnd);
+
+    const storage = createMockLocalStorage();
+    const fetchedIds = [];
+    const stateObj = {
+        likedIds: ['s-mem', 's-api', 's-missing', { id: 's-obj', name: 'Already Object' }],
+        libraryIds: [{ id: 's-mem', name: 'From Memory', url: 'https://cdn.example/s-mem.m4a' }],
+        playHistory: [],
+        queue: [],
+        userQueue: [],
+        playlists: {},
+        currentTrack: null
+    };
+
+    const ctx = vm.createContext({
+        state: stateObj,
+        songStore: { songs: new Map() },
+        localStorage: storage,
+        navigator: { onLine: true },
+        window: {},
+        jiosaavnAPI: {
+            getSong: async (id) => {
+                fetchedIds.push(id);
+                if (id === 's-api') return { id: 's-api', name: 'From API', url: 'https://cdn.example/s-api.m4a' };
+                return null;
+            }
+        }
+    });
+    vm.runInContext(fnCode, ctx);
+
+    const hydratedOnline = await ctx.hydrateLikedSongsForOffline();
+    assert.deepEqual(fetchedIds, ['s-api', 's-missing'], 'In-memory track must not trigger API call');
+    assert.equal(hydratedOnline.length, 4);
+    assert.equal(hydratedOnline[0].name, 'From Memory');
+    assert.equal(hydratedOnline[1].name, 'From API');
+    assert.equal(hydratedOnline[2], 's-missing', 'Unresolved ID must be preserved for pin trackIds');
+    assert.equal(hydratedOnline[3].id, 's-obj');
+    assert.equal(JSON.parse(storage.getItem('likedIds'))[1].name, 'From API', 'Hydrated tracks must persist to localStorage');
+
+    // Verify syncPinnedPlaylist preserves unresolved string IDs in pin.trackIds and does not prune them offline
+    const env = loadOfflineMediaWithProvider({
+        platform: 'ios',
+        onLine: false,
+        initialSaved: ['s-mem', 's-missing']
+    });
+    await env.collectionOffline.pinAndDownload('playlist:Liked Songs', {
+        type: 'playlist',
+        name: 'Liked Songs',
+        songs: [{ id: 's-mem', name: 'From Memory' }, { id: 's-missing', name: 'Missing Offline' }]
+    });
+    const syncRes = await env.collectionOffline.syncPinnedPlaylist('Liked Songs', hydratedOnline);
+    assert.equal(syncRes.removedOrphans, 0, 'Unresolved string IDs must not be pruned as orphans');
+    assert.equal(env.saved.has('s-missing'), true, 'Already-downloaded track with unresolved string ID must stay saved');
+});

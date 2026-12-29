@@ -250,11 +250,21 @@
           url: streamUrl,
           lyrics: lyrics || undefined
         });
+        if (res && res.cancelled) {
+          throw Object.assign(new Error('Download cancelled'), { name: 'AbortError', cancelled: true });
+        }
         if (res && res.success) {
           await refreshOfflineList();
           return res;
         }
         return false;
+      },
+      cancel: (id) => {
+        if (!api || typeof api.cancelOfflineDownload !== 'function') return false;
+        const key = String(id || '').trim();
+        if (!key) return false;
+        Promise.resolve(api.cancelOfflineDownload(key)).catch(() => {});
+        return true;
       },
       remove: async (id) => {
         if (!api || typeof api.deleteOfflineTrack !== 'function') return false;

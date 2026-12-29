@@ -911,8 +911,9 @@
                             try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
                             window.ui?.renderLibraryLists?.();
                             if (typeof window !== 'undefined' && window.collectionOffline && typeof window.collectionOffline.syncPinnedPlaylist === 'function') {
-                                const likedSongs = state.likedIds.filter((item) => item && typeof item === 'object');
-                                window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs).catch(() => {});
+                                hydrateLikedSongsForOffline()
+                                    .then((likedSongs) => window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs))
+                                    .catch(() => {});
                             }
                         }
                     }
@@ -2052,11 +2053,21 @@
                         cloudLibrary.setLocalLibraryOwner(user.id);
                     }
                     if (typeof window !== 'undefined' && window.collectionOffline && typeof window.collectionOffline.syncAllPinned === 'function') {
-                        window.collectionOffline.syncAllPinned((playlistName) => {
-                            if (playlistName === 'Liked Songs') {
-                                return (state.likedIds || []).filter((item) => item && typeof item === 'object');
+                        window.collectionOffline.syncAllPinned(async (identifier, key) => {
+                            if (key && key.startsWith('album:')) {
+                                if (typeof ui !== 'undefined' && ui && String(ui._activeAlbumId || '') === String(identifier) && Array.isArray(ui._activeAlbumSongs) && ui._activeAlbumSongs.length > 0) {
+                                    return ui._activeAlbumSongs;
+                                }
+                                if (typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI && typeof jiosaavnAPI.getAlbum === 'function') {
+                                    const album = await jiosaavnAPI.getAlbum(identifier).catch(() => null);
+                                    return Array.isArray(album?.songs) && album.songs.length > 0 ? album.songs : null;
+                                }
+                                return null;
                             }
-                            return Array.isArray(state.playlists?.[playlistName]) ? state.playlists[playlistName] : null;
+                            if (identifier === 'Liked Songs') {
+                                return hydrateLikedSongsForOffline();
+                            }
+                            return Array.isArray(state.playlists?.[identifier]) ? state.playlists[identifier] : null;
                         }).catch(() => {});
                     }
 
@@ -2511,4 +2522,79 @@
             }
         };
         window.listeningSession = listeningSession;
+
+        async function hydrateLikedSongsForOffline(options = {}) {
+            const includeUnresolved = options.includeUnresolved !== false;
+            if (!Array.isArray(state.likedIds) || state.likedIds.length === 0) return [];
+
+            const findInMemorySong = (targetId) => {
+                const norm = String(targetId || '').trim();
+                if (!norm) return null;
+                if (state.currentTrack && typeof state.currentTrack === 'object' && String(state.currentTrack.id || state.currentTrack.saavn_id || '') === norm) {
+                    return state.currentTrack;
+                }
+                if (typeof songStore !== 'undefined' && songStore && songStore.songs) {
+                    if (typeof songStore.songs.get === 'function') {
+                        const direct = songStore.songs.get(norm);
+                        if (direct && typeof direct === 'object') return direct;
+                    }
+                    if (typeof songStore.songs.values === 'function') {
+                        for (const s of songStore.songs.values()) {
+                            if (s && typeof s === 'object' && String(s.id || s.saavn_id || '') === norm) return s;
+                        }
+                    }
+                }
+                const pools = [state.libraryIds, state.playHistory, state.queue, state.userQueue];
+                for (const pool of pools) {
+                    if (!Array.isArray(pool)) continue;
+                    const found = pool.find((item) => item && typeof item === 'object' && String(item.id || item.saavn_id || '') === norm);
+                    if (found) return found;
+                }
+                if (state.playlists && typeof state.playlists === 'object') {
+                    for (const list of Object.values(state.playlists)) {
+                        if (!Array.isArray(list)) continue;
+                        const found = list.find((item) => item && typeof item === 'object' && String(item.id || item.saavn_id || '') === norm);
+                        if (found) return found;
+                    }
+                }
+                return null;
+            };
+
+            const isOffline = Boolean(
+                (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline())
+                || (typeof navigator !== 'undefined' && navigator.onLine === false)
+            );
+
+            const hydrated = [];
+            let mutated = false;
+            for (let i = 0; i < state.likedIds.length; i += 1) {
+                const entry = state.likedIds[i];
+                if (entry && typeof entry === 'object' && (entry.id || entry.saavn_id)) {
+                    hydrated.push(entry);
+                    continue;
+                }
+                if (typeof entry === 'string' && entry.trim()) {
+                    const rawId = entry.trim();
+                    let resolved = findInMemorySong(rawId);
+                    if (!resolved && !isOffline && typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI && typeof jiosaavnAPI.getSong === 'function') {
+                        resolved = await jiosaavnAPI.getSong(rawId).catch(() => null);
+                    }
+                    if (resolved && typeof resolved === 'object' && (resolved.id || resolved.saavn_id)) {
+                        state.likedIds[i] = resolved;
+                        mutated = true;
+                        hydrated.push(resolved);
+                    } else if (includeUnresolved) {
+                        hydrated.push(rawId);
+                    }
+                }
+            }
+
+            if (mutated) {
+                try { localStorage.setItem('likedIds', JSON.stringify(state.likedIds)); } catch (_) {}
+            }
+            return hydrated;
+        }
+        if (typeof window !== 'undefined') {
+            window.hydrateLikedSongsForOffline = hydrateLikedSongsForOffline;
+        }
 

@@ -18,6 +18,9 @@
             const MAX_TRACK_BYTES = 200 * 1024 * 1024;
             const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
             const MAX_ARTWORK_BYTES = 5 * 1024 * 1024;
+            const MAX_AUDIO_BLOB_URLS = 3;
+            const MAX_ARTWORK_BLOB_URLS = 30;
+            const QUOTA_HEADROOM_BYTES = 50 * 1024 * 1024;
 
             const memoryTracks = new Map();
             const memoryMeta = new Map();
@@ -25,6 +28,8 @@
             const memoryLyrics = new Map();
             const blobUrls = new Map();
             const artworkBlobUrls = new Map();
+            const pinnedAudioIds = new Set();
+            const pinnedArtworkIds = new Set();
             const inFlight = new Map();
             const progress = new Map();
             const listeners = new Set();
@@ -333,7 +338,42 @@
                 });
             };
 
-            const metaFromSong = (song, size, savedAt) => ({
+            const detectAudioMime = (data) => {
+                if (!data) return AUDIO_MIME;
+                const bytes = data instanceof Uint8Array
+                    ? data
+                    : (data instanceof ArrayBuffer
+                        ? new Uint8Array(data)
+                        : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null));
+                if (!bytes || bytes.length < 8) return AUDIO_MIME;
+                const ascii = (start, end) => {
+                    let out = '';
+                    for (let i = start; i < end; i += 1) out += String.fromCharCode(bytes[i]);
+                    return out;
+                };
+                if (bytes.length >= 12 && ascii(4, 8) === 'ftyp') {
+                    return 'audio/mp4';
+                }
+                if (ascii(0, 3) === 'ID3' || (bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0)) {
+                    return 'audio/mpeg';
+                }
+                if (ascii(0, 4) === 'OggS') {
+                    return 'audio/ogg';
+                }
+                if (ascii(0, 4) === 'fLaC') {
+                    return 'audio/flac';
+                }
+                return AUDIO_MIME;
+            };
+
+            const isQuotaExceededError = (err) => {
+                if (!err) return false;
+                if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED') return true;
+                if (err.code === 22 || err.code === 1014) return true;
+                return /quota/i.test(String(err.message || ''));
+            };
+
+            const metaFromSong = (song, size, savedAt, mime = AUDIO_MIME) => ({
                 id: songId(song),
                 name: song.name || song.title || 'Unknown',
                 artist: song.artist || 'Unknown Artist',
@@ -341,14 +381,33 @@
                 duration: Number(song.duration) || 0,
                 quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
                 size: Number(size) || 0,
-                mime: AUDIO_MIME,
+                mime: mime || AUDIO_MIME,
                 savedAt,
                 source: 'offline'
             });
 
+            const touchLruEntry = (map, key, value) => {
+                map.delete(key);
+                map.set(key, value);
+            };
+
+            const evictLruEntries = (map, maxEntries, pinnedSet, releaseFn, protectedKey = null) => {
+                if (map.size < maxEntries) return;
+                for (const candidateKey of Array.from(map.keys())) {
+                    if (map.size < maxEntries) break;
+                    if (candidateKey === protectedKey || pinnedSet.has(candidateKey)) continue;
+                    releaseFn(candidateKey);
+                }
+            };
+
             const blobUrlFor = (id, bytes, mime) => {
-                if (blobUrls.has(id)) return blobUrls.get(id);
+                if (blobUrls.has(id)) {
+                    const existing = blobUrls.get(id);
+                    touchLruEntry(blobUrls, id, existing);
+                    return existing;
+                }
                 if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+                evictLruEntries(blobUrls, MAX_AUDIO_BLOB_URLS, pinnedAudioIds, releaseUrl, id);
                 const url = URL.createObjectURL(new Blob([bytes], { type: mime || AUDIO_MIME }));
                 blobUrls.set(id, url);
                 return url;
@@ -372,6 +431,33 @@
                     try { URL.revokeObjectURL(url); } catch (_) {}
                 }
                 artworkBlobUrls.delete(key);
+            };
+
+            const setPinnedAudioIds = (ids = []) => {
+                pinnedAudioIds.clear();
+                (Array.isArray(ids) ? ids : [ids]).forEach((item) => {
+                    const key = songId(item);
+                    if (key) pinnedAudioIds.add(key);
+                });
+                if (blobUrls.size > MAX_AUDIO_BLOB_URLS) {
+                    evictLruEntries(blobUrls, MAX_AUDIO_BLOB_URLS + 1, pinnedAudioIds, releaseUrl);
+                }
+            };
+
+            const setPinnedArtworkIds = (ids = []) => {
+                pinnedArtworkIds.clear();
+                (Array.isArray(ids) ? ids : [ids]).forEach((item) => {
+                    const key = songId(item);
+                    if (key) pinnedArtworkIds.add(key);
+                });
+                if (artworkBlobUrls.size > MAX_ARTWORK_BLOB_URLS) {
+                    evictLruEntries(artworkBlobUrls, MAX_ARTWORK_BLOB_URLS + 1, pinnedArtworkIds, releaseArtworkUrl);
+                }
+            };
+
+            const setPinnedTracks = ({ activeId = null, preloadedId = null } = {}) => {
+                setPinnedAudioIds([activeId, preloadedId].filter(Boolean));
+                setPinnedArtworkIds([activeId].filter(Boolean));
             };
 
             const extractRemoteArtworkUrl = (song) => {
@@ -457,10 +543,15 @@
             const getArtworkUrl = async (id) => {
                 const key = songId(id);
                 if (!key) return null;
-                if (artworkBlobUrls.has(key)) return artworkBlobUrls.get(key);
+                if (artworkBlobUrls.has(key)) {
+                    const existing = artworkBlobUrls.get(key);
+                    touchLruEntry(artworkBlobUrls, key, existing);
+                    return existing;
+                }
                 const record = await readArtwork(key).catch(() => null);
                 if (!record || !record.bytes) return null;
                 if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
+                evictLruEntries(artworkBlobUrls, MAX_ARTWORK_BLOB_URLS, pinnedArtworkIds, releaseArtworkUrl, key);
                 const url = URL.createObjectURL(new Blob([record.bytes], { type: record.mime || 'image/jpeg' }));
                 artworkBlobUrls.set(key, url);
                 return url;
@@ -752,15 +843,47 @@
                 setProgress(id, { received: 0, total: 0, status: 'downloading' });
                 notify();
 
+                const checkStorageHeadroom = async (incomingBytes = 0) => {
+                    const currentOfflineBytes = offlineStore.usage().bytes;
+                    if (currentOfflineBytes + incomingBytes > MAX_TOTAL_BYTES) {
+                        throw new Error('Offline storage is full. Remove a few downloads and try again.');
+                    }
+                    const estimate = await offlineStore.storageEstimate();
+                    if (estimate && Number.isFinite(estimate.quota) && estimate.quota > 0) {
+                        const browserUsage = Number.isFinite(estimate.usage) && estimate.usage >= 0 ? estimate.usage : 0;
+                        const headroom = Math.min(QUOTA_HEADROOM_BYTES, Math.floor(estimate.quota * 0.1));
+                        const effectiveLimit = Math.min(MAX_TOTAL_BYTES, Math.max(0, estimate.quota - headroom));
+                        if (browserUsage >= effectiveLimit || (browserUsage + incomingBytes) > effectiveLimit) {
+                            throw new Error('Not enough storage space to save this track offline. Remove some downloads and try again.');
+                        }
+                    }
+                };
+
                 const promise = (async () => {
                     try {
+                        await checkStorageHeadroom(0);
                         const plain = await downloadFullAudio(sourceUrl, id, controller);
                         if (controller.signal.aborted) throw abortError();
+                        await checkStorageHeadroom(plain.byteLength);
+                        const detectedMime = detectAudioMime(plain);
                         const sealed = await encryptBytes(plain);
                         const savedAt = new Date().toISOString();
-                        await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: AUDIO_MIME, savedAt });
-                        const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt);
-                        await writeMeta(metaKey(id), meta);
+                        const meta = metaFromSong(song, sealed.bytes.byteLength, savedAt, detectedMime);
+                        try {
+                            await writeTrack({ id, iv: sealed.iv, bytes: sealed.bytes, mime: detectedMime, savedAt });
+                            await writeMeta(metaKey(id), meta);
+                        } catch (writeErr) {
+                            if (isQuotaExceededError(writeErr)) {
+                                await deleteTrackRecord(id).catch(() => {});
+                                await deleteMeta(metaKey(id)).catch(() => {});
+                                await deleteArtworkRecord(id).catch(() => {});
+                                await deleteLyricsRecord(id).catch(() => {});
+                                downloadedIds.delete(id);
+                                downloadedSizes.delete(id);
+                                throw new Error('Device storage is full. Remove some offline downloads and try again.');
+                            }
+                            throw writeErr;
+                        }
                         // Best-effort artwork and lyrics persistence; never fail audio downloads
                         try {
                             const [artResult, lyricsResult] = await Promise.allSettled([
@@ -838,7 +961,11 @@
                 if (!key) return null;
                 const nativeUrl = getNativePlayUrl(key);
                 if (nativeUrl) return nativeUrl;
-                if (blobUrls.has(key)) return blobUrls.get(key);
+                if (blobUrls.has(key)) {
+                    const existing = blobUrls.get(key);
+                    touchLruEntry(blobUrls, key, existing);
+                    return existing;
+                }
                 const record = await readTrack(key);
                 if (!record || !record.bytes || !record.iv) return null;
                 try {
@@ -996,7 +1123,11 @@
                 supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
                 isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
                 releaseUrl,
-                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
+                setPinnedTracks,
+                setPinnedAudioIds,
+                setPinnedArtworkIds,
+                detectAudioMime,
+                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME, blobUrls, artworkBlobUrls, detectAudioMime, MAX_AUDIO_BLOB_URLS, MAX_ARTWORK_BLOB_URLS, MAX_TOTAL_BYTES, QUOTA_HEADROOM_BYTES }
             };
 
             return offlineStore;

@@ -990,3 +990,118 @@ test('Player + SW integration: recoverFromAudioError backoff and audio.load() ne
     assert.deepEqual(worker.messages, [], 'Audio error recovery must never post SKIP_WAITING');
     assert.equal(h.getReloadCount(), 0, 'Audio error recovery must never reload the page');
 });
+
+test('Service worker: SHELL precaches query-versioned boot.js and mezzotint-grain.png referenced by index.html and styles.css', () => {
+    const swSource = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+    const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const stylesCss = fs.readFileSync(path.join(__dirname, '..', 'src', 'css', 'styles.css'), 'utf8');
+    const wrappedCss = fs.readFileSync(path.join(__dirname, '..', 'src', 'css', 'wrapped.css'), 'utf8');
+
+    const shellMatch = swSource.match(/const SHELL = \[([\s\S]*?)\];/);
+    assert.ok(shellMatch, 'sw.js must define SHELL array');
+    const shellEntries = Array.from(shellMatch[1].matchAll(/'([^']+)'/g), (m) => m[1]);
+
+    // Extract query-versioned boot.js and mezzotint-grain.png from index.html & styles.css
+    const bootMatch = indexHtml.match(/src="(?:\.\/)?(src\/js\/boot\.js\?v=[^"]+)"/);
+    assert.ok(bootMatch, 'index.html must reference query-versioned boot.js');
+    const expectedBoot = `/${bootMatch[1].replace(/^\/+/, '')}`;
+    assert.ok(shellEntries.includes(expectedBoot), `sw.js SHELL must precache ${expectedBoot}`);
+
+    const htmlGrainMatches = Array.from(indexHtml.matchAll(/(\/assets\/mezzotint-grain\.png\?v=[^"'\s)]+)/g), (m) => m[1]);
+    assert.ok(htmlGrainMatches.length > 0, 'index.html must reference query-versioned mezzotint-grain.png');
+    for (const grainUrl of htmlGrainMatches) {
+        assert.ok(shellEntries.includes(grainUrl), `sw.js SHELL must precache ${grainUrl}`);
+    }
+
+    const cssGrainMatches = Array.from(stylesCss.matchAll(/(\/assets\/mezzotint-grain\.png\?v=[^"'\s)]+)/g), (m) => m[1]);
+    assert.ok(cssGrainMatches.length > 0, 'styles.css must reference query-versioned mezzotint-grain.png');
+    for (const grainUrl of cssGrainMatches) {
+        assert.ok(shellEntries.includes(grainUrl), `sw.js SHELL must precache ${grainUrl}`);
+    }
+
+    if (wrappedCss.includes('/assets/mezzotint-grain.png')) {
+        assert.ok(shellEntries.includes('/assets/mezzotint-grain.png'), 'sw.js SHELL must keep bare /assets/mezzotint-grain.png for wrapped.css');
+    }
+    assert.ok(shellEntries.includes('/assets/apple-touch-icon.png'), 'sw.js SHELL must precache /assets/apple-touch-icon.png');
+});
+
+test('Service worker: first offline cold boot serves query-versioned boot.js, grain textures, and apple-touch-icon.png without 504', async () => {
+    const origin = 'https://app.example.com';
+    const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
+    const store = new Map();
+    let isOffline = false;
+    let installHandler = null;
+    let fetchHandler = null;
+
+    const resolveKey = (reqOrStr) => {
+        const raw = typeof reqOrStr === 'string' ? reqOrStr : reqOrStr.url;
+        return new URL(raw, origin).href;
+    };
+    const cache = {
+        match: async (req) => {
+            const key = resolveKey(req);
+            return store.has(key) ? store.get(key).clone() : null;
+        },
+        put: async (req, res) => {
+            store.set(resolveKey(req), res.clone());
+            return res;
+        }
+    };
+    class BrowserRequest extends Request {
+        constructor(input, init) {
+            super(typeof input === 'string' ? new URL(input, origin).href : input, init);
+        }
+    }
+    const self = {
+        location: { origin },
+        addEventListener: (type, handler) => {
+            if (type === 'install') installHandler = handler;
+            if (type === 'fetch') fetchHandler = handler;
+        },
+        skipWaiting: async () => {},
+        clients: { claim: async () => {}, matchAll: async () => [] }
+    };
+    const ctx = vm.createContext({
+        self,
+        navigator: { onLine: true },
+        caches: { open: async () => cache, keys: async () => [], delete: async () => true },
+        fetch: async (req) => {
+            if (isOffline) throw new Error('offline');
+            const url = typeof req === 'string' ? req : req.url;
+            return new Response(`body:${url}`, { status: 200, headers: { 'Content-Type': 'application/octet-stream' } });
+        },
+        Response,
+        Request: BrowserRequest,
+        URL,
+        Promise,
+        setTimeout,
+        clearTimeout,
+        console
+    });
+    vm.runInContext(source, ctx, { filename: 'sw.js' });
+
+    let installPromise = null;
+    installHandler({ waitUntil: (p) => { installPromise = p; } });
+    await installPromise;
+
+    isOffline = true;
+
+    const requiredAssets = [
+        '/src/js/boot.js?v=1.5.6',
+        '/assets/mezzotint-grain.png?v=1.5.2',
+        '/assets/mezzotint-grain.png?v=1.8.1',
+        '/assets/mezzotint-grain.png',
+        '/assets/apple-touch-icon.png'
+    ];
+
+    for (const assetPath of requiredAssets) {
+        let resPromise = null;
+        fetchHandler({
+            request: new BrowserRequest(`${origin}${assetPath}`),
+            respondWith: (p) => { resPromise = p; }
+        });
+        const res = await resPromise;
+        assert.ok(res, `${assetPath} must be handled by SW`);
+        assert.equal(res.status, 200, `${assetPath} must return 200 offline (not 504)`);
+    }
+});

@@ -1592,46 +1592,92 @@ function createOfflineManager(options = {}) {
     return new Response(audio, { status: 200, headers });
   }
 
+  const activeDownloadControllers = new Map();
+
+  function handleCancelDownload(id) {
+    const trackId = String(id || '').trim();
+    if (!trackId) return { success: false, cancelled: false };
+    const controller = activeDownloadControllers.get(trackId);
+    if (!controller) return { success: false, cancelled: false };
+    try { controller.abort(); } catch (_) {}
+    return { success: true, cancelled: true };
+  }
+
   async function handleDownloadTrack(data = {}) {
     const trackId = String(data.id || data.trackId || '').trim();
     const streamUrl = data.url || data.streamUrl || '';
     if (!trackId) return { success: false, error: 'Missing track id' };
     if (!streamUrl) return { success: false, error: 'Missing stream URL' };
+    const controller = typeof AbortController === 'function'
+      ? new AbortController()
+      : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
+    activeDownloadControllers.set(trackId, controller);
+    let writtenAudioFile = null;
+    let writtenArtFile = null;
+    let writtenLyricsFile = null;
+    const cleanupPartialFiles = async () => {
+      if (writtenAudioFile) await unlinkIfExists(path.join(offlineDir, writtenAudioFile));
+      if (writtenArtFile) await unlinkIfExists(path.join(offlineDir, writtenArtFile));
+      if (writtenLyricsFile) await unlinkIfExists(path.join(offlineDir, writtenLyricsFile));
+    };
     try {
       const response = await netMod.fetch(streamUrl, {
+        signal: controller.signal,
         headers: {
           'User-Agent': MODERN_CHROME_UA,
           'Accept': '*/*',
           'Referer': 'https://www.jiosaavn.com/'
         }
       });
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
+      }
       if (!response.ok) return { success: false, error: `HTTP ${response.status}` };
       const plain = Buffer.from(await response.arrayBuffer());
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
+      }
       if (!plain.length) return { success: false, error: 'Empty audio data' };
 
       await fsMod.promises.mkdir(offlineDir, { recursive: true });
       const file = offlineFileName(trackId);
       const encrypted = await encryptBuffer(plain);
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
+      }
       await fsMod.promises.writeFile(path.join(offlineDir, file), encrypted);
+      writtenAudioFile = file;
       evictCachedTrack(trackId);
 
       let artFile = null;
       const imgUrl = extractArtworkUrl(data);
-      if (imgUrl) {
+      if (imgUrl && !controller.signal.aborted) {
         try {
           const artResp = await netMod.fetch(imgUrl, {
+            signal: controller.signal,
             headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' }
           });
-          if (artResp.ok) {
+          if (artResp.ok && !controller.signal.aborted) {
             const artBuf = Buffer.from(await artResp.arrayBuffer());
-            if (artBuf.length > 0) {
+            if (artBuf.length > 0 && !controller.signal.aborted) {
               artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
               await fsMod.promises.writeFile(path.join(offlineDir, artFile), artBuf);
+              writtenArtFile = artFile;
             }
           }
         } catch (artErr) {
-          console.warn('[Offline] Could not cache track artwork:', artErr.message);
+          if (!controller.signal.aborted) {
+            console.warn('[Offline] Could not cache track artwork:', artErr.message);
+          }
         }
+      }
+
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
       }
 
       let lyricsFile = null;
@@ -1640,10 +1686,16 @@ function createOfflineManager(options = {}) {
         try {
           lyricsFile = offlineLyricsFileName(trackId);
           await fsMod.promises.writeFile(path.join(offlineDir, lyricsFile), JSON.stringify(normalizedLyrics), 'utf8');
+          writtenLyricsFile = lyricsFile;
         } catch (lyricsErr) {
           lyricsFile = null;
           console.warn('[Offline] Could not cache track lyrics:', lyricsErr.message);
         }
+      }
+
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
       }
 
       const trackName = data.name || data.title || 'Unknown Track';
@@ -1680,8 +1732,16 @@ function createOfflineManager(options = {}) {
       console.log(`[Offline] Encrypted "${trackName}" (${(plain.length / 1048576).toFixed(2)} MB)`);
       return { success: true, id: trackId, name: trackName, size: plain.length };
     } catch (err) {
+      if (controller.signal.aborted || (err && err.name === 'AbortError')) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
+      }
       console.error('[Offline] Download failed:', err);
       return { success: false, error: err.message };
+    } finally {
+      if (activeDownloadControllers.get(trackId) === controller) {
+        activeDownloadControllers.delete(trackId);
+      }
     }
   }
 
@@ -1840,6 +1900,7 @@ function createOfflineManager(options = {}) {
     writeOfflineIndex,
     enqueueOfflineIndexWrite,
     handleDownloadTrack,
+    handleCancelDownload,
     handleDeleteTrack,
     handleGetOfflineLyrics,
     handleSaveOfflineLyrics,
@@ -2374,13 +2435,13 @@ ipcMain.handle('fetch-spotify-embed', async (_event, embedUrl) => {
 ipcMain.on('app-clear-storage-and-logout', async () => {
   try {
     const ses = session.fromPartition('persist:dtunes_main');
-    // Keep service workers + cache storage so the offline app shell survives sign-out.
+    // Keep service workers, cache storage, and IndexedDB (dtunes-offline) so offline downloads survive sign-out.
     await ses.clearStorageData({
-      storages: ['cookies', 'localstorage', 'indexdb', 'websql']
+      storages: ['cookies', 'localstorage', 'websql']
     });
     await ses.clearCache();
     await ses.clearAuthCache();
-    console.log('[App] Cleared all local storage, cookies, and cache on sign-out.');
+    console.log('[App] Cleared local storage, cookies, and cache on sign-out (preserved offline IndexedDB).');
   } catch (err) {
     console.warn('[App] Error clearing storage data:', err);
   }
@@ -2404,6 +2465,7 @@ ipcMain.on('media-state-update', (_event, state = {}) => {
 });
 
 ipcMain.handle('download-track', (_event, data) => handleDownloadTrack(data));
+ipcMain.handle('offline-cancel', (_event, id) => offlineManager.handleCancelDownload(id));
 ipcMain.handle('offline-list', async () => Object.values(await readOfflineIndex()));
 ipcMain.handle('offline-delete', (_event, id) => offlineManager.handleDeleteTrack(id));
 ipcMain.handle('offline-get-lyrics', (_event, id) => offlineManager.handleGetOfflineLyrics(id));
