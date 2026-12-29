@@ -17,9 +17,10 @@ const MIGRATION_PATTERN = /^(\d{3})_([a-z0-9_]+)\.sql$/;
  * @param {string[]} filenames
  * @returns {{ prefix: string, version: number, filename: string }[]}
  */
-function validateMigrationFilenames(filenames) {
+function validateMigrationFilenames(filenames, options = {}) {
   assert.ok(Array.isArray(filenames) && filenames.length > 0, 'db/migrations/ must contain at least one .sql file');
 
+  const reservedVersions = options.reservedVersions instanceof Set ? options.reservedVersions : new Set();
   const sorted = [...filenames].sort();
   const seenPrefixes = new Map();
   const parsed = [];
@@ -43,18 +44,25 @@ function validateMigrationFilenames(filenames) {
     parsed.push({ prefix, version, filename });
   }
 
+  let expectedVersion = 1;
   for (let i = 0; i < parsed.length; i += 1) {
-    const expectedVersion = i + 1;
+    while (reservedVersions.has(expectedVersion) && parsed[i].version > expectedVersion) {
+      expectedVersion += 1;
+    }
     const expectedPrefix = String(expectedVersion).padStart(3, '0');
     assert.equal(
       parsed[i].version,
       expectedVersion,
       `Migration "${parsed[i].filename}" is out of sequence: expected prefix "${expectedPrefix}", got "${parsed[i].prefix}"`,
     );
+    expectedVersion += 1;
   }
 
   return parsed;
 }
+
+// Version 022 is reserved for the parallel taste-snapshot RPC expansion PR.
+const RESERVED_MIGRATION_VERSIONS = new Set([22]);
 
 test('db/migrations/ files follow naming convention, have unique prefixes, and increment sequentially', () => {
   const entries = fs.readdirSync(MIGRATIONS_DIR, { withFileTypes: true });
@@ -67,7 +75,7 @@ test('db/migrations/ files follow naming convention, have unique prefixes, and i
     .map((entry) => entry.name);
   assert.deepEqual(nonSqlFiles, [], `Unexpected non-.sql entries in db/migrations/: ${nonSqlFiles.join(', ')}`);
 
-  const parsed = validateMigrationFilenames(sqlFiles);
+  const parsed = validateMigrationFilenames(sqlFiles, { reservedVersions: RESERVED_MIGRATION_VERSIONS });
 
   // Verify the renumbered cloud sync and telemetry migrations are present at their canonical versions.
   const byFilename = new Map(parsed.map((item) => [item.filename, item.prefix]));
@@ -81,7 +89,7 @@ test('SQL verification harness includes every migration from 005 through the lat
     .readdirSync(MIGRATIONS_DIR)
     .filter((name) => name.endsWith('.sql'))
     .sort();
-  const parsed = validateMigrationFilenames(sqlFiles);
+  const parsed = validateMigrationFilenames(sqlFiles, { reservedVersions: RESERVED_MIGRATION_VERSIONS });
   const harnessSql = fs.readFileSync(SQL_VERIFY_SCRIPT, 'utf8');
 
   const coveredMigrations = parsed.filter((item) => item.version >= 5);
