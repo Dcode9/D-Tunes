@@ -41,12 +41,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.3bba28c3.min.css" as="style">
-    <link rel="preload" href="dist/app.ec4054fe.min.js" as="script">
+    <link rel="preload" href="dist/app.b1fbcd54.min.css" as="style">
+    <link rel="preload" href="dist/app.4806c8e4.min.js" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.3bba28c3.min.css">
+    <link rel="stylesheet" href="dist/app.b1fbcd54.min.css">
     <link rel="stylesheet" href="dist/glass-ios.7a1ce7bf.min.css">
 
 </head>
@@ -1411,12 +1411,26 @@
                     </div>
                     <button id="btn-dismiss-ios-a2hs" type="button" data-action="ui.dismissIosA2hsPrompt" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition flex-shrink-0" aria-label="Dismiss Add to Home Screen notice">Dismiss</button>
                 </div>
-                <div class="flex items-center justify-between">
+                <div class="flex flex-wrap items-center justify-between gap-3">
                     <h2 class="text-xl font-bold text-white tracking-tight">Offline Downloads</h2>
-                    <button id="btn-play-all-offline" data-offline-feature="true" data-action="dtunesPlayAllDownloaded" data-arg="false" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                        <span>Play All Offline</span>
-                    </button>
+                    <div class="flex items-center gap-2">
+                        <button id="btn-clear-all-offline" type="button" data-offline-feature="true" data-action="ui.clearOfflineDownloads" class="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-white/10 hover:bg-red-500/20 text-zinc-200 hover:text-red-200 border border-white/10 hover:border-red-500/30 transition flex items-center gap-1.5">
+                            <span>Clear All</span>
+                        </button>
+                        <button id="btn-play-all-offline" data-offline-feature="true" data-action="dtunesPlayAllDownloaded" data-arg="false" class="text-xs font-bold px-3.5 py-1.5 rounded-full bg-white text-black hover:bg-white/90 transition flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                            <span>Play All Offline</span>
+                        </button>
+                    </div>
+                </div>
+                <div id="library-downloads-storage-bar" data-offline-feature="true" class="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 flex flex-col gap-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span id="library-downloads-storage" class="text-xs font-medium text-zinc-300">0 saved • 0 B</span>
+                        <span id="library-downloads-persistence" class="hidden text-[11px] font-semibold px-2.5 py-0.5 rounded-full border border-white/10 bg-white/5 text-zinc-300"></span>
+                    </div>
+                    <div class="w-full h-1.5 rounded-full bg-white/10 overflow-hidden" role="progressbar" aria-label="Offline storage usage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="library-downloads-meter">
+                        <div id="library-downloads-meter-fill" class="h-full w-0 rounded-full bg-cyan-400 transition-all duration-300"></div>
+                    </div>
                 </div>
                 <div id="library-downloads" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
             </div>
@@ -1810,6 +1824,17 @@
                     </div>
 
                     <div id="eq-bands" class="eq-bands" aria-label="Equalizer"></div>
+                </div>
+
+                <!-- Offline Storage Card -->
+                <div id="settings-offline-storage-card" data-offline-feature="true" class="border-t border-white/10 pt-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                        <div>
+                            <h3 class="text-sm font-semibold text-white mb-0.5">Offline Downloads Storage</h3>
+                            <p class="text-xs text-zinc-400">Remove all encrypted offline tracks, cached artwork, and offline lyrics stored on this device.</p>
+                        </div>
+                        <button id="btn-settings-clear-offline" type="button" data-action="ui.clearOfflineDownloads" class="flex-shrink-0 rounded-xl border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-white hover:bg-red-500/20 hover:border-red-500/30 hover:text-red-200 active:scale-95 transition">Clear Downloads</button>
+                    </div>
                 </div>
 
                 <!-- Reset Data Card -->
@@ -2422,7 +2447,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.ec4054fe.min.js"></script>
+    <script defer src="dist/app.4806c8e4.min.js"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

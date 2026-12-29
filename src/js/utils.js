@@ -414,7 +414,7 @@
             '/DTunes.svg',
             'assets/DTunes.svg',
             'assets/DTunes_logo.png',
-            'assets/icon.png'
+            'assets/apple-touch-icon.png'
         ];
         const FALLBACK_ART = 'DTunes.svg';
         const _UNSAFE_URL_CHARS = /["'<>()\\\s\x00-\x1f\x7f]/;

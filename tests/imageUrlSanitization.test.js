@@ -184,7 +184,7 @@ test('sanitizeImageUrl and safeCssUrl accept valid HTTPS URLs, upgrade HTTP, and
   assert.equal(sanitizeImageUrl('DTunes.svg'), 'DTunes.svg');
   assert.equal(sanitizeImageUrl('/DTunes.svg'), '/DTunes.svg');
   assert.equal(sanitizeImageUrl('assets/DTunes.svg'), 'assets/DTunes.svg');
-  assert.equal(sanitizeImageUrl('assets/icon.png'), 'assets/icon.png');
+  assert.equal(sanitizeImageUrl('assets/apple-touch-icon.png'), 'assets/apple-touch-icon.png');
 
   assert.equal(
     safeCssUrl('https://c.saavncdn.com/123/Album-Art-500x500.jpg'),
@@ -461,5 +461,28 @@ test('sanitizeImageUrl allows safe dtunes-media://art/{id} and same-origin blob:
   for (const candidate of rejected) {
     assert.equal(sanitizeImageUrl(candidate), FALLBACK_ART, `must reject ${candidate}`);
   }
+});
+
+test('MediaSession metadata uses precached apple-touch-icon.png fallback and derives or omits artwork MIME types accurately', () => {
+  const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui.js'), 'utf8');
+  const utilsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'utils.js'), 'utf8');
+
+  assert.ok(!uiSrc.includes("'assets/icon.png'"), 'ui.js must not reference nonexistent assets/icon.png');
+  assert.ok(!utilsSrc.includes("'assets/icon.png'"), 'utils.js must not reference nonexistent assets/icon.png');
+  assert.ok(uiSrc.includes("artUrl = 'assets/apple-touch-icon.png'"), 'ui.js MediaSession fallback must use assets/apple-touch-icon.png');
+
+  // Extract and exercise the MediaSession artwork builder logic directly
+  const fnMatch = uiSrc.match(/const inferMediaArtworkType = \(url\) => \{[\s\S]*?return null;\s*\};/);
+  assert.ok(fnMatch, 'ui.js must define inferMediaArtworkType helper');
+  const infer = vm.runInNewContext(`(${fnMatch[0].replace(/^const inferMediaArtworkType = /, '').replace(/;$/, '')})`);
+
+  assert.equal(infer('https://tunes.d-verse.in/assets/apple-touch-icon.png'), 'image/png');
+  assert.equal(infer('https://c.saavncdn.com/123/art-500x500.jpg?v=1'), 'image/jpeg');
+  assert.equal(infer('https://c.saavncdn.com/123/art-500x500.jpeg'), 'image/jpeg');
+  assert.equal(infer('https://c.saavncdn.com/123/art.webp'), 'image/webp');
+  assert.equal(infer('https://c.saavncdn.com/123/art.avif'), 'image/avif');
+  assert.equal(infer('blob:https://tunes.d-verse.in/550e8400-e29b-41d4-a716-446655440000'), null, 'blob: URLs must omit hardcoded type');
+  assert.equal(infer('dtunes-media://art/track123'), null, 'dtunes-media:// URLs must omit hardcoded type');
+  assert.equal(infer('https://c.saavncdn.com/artwork/extensionless'), null, 'extensionless URLs must omit hardcoded type');
 });
 

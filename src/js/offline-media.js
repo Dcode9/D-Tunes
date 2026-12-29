@@ -129,6 +129,7 @@
                     },
                     getUsage: () => (typeof offlineStore.usageIndexedDb === 'function' ? offlineStore.usageIndexedDb() : offlineStore.usage()),
                     download: (track) => offlineStore.download(track),
+                    cancel: (id) => (typeof offlineStore.cancel === 'function' ? offlineStore.cancel(id) : false),
                     remove: (id) => offlineStore.remove(id, { skipNative: true, silent: true }),
                     getProgress: (id) => (typeof offlineStore.getProgress === 'function' ? offlineStore.getProgress(id) : null),
                     formatProgress: (st) => (typeof offlineStore.formatProgress === 'function' ? offlineStore.formatProgress(st) : ''),
@@ -356,6 +357,9 @@
                         }
                     } catch (err) {
                         lastErr = err;
+                        if (err && (err.name === 'AbortError' || err.cancelled === true)) {
+                            throw err;
+                        }
                         if (provider.allowFallback !== true) {
                             throw err;
                         }
@@ -363,6 +367,19 @@
                 }
                 if (lastErr) throw lastErr;
                 throw new Error('Offline downloads are not supported in this environment.');
+            };
+
+            const cancelTrack = (trackOrId) => {
+                const id = normalizeId(trackOrId);
+                if (!id) return false;
+                let cancelledAny = false;
+                for (const provider of sortedProviders()) {
+                    if (typeof provider.cancel !== 'function') continue;
+                    try {
+                        if (provider.cancel(id)) cancelledAny = true;
+                    } catch (_) {}
+                }
+                return cancelledAny;
             };
 
             const remove = async (trackOrId, options = {}) => {
@@ -562,7 +579,9 @@
                     failed: 0,
                     failedTracks: [],
                     status: pending.length > 0 ? 'downloading' : 'downloaded',
-                    cancelled: false
+                    cancelled: false,
+                    inFlightIds: new Set(),
+                    donePromise: null
                 };
                 activeJobs.set(key, job);
                 notifyCollectionChange(key);
@@ -586,23 +605,34 @@
                         if (job.cancelled || activeJobs.get(key) !== job) return;
                         const song = pending[cursor++];
                         if (!song) continue;
+                        const trackId = normalizeId(song);
                         if (isAvailable(song)) {
                             job.completed += 1;
                             notifyCollectionChange(key);
                             continue;
                         }
+                        if (trackId) job.inFlightIds.add(trackId);
                         try {
                             await download(song, { _fromCollection: true });
+                            if (!registry.pins[key]) {
+                                if (trackId && getTrackRefCount(trackId) === 0) {
+                                    try { await remove(trackId, { _fromCollection: true }); } catch (_) {}
+                                }
+                                continue;
+                            }
                             if (activeJobs.get(key) === job) {
                                 job.completed += 1;
                                 notifyCollectionChange(key);
                             }
-                        } catch (_) {
-                            if (activeJobs.get(key) === job) {
+                        } catch (err) {
+                            const wasAborted = job.cancelled || Boolean(err && (err.name === 'AbortError' || err.cancelled === true));
+                            if (!wasAborted && activeJobs.get(key) === job) {
                                 job.failed += 1;
                                 job.failedTracks.push(song);
                                 notifyCollectionChange(key);
                             }
+                        } finally {
+                            if (trackId) job.inFlightIds.delete(trackId);
                         }
                     }
                 };
@@ -612,7 +642,8 @@
                 for (let i = 0; i < workerCount; i += 1) {
                     workers.push(worker());
                 }
-                await Promise.all(workers);
+                job.donePromise = Promise.all(workers).catch(() => {});
+                await job.donePromise;
 
                 if (activeJobs.get(key) === job) {
                     if (job.cancelled) {
@@ -670,6 +701,11 @@
                 if (!job || job.status !== 'downloading') return false;
                 job.cancelled = true;
                 job.status = 'cancelled';
+                if (job.inFlightIds && job.inFlightIds.size > 0) {
+                    Array.from(job.inFlightIds).forEach((trackId) => {
+                        cancelTrack(trackId);
+                    });
+                }
                 notifyCollectionChange(safeKey);
                 return true;
             };
@@ -693,14 +729,18 @@
             const unpin = async (key, { removeUnreferenced = true } = {}) => {
                 const safeKey = String(key || '').trim();
                 if (!safeKey) return { removedCount: 0, preservedCount: 0 };
-                cancel(safeKey);
-                activeJobs.delete(safeKey);
-                collectionSongsCache.delete(safeKey);
-
+                const existingJob = activeJobs.get(safeKey);
                 const existing = registry.pins[safeKey];
                 const trackIds = existing && Array.isArray(existing.trackIds) ? [...existing.trackIds] : [];
                 delete registry.pins[safeKey];
                 saveRegistry();
+
+                cancel(safeKey);
+                if (existingJob && existingJob.donePromise) {
+                    await existingJob.donePromise.catch(() => {});
+                }
+                activeJobs.delete(safeKey);
+                collectionSongsCache.delete(safeKey);
 
                 let removedCount = 0;
                 let preservedCount = 0;
@@ -728,12 +768,13 @@
                 if (!pin) return { synced: false, pinned: false };
 
                 const uniqueSongs = dedupeSongs(songs);
+                const downloadableSongs = uniqueSongs.filter((s) => s && typeof s === 'object' && !s._unresolved);
                 const newIds = uniqueSongs.map((s) => normalizeId(s)).filter(Boolean);
                 const oldIds = Array.isArray(pin.trackIds) ? [...pin.trackIds] : [];
                 const newIdSet = new Set(newIds);
 
                 pin.trackIds = newIds;
-                collectionSongsCache.set(key, uniqueSongs);
+                collectionSongsCache.set(key, downloadableSongs);
                 saveRegistry();
 
                 // Clean up orphaned tracks removed from this pinned playlist
@@ -750,15 +791,54 @@
                 // Auto-download newly added missing tracks while online
                 let queuedNew = 0;
                 if (isPlatformSupported() && isOnlineNow()) {
-                    const missing = uniqueSongs.filter((s) => !isAvailable(s));
+                    const missing = downloadableSongs.filter((s) => !isAvailable(s));
                     queuedNew = missing.length;
                     if (missing.length > 0) {
-                        await runBatchJob(key, { type: 'playlist', name: safeName, songs: uniqueSongs });
+                        await runBatchJob(key, { type: 'playlist', name: safeName, songs: downloadableSongs });
                     }
                 }
 
                 notifyCollectionChange(key);
                 return { synced: true, pinned: true, removedOrphans, queuedNew };
+            };
+
+            const syncPinnedAlbum = async (albumId, songs = []) => {
+                const safeId = String(albumId || '').trim();
+                if (!safeId) return { synced: false, pinned: false };
+                const key = `album:${safeId}`;
+                const pin = registry.pins[key];
+                if (!pin) return { synced: false, pinned: false };
+
+                const uniqueSongs = dedupeSongs(songs);
+                const downloadableSongs = uniqueSongs.filter((s) => s && typeof s === 'object' && !s._unresolved);
+                if (downloadableSongs.length === 0) {
+                    return { synced: false, pinned: true, queuedNew: 0 };
+                }
+
+                const existingJob = activeJobs.get(key);
+                if (existingJob && existingJob.status === 'downloading') {
+                    return { synced: false, pinned: true, skippedActive: true, queuedNew: 0 };
+                }
+
+                const mergedIds = Array.from(new Set([
+                    ...(Array.isArray(pin.trackIds) ? pin.trackIds : []),
+                    ...uniqueSongs.map((s) => normalizeId(s)).filter(Boolean)
+                ]));
+                pin.trackIds = mergedIds;
+                collectionSongsCache.set(key, downloadableSongs);
+                saveRegistry();
+
+                let queuedNew = 0;
+                if (isPlatformSupported() && isOnlineNow()) {
+                    const missing = downloadableSongs.filter((s) => !isAvailable(s));
+                    queuedNew = missing.length;
+                    if (missing.length > 0) {
+                        await runBatchJob(key, { type: 'album', name: pin.name || safeId, songs: downloadableSongs });
+                    }
+                }
+
+                notifyCollectionChange(key);
+                return { synced: true, pinned: true, queuedNew };
             };
 
             const renamePinnedPlaylist = (oldName, newName) => {
@@ -817,28 +897,31 @@
                 }
 
                 syncAllPinnedPromise = (async () => {
-                    const playlistKeys = getPinnedKeys().filter((k) => k.startsWith('playlist:'));
+                    const collectionKeys = getPinnedKeys().filter((k) => k.startsWith('playlist:') || k.startsWith('album:'));
                     let syncedCount = 0;
                     let skippedActive = 0;
 
-                    for (const key of playlistKeys) {
+                    for (const key of collectionKeys) {
                         const existingJob = activeJobs.get(key);
                         if (existingJob && existingJob.status === 'downloading') {
                             skippedActive += 1;
                             continue;
                         }
-                        const playlistName = key.slice('playlist:'.length);
+                        const isAlbum = key.startsWith('album:');
+                        const identifier = isAlbum ? key.slice('album:'.length) : key.slice('playlist:'.length);
                         let songs = null;
                         if (typeof resolveSongs === 'function') {
                             try {
-                                songs = resolveSongs(playlistName, key);
+                                songs = await resolveSongs(identifier, key);
                             } catch (_) {
                                 songs = null;
                             }
                         }
                         if (!Array.isArray(songs)) continue;
                         try {
-                            const res = await syncPinnedPlaylist(playlistName, songs);
+                            const res = isAlbum
+                                ? await syncPinnedAlbum(identifier, songs)
+                                : await syncPinnedPlaylist(identifier, songs);
                             if (res && res.synced) syncedCount += 1;
                         } catch (_) {}
                     }
@@ -914,6 +997,7 @@
                 cancel,
                 retryFailed,
                 syncPinnedPlaylist,
+                syncPinnedAlbum,
                 syncAllPinned,
                 renamePinnedPlaylist,
                 handlePlaylistDeleted,
@@ -937,6 +1021,7 @@
                 listTracks,
                 getUsage,
                 download,
+                cancel: cancelTrack,
                 remove,
                 getProgress,
                 formatProgress,

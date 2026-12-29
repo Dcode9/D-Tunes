@@ -498,3 +498,241 @@ test('Offline downloads: persists artwork blobs and synced lyrics in v2 stores, 
     assert.equal(await store.getLyrics('s-art-fail'), null);
 });
 
+test('Offline downloads: audio blobUrls LRU caps at 3 entries and protects pinned active/preloaded tracks', async () => {
+    let urlSeq = 0;
+    const revoked = [];
+    const plain = new Uint8Array(512).fill(0x41);
+    const store = loadOfflineStore({
+        fetch: async () => bufferResponse(plain),
+        globals: {
+            URL: {
+                createObjectURL: () => `blob:https://tunes.d-verse.in/audio-${++urlSeq}`,
+                revokeObjectURL: (u) => { revoked.push(u); }
+            }
+        }
+    });
+    await store.init();
+
+    for (let i = 1; i <= 10; i += 1) {
+        await store.download({ id: `t${i}`, name: `Track ${i}`, artist: 'Artist', url: `https://aac.saavncdn.com/t${i}.m4a` });
+    }
+
+    // Play 10 tracks sequentially, pinning current + next preloaded track
+    for (let i = 1; i <= 10; i += 1) {
+        const nextId = i < 10 ? `t${i + 1}` : null;
+        store.setPinnedTracks({ activeId: `t${i}`, preloadedId: nextId });
+        const playUrl = await store.getPlayUrl(`t${i}`);
+        assert.ok(playUrl && playUrl.startsWith('blob:'));
+        assert.ok(store._internals.blobUrls.size <= 3, `blobUrls size (${store._internals.blobUrls.size}) must never exceed 3`);
+        assert.ok(store._internals.blobUrls.has(`t${i}`), `active track t${i} must remain cached`);
+    }
+
+    assert.equal(store._internals.blobUrls.size, 3, 'LRU cache holds at most 3 audio blob URLs');
+    assert.ok(revoked.length >= 7, `expected at least 7 revoked audio URLs, got ${revoked.length}`);
+});
+
+test('Offline downloads: artworkBlobUrls LRU caps at 30 entries and protects pinned active track artwork', async () => {
+    let urlSeq = 0;
+    const revoked = [];
+    const audioBytes = new Uint8Array(128).fill(0x41);
+    const artBytes = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10]);
+    const store = loadOfflineStore({
+        fetch: async (url) => {
+            if (String(url).includes('art-')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: (n) => (String(n).toLowerCase() === 'content-type' ? 'image/jpeg' : String(artBytes.length)) },
+                    arrayBuffer: async () => artBytes.buffer.slice(0)
+                };
+            }
+            return bufferResponse(audioBytes);
+        },
+        globals: {
+            URL: {
+                createObjectURL: () => `blob:https://tunes.d-verse.in/art-${++urlSeq}`,
+                revokeObjectURL: (u) => { revoked.push(u); }
+            }
+        }
+    });
+    await store.init();
+
+    // Download 35 tracks with artwork
+    for (let i = 1; i <= 35; i += 1) {
+        await store.download({
+            id: `a${i}`,
+            name: `Track ${i}`,
+            artist: 'Artist',
+            img: `https://c.saavncdn.com/art-${i}.jpg`,
+            url: `https://aac.saavncdn.com/a${i}.m4a`
+        });
+    }
+
+    // Pin track a1 as currently playing and hydrate all 35 tracks
+    store.setPinnedTracks({ activeId: 'a1' });
+    const a1Url = await store.getArtworkUrl('a1');
+    assert.ok(a1Url);
+
+    for (let i = 2; i <= 35; i += 1) {
+        const u = await store.getArtworkUrl(`a${i}`);
+        assert.ok(u);
+        assert.ok(store._internals.artworkBlobUrls.size <= 30, `artworkBlobUrls size must never exceed 30`);
+    }
+
+    assert.equal(store._internals.artworkBlobUrls.size, 30, 'LRU cache holds at most 30 artwork blob URLs');
+    assert.equal(store._internals.artworkBlobUrls.get('a1'), a1Url, 'pinned active track artwork must not be evicted');
+    assert.ok(!revoked.includes(a1Url), 'pinned active track artwork URL must never be revoked');
+    assert.ok(revoked.length >= 5, `expected at least 5 revoked artwork URLs, got ${revoked.length}`);
+});
+
+test('Offline downloads: detects MP3, Ogg, FLAC, MP4 magic bytes and persists MIME in tracks and meta', async () => {
+    const samples = {
+        mp3: new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), // ID3
+        ogg: new Uint8Array([0x4F, 0x67, 0x67, 0x53, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), // OggS
+        flac: new Uint8Array([0x66, 0x4C, 0x61, 0x43, 0x00, 0x00, 0x00, 0x22, 0x00, 0x00, 0x00, 0x00]), // fLaC
+        mp4: new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6F, 0x6D]), // ftyp
+        unknown: new Uint8Array([0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C])
+    };
+    const expected = {
+        mp3: 'audio/mpeg',
+        ogg: 'audio/ogg',
+        flac: 'audio/flac',
+        mp4: 'audio/mp4',
+        unknown: 'audio/mp4'
+    };
+
+    const store = loadOfflineStore({
+        fetch: async (url) => {
+            const key = Object.keys(samples).find((k) => String(url).includes(k));
+            return bufferResponse(samples[key]);
+        }
+    });
+    await store.init();
+
+    for (const [key, expectedMime] of Object.entries(expected)) {
+        const meta = await store.download({
+            id: `mime-${key}`,
+            name: `Track ${key}`,
+            artist: 'Artist',
+            url: `https://aac.saavncdn.com/${key}.bin`
+        });
+        assert.equal(meta.mime, expectedMime, `meta.mime for ${key} must be ${expectedMime}`);
+        const trackRec = await store._internals.readTrack(`mime-${key}`);
+        assert.equal(trackRec.mime, expectedMime, `track.mime for ${key} must be ${expectedMime}`);
+    }
+});
+
+test('Offline downloads: rejects low browser quota preflight and cleans up partial records on QuotaExceededError', async () => {
+    let fetchCalls = 0;
+    const lowSpaceStore = loadOfflineStore({
+        fetch: async () => {
+            fetchCalls += 1;
+            return bufferResponse(new Uint8Array(2048));
+        },
+        globals: {
+            navigator: {
+                storage: {
+                    estimate: async () => ({ usage: 950 * 1024 * 1024, quota: 1000 * 1024 * 1024 })
+                }
+            }
+        }
+    });
+    await lowSpaceStore.init();
+
+    await assert.rejects(
+        () => lowSpaceStore.download({ id: 'quota-1', name: 'Big Track', artist: 'A', url: 'https://aac.saavncdn.com/q1.m4a' }),
+        /not enough storage space/i
+    );
+    assert.equal(fetchCalls, 0, 'preflight quota failure must reject before fetching audio');
+    assert.equal(lowSpaceStore.isDownloaded('quota-1'), false);
+
+    // Simulate IndexedDB QuotaExceededError on writeMeta after writeTrack succeeds
+    const deletedKeys = [];
+    const fakeDb = {
+        objectStoreNames: { contains: () => true },
+        transaction: (storeName) => {
+            const tx = { oncomplete: null, onerror: null, onabort: null };
+            const isMeta = storeName === 'meta';
+            return {
+                objectStore: () => ({
+                    get: () => {
+                        const req = { result: undefined, onsuccess: null, onerror: null };
+                        setTimeout(() => req.onsuccess && req.onsuccess(), 0);
+                        return req;
+                    },
+                    getAll: () => {
+                        const req = { result: [], onsuccess: null, onerror: null };
+                        setTimeout(() => req.onsuccess && req.onsuccess(), 0);
+                        return req;
+                    },
+                    getAllKeys: () => {
+                        const req = { result: [], onsuccess: null, onerror: null };
+                        setTimeout(() => req.onsuccess && req.onsuccess(), 0);
+                        return req;
+                    },
+                    put: (_val, key) => {
+                        setTimeout(() => {
+                            if (isMeta && String(key || '').startsWith('meta:')) {
+                                tx.error = Object.assign(new Error('Quota exceeded'), { name: 'QuotaExceededError' });
+                                if (tx.onerror) tx.onerror();
+                            } else if (tx.oncomplete) {
+                                tx.oncomplete();
+                            }
+                        }, 0);
+                    },
+                    delete: (k) => {
+                        deletedKeys.push(`${storeName}:${k}`);
+                        setTimeout(() => tx.oncomplete && tx.oncomplete(), 0);
+                    }
+                }),
+                set oncomplete(fn) { tx.oncomplete = fn; },
+                set onerror(fn) { tx.onerror = fn; },
+                set onabort(fn) { tx.onabort = fn; },
+                get error() { return tx.error; }
+            };
+        }
+    };
+
+    const quotaErrStore = loadOfflineStore({
+        fetch: async () => bufferResponse(new Uint8Array(1024)),
+        globals: {
+            indexedDB: {
+                open: () => {
+                    const req = { result: fakeDb, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+                    setTimeout(() => req.onsuccess && req.onsuccess(), 0);
+                    return req;
+                }
+            }
+        }
+    });
+    await quotaErrStore.init();
+
+    await assert.rejects(
+        () => quotaErrStore.download({ id: 'quota-err-1', name: 'Quota Track', artist: 'A', url: 'https://aac.saavncdn.com/q2.m4a' }),
+        /device storage is full/i
+    );
+    assert.equal(quotaErrStore.isDownloaded('quota-err-1'), false, 'failed track must not be marked downloaded');
+    assert.ok(deletedKeys.includes('tracks:quota-err-1'), 'partial track record must be cleaned up on QuotaExceededError');
+});
+
+test('Offline storage management UI and Electron sign-out IndexedDB preservation', () => {
+    const indexHtml = read(indexPath);
+    const mainJs = read(path.join(ROOT, 'main.js'));
+    const uiJs = read(path.join(ROOT, 'src', 'js', 'ui.js'));
+    const cspJs = read(path.join(ROOT, 'src', 'js', 'csp-handlers.js'));
+
+    // Library Downloads inline storage controls
+    assert.ok(indexHtml.includes('id="library-downloads-storage"'), 'index.html must include #library-downloads-storage');
+    assert.ok(indexHtml.includes('id="library-downloads-persistence"'), 'index.html must include persistence status badge');
+    assert.ok(indexHtml.includes('id="btn-clear-all-offline"'), 'index.html must include Clear All button in Downloads');
+    assert.ok(indexHtml.includes('id="btn-settings-clear-offline"'), 'index.html must include Clear Downloads control in Settings');
+    assert.ok(cspJs.includes("case 'ui.clearOfflineDownloads':"), 'csp-handlers.js must wire ui.clearOfflineDownloads');
+    assert.ok(uiJs.includes('clearOfflineDownloads:'), 'ui.js must implement clearOfflineDownloads');
+    assert.ok(uiJs.includes('Also remove all saved offline downloads'), 'ui.clearAllData must offer clearing offline downloads');
+
+    // Electron sign-out must preserve IndexedDB (dtunes-offline)
+    const signOutMatch = mainJs.match(/ipcMain\.on\('app-clear-storage-and-logout'[\s\S]*?clearStorageData\(\{([\s\S]*?)\}\)/);
+    assert.ok(signOutMatch, 'main.js must define app-clear-storage-and-logout');
+    assert.ok(!signOutMatch[1].includes('indexdb'), 'Electron sign-out must NOT wipe indexdb so offline downloads survive');
+});
+

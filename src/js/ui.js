@@ -941,6 +941,18 @@
             clearAllData: () => {
                 const confirmed = window.confirm("Clear all D'Tunes data saved in this browser? This cannot be undone.");
                 if (!confirmed) return;
+                const store = (typeof offlineStore !== 'undefined' && offlineStore)
+                    || (typeof window !== 'undefined' && window.offlineStore)
+                    || null;
+                if (store && typeof store.clear === 'function') {
+                    const usage = typeof store.usage === 'function' ? store.usage() : { count: 0 };
+                    if (usage.count > 0) {
+                        const clearDownloads = window.confirm('Also remove all saved offline downloads from this device?');
+                        if (clearDownloads) {
+                            store.clear().catch(() => {});
+                        }
+                    }
+                }
                 audio.pause();
                 audio.removeAttribute('src');
                 audio.load();
@@ -1056,8 +1068,17 @@
                     cloudLibrary.setLiked(typeof song === 'object' ? song : { id: songId }, false);
                     const col = ui._getCollectionOffline();
                     if (col && typeof col.syncPinnedPlaylist === 'function') {
-                        const likedSongs = state.likedIds.filter((item) => item && typeof item === 'object');
-                        col.syncPinnedPlaylist('Liked Songs', likedSongs).catch(() => {});
+                        const hydrateFn = (typeof hydrateLikedSongsForOffline === 'function' && hydrateLikedSongsForOffline)
+                            || (typeof window !== 'undefined' && typeof window.hydrateLikedSongsForOffline === 'function' && window.hydrateLikedSongsForOffline)
+                            || null;
+                        if (hydrateFn) {
+                            hydrateFn()
+                                .then((likedSongs) => col.syncPinnedPlaylist('Liked Songs', likedSongs))
+                                .catch(() => {});
+                        } else {
+                            const likedSongs = state.likedIds.filter((item) => item && typeof item === 'object');
+                            col.syncPinnedPlaylist('Liked Songs', likedSongs).catch(() => {});
+                        }
                     }
                 } 
                 else if (state.playlists[playlistName]) { 
@@ -1402,15 +1423,22 @@
                 ui.updateViewTitle('playlist', name);
                 let songs = [];
                 if (name === 'Liked Songs') { 
-                    const loaded = [];
-                    for (let i = 0; i < state.likedIds.length; i++) {
-                        if(typeof state.likedIds[i] === 'string') {
-                            const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
-                            if(fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
-                        } else { loaded.push(state.likedIds[i]); }
+                    const hydrateFn = (typeof hydrateLikedSongsForOffline === 'function' && hydrateLikedSongsForOffline)
+                        || (typeof window !== 'undefined' && typeof window.hydrateLikedSongsForOffline === 'function' && window.hydrateLikedSongsForOffline)
+                        || null;
+                    if (hydrateFn) {
+                        songs = await hydrateFn({ includeUnresolved: false });
+                    } else {
+                        const loaded = [];
+                        for (let i = 0; i < state.likedIds.length; i++) {
+                            if(typeof state.likedIds[i] === 'string') {
+                                const fetched = await jiosaavnAPI.getSong(state.likedIds[i]);
+                                if(fetched) { loaded.push(fetched); state.likedIds[i] = fetched; }
+                            } else { loaded.push(state.likedIds[i]); }
+                        }
+                        localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
+                        songs = loaded;
                     }
-                    localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
-                    songs = loaded;
                 } 
                 else { songs = state.playlists[name] || []; }
 
@@ -2446,7 +2474,12 @@
                 const key = `playlist:${name}`;
                 let songs = [];
                 if (name === 'Liked Songs') {
-                    songs = (state.likedIds || []).filter((s) => s && typeof s === 'object');
+                    const hydrateFn = (typeof hydrateLikedSongsForOffline === 'function' && hydrateLikedSongsForOffline)
+                        || (typeof window !== 'undefined' && typeof window.hydrateLikedSongsForOffline === 'function' && window.hydrateLikedSongsForOffline)
+                        || null;
+                    songs = hydrateFn
+                        ? (await hydrateFn({ includeUnresolved: false }))
+                        : (state.likedIds || []).filter((s) => s && typeof s === 'object');
                 } else {
                     songs = Array.isArray(state.playlists?.[name]) ? state.playlists[name] : [];
                 }
@@ -2628,30 +2661,125 @@
                 }
                 return false;
             },
+            clearOfflineDownloads: async () => {
+                if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
+                    const ok = window.confirm('Remove all offline downloads from this device? This frees storage and cannot be undone.');
+                    if (!ok) return false;
+                }
+                const store = (typeof offlineStore !== 'undefined' && offlineStore)
+                    || (typeof window !== 'undefined' && window.offlineStore)
+                    || null;
+                const facade = ui._getOfflineFacade();
+                try {
+                    if (store && typeof store.clear === 'function') {
+                        await store.clear();
+                    }
+                    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.deleteOfflineTrack === 'function' && facade && typeof facade.listTracks === 'function') {
+                        const remaining = await facade.listTracks().catch(() => []);
+                        for (const item of remaining) {
+                            const id = item && (item.saavn_id || item.id);
+                            if (id) {
+                                await window.electronAPI.deleteOfflineTrack(String(id)).catch(() => {});
+                            }
+                        }
+                        if (typeof window.dtunesRefreshOfflineList === 'function') {
+                            await window.dtunesRefreshOfflineList().catch(() => {});
+                        }
+                    }
+                    if (facade && typeof facade.notifyChange === 'function') {
+                        facade.notifyChange();
+                    }
+                    ui.renderDownloads();
+                    if (typeof ui.updateLibraryStats === 'function') ui.updateLibraryStats();
+                    if (typeof ui.showToast === 'function') ui.showToast('Cleared all offline downloads');
+                    return true;
+                } catch (err) {
+                    if (typeof ui.showToast === 'function') ui.showToast('Failed to clear offline downloads', 'error');
+                    return false;
+                }
+            },
             renderDownloads: () => {
                 const container = document.getElementById('library-downloads');
                 if (!container) return;
                 const storageEl = document.getElementById('library-downloads-storage');
+                const persistenceEl = document.getElementById('library-downloads-persistence');
+                const meterEl = document.getElementById('library-downloads-meter');
+                const meterFillEl = document.getElementById('library-downloads-meter-fill');
+                const clearAllBtn = document.getElementById('btn-clear-all-offline');
                 const facade = ui._getOfflineFacade();
+                const store = (typeof offlineStore !== 'undefined' && offlineStore) || (typeof window !== 'undefined' && window.offlineStore) || null;
                 const token = (ui._downloadsPaintToken || 0) + 1;
                 ui._downloadsPaintToken = token;
                 const getUsage = () => {
                     if (facade && typeof facade.getUsage === 'function') return facade.getUsage();
-                    if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.usage === 'function') return offlineStore.usage();
+                    if (store && typeof store.usage === 'function') return store.usage();
                     return { count: 0, bytes: 0 };
                 };
                 const formatBytes = (bytes) => {
                     if (facade && typeof facade.formatBytes === 'function') return facade.formatBytes(bytes);
-                    if (typeof offlineStore !== 'undefined' && offlineStore && typeof offlineStore.formatBytes === 'function') return offlineStore.formatBytes(bytes);
+                    if (store && typeof store.formatBytes === 'function') return store.formatBytes(bytes);
                     return `${Number(bytes) || 0} B`;
+                };
+                const updateStorageBar = async (count) => {
+                    const usage = getUsage();
+                    const usedBytes = Number(usage.bytes) || 0;
+                    const maxCap = (store && store._internals && Number(store._internals.MAX_TOTAL_BYTES)) || (2 * 1024 * 1024 * 1024);
+                    let effectiveQuota = maxCap;
+                    if (store && typeof store.storageEstimate === 'function') {
+                        const est = await store.storageEstimate().catch(() => null);
+                        if (est && Number.isFinite(est.quota) && est.quota > 0) {
+                            effectiveQuota = Math.min(maxCap, est.quota);
+                        }
+                    }
+                    if (ui._downloadsPaintToken !== token) return;
+                    if (storageEl) {
+                        const countLabel = `${count} saved • ${formatBytes(usedBytes)}`;
+                        storageEl.textContent = effectiveQuota > 0
+                            ? `${countLabel} of ${formatBytes(effectiveQuota)}`
+                            : countLabel;
+                    }
+                    const pct = effectiveQuota > 0
+                        ? Math.min(100, Math.max(0, Math.round((usedBytes / effectiveQuota) * 100)))
+                        : 0;
+                    if (meterEl) meterEl.setAttribute('aria-valuenow', String(pct));
+                    if (meterFillEl && meterFillEl.style) meterFillEl.style.width = `${pct}%`;
+                    if (clearAllBtn) {
+                        clearAllBtn.disabled = count === 0;
+                        clearAllBtn.classList.toggle('opacity-40', count === 0);
+                        clearAllBtn.classList.toggle('pointer-events-none', count === 0);
+                    }
+                    if (persistenceEl) {
+                        let persisted = null;
+                        try {
+                            if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persisted === 'function') {
+                                persisted = await navigator.storage.persisted();
+                            }
+                        } catch (_) {
+                            persisted = null;
+                        }
+                        if (ui._downloadsPaintToken !== token) return;
+                        if (persisted === null) {
+                            persistenceEl.classList.add('hidden');
+                        } else {
+                            persistenceEl.classList.remove('hidden');
+                            persistenceEl.textContent = persisted ? 'Protected' : 'Temporary';
+                            persistenceEl.classList.toggle('text-emerald-300', persisted);
+                            persistenceEl.classList.toggle('border-emerald-400/30', persisted);
+                            persistenceEl.classList.toggle('bg-emerald-500/10', persisted);
+                            persistenceEl.classList.toggle('text-amber-200', !persisted);
+                            persistenceEl.classList.toggle('border-amber-400/30', !persisted);
+                            persistenceEl.classList.toggle('bg-amber-500/10', !persisted);
+                        }
+                    }
                 };
                 const paint = (items) => {
                     if (ui._downloadsPaintToken !== token) return;
                     const list = Array.isArray(items) ? items : [];
                     if (storageEl) {
                         const usage = getUsage();
-                        storageEl.textContent = list.length ? `${list.length} saved • ${formatBytes(usage.bytes)}` : '';
+                        storageEl.textContent = list.length ? `${list.length} saved • ${formatBytes(usage.bytes)}` : '0 saved • 0 B';
                     }
+                    updateStorageBar(list.length).catch(() => {});
                     container.innerHTML = list.length
                         ? list.map(song => ui.createSongPill(song, `playSongById('${songStore.add(song)}')`, 'downloads')).join('')
                         : ui.libraryEmptyState({
@@ -3728,19 +3856,27 @@
                     try {
                         let artUrl = safeArt;
                         if (!artUrl || typeof artUrl !== 'string' || artUrl.endsWith('.svg') || artUrl.includes('.svg?')) {
-                            artUrl = 'assets/icon.png';
+                            artUrl = 'assets/apple-touch-icon.png';
                         }
                         if (typeof window !== 'undefined' && window.location) {
                             try { artUrl = new URL(artUrl, window.location.href).href; } catch (_) {}
                         }
-                        const artworkList = [
-                            { src: artUrl, sizes: '96x96', type: 'image/png' },
-                            { src: artUrl, sizes: '128x128', type: 'image/png' },
-                            { src: artUrl, sizes: '192x192', type: 'image/png' },
-                            { src: artUrl, sizes: '256x256', type: 'image/png' },
-                            { src: artUrl, sizes: '384x384', type: 'image/png' },
-                            { src: artUrl, sizes: '512x512', type: 'image/png' }
-                        ];
+                        const inferMediaArtworkType = (url) => {
+                            if (typeof url !== 'string' || !url || url.startsWith('blob:') || url.startsWith('dtunes-media:')) {
+                                return null;
+                            }
+                            const clean = url.split(/[?#]/)[0].toLowerCase();
+                            if (clean.endsWith('.png')) return 'image/png';
+                            if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
+                            if (clean.endsWith('.webp')) return 'image/webp';
+                            if (clean.endsWith('.avif')) return 'image/avif';
+                            return null;
+                        };
+                        const artType = inferMediaArtworkType(artUrl);
+                        const artworkSizes = ['96x96', '128x128', '192x192', '256x256', '384x384', '512x512'];
+                        const artworkList = artworkSizes.map((sizes) => (
+                            artType ? { src: artUrl, sizes, type: artType } : { src: artUrl, sizes }
+                        ));
                         navigator.mediaSession.metadata = new MediaMetadata({
                             title: track.name || track.title || 'Unknown Track',
                             artist: options.loading ? `Loading • ${track.artist || ''}` : (track.artist || 'Unknown Artist'),
@@ -5587,11 +5723,26 @@ const mPlayBtn = document.getElementById('m-icon-play');
             const reconcilePinnedCollections = () => {
                 const col = ui._getCollectionOffline();
                 if (!col || typeof col.syncAllPinned !== 'function') return;
-                col.syncAllPinned((playlistName) => {
-                    if (playlistName === 'Liked Songs') {
-                        return (state.likedIds || []).filter((item) => item && typeof item === 'object');
+                col.syncAllPinned(async (identifier, key) => {
+                    if (key && key.startsWith('album:')) {
+                        if (String(ui._activeAlbumId || '') === String(identifier) && Array.isArray(ui._activeAlbumSongs) && ui._activeAlbumSongs.length > 0) {
+                            return ui._activeAlbumSongs;
+                        }
+                        if (typeof jiosaavnAPI !== 'undefined' && jiosaavnAPI && typeof jiosaavnAPI.getAlbum === 'function') {
+                            const album = await jiosaavnAPI.getAlbum(identifier).catch(() => null);
+                            return Array.isArray(album?.songs) && album.songs.length > 0 ? album.songs : null;
+                        }
+                        return null;
                     }
-                    return Array.isArray(state.playlists?.[playlistName]) ? state.playlists[playlistName] : null;
+                    if (identifier === 'Liked Songs') {
+                        const hydrateFn = (typeof hydrateLikedSongsForOffline === 'function' && hydrateLikedSongsForOffline)
+                            || (typeof window !== 'undefined' && typeof window.hydrateLikedSongsForOffline === 'function' && window.hydrateLikedSongsForOffline)
+                            || null;
+                        return hydrateFn
+                            ? hydrateFn()
+                            : (state.likedIds || []).filter((item) => item && typeof item === 'object');
+                    }
+                    return Array.isArray(state.playlists?.[identifier]) ? state.playlists[identifier] : null;
                 }).catch(() => {});
             };
             const handleNetworkReconnect = () => {

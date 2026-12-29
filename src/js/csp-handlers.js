@@ -228,6 +228,11 @@
       case 'ui.clearAllData':
         ui.clearAllData();
         return;
+      case 'ui.clearOfflineDownloads':
+        if (typeof ui !== 'undefined' && typeof ui.clearOfflineDownloads === 'function') {
+          ui.clearOfflineDownloads();
+        }
+        return;
       case 'ui.openAlbum':
         ui.openAlbum(arg);
         return;

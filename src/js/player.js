@@ -194,6 +194,17 @@
             } catch (_) {}
             return null;
         };
+        const syncOfflineBlobPins = () => {
+            try {
+                const store = (typeof offlineStore !== 'undefined' && offlineStore)
+                    || (typeof window !== 'undefined' && window.offlineStore)
+                    || null;
+                if (!store || typeof store.setPinnedTracks !== 'function') return;
+                const activeId = getNormalizedTrackId(state.currentTrack);
+                const preloadedId = getNormalizedTrackId(state.nextTrackPreloadId);
+                store.setPinnedTracks({ activeId, preloadedId });
+            } catch (_) {}
+        };
         const isOnFinalQueuedTrack = () => {
             if (Array.isArray(state.userQueue) && state.userQueue.length > 0) return false;
             if (!Array.isArray(state.queue) || state.queue.length === 0) return true;
@@ -440,6 +451,7 @@
             const nextTrack = getUpcomingTrack();
             if (!nextTrack?.id || state.nextTrackPreloadId === nextTrack.id) return;
             state.nextTrackPreloadId = nextTrack.id;
+            syncOfflineBlobPins();
             try {
                 const offlineUrl = isTrackAvailableOffline(nextTrack)
                     ? await resolveOfflineTrackUrl(nextTrack)
@@ -1272,6 +1284,7 @@
                 };
 
                 try {
+                    syncOfflineBlobPins();
                     // Offline copies play instantly and need no network round-trip
                     if (isTrackAvailableOffline(track)) {
                         const offlineUrl = await resolveOfflineTrackUrl(track);
@@ -1617,8 +1630,17 @@
                 localStorage.setItem('likedIds', JSON.stringify(state.likedIds));
                 cloudLibrary.setLiked(songToLike || { id: songId }, nextLiked);
                 if (typeof window !== 'undefined' && window.collectionOffline && typeof window.collectionOffline.syncPinnedPlaylist === 'function') {
-                    const likedSongs = state.likedIds.filter((item) => item && typeof item === 'object');
-                    window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs).catch(() => {});
+                    const hydrateFn = (typeof hydrateLikedSongsForOffline === 'function' && hydrateLikedSongsForOffline)
+                        || (typeof window.hydrateLikedSongsForOffline === 'function' && window.hydrateLikedSongsForOffline)
+                        || null;
+                    if (hydrateFn) {
+                        hydrateFn()
+                            .then((likedSongs) => window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs))
+                            .catch(() => {});
+                    } else {
+                        const likedSongs = state.likedIds.filter((item) => item && typeof item === 'object');
+                        window.collectionOffline.syncPinnedPlaylist('Liked Songs', likedSongs).catch(() => {});
+                    }
                 }
                 // Liking always adds to Library Songs; unliking does not remove from library.
                 if (nextLiked && !player.isInLibrary(songId)) {

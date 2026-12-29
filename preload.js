@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   clearStorageAndLogout: () => ipcRenderer.send('app-clear-storage-and-logout'),
   sendMediaState: (state) => ipcRenderer.send('media-state-update', state),
   downloadTrack: (data) => ipcRenderer.invoke('download-track', data),
+  cancelOfflineDownload: (id) => ipcRenderer.invoke('offline-cancel', id),
   listOfflineTracks: () => ipcRenderer.invoke('offline-list'),
   deleteOfflineTrack: (id) => ipcRenderer.invoke('offline-delete', id),
   getOfflineLyrics: (id) => ipcRenderer.invoke('offline-get-lyrics', id),
