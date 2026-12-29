@@ -1625,6 +1625,8 @@ function createOfflineManager(options = {}) {
         ? data.artistIds.map((v) => String(v || '').trim()).filter(Boolean)
         : (data.artistId ? [String(data.artistId).trim()].filter(Boolean) : []);
       const normalizedArtistId = String(data.artistId || normalizedArtistIds[0] || '').trim();
+      const normalizedLanguage = String(data.language || '').trim();
+      const normalizedYear = data.year !== undefined && data.year !== null ? String(data.year).trim() : '';
       await enqueueOfflineIndexWrite((index) => {
         index[trackId] = {
           id: trackId,
@@ -1634,6 +1636,8 @@ function createOfflineManager(options = {}) {
           albumId: normalizedAlbumId,
           artistId: normalizedArtistId,
           artistIds: normalizedArtistIds,
+          language: normalizedLanguage,
+          year: normalizedYear,
           img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
           artFile: artFile || undefined,
           lyricsFile: lyricsFile || undefined,

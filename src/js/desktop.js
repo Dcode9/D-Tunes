@@ -138,7 +138,9 @@
           id,
           name: song.name || song.title,
           artist: song.artist || song.primary_artists || "",
-          album: song.album || "",
+          album: (song.album && typeof song.album === 'object') ? (song.album.name || song.album.title || "") : (song.album || ""),
+          language: song.language || "",
+          year: song.year !== undefined && song.year !== null ? String(song.year) : "",
           img: resolveArtUrl(song),
           duration: song.duration,
           url: streamUrl,
@@ -244,7 +246,9 @@
           id,
           name: song.name || song.title,
           artist: song.artist || song.primary_artists || '',
-          album: song.album || '',
+          album: (song.album && typeof song.album === 'object') ? (song.album.name || song.album.title || '') : (song.album || ''),
+          language: song.language || '',
+          year: song.year !== undefined && song.year !== null ? String(song.year) : '',
           img: resolveArtUrl(song),
           duration: song.duration,
           url: streamUrl,
@@ -720,6 +724,9 @@
       if (ok) {
         if (isOfflineSupported()) {
           applyOfflineModeState(false);
+          if (window.cloudLibrary && typeof window.cloudLibrary.handleReconnect === 'function') {
+            try { await window.cloudLibrary.handleReconnect(); } catch (_) {}
+          }
           if (window.homeView && homeView.init) {
             homeView.init();
           }
@@ -749,6 +756,9 @@
           const ok = await dtunesNetwork.checkNow();
           if (ok) {
             applyOfflineModeState(false);
+            if (window.cloudLibrary && typeof window.cloudLibrary.handleReconnect === 'function') {
+              try { await window.cloudLibrary.handleReconnect(); } catch (_) {}
+            }
             if (window.homeView && homeView.init) homeView.init();
             if (window.ui && ui.showToast) ui.showToast('Back online! Syncing music...', 'success');
             window.dispatchEvent(new CustomEvent('dtunes:network-restored'));

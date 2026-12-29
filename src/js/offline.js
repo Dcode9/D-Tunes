@@ -6,11 +6,14 @@
         // IndexedDB are useless outside of this origin — only D'Tunes can play them.
         const offlineStore = (() => {
             const DB_NAME = 'dtunes-offline';
-            const DB_VERSION = 2;
+            const DB_VERSION = 3;
             const TRACK_STORE = 'tracks';
             const META_STORE = 'meta';
             const ARTWORK_STORE = 'artwork';
             const LYRICS_STORE = 'lyrics';
+            const OUTBOX_STORE = 'outbox';
+            const OUTBOX_FALLBACK_KEY = 'dtunes_cloud_outbox_v1';
+            const OUTBOX_MAX_ENTRIES = 500;
             const MASTER_KEY_ID = 'master-key';
             const META_PREFIX = 'meta:';
             const AUDIO_MIME = 'audio/mp4';
@@ -138,6 +141,7 @@
                         if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE);
                         if (!db.objectStoreNames.contains(ARTWORK_STORE)) db.createObjectStore(ARTWORK_STORE, { keyPath: 'id' });
                         if (!db.objectStoreNames.contains(LYRICS_STORE)) db.createObjectStore(LYRICS_STORE, { keyPath: 'id' });
+                        if (!db.objectStoreNames.contains(OUTBOX_STORE)) db.createObjectStore(OUTBOX_STORE, { keyPath: 'id' });
                     };
                     request.onsuccess = () => resolve(request.result);
                     request.onerror = () => { memoryOnly = true; resolve(null); };
@@ -333,18 +337,177 @@
                 });
             };
 
-            const metaFromSong = (song, size, savedAt) => ({
-                id: songId(song),
-                name: song.name || song.title || 'Unknown',
-                artist: song.artist || 'Unknown Artist',
-                img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
-                duration: Number(song.duration) || 0,
-                quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
-                size: Number(size) || 0,
-                mime: AUDIO_MIME,
-                savedAt,
-                source: 'offline'
-            });
+            const COALESCE_GROUPS = {
+                setLiked: 'like',
+                setLibrary: 'library',
+                setSavedAlbum: 'savedAlbum',
+                setFollowedArtist: 'followedArtist',
+                savePlaylist: 'playlist',
+                deletePlaylist: 'playlist'
+            };
+
+            let outboxSeq = Date.now();
+            const nextOutboxSeq = () => {
+                const now = Date.now();
+                outboxSeq = now > outboxSeq ? now : outboxSeq + 1;
+                return outboxSeq;
+            };
+
+            const readFallbackOutbox = () => {
+                try {
+                    if (typeof localStorage === 'undefined') return [];
+                    const raw = localStorage.getItem(OUTBOX_FALLBACK_KEY);
+                    if (!raw) return [];
+                    const parsed = JSON.parse(raw);
+                    return Array.isArray(parsed) ? parsed : [];
+                } catch (_) {
+                    return [];
+                }
+            };
+
+            const writeFallbackOutbox = (items) => {
+                try {
+                    if (typeof localStorage === 'undefined') return;
+                    const bounded = Array.isArray(items) ? items.slice(-OUTBOX_MAX_ENTRIES) : [];
+                    localStorage.setItem(OUTBOX_FALLBACK_KEY, JSON.stringify(bounded));
+                } catch (_) {}
+            };
+
+            const readAllOutboxRecords = async () => {
+                const db = await openDb();
+                if (!db || !db.objectStoreNames.contains(OUTBOX_STORE)) {
+                    return readFallbackOutbox();
+                }
+                const tx = db.transaction(OUTBOX_STORE, 'readonly');
+                const rows = await requestToPromise(tx.objectStore(OUTBOX_STORE).getAll());
+                return Array.isArray(rows) ? rows : [];
+            };
+
+            const outbox = {
+                enqueue: async (entry = {}) => {
+                    const userId = String(entry.userId || '').trim();
+                    const type = String(entry.type || '').trim();
+                    if (!userId || !type) return null;
+                    const coalesceGroup = COALESCE_GROUPS[type] || null;
+                    const entityKey = entry.entityKey !== undefined && entry.entityKey !== null
+                        ? String(entry.entityKey).trim()
+                        : null;
+                    const seq = nextOutboxSeq();
+                    const id = entry.id || `${seq}_${Math.random().toString(16).slice(2, 10)}`;
+                    const record = {
+                        id,
+                        seq,
+                        userId,
+                        type,
+                        coalesceGroup,
+                        entityKey,
+                        payload: entry.payload || {},
+                        createdAt: entry.createdAt || new Date().toISOString()
+                    };
+
+                    const db = await openDb();
+                    if (!db || !db.objectStoreNames.contains(OUTBOX_STORE)) {
+                        let list = readFallbackOutbox();
+                        if (coalesceGroup && entityKey) {
+                            list = list.filter((item) => !(
+                                item && item.userId === userId && item.coalesceGroup === coalesceGroup && item.entityKey === entityKey
+                            ));
+                        }
+                        list.push(record);
+                        writeFallbackOutbox(list);
+                        return record;
+                    }
+
+                    const existing = await readAllOutboxRecords();
+                    const idsToDelete = [];
+                    if (coalesceGroup && entityKey) {
+                        for (const item of existing) {
+                            if (item && item.userId === userId && item.coalesceGroup === coalesceGroup && item.entityKey === entityKey) {
+                                idsToDelete.push(item.id);
+                            }
+                        }
+                    }
+                    const remainingCount = existing.length - idsToDelete.length;
+                    if (remainingCount >= OUTBOX_MAX_ENTRIES) {
+                        const overflow = existing
+                            .filter((item) => item && !idsToDelete.includes(item.id))
+                            .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))
+                            .slice(0, (remainingCount - OUTBOX_MAX_ENTRIES) + 1);
+                        for (const old of overflow) idsToDelete.push(old.id);
+                    }
+
+                    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+                    const store = tx.objectStore(OUTBOX_STORE);
+                    for (const delId of idsToDelete) store.delete(delId);
+                    store.put(record);
+                    await txDone(tx);
+                    return record;
+                },
+                list: async (userId) => {
+                    const uid = String(userId || '').trim();
+                    if (!uid) return [];
+                    const all = await readAllOutboxRecords();
+                    return all
+                        .filter((item) => item && item.userId === uid)
+                        .sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+                },
+                remove: async (id) => {
+                    if (!id) return;
+                    const db = await openDb();
+                    if (!db || !db.objectStoreNames.contains(OUTBOX_STORE)) {
+                        const list = readFallbackOutbox().filter((item) => item && item.id !== id);
+                        writeFallbackOutbox(list);
+                        return;
+                    }
+                    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+                    tx.objectStore(OUTBOX_STORE).delete(id);
+                    await txDone(tx);
+                },
+                clearUser: async (userId) => {
+                    const uid = String(userId || '').trim();
+                    if (!uid) return;
+                    const db = await openDb();
+                    if (!db || !db.objectStoreNames.contains(OUTBOX_STORE)) {
+                        const list = readFallbackOutbox().filter((item) => item && item.userId !== uid);
+                        writeFallbackOutbox(list);
+                        return;
+                    }
+                    const all = await readAllOutboxRecords();
+                    const toRemove = all.filter((item) => item && item.userId === uid);
+                    if (!toRemove.length) return;
+                    const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+                    const store = tx.objectStore(OUTBOX_STORE);
+                    for (const item of toRemove) store.delete(item.id);
+                    await txDone(tx);
+                },
+                count: async (userId) => {
+                    const items = await outbox.list(userId);
+                    return items.length;
+                }
+            };
+
+            const metaFromSong = (song, size, savedAt) => {
+                const rawAlbum = song && typeof song.album === 'object' && song.album !== null
+                    ? (song.album.name || song.album.title || '')
+                    : (song?.album || '');
+                const rawYear = song?.year !== undefined && song?.year !== null ? String(song.year).trim() : '';
+                const rawLang = typeof song?.language === 'string' ? song.language.trim() : '';
+                return {
+                    id: songId(song),
+                    name: song.name || song.title || 'Unknown',
+                    artist: song.artist || song.primary_artists || 'Unknown Artist',
+                    album: String(rawAlbum || '').trim(),
+                    language: rawLang,
+                    year: rawYear,
+                    img: song.img || song.image || (typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : ''),
+                    duration: Number(song.duration) || 0,
+                    quality: song.quality || (typeof state !== 'undefined' && state ? state.quality : 'high') || 'high',
+                    size: Number(size) || 0,
+                    mime: AUDIO_MIME,
+                    savedAt,
+                    source: 'offline'
+                };
+            };
 
             const blobUrlFor = (id, bytes, mime) => {
                 if (blobUrls.has(id)) return blobUrls.get(id);
@@ -996,10 +1159,12 @@
                 supported: () => Boolean(getCrypto() && getCrypto().subtle && typeof getCrypto().subtle.encrypt === 'function'),
                 isMemoryOnly: () => memoryOnly || !hasIndexedDB(),
                 releaseUrl,
-                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME }
+                outbox,
+                _internals: { encryptBytes, decryptBytes, getKey, readTrack, readAllMeta, writeMeta, metaKey, dbName: DB_NAME, dbVersion: DB_VERSION }
             };
 
             return offlineStore;
         })();
 
         window.offlineStore = offlineStore;
+        window.cloudOutbox = offlineStore.outbox;

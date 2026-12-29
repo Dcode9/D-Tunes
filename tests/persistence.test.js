@@ -87,7 +87,7 @@ test('remote history, likes, and library hydrate into engine events', async () =
 
   const events = await store.hydrateUserEvents(USER_ID, { enabled: true, fetch: fakeFetch });
   assert.equal(events.length, 3);
-  assert.equal(fakeFetch.calls.length, 4);
+  assert.equal(fakeFetch.calls.length, 7);
 
   const play = events.find((event) => event.event_type === 'play_complete');
   assert.ok(play, 'a >90% play should map to play_complete');
@@ -287,7 +287,7 @@ test('getRecommendationTasteData falls back to trimmed PostgREST queries on RPC 
     const snapshot = await store.getRecommendationTasteData(USER_ID, { hours: 24 }, { enabled: true, fetch: fallbackFetch });
     assert.equal(calls[0].method, 'POST');
     assert.match(calls[0].url, /\/rest\/v1\/rpc\/get_user_taste_snapshot$/);
-    assert.equal(calls.length, 5, `mode=${mode} should fall back to 4 table queries after RPC miss`);
+    assert.equal(calls.length, 8, `mode=${mode} should fall back to 7 table queries after RPC miss`);
     assert.ok(snapshot.profile.artist_scores_json['Artist One'] > 0);
     assert.ok(snapshot.userSongScores.some((row) => row.saavn_id === 'track-1'));
   }

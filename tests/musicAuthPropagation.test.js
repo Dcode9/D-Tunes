@@ -193,10 +193,10 @@ test('jsonStore.shouldUseRemote requires non-empty accessToken in production and
     assert.equal(fetchCalls, 0);
     assert.equal(localSnapshot.profile.user_id, TEST_UUID);
 
-    // Valid accessToken -> attempts RPC first, then falls back to 4 PostgREST table queries when mock returns []
+    // Valid accessToken -> attempts RPC first, then falls back to 7 PostgREST table queries when mock returns []
     store.clearTasteCache();
     const remoteSnapshot = await store.getRecommendationTasteData(TEST_UUID, { hours: 24 }, { accessToken: TOKEN_1 });
-    assert.equal(fetchCalls, 5);
+    assert.equal(fetchCalls, 8);
     assert.ok(remoteSnapshot.profile.artist_scores_json['Remote Artist'] > 0);
     assert.ok(remoteSnapshot.profile.language_scores_json.Hindi > 0);
   } finally {

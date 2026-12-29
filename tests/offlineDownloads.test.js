@@ -389,7 +389,7 @@ test('Offline downloads: offlineStore unifies Windows native desktop downloads a
 
 test('Offline downloads: persists artwork blobs and synced lyrics in v2 stores, tolerates artwork/lyrics errors, and cleans up on remove/clear', async () => {
     const offlineSrc = read(offlinePath);
-    assert.match(offlineSrc, /DB_VERSION\s*=\s*2/, 'offlineStore must bump DB_VERSION to 2');
+    assert.match(offlineSrc, /DB_VERSION\s*=\s*(?:[2-9]|\d{2,})/, 'offlineStore must have DB_VERSION >= 2');
     assert.match(offlineSrc, /ARTWORK_STORE\s*=\s*'artwork'/, 'offlineStore must define artwork store');
     assert.match(offlineSrc, /LYRICS_STORE\s*=\s*'lyrics'/, 'offlineStore must define lyrics store');
 
