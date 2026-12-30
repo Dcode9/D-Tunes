@@ -589,20 +589,24 @@ commit;
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 
--- Apply migration 014 (remove preferred language table & mix language column) and verify idempotency.
-\i db/migrations/014_remove_preferred_language.sql
-\i db/migrations/014_remove_preferred_language.sql
+-- Apply migration 014 (email marketing subscriptions) and verify idempotency.
+\i db/migrations/014_dtunes_email_marketing.sql
+\i db/migrations/014_dtunes_email_marketing.sql
+
+-- Apply migration 015 (remove preferred language table & mix language column) and verify idempotency.
+\i db/migrations/015_remove_preferred_language.sql
+\i db/migrations/015_remove_preferred_language.sql
 
 do $$
 declare
   lang_col_count integer;
 begin
   if to_regclass('public.dtunes_user_preferences') is not null then
-    raise exception 'Expected public.dtunes_user_preferences to be dropped by migration 014';
+    raise exception 'Expected public.dtunes_user_preferences to be dropped by migration 015';
   end if;
 
   if to_regclass('public.dtunes_daily_mixes') is null then
-    raise exception 'Expected public.dtunes_daily_mixes to remain present after migration 014';
+    raise exception 'Expected public.dtunes_daily_mixes to remain present after migration 015';
   end if;
 
   select count(*) into lang_col_count
@@ -612,6 +616,6 @@ begin
     and column_name = 'language';
 
   if lang_col_count <> 0 then
-    raise exception 'Expected public.dtunes_daily_mixes.language column to be dropped by migration 014';
+    raise exception 'Expected public.dtunes_daily_mixes.language column to be dropped by migration 015';
   end if;
 end $$;
