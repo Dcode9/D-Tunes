@@ -119,7 +119,41 @@ test('client wiring uses /api/catalog/trending and daily IST dateKey cache', () 
 
   assert.ok(apiJs.includes('/api/catalog/trending?limit='));
   assert.ok(apiJs.includes("if (typeof navigator !== 'undefined' && !navigator.onLine) return [];"));
+  assert.ok(aiHubJs.includes("const TRENDING_CACHE_KEY = 'dtunes_trending_cache_v2'"));
+  assert.ok(aiHubJs.includes("LEGACY_TRENDING_CACHE_KEY = 'dtunes_trending_cache_v1'"));
+  assert.ok(aiHubJs.includes('localStorage.removeItem(LEGACY_TRENDING_CACHE_KEY)'));
   assert.ok(aiHubJs.includes('getTrendingDateKey'));
   assert.ok(aiHubJs.includes('data.dateKey !== todayKey'));
   assert.ok(aiHubJs.includes('getNextMidnightIstMs'));
+});
+
+test('fetchAppleMusicIndiaBucket matches Apple Music India songs onto JioSaavn and rejects mismatches', async () => {
+  const { fetchAppleMusicIndiaBucket, titlesRoughlyMatch } = require('../lib/trendingService');
+  assert.equal(titlesRoughlyMatch('Veezha Veera', 'Veezha Veera (From "O.M: Operation Mole")'), true);
+  assert.equal(titlesRoughlyMatch('Ashke', 'Totally Different Track'), false);
+
+  const bucket = await fetchAppleMusicIndiaBucket(
+    async (query) => {
+      if (/ashke/i.test(query)) return [makeSong('j-ashke', 'Ashke', 'Karan Aujla', 2026, 'punjabi')];
+      return [makeSong('j-bad', 'Unrelated Song', 'Someone', 2020, 'hindi')];
+    },
+    {
+      appleFetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          feed: {
+            results: [
+              { name: 'Ashke', artistName: 'Karan Aujla & MXRCI' },
+              { name: 'Missing Track (From "Movie")', artistName: 'Unknown' },
+            ],
+          },
+        }),
+      }),
+    }
+  );
+
+  assert.ok(bucket);
+  assert.equal(bucket.id, 'apple-music-in');
+  assert.equal(bucket.weight, 1.5);
+  assert.deepEqual(bucket.songs.map((s) => s.id), ['j-ashke']);
 });

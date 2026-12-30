@@ -166,6 +166,33 @@
       ],
       "destination": "https://tunes.d-verse.in/:path*",
       "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "t.d-verse.in"
+        },
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": ".*Android.*"
+        }
+      ],
+      "destination": "https://play.google.com/store/apps/details?id=com.dcode9.dtunes",
+      "permanent": false
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "t.d-verse.in"
+        }
+      ],
+      "destination": "https://tunes.d-verse.in/:path*",
+      "permanent": false
     }
   ]
 }
