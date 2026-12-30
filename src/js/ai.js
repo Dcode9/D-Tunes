@@ -51,7 +51,6 @@
     async function callLLM(prompt, systemPrompt = "You are an elite music curation director that outputs strictly raw JSON without markdown formatting.") {
         const payload = {
             model: DEFAULT_MODEL,
-            provider: "inception",
             stream: false,
             messages: [
                 { role: "system", content: systemPrompt },
