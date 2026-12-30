@@ -53,16 +53,16 @@ function makeElement(id = '') {
   };
 }
 
-test('migrations 014_dtunes_dislikes.sql and 001_recommendations.sql define dtunes_dislikes RLS and dislike event_type', () => {
-  const m014 = fs.readFileSync(path.join(ROOT, 'db/migrations/014_dtunes_dislikes.sql'), 'utf8');
+test('migrations 015_dtunes_dislikes.sql and 001_recommendations.sql define dtunes_dislikes RLS and dislike event_type', () => {
+  const m015 = fs.readFileSync(path.join(ROOT, 'db/migrations/015_dtunes_dislikes.sql'), 'utf8');
   const m001 = fs.readFileSync(path.join(ROOT, 'db/migrations/001_recommendations.sql'), 'utf8');
 
-  assert.match(m014, /create table if not exists public\.dtunes_dislikes/i);
-  assert.match(m014, /alter table public\.dtunes_dislikes enable row level security/i);
-  assert.match(m014, /Users manage own dtunes_dislikes rows/);
-  assert.match(m014, /auth\.uid\(\)\s*=\s*user_id/i);
-  assert.match(m014, /alter publication supabase_realtime add table public\.dtunes_dislikes/i);
-  assert.match(m014, /alter table public\.dtunes_dislikes replica identity full/i);
+  assert.match(m015, /create table if not exists public\.dtunes_dislikes/i);
+  assert.match(m015, /alter table public\.dtunes_dislikes enable row level security/i);
+  assert.match(m015, /Users manage own dtunes_dislikes rows/);
+  assert.match(m015, /auth\.uid\(\)\s*=\s*user_id/i);
+  assert.match(m015, /alter publication supabase_realtime add table public\.dtunes_dislikes/i);
+  assert.match(m015, /alter table public\.dtunes_dislikes replica identity full/i);
   assert.match(m001, /'dislike'/);
 });
 

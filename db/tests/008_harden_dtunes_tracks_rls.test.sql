@@ -589,6 +589,10 @@ commit;
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 
--- Apply migration 014 (dtunes_dislikes table + RLS) and verify idempotency.
-\i db/migrations/014_dtunes_dislikes.sql
-\i db/migrations/014_dtunes_dislikes.sql
+-- Apply migration 014 (dtunes_email_subscriptions table + RLS) and verify idempotency.
+\i db/migrations/014_dtunes_email_marketing.sql
+\i db/migrations/014_dtunes_email_marketing.sql
+
+-- Apply migration 015 (dtunes_dislikes table + RLS) and verify idempotency.
+\i db/migrations/015_dtunes_dislikes.sql
+\i db/migrations/015_dtunes_dislikes.sql
