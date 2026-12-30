@@ -184,14 +184,25 @@
       "permanent": false
     },
     {
-      "source": "/:path*",
+      "source": "/",
       "has": [
         {
           "type": "host",
           "value": "t.d-verse.in"
         }
       ],
-      "destination": "https://tunes.d-verse.in/:path*",
+      "destination": "https://tunes.d-verse.in/",
+      "permanent": false
+    },
+    {
+      "source": "/:path+",
+      "has": [
+        {
+          "type": "host",
+          "value": "t.d-verse.in"
+        }
+      ],
+      "destination": "https://tunes.d-verse.in/:path+",
       "permanent": false
     }
   ]
