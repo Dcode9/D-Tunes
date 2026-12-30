@@ -359,6 +359,21 @@
         };
         persistSession(payload);
 
+        // Trigger idempotent D'Tunes welcome email immediately on sign-in (works for web, Android, and desktop handoffs).
+        try {
+          if (payload.access_token && typeof fetch === 'function') {
+            fetch('/api/email/welcome', {
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer ' + payload.access_token,
+                'Content-Type': 'application/json'
+              },
+              body: '{}',
+              keepalive: true
+            }).catch(function () {});
+          }
+        } catch (_) {}
+
         var links = buildAppDeepLinks(payload);
 
         // Plain desktop web sign-in: keep session in browser and return straight to web player.
