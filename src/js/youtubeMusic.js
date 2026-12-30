@@ -808,17 +808,7 @@
                         });
 
                         if (matched.songs.length > 0) {
-                            const saved = ytMusicImporter.saveImportedPlaylist('YT Music Liked', matched.songs, {
-                                color: '#ff0033',
-                                icon: 'heart',
-                                shape: 'squircle',
-                                cornerRadius: 24,
-                                smoothness: 100,
-                                starSides: 5,
-                                starCurve: 0.15,
-                                starRotation: 0,
-                                starScale: 1
-                            });
+                            const saved = ytMusicImporter.saveImportedPlaylist('YT Music Liked', matched.songs);
                             totalPlaylistsCreated++;
                             totalTracksMatched += matched.songs.length;
                             if (saved.synced) cloudSyncedCount++;

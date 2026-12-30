@@ -4945,6 +4945,7 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
     position: relative;
     display: flex;
     flex-direction: column;
+    aspect-ratio: 1 / 1.12;
     overflow: hidden;
     border-radius: var(--dtunes-card-radius, 1.5rem);
     background: #0a0a0e;
@@ -5066,7 +5067,8 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
     position: relative;
     z-index: 1;
     width: 100%;
-    aspect-ratio: 1 / 1;
+    flex: 1 1 auto;
+    min-height: 0;
     overflow: hidden;
     display: flex;
     align-items: center;
@@ -5079,6 +5081,7 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
 .pl-user-meta {
     position: relative;
     z-index: 3;
+    flex-shrink: 0;
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
@@ -5130,6 +5133,9 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
 }
 
 @media (max-width: 767px) {
+    .pl-card {
+        aspect-ratio: 1 / 1.05;
+    }
     .pl-action-card {
         aspect-ratio: 1 / 1.05;
         padding: 0.9rem;
