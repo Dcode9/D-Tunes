@@ -159,9 +159,9 @@ function loadAppScripts(scripts, extraGlobals = {}) {
 }
 
 test('Saved Albums & Followed Artists End-to-End Suite', async (t) => {
-    await t.test('Migration 014 defines idempotent tables, composite PKs, RLS policies, and realtime publication', () => {
-        const sqlPath = path.join(ROOT, 'db/migrations/014_saved_albums_and_followed_artists.sql');
-        assert.ok(fs.existsSync(sqlPath), '014_saved_albums_and_followed_artists.sql must exist');
+    await t.test('Migration 015 defines idempotent tables, composite PKs, RLS policies, and realtime publication', () => {
+        const sqlPath = path.join(ROOT, 'db/migrations/015_saved_albums_and_followed_artists.sql');
+        assert.ok(fs.existsSync(sqlPath), '015_saved_albums_and_followed_artists.sql must exist');
         const sql = fs.readFileSync(sqlPath, 'utf8');
 
         assert.match(sql, /create table if not exists public\.dtunes_saved_albums/i);

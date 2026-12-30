@@ -589,9 +589,13 @@ commit;
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 
--- Apply migration 014 (saved albums and followed artists) and verify idempotency + RLS.
-\i db/migrations/014_saved_albums_and_followed_artists.sql
-\i db/migrations/014_saved_albums_and_followed_artists.sql
+-- Apply migration 014 (email marketing subscriptions) and verify idempotency.
+\i db/migrations/014_dtunes_email_marketing.sql
+\i db/migrations/014_dtunes_email_marketing.sql
+
+-- Apply migration 015 (saved albums and followed artists) and verify idempotency + RLS.
+\i db/migrations/015_saved_albums_and_followed_artists.sql
+\i db/migrations/015_saved_albums_and_followed_artists.sql
 
 do $$
 declare
