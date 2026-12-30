@@ -589,11 +589,15 @@ commit;
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 
--- Apply migration 014 (harden dtunes_feedback RLS and column bounds) twice to verify idempotency.
-\i db/migrations/014_harden_dtunes_feedback_rls.sql
-\i db/migrations/014_harden_dtunes_feedback_rls.sql
+-- Apply migration 014 (email marketing & welcome tracking) and verify idempotency.
+\i db/migrations/014_dtunes_email_marketing.sql
+\i db/migrations/014_dtunes_email_marketing.sql
 
--- Verify dtunes_feedback policy metadata after migration 014.
+-- Apply migration 015 (harden dtunes_feedback RLS and column bounds) twice to verify idempotency.
+\i db/migrations/015_harden_dtunes_feedback_rls.sql
+\i db/migrations/015_harden_dtunes_feedback_rls.sql
+
+-- Verify dtunes_feedback policy metadata after migration 015.
 do $$
 declare
   legacy_policy_count integer;

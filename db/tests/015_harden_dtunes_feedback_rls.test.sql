@@ -1,5 +1,5 @@
--- PostgreSQL verification test for migration 014 (public.dtunes_feedback RLS & column bounds):
---   - Applies migrations 005 through 014 and verifies 014 is idempotent on re-run.
+-- PostgreSQL verification test for migration 015 (public.dtunes_feedback RLS & column bounds):
+--   - Applies migrations 005 through 015 and verifies 015 is idempotent on re-run.
 --   - Verifies legacy "Anyone can submit feedback" policy is dropped.
 --   - Verifies role `anon` cannot spoof non-null user_id (42501), cannot insert
 --     oversized/empty messages or out-of-range ratings/columns (42501 / 23514),
@@ -10,7 +10,7 @@
 --   - Verifies role `service_role` can insert valid rows and still enforces CHECK constraints.
 --
 -- Usage (from repo root):
---   psql -v ON_ERROR_STOP=1 -f db/tests/014_harden_dtunes_feedback_rls.test.sql
+--   psql -v ON_ERROR_STOP=1 -f db/tests/015_harden_dtunes_feedback_rls.test.sql
 
 \set ON_ERROR_STOP on
 
@@ -51,7 +51,7 @@ alter default privileges in schema public
 alter default privileges in schema public
   grant usage, select on sequences to anon, authenticated, service_role;
 
--- 2. Apply migrations 005 through 014.
+-- 2. Apply migrations 005 through 015.
 \i db/migrations/005_cloud_sync_schema.sql
 \i db/migrations/006_api_persistence.sql
 \i db/migrations/007_mix_feedback.sql
@@ -61,10 +61,11 @@ alter default privileges in schema public
 \i db/migrations/011_harden_stream_health_prune_rpc.sql
 \i db/migrations/012_user_preferences_and_mix_language.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
-\i db/migrations/014_harden_dtunes_feedback_rls.sql
+\i db/migrations/014_dtunes_email_marketing.sql
+\i db/migrations/015_harden_dtunes_feedback_rls.sql
 
--- 3. Verify idempotency by re-applying 014.
-\i db/migrations/014_harden_dtunes_feedback_rls.sql
+-- 3. Verify idempotency by re-applying 015.
+\i db/migrations/015_harden_dtunes_feedback_rls.sql
 
 -- 4. Verify policy metadata on public.dtunes_feedback.
 do $$
