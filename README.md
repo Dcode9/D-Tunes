@@ -10,21 +10,20 @@ npm start
 
 Open <http://localhost:3000>. The Node server serves the static app and exposes `/api/music/*` recommendation endpoints. The durable source for listening history and taste profiles is Supabase (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_ACCESS_TOKEN`), enabled with `DTUNES_REMOTE_TASTE=1` or automatically on Vercel. A local `data/recommendations.json` file is only a development/offline fallback when remote taste storage is disabled or unavailable; the SQL schema lives in `db/migrations/`.
 
-## Multi-file structure
-
-The original single-file app has been split into:
+## Project structure
 
 - `index.html` — app markup and modal/player containers.
-- `src/styles.css` — visual styles and responsive/mobile UI rules.
-- `src/preload.js` — early mobile/desktop UI-mode detection.
-- `src/app.js` — existing player, search, playlist, queue, profile, and frontend recommendation integration.
-- `src/recommendationClient.js` — anonymous user/session ID, event debounce, localStorage fallback, and API calls.
+- `src/css/` — stylesheets (`styles.css`, `brand.css`, `glass-ios.css`, `wrapped.css`, `tailwind.input.css`).
+- `src/js/preload.js` — early mobile/desktop UI-mode detection.
+- `src/js/` — modular player, search, playlist, queue, profile, lyrics, theme, visualizer, wrapped, and frontend integration scripts (built to `dist/app.min.js` via `npm run build:web`).
+- `src/js/recommendationClient.js` — anonymous user/session ID, event debounce, localStorage fallback, and API calls.
 - `lib/recommendationEngine.js` — rule-based scoring and ranking engine.
 - `lib/saavnClient.js` — JioSaavn unofficial API wrapper.
 - `lib/jsonStore.js` — JSON-file persistence fallback implementing the recommendation data model.
 - `server.js` — static server plus music API endpoints.
 - `db/migrations/` — SQL schema for recommendation, library, and cloud-sync tables.
-- `tests/recommendationEngine.test.js` — scoring/ranking tests.
+- `docs/` — release notes and architecture guides (`Beta_1.3.md`, `Beta_1.4.5.md`).
+- `tests/` — unit, contract, security, and recommendation engine tests.
 
 ## How the recommender works
 
