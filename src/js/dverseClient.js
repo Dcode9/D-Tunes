@@ -952,9 +952,54 @@
     }, 4000);
   }
 
+  const welcomeEmailCheckedUsers = new Set();
+
+  function triggerWelcomeEmailOnce(session) {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return;
+    if (!session?.access_token) return;
+    let userId = session?.user?.id || '';
+    if (!userId) {
+      try {
+        const parts = String(session.access_token).split('.');
+        if (parts.length === 3) {
+          const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+          userId = payload?.sub || '';
+        }
+      } catch (_) {}
+    }
+    if (!userId || welcomeEmailCheckedUsers.has(userId)) return;
+    const storageKey = `dtunes_welcome_email_checked_${userId}`;
+    try {
+      if (localStorage.getItem(storageKey) === '1') {
+        welcomeEmailCheckedUsers.add(userId);
+        return;
+      }
+    } catch (_) {}
+    welcomeEmailCheckedUsers.add(userId);
+    fetch('/api/email/welcome', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    })
+      .then((res) => {
+        if (res.ok) {
+          try { localStorage.setItem(storageKey, '1'); } catch (_) {}
+        } else {
+          welcomeEmailCheckedUsers.delete(userId);
+        }
+      })
+      .catch(() => {
+        welcomeEmailCheckedUsers.delete(userId);
+      });
+  }
+
   function syncSessionToPortal(session) {
     if (!session?.access_token || !session?.refresh_token) return;
     persistTokens(session);
+    triggerWelcomeEmailOnce(session);
     bridgeRequest({
       type: 'dverse-auth:set-session',
       session: {
