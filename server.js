@@ -22,6 +22,11 @@ const { handleStreamProxy } = require('./lib/streamProxy');
 const trackCatalogService = require('./lib/trackCatalogService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
+  sendWelcomeEmailForToken,
+  unsubscribeByToken,
+  renderUnsubscribePage,
+} = require('./lib/emailService');
+const {
   recommendationDeps,
   buildAutoplay,
   buildRecommendations,
@@ -581,6 +586,43 @@ async function handleApi(req, res, url) {
       if (typeof req.resume === 'function') req.resume();
       return sendJson(res, 413, { error: 'Request body too large' });
     }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/email/welcome') {
+    const token = bearerToken(req);
+    const result = await sendWelcomeEmailForToken(token);
+    if (!result.ok) {
+      return sendJson(res, result.status || 500, { ok: false, error: result.error });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      sent: Boolean(result.sent),
+      alreadySent: Boolean(result.alreadySent),
+      id: result.id || null,
+    });
+  }
+
+  if ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/email/unsubscribe') {
+    const token = url.searchParams.get('token') || '';
+    const result = await unsubscribeByToken(token);
+    if (req.method === 'POST') {
+      if (!result.ok) {
+        return sendJson(res, result.status || 400, { ok: false, error: result.error });
+      }
+      return sendJson(res, 200, { ok: true, unsubscribed: true });
+    }
+    const html = renderUnsubscribePage({
+      ok: result.ok,
+      message: result.ok
+        ? "You won't receive future D'Tunes marketing emails. You can still use D'Tunes anytime."
+        : 'This unsubscribe link is invalid or has already expired.',
+    });
+    res.writeHead(result.ok ? 200 : (result.status || 400), {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(html);
+    return;
   }
 
   if (req.method === 'POST' && url.pathname === '/api/telemetry/stream-health') {
