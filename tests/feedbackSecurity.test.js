@@ -252,7 +252,7 @@ test('POST /api/feedback: enforces body size limit (413), validation (400), and 
 
 test('Migration 015 and frontend submission flows enforce RLS hardening and /api/feedback routing', () => {
   const migrationSql = fs.readFileSync(
-    path.join(ROOT, 'db', 'migrations', '015_harden_dtunes_feedback_rls.sql'),
+    path.join(ROOT, 'db', 'migrations', '016_harden_dtunes_feedback_rls.sql'),
     'utf8'
   );
   assert.match(migrationSql, /drop policy if exists "Anyone can submit feedback" on public\.dtunes_feedback;/i);

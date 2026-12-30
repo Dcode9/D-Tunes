@@ -28,7 +28,15 @@ function loadDverseClient({ fetchHandler, fromHandler, session } = {}) {
   sandbox.localStorage = env.localStorage;
   sandbox.sessionStorage = env.sessionStorage;
   sandbox.navigator = env.navigator;
-  sandbox.fetch = fetchHandler || (async () => ({ ok: true, status: 200, json: async () => ({ ok: true, tracks: [], registeredIds: [], notFound: [] }) }));
+  const defaultFetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, tracks: [], registeredIds: [], notFound: [] }) });
+  const baseFetch = fetchHandler || defaultFetch;
+  sandbox.fetch = async (url, init) => {
+    const urlStr = String(url || '');
+    if (urlStr === '/api/email/welcome' || urlStr.endsWith('/api/email/welcome')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, sent: false, alreadySent: true }) };
+    }
+    return baseFetch(url, init);
+  };
   sandbox.URLSearchParams = URLSearchParams;
   sandbox.TextEncoder = TextEncoder;
   sandbox.TextDecoder = TextDecoder;

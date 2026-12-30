@@ -13,7 +13,7 @@ const { buildMixes, clearResponseCache } = require('../lib/recommendationRoutes'
 const ROOT = path.join(__dirname, '..');
 
 test('migration 022 expands get_user_taste_snapshot as SECURITY INVOKER with bounded collection tables', () => {
-  const sql = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '022_expand_taste_snapshot_rpc.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(ROOT, 'db', 'migrations', '023_expand_taste_snapshot_rpc.sql'), 'utf8');
   assert.match(sql, /create or replace function public\.get_user_taste_snapshot/i);
   assert.match(sql, /security invoker/i);
   assert.doesNotMatch(sql, /security definer/i);

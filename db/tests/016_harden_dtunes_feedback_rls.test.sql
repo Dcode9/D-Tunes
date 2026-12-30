@@ -10,7 +10,7 @@
 --   - Verifies role `service_role` can insert valid rows and still enforces CHECK constraints.
 --
 -- Usage (from repo root):
---   psql -v ON_ERROR_STOP=1 -f db/tests/015_harden_dtunes_feedback_rls.test.sql
+--   psql -v ON_ERROR_STOP=1 -f db/tests/016_harden_dtunes_feedback_rls.test.sql
 
 \set ON_ERROR_STOP on
 
@@ -61,11 +61,11 @@ alter default privileges in schema public
 \i db/migrations/011_harden_stream_health_prune_rpc.sql
 \i db/migrations/012_user_preferences_and_mix_language.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
-\i db/migrations/014_remove_preferred_language.sql
-\i db/migrations/015_harden_dtunes_feedback_rls.sql
+\i db/migrations/015_remove_preferred_language.sql
+\i db/migrations/016_harden_dtunes_feedback_rls.sql
 
 -- 3. Verify idempotency by re-applying 015.
-\i db/migrations/015_harden_dtunes_feedback_rls.sql
+\i db/migrations/016_harden_dtunes_feedback_rls.sql
 
 -- 4. Verify policy metadata on public.dtunes_feedback.
 do $$

@@ -577,8 +577,17 @@ function createWebHandoffSandbox({
   };
 
   const fetchImpl = (targetUrl, options = {}) => {
+    const urlStr = String(targetUrl);
+    if (urlStr === '/api/email/welcome' || urlStr.endsWith('/api/email/welcome')) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, sent: false, alreadySent: true }),
+        text: async () => '{"ok":true}'
+      });
+    }
     const record = {
-      url: String(targetUrl),
+      url: urlStr,
       method: options.method || 'GET',
       headers: options.headers || {},
       body: options.body || null,

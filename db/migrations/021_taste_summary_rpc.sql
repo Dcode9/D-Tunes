@@ -1,6 +1,6 @@
 -- Bounded PostgreSQL RPC and covering indexes for server-side taste hydration.
 -- Replaces multi-table PostgREST over-fetching with a single SECURITY INVOKER
--- aggregation scoped to auth.uid(), compatible with 019_behavioral_events.sql.
+-- aggregation scoped to auth.uid(), compatible with 020_behavioral_events.sql.
 --
 -- Safe to re-run in the Supabase SQL editor.
 -- Row Level Security remains enabled on all underlying tables; this migration
@@ -57,7 +57,7 @@ begin
   v_recent_cutoff := v_now - make_interval(hours => v_recent_hours);
 
   with
-  -- 1. Behavioral events (019_behavioral_events.sql): skips, repeats, queue_add, search_play, etc.
+  -- 1. Behavioral events (020_behavioral_events.sql): skips, repeats, queue_add, search_play, etc.
   behavioral_raw as (
     select
       1 as source_rank,

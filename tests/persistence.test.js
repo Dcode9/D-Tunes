@@ -299,7 +299,7 @@ test('migration 020 SQL RPC definition and scoring logic match recommendationEng
   const path = require('node:path');
   const { calculateEventScore, rebuildTasteProfile } = require('../lib/recommendationEngine');
 
-  const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '020_taste_summary_rpc.sql'), 'utf8');
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '021_taste_summary_rpc.sql'), 'utf8');
   assert.match(sql, /drop index if exists public\.dtunes_history_user_played_idx;/i);
   assert.match(sql, /create index if not exists dtunes_likes_user_created_cover_idx\s+on public\.dtunes_likes \(user_id, created_at desc\)\s+include \(track_id\)/i);
   assert.match(sql, /create index if not exists dtunes_library_user_created_cover_idx\s+on public\.dtunes_library \(user_id, created_at desc\)\s+include \(track_id\)/i);

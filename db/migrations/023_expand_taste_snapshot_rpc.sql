@@ -41,7 +41,7 @@ begin
   v_recent_cutoff := v_now - make_interval(hours => v_recent_hours);
 
   with
-  -- 1. Behavioral events (019_behavioral_events.sql): skips, repeats, queue_add, search_play, etc.
+  -- 1. Behavioral events (020_behavioral_events.sql): skips, repeats, queue_add, search_play, etc.
   behavioral_raw as (
     select
       1 as source_rank,
@@ -393,7 +393,7 @@ begin
     where nullif(trim(psr.playlist_name), '') is not null
   ),
 
-  -- 6. Saved albums & followed artists (016_saved_albums_and_followed_artists.sql).
+  -- 6. Saved albums & followed artists (017_saved_albums_and_followed_artists.sql).
   saved_albums_scan as (
     select
       nullif(trim(sa.title), '') as album_title,

@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
 const ROOT = path.join(__dirname, '..');
-const migration019Sql = fs.readFileSync(path.join(ROOT, 'db/migrations/019_behavioral_events.sql'), 'utf8');
+const migration019Sql = fs.readFileSync(path.join(ROOT, 'db/migrations/020_behavioral_events.sql'), 'utf8');
 const musicAuthSource = fs.readFileSync(path.join(ROOT, 'src/js/musicAuth.js'), 'utf8');
 const recClientSource = fs.readFileSync(path.join(ROOT, 'src/js/recommendationClient.js'), 'utf8');
 const aiSource = fs.readFileSync(path.join(ROOT, 'src/js/ai.js'), 'utf8');

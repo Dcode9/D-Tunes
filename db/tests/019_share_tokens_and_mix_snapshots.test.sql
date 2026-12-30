@@ -1,4 +1,4 @@
--- Verification test for db/migrations/018_share_tokens_and_mix_snapshots.sql
+-- Verification test for db/migrations/019_share_tokens_and_mix_snapshots.sql
 -- Verifies columns, token format constraints, unique partial index, and strict RLS.
 
 \set ON_ERROR_STOP on

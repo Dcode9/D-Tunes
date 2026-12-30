@@ -56,7 +56,7 @@ alter default privileges in schema public
 \i db/migrations/008_harden_dtunes_tracks_rls.sql
 \i db/migrations/009_cloud_sync_hardening.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
-\i db/migrations/017_fix_atomic_sync_rpcs_rls.sql
+\i db/migrations/018_fix_atomic_sync_rpcs_rls.sql
 
 -- 3. Simulate a pre-013 state (open INSERT policy + INSERT grant) and verify migration 013 revokes it.
 do $$
@@ -78,7 +78,7 @@ end $$;
 -- 4. Verify idempotency: re-running 013, 005, and 017 must succeed and not recreate the INSERT policy.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/005_cloud_sync_schema.sql
-\i db/migrations/017_fix_atomic_sync_rpcs_rls.sql
+\i db/migrations/018_fix_atomic_sync_rpcs_rls.sql
 
 -- 5. Verify policy metadata on public.dtunes_tracks.
 do $$

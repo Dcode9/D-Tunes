@@ -31,7 +31,13 @@ function loadDverseClientWithMock({
     sandbox.localStorage = env.localStorage;
     sandbox.sessionStorage = env.sessionStorage;
     sandbox.navigator = env.navigator;
-    sandbox.fetch = fetchHandler;
+    sandbox.fetch = async (url, init) => {
+        const urlStr = String(url || '');
+        if (urlStr === '/api/email/welcome' || urlStr.endsWith('/api/email/welcome')) {
+            return { ok: true, status: 200, json: async () => ({ ok: true, sent: false, alreadySent: true }) };
+        }
+        return fetchHandler(url, init);
+    };
     sandbox.URLSearchParams = URLSearchParams;
     sandbox.TextEncoder = TextEncoder;
     sandbox.TextDecoder = TextDecoder;
@@ -139,9 +145,9 @@ test('Cloud Sync Hardening Suite', async (t) => {
         assert.match(sql, /grant execute on function public\.upsert_playback_state_atomic[\s\S]*to authenticated/i);
     });
 
-    await t.test('Migration 017_fix_atomic_sync_rpcs_rls.sql removes dtunes_tracks inserts while preserving SECURITY INVOKER and grants', () => {
-        const sqlPath = path.join(ROOT, 'db/migrations/017_fix_atomic_sync_rpcs_rls.sql');
-        assert.ok(fs.existsSync(sqlPath), '017_fix_atomic_sync_rpcs_rls.sql must exist');
+    await t.test('Migration 018_fix_atomic_sync_rpcs_rls.sql removes dtunes_tracks inserts while preserving SECURITY INVOKER and grants', () => {
+        const sqlPath = path.join(ROOT, 'db/migrations/018_fix_atomic_sync_rpcs_rls.sql');
+        assert.ok(fs.existsSync(sqlPath), '018_fix_atomic_sync_rpcs_rls.sql must exist');
         const sql = fs.readFileSync(sqlPath, 'utf8');
         const sqlCode = sql.replace(/--.*$/gm, '');
 
@@ -214,9 +220,9 @@ test('Cloud Sync Hardening Suite', async (t) => {
         assert.equal(rpcCalls.length, 2);
     });
 
-    await t.test('Migration 023_optimize_playlist_save_diff.sql keeps SECURITY INVOKER, avoids dtunes_tracks writes, uses set-based diff, and preserves NULL user_id backfill', () => {
-        const sqlPath = path.join(ROOT, 'db/migrations/023_optimize_playlist_save_diff.sql');
-        assert.ok(fs.existsSync(sqlPath), '023_optimize_playlist_save_diff.sql must exist');
+    await t.test('Migration 024_optimize_playlist_save_diff.sql keeps SECURITY INVOKER, avoids dtunes_tracks writes, uses set-based diff, and preserves NULL user_id backfill', () => {
+        const sqlPath = path.join(ROOT, 'db/migrations/024_optimize_playlist_save_diff.sql');
+        assert.ok(fs.existsSync(sqlPath), '024_optimize_playlist_save_diff.sql must exist');
         const sql = fs.readFileSync(sqlPath, 'utf8');
         const sqlCode = sql.replace(/--.*$/gm, '');
 

@@ -589,9 +589,13 @@ commit;
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 
--- Apply migration 014 (remove preferred language table & mix language column) and verify idempotency.
-\i db/migrations/014_remove_preferred_language.sql
-\i db/migrations/014_remove_preferred_language.sql
+-- Apply migration 014 (email marketing & welcome email subscriptions) and verify idempotency.
+\i db/migrations/014_dtunes_email_marketing.sql
+\i db/migrations/014_dtunes_email_marketing.sql
+
+-- Apply migration 015 (remove preferred language table & mix language column) and verify idempotency.
+\i db/migrations/015_remove_preferred_language.sql
+\i db/migrations/015_remove_preferred_language.sql
 
 do $$
 declare
@@ -617,8 +621,8 @@ begin
 end $$;
 
 -- Apply migration 015 (harden dtunes_feedback RLS and column bounds) twice to verify idempotency.
-\i db/migrations/015_harden_dtunes_feedback_rls.sql
-\i db/migrations/015_harden_dtunes_feedback_rls.sql
+\i db/migrations/016_harden_dtunes_feedback_rls.sql
+\i db/migrations/016_harden_dtunes_feedback_rls.sql
 
 -- Verify dtunes_feedback policy metadata after migration 015.
 do $$
@@ -866,8 +870,8 @@ begin;
 commit;
 
 -- Apply migration 016 (saved albums and followed artists) and verify idempotency + RLS.
-\i db/migrations/016_saved_albums_and_followed_artists.sql
-\i db/migrations/016_saved_albums_and_followed_artists.sql
+\i db/migrations/017_saved_albums_and_followed_artists.sql
+\i db/migrations/017_saved_albums_and_followed_artists.sql
 
 do $$
 declare
@@ -935,8 +939,8 @@ begin;
 commit;
 
 -- Apply migration 017 (fix atomic sync RPCs under dtunes_tracks RLS) twice to verify idempotency.
-\i db/migrations/017_fix_atomic_sync_rpcs_rls.sql
-\i db/migrations/017_fix_atomic_sync_rpcs_rls.sql
+\i db/migrations/018_fix_atomic_sync_rpcs_rls.sql
+\i db/migrations/018_fix_atomic_sync_rpcs_rls.sql
 
 -- Verify save_playlist_atomic and upsert_playback_state_atomic remain SECURITY INVOKER and
 -- succeed for authenticated users with service_role-registered tracks after migration 013.
@@ -1010,13 +1014,13 @@ begin;
 commit;
 
 -- Apply migration 018 (share tokens and frozen Daily Mix snapshots) twice for idempotency.
-\i db/migrations/018_share_tokens_and_mix_snapshots.sql
-\i db/migrations/018_share_tokens_and_mix_snapshots.sql
-\i db/tests/018_share_tokens_and_mix_snapshots.test.sql
+\i db/migrations/019_share_tokens_and_mix_snapshots.sql
+\i db/migrations/019_share_tokens_and_mix_snapshots.sql
+\i db/tests/019_share_tokens_and_mix_snapshots.test.sql
 
 -- Apply migration 019 (behavioral events table, RLS, and retention pruning) twice for idempotency.
-\i db/migrations/019_behavioral_events.sql
-\i db/migrations/019_behavioral_events.sql
+\i db/migrations/020_behavioral_events.sql
+\i db/migrations/020_behavioral_events.sql
 
 begin;
   set local role authenticated;
@@ -1081,8 +1085,8 @@ begin;
 commit;
 
 -- Apply migration 020 (covering indexes and bounded taste snapshot RPC) twice for idempotency.
-\i db/migrations/020_taste_summary_rpc.sql
-\i db/migrations/020_taste_summary_rpc.sql
+\i db/migrations/021_taste_summary_rpc.sql
+\i db/migrations/021_taste_summary_rpc.sql
 
 do $$
 declare
@@ -1124,8 +1128,8 @@ begin;
 commit;
 
 -- Apply migration 021 (daily trending snapshots with service-role write RLS) twice for idempotency.
-\i db/migrations/021_daily_trending_snapshots.sql
-\i db/migrations/021_daily_trending_snapshots.sql
+\i db/migrations/022_daily_trending_snapshots.sql
+\i db/migrations/022_daily_trending_snapshots.sql
 
 begin;
   set local role service_role;
@@ -1152,8 +1156,8 @@ begin;
 commit;
 
 -- Apply migration 022 (expanded taste snapshot RPC reading collections) twice for idempotency.
-\i db/migrations/022_expand_taste_snapshot_rpc.sql
-\i db/migrations/022_expand_taste_snapshot_rpc.sql
+\i db/migrations/023_expand_taste_snapshot_rpc.sql
+\i db/migrations/023_expand_taste_snapshot_rpc.sql
 
 do $$
 declare
@@ -1187,8 +1191,8 @@ begin;
 commit;
 
 -- Apply migration 023 (diff-based save_playlist_atomic and fast-path owner trigger) twice for idempotency.
-\i db/migrations/023_optimize_playlist_save_diff.sql
-\i db/migrations/023_optimize_playlist_save_diff.sql
+\i db/migrations/024_optimize_playlist_save_diff.sql
+\i db/migrations/024_optimize_playlist_save_diff.sql
 
 do $$
 declare
