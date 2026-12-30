@@ -711,28 +711,28 @@ test('POST /api/telemetry/stream-health enforces configurable per-IP rate limit 
   }
 });
 
-test('Supabase forward migration 014_harden_stream_health_telemetry_rls.sql drops open policy, revokes client INSERT, and adds CHECK constraints', () => {
-  const hardenMigration014 = fs.readFileSync(
-    path.join(ROOT, 'db', 'migrations', '014_harden_stream_health_telemetry_rls.sql'),
+test('Supabase forward migration 015_harden_stream_health_telemetry_rls.sql drops open policy, revokes client INSERT, and adds CHECK constraints', () => {
+  const hardenMigration015 = fs.readFileSync(
+    path.join(ROOT, 'db', 'migrations', '015_harden_stream_health_telemetry_rls.sql'),
     'utf8',
   );
 
-  assert.match(hardenMigration014, /alter table public\.dtunes_stream_health_events enable row level security;/i);
+  assert.match(hardenMigration015, /alter table public\.dtunes_stream_health_events enable row level security;/i);
   assert.match(
-    hardenMigration014,
+    hardenMigration015,
     /drop policy if exists "Allow stream health telemetry insert" on public\.dtunes_stream_health_events;/i,
   );
   assert.match(
-    hardenMigration014,
+    hardenMigration015,
     /revoke insert on table public\.dtunes_stream_health_events from anon,\s*authenticated;/i,
   );
-  assert.match(hardenMigration014, /char_length\(track_id\)\s*<=\s*128/i);
-  assert.match(hardenMigration014, /char_length\(error_reason\)\s*<=\s*64/i);
-  assert.match(hardenMigration014, /char_length\(upstream_host\)\s*<=\s*128/i);
-  assert.match(hardenMigration014, /char_length\(client_version\)\s*<=\s*64/i);
-  assert.match(hardenMigration014, /error_code\s*>=\s*0\s+and\s+error_code\s*<=\s*99/i);
-  assert.match(hardenMigration014, /retry_count\s*>=\s*0\s+and\s+retry_count\s*<=\s*100/i);
-  assert.match(hardenMigration014, /stall_duration_ms\s*<=\s*3600000/i);
-  assert.match(hardenMigration014, /time_to_first_audio_ms\s*<=\s*3600000/i);
-  assert.match(hardenMigration014, /pg_constraint/i);
+  assert.match(hardenMigration015, /char_length\(track_id\)\s*<=\s*128/i);
+  assert.match(hardenMigration015, /char_length\(error_reason\)\s*<=\s*64/i);
+  assert.match(hardenMigration015, /char_length\(upstream_host\)\s*<=\s*128/i);
+  assert.match(hardenMigration015, /char_length\(client_version\)\s*<=\s*64/i);
+  assert.match(hardenMigration015, /error_code\s*>=\s*0\s+and\s+error_code\s*<=\s*99/i);
+  assert.match(hardenMigration015, /retry_count\s*>=\s*0\s+and\s+retry_count\s*<=\s*100/i);
+  assert.match(hardenMigration015, /stall_duration_ms\s*<=\s*3600000/i);
+  assert.match(hardenMigration015, /time_to_first_audio_ms\s*<=\s*3600000/i);
+  assert.match(hardenMigration015, /pg_constraint/i);
 });

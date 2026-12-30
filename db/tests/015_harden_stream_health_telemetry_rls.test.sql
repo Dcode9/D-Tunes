@@ -1,13 +1,13 @@
--- PostgreSQL verification test for migration 014_harden_stream_health_telemetry_rls.sql:
+-- PostgreSQL verification test for migration 015_harden_stream_health_telemetry_rls.sql:
 --   - Drops the open "Allow stream health telemetry insert" policy.
 --   - Revokes INSERT/SELECT/UPDATE/DELETE on public.dtunes_stream_health_events
 --     from anon and authenticated (fails with insufficient_privilege / 42501).
 --   - Allows service_role to insert valid telemetry rows.
 --   - Enforces char_length and numeric upper/lower CHECK constraints even for service_role.
---   - Migration 014 is idempotent on re-run.
+--   - Migration 015 is idempotent on re-run.
 --
 -- Usage (from repo root):
---   psql -v ON_ERROR_STOP=1 -f db/tests/014_harden_stream_health_telemetry_rls.test.sql
+--   psql -v ON_ERROR_STOP=1 -f db/tests/015_harden_stream_health_telemetry_rls.test.sql
 
 \set ON_ERROR_STOP on
 
@@ -32,11 +32,11 @@ alter default privileges in schema public
 alter default privileges in schema public
   grant usage, select on sequences to anon, authenticated, service_role;
 
--- 2. Apply migrations 010, 011, and 014 (and re-run 014 for idempotency).
+-- 2. Apply migrations 010, 011, and 015 (and re-run 015 for idempotency).
 \i db/migrations/010_stream_health_telemetry.sql
 \i db/migrations/011_harden_stream_health_prune_rpc.sql
-\i db/migrations/014_harden_stream_health_telemetry_rls.sql
-\i db/migrations/014_harden_stream_health_telemetry_rls.sql
+\i db/migrations/015_harden_stream_health_telemetry_rls.sql
+\i db/migrations/015_harden_stream_health_telemetry_rls.sql
 
 -- 3. Verify no client policies remain on public.dtunes_stream_health_events.
 do $$

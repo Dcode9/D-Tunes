@@ -132,6 +132,9 @@ test('dverseClient upsertTrack registers via /api/catalog/tracks/register instea
   const registerRequests = [];
   const { dverse, fromCalls } = loadDverseClient({
     fetchHandler: async (url, init) => {
+      if (String(url).includes('/api/email/welcome')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, sent: false }) };
+      }
       registerRequests.push({ url, init });
       return {
         ok: true,
@@ -165,6 +168,9 @@ test('dverseClient fetchWrappedData self-heals rows with null or placeholder dtu
   const registerCalls = [];
   const { dverse } = loadDverseClient({
     fetchHandler: async (url, init) => {
+      if (String(url).includes('/api/email/welcome')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, sent: false }) };
+      }
       registerCalls.push({ url, body: JSON.parse(init.body) });
       return {
         ok: true,
