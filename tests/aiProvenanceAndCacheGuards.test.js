@@ -104,9 +104,23 @@ function createMockReqRes({ method = 'POST', url = '/', headers = {}, body = {} 
   return { req, res };
 }
 
+test('aiClient omits an unset provider from the request so D\'Ai routes it', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '{"ok":true}' } }] }) };
+  };
+  const result = await callAIWithMeta('hi', 'system', { caller: 'unit-test', fetch: fetchImpl, retryDelayMs: 0 });
+  assert.equal(result.ok, true);
+  assert.equal(bodies.length, 1);
+  assert.equal('provider' in bodies[0], false, 'request must not name a provider when unset');
+  assert.equal(bodies[0].model, DEFAULT_MODEL);
+});
+
 test('aiClient exports unified DEFAULT_MODEL and DEFAULT_PROVIDER and removes mercury-2.5 drift', () => {
   assert.equal(DEFAULT_MODEL, 'mercury-3');
-  assert.equal(DEFAULT_PROVIDER, 'inception');
+  // No provider by default: the Inception route returns 401, so D'Ai routes it.
+  assert.equal(DEFAULT_PROVIDER, null);
   assert.equal(LEGACY_MODEL, DEFAULT_MODEL);
   assert.equal(LEGACY_PROVIDER, DEFAULT_PROVIDER);
 
@@ -205,7 +219,8 @@ test('callAIWithMeta classifies throttled (429/503), http_error (500), timeout, 
     const jsonPayload = JSON.parse(warnings[0][1]);
     assert.equal(jsonPayload.caller, 'unit-test');
     assert.equal(jsonPayload.model, DEFAULT_MODEL);
-    assert.equal(jsonPayload.provider, DEFAULT_PROVIDER);
+    // The log records the resolved provider, which is unset by default.
+    assert.equal(jsonPayload.provider, null);
     assert.equal(jsonPayload.reason, tc.expectedReason);
     assert.equal(jsonPayload.status, tc.expectedStatus);
     assert.equal(jsonPayload.attempts, tc.expectedAttempts);
