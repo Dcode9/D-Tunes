@@ -713,6 +713,15 @@ test('CONTENT_SECURITY_POLICY and vercel.json enforce strict script-src/style-sr
     assert.equal(/\bon[a-z]+\s*=\s*["']/i.test(html), false, `${relPath} must not contain inline event handler attributes`);
     assert.equal(/\bstyle\s*=\s*["']/i.test(html), false, `${relPath} must not contain inline style attributes`);
   }
+
+  // Verify server-rendered unsubscribe HTML page also obeys strict CSP (no inline styles/scripts/handlers)
+  const { renderUnsubscribePage } = require('../lib/emailService');
+  const unsubHtml = renderUnsubscribePage({ ok: true, message: 'Unsubscribed.' });
+  assert.equal(/<script\b/i.test(unsubHtml), false, 'renderUnsubscribePage must not contain inline <script> blocks');
+  assert.equal(/<style\b/i.test(unsubHtml), false, 'renderUnsubscribePage must not contain inline <style> blocks');
+  assert.equal(/\bon[a-z]+\s*=\s*["']/i.test(unsubHtml), false, 'renderUnsubscribePage must not contain inline event handler attributes');
+  assert.equal(/\bstyle\s*=\s*["']/i.test(unsubHtml), false, 'renderUnsubscribePage must not contain inline style attributes');
+  assert.ok(unsubHtml.includes('/src/css/unsubscribe.css'), 'renderUnsubscribePage must link external stylesheet');
 });
 
 function getEphemeralPort() {
