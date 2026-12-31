@@ -1,9 +1,10 @@
 /*
  * New Year 2027 — a seasonal layer over the home page, not a redesign.
  *
- * One region-aware special playlist pair, derived from what the app already
- * knows about the listener (their language taste) plus the verified session.
- * Guests get nothing. The layer removes itself after 2 Jan 2027 IST, and the
+ * Seven seasonal mixes derived from what the app already knows about the
+ * listener (their language taste) plus the verified session. The region is a
+ * quiet input to the selection: it is never shown to the listener. Guests get
+ * nothing. The layer removes itself after 2 Jan 2027 IST, and the
  * whole feature can be taken off by dropping this file from the bundle.
  */
 (function () {
@@ -148,27 +149,34 @@
   function cardMarkup(mix, index) {
     const songs = (mix.songs || []).map(toPlayable).filter(Boolean);
     if (songs.length === 0) return '';
-    const cover = songs[0].img || '';
+    // Editorial cover when the endpoint supplies one, album art otherwise, and
+    // album art again if the cover image itself fails to load.
+    const albumCover = songs[0].img || '';
+    const cover = mix.cover || albumCover;
+    const coverFallback = albumCover && cover !== albumCover
+      ? ` onerror="this.onerror=null;this.src='${escapeHtml(albumCover)}'"`
+      : " onerror=\"this.style.display='none'\"";
     const label = mix.title || mix.categoryTitle || 'New Year 2027';
     // The region suffix ("· India · North") is already in the hero pill, and it
     // pushes the card headline into an ellipsis at shelf width.
     const headline = String(label).split(' · ')[0];
+    // The art fills the card edge to edge, the way the album art container on a
+    // song row does: no frame, no padding, the card's own radius doing the
+    // clipping. Text sits below the art in its own padding.
     return `
-      <button type="button" class="ny-card scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 text-left" data-ny-index="${index}" aria-label="Play ${escapeHtml(label)}">
-        <div class="ny-cover aspect-square rounded-lg mb-3 relative overflow-hidden">
-          ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display='none'">` : ''}
-          <span class="ny-play" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-          </span>
+      <button type="button" class="ny-card scroll-card glass-panel rounded-xl flex flex-col w-40 flex-shrink-0 text-left overflow-hidden" data-ny-index="${index}" aria-label="Open ${escapeHtml(label)}">
+        <div class="ny-cover aspect-square relative overflow-hidden w-full">
+          ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="w-full h-full object-cover"${coverFallback}>` : ''}
         </div>
-        <div class="text-sm font-semibold text-white leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(headline)}</div>
-        <div class="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">${escapeHtml(mix.description || '')}</div>
-        <div class="text-[10px] mt-1.5" style="color:${ICE}">${songs.length} songs</div>
+        <div class="px-3 pt-2 pb-3">
+          <div class="text-sm font-semibold text-white leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(headline)}</div>
+          <div class="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">${escapeHtml(mix.description || '')}</div>
+          <div class="text-[10px] mt-1.5" style="color:${ICE}">${songs.length} songs</div>
+        </div>
       </button>`;
   }
 
   function render(layer, payload) {
-    const region = (payload && payload.region) || {};
     const mixes = (payload && Array.isArray(payload.mixes)) ? payload.mixes : [];
     const cards = mixes.map(cardMarkup).filter(Boolean).join('');
     if (!cards) {
@@ -194,29 +202,23 @@
         #${LAYER_ID} .ny-title { font-size: 22px; line-height: 1.15; font-weight: 800; color: #fff; margin-top: 6px; }
         @media (min-width: 768px) { #${LAYER_ID} .ny-title { font-size: 28px; } }
         #${LAYER_ID} .ny-sub { font-size: 12px; color: #a1a1aa; margin-top: 6px; max-width: 46ch; }
-        #${LAYER_ID} .ny-region { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 5px 11px; border-radius: 999px; font-size: 11px; color: ${ICE}; background: rgba(124,192,255,0.10); border: 1px solid rgba(124,192,255,0.28); }
         #${LAYER_ID} .ny-shelf { display: flex; gap: 12px; overflow-x: auto; padding: 0 16px 6px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
         @media (min-width: 768px) { #${LAYER_ID} .ny-shelf { padding: 0 32px 8px; } }
         #${LAYER_ID} .ny-card { scroll-snap-align: start; cursor: pointer; border: 1px solid rgba(124,192,255,0.16); }
         #${LAYER_ID} .ny-card:active { transform: scale(0.98); }
         #${LAYER_ID} .ny-cover { background: linear-gradient(160deg, rgba(124,192,255,0.22), rgba(5,5,8,0.9)); }
-        #${LAYER_ID} .ny-play { position: absolute; right: 8px; bottom: 8px; width: 30px; height: 30px; border-radius: 999px; display: flex; align-items: center; justify-content: center; background: ${ICE}; color: #05060a; box-shadow: 0 6px 18px rgba(0,0,0,0.45); }
         #${LAYER_ID} .ny-dismiss { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 999px; color: #a1a1aa; background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
       </style>
       <div class="ny-hero">
         <button type="button" class="ny-dismiss" data-ny-dismiss aria-label="Dismiss New Year">×</button>
         <div class="ny-eyebrow">New Year 2027</div>
         <div class="ny-title">The last hour, then the first song of 2027</div>
-        <div class="ny-sub">A special set for where you are listening from, built from the music you already love.</div>
-        <div class="ny-region">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-2.5a15.6 15.6 0 0 0-1.3-3.4A8 8 0 0 1 18.9 8zM12 4.1c.6.9 1.2 2.1 1.6 3.9h-3.2c.4-1.8 1-3 1.6-3.9zM4.3 14a8 8 0 0 1 0-4h2.9a19 19 0 0 0 0 4H4.3zm.8 2h2.5c.3 1.2.7 2.4 1.3 3.4A8 8 0 0 1 5.1 16zm2.5-8H5.1a8 8 0 0 1 3.8-3.4A15.6 15.6 0 0 0 7.6 8zM12 19.9c-.6-.9-1.2-2.1-1.6-3.9h3.2c-.4 1.8-1 3-1.6 3.9zM14 14h-4a17 17 0 0 1 0-4h4a17 17 0 0 1 0 4zm1.1 5.4c.6-1 1-2.2 1.3-3.4h2.5a8 8 0 0 1-3.8 3.4zM16.8 14a19 19 0 0 0 0-4h2.9a8 8 0 0 1 0 4h-2.9z"/></svg>
-          ${escapeHtml(region.label || 'Global')}
-        </div>
+        <div class="ny-sub">A special set built from the music you already love.</div>
       </div>
       <div class="flex items-center justify-between px-4 md:px-8 mb-3">
         <div>
           <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">New Year Special</h2>
-          <p class="text-xs text-gray-400 mt-1">Region-aware picks for the countdown.</p>
+          <p class="text-xs text-gray-400 mt-1">Picks for the countdown.</p>
         </div>
       </div>
       <div class="ny-shelf">${cards}</div>
@@ -234,32 +236,38 @@
     layer.querySelectorAll('[data-ny-index]').forEach((el) => {
       el.addEventListener('click', () => {
         const idx = Number(el.getAttribute('data-ny-index'));
-        playMix(mixes[idx]);
+        openMix(mixes[idx]);
       });
     });
   }
 
-  async function playMix(mix) {
+  // A New Year card opens the mix, the way any other playlist card does. It
+  // never starts a track on its own: the first tap belongs to the listener.
+  async function openMix(mix) {
     if (!mix || !Array.isArray(mix.songs)) return;
     const songs = mix.songs.map(toPlayable).filter(Boolean);
     if (songs.length === 0) return;
-    const [first, ...rest] = songs;
+    const name = mix.title || mix.categoryTitle || 'New Year 2027';
     try {
-      let playable = first;
-      if (!playable.url && first.id && window.jiosaavnAPI && typeof window.jiosaavnAPI.getSong === 'function') {
-        const full = await window.jiosaavnAPI.getSong(first.id).catch(() => null);
-        if (full) playable = Object.assign({}, first, toPlayable(full) || {});
+      // The seasonal mixes are not saved playlists, so they are registered in
+      // memory under their own name just long enough for the playlist view to
+      // render them. Nothing is written to storage.
+      if (typeof state !== 'undefined' && state && state.playlists) {
+        state.playlists[name] = songs;
       }
-      if (window.player && typeof window.player.playDirect === 'function') {
-        window.player.playDirect(playable);
+      if (window.ui && typeof window.ui.openPlaylist === 'function') {
+        await window.ui.openPlaylist(name);
+        return;
       }
+    } catch (_) {}
+    // No playlist view available (older shell): fall back to queueing the mix
+    // rather than leaving the tap dead.
+    try {
       if (typeof state !== 'undefined') {
-        state.queue = rest;
+        state.queue = songs.slice();
+        state.userQueue = [];
         state.idx = 0;
         if (window.ui && typeof window.ui.renderQueue === 'function') window.ui.renderQueue();
-      }
-      if (window.ui && typeof window.ui.showToast === 'function') {
-        window.ui.showToast(`Playing ${mix.title || 'New Year 2027'}`, 'success');
       }
     } catch (_) {}
   }
@@ -327,7 +335,7 @@
     window.addEventListener('dverse:auth-change', () => mount(true));
   }
 
-  window.dtunesNewYear = { mount, removeLayer, isActive };
+  window.dtunesNewYear = { mount, removeLayer, isActive, openMix };
 
   init();
 })();
