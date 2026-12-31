@@ -4265,7 +4265,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 }
 @media (min-width: 768px) { .pl-hero-title { font-size: 2.1rem; } }
 .pl-hero-meta { font-size: 0.75rem; color: rgba(228, 228, 231, 0.8); margin-top: 0.35rem; }
-.pl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 1rem; }
+.pl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 1rem; }
 
 /* D'UI OpticalButton */
 .opt-btn {
@@ -4282,7 +4282,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border-radius: inherit; background: rgba(255, 255, 255, 0.20); pointer-events: none;
 }
 .opt-btn-solid {
-    min-height: 48px; padding: 0.75rem 1.25rem;
+    min-height: 48px; padding: 0.75rem 1.1rem;
     background: #fff; color: #000; font-weight: 600; font-size: 0.95rem;
     box-shadow: 0 6px 24px rgba(255, 255, 255, 0.25);
 }
