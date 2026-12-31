@@ -329,7 +329,7 @@
           "value": ".*Android.*"
         }
       ],
-      "destination": "https://play.google.com/store/apps/details?id=com.dcode9.dtunes",
+      "destination": "https://play.google.com/store/apps/details?id=com.dcode9.dtunes&referrer=utm_source%3Dqr%26utm_medium%3Dhanddrawn",
       "permanent": false
     },
     {
@@ -340,7 +340,7 @@
           "value": "t.d-verse.in"
         }
       ],
-      "destination": "https://tunes.d-verse.in/",
+      "destination": "https://tunes.d-verse.in/?utm_source=qr&utm_medium=handdrawn",
       "permanent": false
     },
     {
@@ -351,7 +351,7 @@
           "value": "t.d-verse.in"
         }
       ],
-      "destination": "https://tunes.d-verse.in/:path+",
+      "destination": "https://tunes.d-verse.in/:path+?utm_source=qr&utm_medium=handdrawn",
       "permanent": false
     }
   ]
