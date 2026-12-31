@@ -356,18 +356,18 @@ function bearerToken(req) {
 }
 
 async function resolveUserId(req, supplied) {
+  const authorization = getAuthorizationHeader(req);
   if (isAuthRequired()) {
-    return verifySupabaseJwt(getAuthorizationHeader(req));
+    return verifySupabaseJwt(authorization);
   }
-  const normalized = normalizeUserId(supplied);
-  if (normalized === 'anonymous') {
-    const authHeader = getAuthorizationHeader(req);
-    if (authHeader) {
-      const verified = await verifySupabaseJwt(authHeader);
-      if (verified) return verified;
-    }
+  // Auth is optional here: a caller that presents a verifiable Supabase token is
+  // identified by that token, so taste is read for the real listener instead of
+  // whatever id the client sent. Signed-out callers keep the old behaviour.
+  if (authorization) {
+    const verifiedUserId = await verifySupabaseJwt(authorization).catch(() => null);
+    if (verifiedUserId) return verifiedUserId;
   }
-  return normalized;
+  return normalizeUserId(supplied);
 }
 
 function getQueryExclusions(params) {
