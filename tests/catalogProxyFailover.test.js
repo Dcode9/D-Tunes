@@ -1987,5 +1987,316 @@ test('Server /api/catalog/health: reports mirror registry and circuit breaker st
   assert.ok(Array.isArray(body.mirrors) && body.mirrors.length >= 2);
   assert.equal(body.mirrors[0].adapter, 'v2');
   assert.equal(body.mirrors[1].adapter, 'v1');
+  assert.equal(body.mirrors[0].url, undefined, 'unauthenticated health response must omit internal mirror URLs');
+  assert.equal(body.mirrors[0].lastError, undefined, 'unauthenticated health response must omit raw lastError');
+});
+
+test('saavnClient.probeMirrors: coalesces concurrent probes, caches within TTL, respects bypassCache, and recovers after abort', async () => {
+  saavnClient.clearCache();
+  let nowMs = 1_000_000;
+  const now = () => nowMs;
+  let fetchCount = 0;
+
+  const mockFetch = async (url, { signal } = {}) => {
+    fetchCount += 1;
+    await new Promise((resolve, reject) => {
+      if (signal && signal.aborted) {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        return reject(err);
+      }
+      const timer = setTimeout(resolve, 25);
+      if (signal) {
+        signal.addEventListener('abort', () => {
+          clearTimeout(timer);
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        }, { once: true });
+      }
+    });
+
+    if (String(url).includes('/search/songs')) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            success: true,
+            data: {
+              results: [{
+                id: 'song-probe-1',
+                name: 'Kesariya',
+                downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/probe-1.mp4' }],
+              }],
+            },
+          };
+        },
+      };
+    }
+
+    if (String(url).includes('mirror-bad.test')) {
+      return {
+        ok: false,
+        status: 500,
+        async json() { return { success: false }; },
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          success: true,
+          data: [{
+            id: 'song-probe-1',
+            name: 'Kesariya',
+            downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/probe-1.mp4' }],
+          }],
+        };
+      },
+    };
+  };
+
+  const endpoints = ['v2:https://mirror-good.test/api', 'v2:https://mirror-bad.test/api'];
+
+  // 1. 5 concurrent calls coalesce into 1 probe cycle (2 mirrors * 2 fetches = 4)
+  const concurrentReports = await Promise.all(
+    Array.from({ length: 5 }, () => saavnClient.probeMirrors({ endpoints, fetchImpl: mockFetch, now, ttlMs: 30_000 }))
+  );
+  assert.equal(fetchCount, 4, '5 concurrent probeMirrors calls must coalesce into 4 upstream fetches');
+  for (const report of concurrentReports) {
+    assert.equal(report.status, 'degraded');
+    assert.equal(report.healthyCount, 1);
+    assert.equal(report.totalMirrors, 2);
+    assert.equal(report.mirrors[0].url, 'https://mirror-good.test/api');
+    assert.equal(report.mirrors[0].streamUrl, 'https://aac.saavncdn.com/probe-1.mp4');
+    assert.equal(report.mirrors[1].error, 'Song HTTP 500');
+  }
+
+  // 2. Subsequent call within TTL returns cached report without new fetches
+  nowMs += 10_000;
+  const cachedReport = await saavnClient.probeMirrors({ endpoints, fetchImpl: mockFetch, now, ttlMs: 30_000 });
+  assert.equal(fetchCount, 4, 'probeMirrors within TTL must serve cached report');
+  assert.equal(cachedReport.checkedAt, concurrentReports[0].checkedAt);
+
+  // 3. bypassCache: true forces a fresh probe immediately even within TTL
+  const freshReport = await saavnClient.probeMirrors({
+    endpoints,
+    fetchImpl: mockFetch,
+    now,
+    ttlMs: 30_000,
+    bypassCache: true,
+  });
+  assert.equal(fetchCount, 8, 'bypassCache: true must force a fresh probe cycle');
+  assert.equal(freshReport.healthyCount, 1);
+
+  // 4. Advancing past TTL triggers a fresh probe
+  nowMs += 31_000;
+  await saavnClient.probeMirrors({ endpoints, fetchImpl: mockFetch, now, ttlMs: 30_000 });
+  assert.equal(fetchCount, 12, 'expired TTL must trigger a new probe cycle');
+
+  // 5. Aborting the sole caller does not cache aborted results and does not poison future probes
+  saavnClient.clearCache();
+  fetchCount = 0;
+  const abortController = new AbortController();
+  const abortedPromise = saavnClient.probeMirrors({
+    endpoints: ['v2:https://mirror-good.test/api'],
+    fetchImpl: mockFetch,
+    now,
+    ttlMs: 30_000,
+    signal: abortController.signal,
+  });
+  setTimeout(() => abortController.abort(), 5);
+  await assert.rejects(abortedPromise, (err) => err && (err.code === 'CLIENT_ABORTED' || err.name === 'AbortError'));
+
+  const afterAbort = await saavnClient.probeMirrors({
+    endpoints: ['v2:https://mirror-good.test/api'],
+    fetchImpl: mockFetch,
+    now,
+    ttlMs: 30_000,
+  });
+  assert.equal(afterAbort.healthyCount, 1, 'subsequent probe after abort must succeed and not be poisoned');
+  assert.equal(afterAbort.mirrors[0].ok, true);
+});
+
+test('Server /api/catalog/health?probe=1: gates unauthenticated probes, enforces DTUNES_DIAGNOSTICS_TOKEN, coalesces, and redacts public output', async () => {
+  saavnClient.clearCache();
+  saavnClient.resetCircuitBreaker();
+  serverHandler.resetProbeRateLimit();
+
+  let totalUpstreamCalls = 0;
+  const createMockMirror = (failSong) => http.createServer((req, res) => {
+    totalUpstreamCalls += 1;
+    setTimeout(() => {
+      if (req.url.includes('/search/songs')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({
+          success: true,
+          data: {
+            results: [{
+              id: 'song-live-1',
+              name: 'Kesariya',
+              downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/live-probe.mp4' }],
+            }],
+          },
+        }));
+        return;
+      }
+      if (failSong) {
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'upstream boom' }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        success: true,
+        data: [{
+          id: 'song-live-1',
+          name: 'Kesariya',
+          downloadUrl: [{ quality: '320kbps', url: 'https://aac.saavncdn.com/live-probe.mp4' }],
+        }],
+      }));
+    }, 20);
+  });
+
+  const mirror1 = createMockMirror(false);
+  const mirror2 = createMockMirror(true);
+  const appServer = serverHandler.createAppServer();
+
+  const listen = (srv) => new Promise((resolve) => {
+    srv.listen(0, '127.0.0.1', () => resolve(srv.address().port));
+  });
+  const close = (srv) => new Promise((resolve) => srv.close(() => resolve()));
+
+  const prevEndpoints = process.env.JIOSAAVN_API_ENDPOINTS;
+  const prevToken = process.env.DTUNES_DIAGNOSTICS_TOKEN;
+  const prevPublicProbe = process.env.DTUNES_ALLOW_PUBLIC_HEALTH_PROBE;
+  const prevProbeMax = process.env.JIOSAAVN_PROBE_RATE_LIMIT_MAX;
+
+  try {
+    const [port1, port2, appPort] = await Promise.all([listen(mirror1), listen(mirror2), listen(appServer)]);
+    process.env.JIOSAAVN_API_ENDPOINTS = `v2:http://127.0.0.1:${port1}/api,v2:http://127.0.0.1:${port2}/api`;
+    delete process.env.DTUNES_DIAGNOSTICS_TOKEN;
+    delete process.env.DTUNES_ALLOW_PUBLIC_HEALTH_PROBE;
+
+    // 1. Default secure behavior: unauthenticated probe=1 rejected with 403 and zero upstream calls
+    const blockedResponses = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        fetch(`http://127.0.0.1:${appPort}/api/catalog/health?probe=1`).then(async (res) => ({
+          status: res.status,
+          body: await res.json(),
+        }))
+      )
+    );
+    assert.equal(totalUpstreamCalls, 0, 'blocked unauthenticated probes must trigger 0 upstream calls');
+    for (const r of blockedResponses) {
+      assert.equal(r.status, 403);
+      assert.equal(r.body.success, false);
+      assert.equal(r.body.mirrors, undefined);
+    }
+
+    // 2. Configured DTUNES_DIAGNOSTICS_TOKEN: 401 when missing, 403 when invalid, 200 with full diagnostics when valid
+    process.env.DTUNES_DIAGNOSTICS_TOKEN = 'super-secret-diagnostics-token-123';
+
+    const missingTokenRes = await fetch(`http://127.0.0.1:${appPort}/api/catalog/health?probe=1`);
+    assert.equal(missingTokenRes.status, 401);
+    assert.equal(totalUpstreamCalls, 0);
+
+    const wrongTokenRes = await fetch(`http://127.0.0.1:${appPort}/api/catalog/health?probe=1`, {
+      headers: { Authorization: 'Bearer wrong-token' },
+    });
+    assert.equal(wrongTokenRes.status, 403);
+    assert.equal(totalUpstreamCalls, 0);
+
+    // 5 concurrent authenticated probes coalesce to 1 probe cycle (4 upstream calls) and return full diagnostics
+    const authResponses = await Promise.all(
+      Array.from({ length: 5 }, (_, idx) =>
+        fetch(`http://127.0.0.1:${appPort}/api/catalog/health?probe=1`, {
+          headers: idx % 2 === 0
+            ? { Authorization: 'Bearer super-secret-diagnostics-token-123' }
+            : { 'x-diagnostics-token': 'super-secret-diagnostics-token-123' },
+        }).then(async (res) => ({
+          status: res.status,
+          body: await res.json(),
+        }))
+      )
+    );
+    assert.equal(totalUpstreamCalls, 4, '5 concurrent authenticated probes must coalesce to 4 upstream calls');
+    for (const r of authResponses) {
+      assert.equal(r.status, 200);
+      assert.equal(r.body.status, 'degraded');
+      assert.equal(r.body.healthyCount, 1);
+      assert.equal(r.body.totalMirrors, 2);
+      assert.equal(r.body.mirrors[0].url, `http://127.0.0.1:${port1}/api`);
+      assert.equal(r.body.mirrors[0].streamUrl, 'https://aac.saavncdn.com/live-probe.mp4');
+      assert.equal(r.body.mirrors[1].error, 'Song HTTP 500');
+    }
+
+    // Unprobed health with valid token includes mirror URLs; without token omits them
+    const authHealthRes = await fetch(`http://127.0.0.1:${appPort}/api/catalog/health`, {
+      headers: { 'x-diagnostics-token': 'super-secret-diagnostics-token-123' },
+    });
+    const authHealthBody = await authHealthRes.json();
+    assert.equal(authHealthRes.status, 200);
+    assert.equal(authHealthBody.mirrors[0].url, `http://127.0.0.1:${port1}/api`);
+
+    // 3. Opt-in public probe mode: coalesces, redacts internal fields, and rate-limits bursts with 429
+    saavnClient.clearCache();
+    serverHandler.resetProbeRateLimit();
+    totalUpstreamCalls = 0;
+    delete process.env.DTUNES_DIAGNOSTICS_TOKEN;
+    process.env.DTUNES_ALLOW_PUBLIC_HEALTH_PROBE = 'true';
+    process.env.JIOSAAVN_PROBE_RATE_LIMIT_MAX = '5';
+
+    const publicResponses = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        fetch(`http://127.0.0.1:${appPort}/api/catalog/health?probe=1`).then(async (res) => ({
+          status: res.status,
+          body: await res.json(),
+        }))
+      )
+    );
+    assert.equal(totalUpstreamCalls, 4, '5 concurrent public probes must coalesce to at most 4 upstream calls');
+    for (const r of publicResponses) {
+      assert.equal(r.status, 200);
+      assert.equal(r.body.success, true);
+      assert.equal(r.body.status, 'degraded');
+      assert.equal(r.body.healthyCount, 1);
+      assert.equal(r.body.totalMirrors, 2);
+      assert.ok(typeof r.body.checkedAt === 'string');
+      assert.equal(r.body.mirrors.length, 2);
+      for (const mirror of r.body.mirrors) {
+        assert.deepEqual(Object.keys(mirror).sort(), ['adapter', 'latencyMs', 'ok']);
+        assert.equal(mirror.url, undefined);
+        assert.equal(mirror.streamUrl, undefined);
+        assert.equal(mirror.sampleSongId, undefined);
+        assert.equal(mirror.error, undefined);
+      }
+      const serialized = JSON.stringify(r.body);
+      assert.equal(serialized.includes(`127.0.0.1:${port1}`), false);
+      assert.equal(serialized.includes(`127.0.0.1:${port2}`), false);
+      assert.equal(serialized.includes('saavncdn.com'), false);
+      assert.equal(serialized.includes('Song HTTP 500'), false);
+    }
+
+    // 6th request from same IP exceeds rate limit -> 429
+    const rateLimitedRes = await fetch(`http://127.0.0.1:${appPort}/api/catalog/health?probe=1`);
+    assert.equal(rateLimitedRes.status, 429);
+    assert.equal(totalUpstreamCalls, 4, 'rate-limited probe must not trigger upstream calls');
+  } finally {
+    if (prevEndpoints === undefined) delete process.env.JIOSAAVN_API_ENDPOINTS;
+    else process.env.JIOSAAVN_API_ENDPOINTS = prevEndpoints;
+    if (prevToken === undefined) delete process.env.DTUNES_DIAGNOSTICS_TOKEN;
+    else process.env.DTUNES_DIAGNOSTICS_TOKEN = prevToken;
+    if (prevPublicProbe === undefined) delete process.env.DTUNES_ALLOW_PUBLIC_HEALTH_PROBE;
+    else process.env.DTUNES_ALLOW_PUBLIC_HEALTH_PROBE = prevPublicProbe;
+    if (prevProbeMax === undefined) delete process.env.JIOSAAVN_PROBE_RATE_LIMIT_MAX;
+    else process.env.JIOSAAVN_PROBE_RATE_LIMIT_MAX = prevProbeMax;
+    saavnClient.clearCache();
+    serverHandler.resetProbeRateLimit();
+    await Promise.all([close(appServer), close(mirror1), close(mirror2)]);
+  }
 });
 
