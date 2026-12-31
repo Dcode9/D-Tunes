@@ -30,6 +30,7 @@ const {
   buildAutoplay,
   buildRecommendations,
   buildMixes,
+  buildNewYearMixes,
   buildVibeMix,
   recordFeedback,
 } = require('./lib/recommendationRoutes');
@@ -618,6 +619,34 @@ async function handleApi(req, res, url) {
       });
       if (reqCtx.signal.aborted) return;
       return sendCurationJson(res, 200, result);
+    } finally {
+      reqCtx.cleanup();
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/music/new-year-2027') {
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_MIXES_BUDGET_MS });
+    try {
+      const body = await parseBodyAllowInvalid(req);
+      if (reqCtx.signal.aborted) return;
+      // The New Year layer is personal like the mixes: guests get nothing.
+      const userId = await resolveVerifiedUserId(req);
+      if (!userId) {
+        return sendJson(res, 401, {
+          error: 'Sign in for your New Year mix',
+          code: 'auth_required',
+          requiresAuth: true,
+          mixes: []
+        });
+      }
+      body.userId = userId;
+      const result = await buildNewYearMixes(body, {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
     }
