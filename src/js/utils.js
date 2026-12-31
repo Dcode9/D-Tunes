@@ -134,6 +134,116 @@
                 const sharedArtist = artistsA.some((a) => artistsB.some((b) => a === b || a.includes(b) || b.includes(a)));
                 return sharedArtist && durationMatches;
             },
+            buildTrackMatchMeta: (song) => {
+                const id = String(song.id || song.saavn_id || '');
+                const rawTitle = song.name || song.title || '';
+                return {
+                    id,
+                    isAlt: rawTitle ? _ALT_TRACK_REGEX.test(rawTitle) : false,
+                    dur: Number(song.duration || song.duration_seconds || 0),
+                    clean: rawTitle ? utils.cleanTitle(rawTitle, song.album) : '',
+                    root: rawTitle ? utils.getTitleRoot(rawTitle) : '',
+                    artists: utils.getArtistTokens(song.artist || song.primary_artists || song.primaryArtists || '')
+                };
+            },
+            matchesTrackMeta: (entryA, entryB) => {
+                if (entryA.isAlt !== entryB.isAlt) return false;
+                const durationMatches = entryA.dur === 0 || entryB.dur === 0 || Math.abs(entryA.dur - entryB.dur) <= 8;
+                const isExactTitle = Boolean(entryA.clean && entryB.clean && entryA.clean === entryB.clean);
+                const isRootMatch = durationMatches && Boolean(
+                    entryA.root && entryB.root && entryA.root.length >= 3 && entryB.root.length >= 3 &&
+                    (entryA.root === entryB.root || entryA.clean.startsWith(entryB.root) || entryB.clean.startsWith(entryA.root))
+                );
+                if (!isExactTitle && !isRootMatch) return false;
+                if (!entryA.artists.length || !entryB.artists.length) return durationMatches;
+                const sharedArtist = entryA.artists.some((a) => entryB.artists.some((b) => a === b || a.includes(b) || b.includes(a)));
+                return sharedArtist && durationMatches;
+            },
+            createLikedTrackIndex: (items = []) => {
+                const idSet = new Set();
+                const objectIdSet = new Set();
+                const cleanBuckets = new Map();
+                const rootBuckets = new Map();
+                const cleanPrefixBuckets = new Map();
+                let maxRootLen = 0;
+
+                const addToBucket = (map, key, meta) => {
+                    let bucket = map.get(key);
+                    if (!bucket) {
+                        bucket = [];
+                        map.set(key, bucket);
+                    }
+                    bucket.push(meta);
+                };
+
+                if (Array.isArray(items)) {
+                    for (let i = 0; i < items.length; i++) {
+                        const item = items[i];
+                        if (item === null || item === undefined) continue;
+                        if (typeof item !== 'object') {
+                            const strId = String(item);
+                            if (strId) idSet.add(strId);
+                            continue;
+                        }
+                        if (item.id !== undefined && item.id !== null && item.id !== '') {
+                            idSet.add(String(item.id));
+                        }
+                        const objId = String(item.id || item.saavn_id || '');
+                        if (objId) objectIdSet.add(objId);
+
+                        const rawTitle = item.name || item.title || '';
+                        if (!rawTitle) continue;
+                        const meta = utils.buildTrackMatchMeta(item);
+                        if (meta.clean) addToBucket(cleanBuckets, meta.clean, meta);
+                        if (meta.root && meta.root.length >= 3) {
+                            addToBucket(rootBuckets, meta.root, meta);
+                            if (meta.root.length > maxRootLen) maxRootLen = meta.root.length;
+                            if (meta.clean && meta.clean.length >= 3) {
+                                for (let len = 3; len <= meta.clean.length; len++) {
+                                    addToBucket(cleanPrefixBuckets, meta.clean.slice(0, len), meta);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                const checkBucket = (bucket, targetMeta) => {
+                    if (!bucket) return false;
+                    for (let i = 0; i < bucket.length; i++) {
+                        if (utils.matchesTrackMeta(bucket[i], targetMeta)) return true;
+                    }
+                    return false;
+                };
+
+                return {
+                    hasMatch(targetIdStr, targetObj) {
+                        if (targetIdStr && idSet.has(targetIdStr)) return true;
+                        if (!targetObj || typeof targetObj !== 'object') return false;
+                        const targetObjId = String(targetObj.id || targetObj.saavn_id || '');
+                        if (targetObjId && objectIdSet.has(targetObjId)) return true;
+                        const rawTitle = targetObj.name || targetObj.title || '';
+                        if (!rawTitle) return false;
+
+                        const targetMeta = utils.buildTrackMatchMeta(targetObj);
+                        if (targetMeta.clean && checkBucket(cleanBuckets.get(targetMeta.clean), targetMeta)) {
+                            return true;
+                        }
+                        if (targetMeta.root && targetMeta.root.length >= 3) {
+                            if (checkBucket(rootBuckets.get(targetMeta.root), targetMeta)) return true;
+                            if (checkBucket(cleanPrefixBuckets.get(targetMeta.root), targetMeta)) return true;
+                            if (targetMeta.clean && targetMeta.clean.length >= 3 && maxRootLen >= 3) {
+                                const limit = Math.min(targetMeta.clean.length, maxRootLen);
+                                for (let len = 3; len <= limit; len++) {
+                                    const prefix = targetMeta.clean.slice(0, len);
+                                    if (prefix === targetMeta.root) continue;
+                                    if (checkBucket(rootBuckets.get(prefix), targetMeta)) return true;
+                                }
+                            }
+                        }
+                        return false;
+                    }
+                };
+            },
             deduplicateSongs: (songs = []) => {
                 if (!Array.isArray(songs) || songs.length === 0) return [];
                 const result = [];
@@ -141,18 +251,6 @@
                 const rootBuckets = new Map();
                 const cleanBuckets = new Map();
                 const entries = [];
-
-                const matchesPrecomputed = (entryA, entryB) => {
-                    if (entryA.isAlt !== entryB.isAlt) return false;
-                    const durationMatches = entryA.dur === 0 || entryB.dur === 0 || Math.abs(entryA.dur - entryB.dur) <= 8;
-                    const isExactTitle = entryA.clean && entryB.clean && entryA.clean === entryB.clean;
-                    const isRootMatch = durationMatches && entryA.root && entryB.root && entryA.root.length >= 3 && entryB.root.length >= 3 &&
-                        (entryA.root === entryB.root || entryA.clean.startsWith(entryB.root) || entryB.clean.startsWith(entryA.root));
-                    if (!isExactTitle && !isRootMatch) return false;
-                    if (!entryA.artists.length || !entryB.artists.length) return durationMatches;
-                    const sharedArtist = entryA.artists.some((a) => entryB.artists.some((b) => a === b || a.includes(b) || b.includes(a)));
-                    return sharedArtist && durationMatches;
-                };
 
                 for (let i = 0; i < songs.length; i++) {
                     const song = songs[i];
@@ -169,34 +267,25 @@
                     let meta = null;
 
                     if (existingIndex === -1 && rawTitle) {
-                        const clean = utils.cleanTitle(rawTitle, song.album);
-                        const root = utils.getTitleRoot(rawTitle);
-                        meta = {
-                            id,
-                            isAlt: _ALT_TRACK_REGEX.test(rawTitle),
-                            dur: Number(song.duration || song.duration_seconds || 0),
-                            clean,
-                            root,
-                            artists: utils.getArtistTokens(song.artist || song.primary_artists || song.primaryArtists || '')
-                        };
+                        meta = utils.buildTrackMatchMeta(song);
 
-                        const rootCandidates = root ? rootBuckets.get(root) : null;
+                        const rootCandidates = meta.root ? rootBuckets.get(meta.root) : null;
                         if (rootCandidates) {
                             for (let j = 0; j < rootCandidates.length; j++) {
                                 const idx = rootCandidates[j];
-                                if (matchesPrecomputed(entries[idx], meta)) {
+                                if (utils.matchesTrackMeta(entries[idx], meta)) {
                                     existingIndex = idx;
                                     break;
                                 }
                             }
                         }
 
-                        if (existingIndex === -1 && clean && clean !== root) {
-                            const cleanCandidates = cleanBuckets.get(clean);
+                        if (existingIndex === -1 && meta.clean && meta.clean !== meta.root) {
+                            const cleanCandidates = cleanBuckets.get(meta.clean);
                             if (cleanCandidates) {
                                 for (let j = 0; j < cleanCandidates.length; j++) {
                                     const idx = cleanCandidates[j];
-                                    if (matchesPrecomputed(entries[idx], meta)) {
+                                    if (utils.matchesTrackMeta(entries[idx], meta)) {
                                         existingIndex = idx;
                                         break;
                                     }
@@ -209,14 +298,7 @@
                         const newIdx = result.length;
                         result.push(song);
                         if (!meta && rawTitle) {
-                            meta = {
-                                id,
-                                isAlt: _ALT_TRACK_REGEX.test(rawTitle),
-                                dur: Number(song.duration || song.duration_seconds || 0),
-                                clean: utils.cleanTitle(rawTitle, song.album),
-                                root: utils.getTitleRoot(rawTitle),
-                                artists: utils.getArtistTokens(song.artist || song.primary_artists || song.primaryArtists || '')
-                            };
+                            meta = utils.buildTrackMatchMeta(song);
                         }
                         entries.push(meta || { id, isAlt: false, dur: 0, clean: '', root: '', artists: [] });
                         if (id) idToIndex.set(id, newIdx);
