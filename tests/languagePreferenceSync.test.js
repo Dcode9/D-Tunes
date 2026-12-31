@@ -72,9 +72,9 @@ function createMockReqRes({ method = 'GET', url = '/', headers = {}, body = unde
   return { req, res: response };
 }
 
-test('Migration 015 idempotently drops dtunes_user_preferences and dtunes_daily_mixes.language', () => {
+test('Migration 016 idempotently drops dtunes_user_preferences and dtunes_daily_mixes.language', () => {
   const sql = fs.readFileSync(
-    path.join(ROOT, 'db', 'migrations', '015_remove_preferred_language.sql'),
+    path.join(ROOT, 'db', 'migrations', '016_remove_preferred_language.sql'),
     'utf8'
   );
 
