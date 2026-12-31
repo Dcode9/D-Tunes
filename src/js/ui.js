@@ -1339,7 +1339,8 @@
                         if (songs.length === 0) {
                             listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this mix yet.</p>';
                         } else {
-                            listEl.innerHTML = songs.map((song) => ui.createListRow(song)).join('');
+                            // The playlist body is the app's own song card, not a row lookalike.
+                            listEl.innerHTML = songs.map((song) => ui.createCard(song)).join('');
                         }
                     }
 
@@ -1399,7 +1400,7 @@
                 document.getElementById('playlist-view-count').textContent = `${songs.length} tracks • ${durationStr}`;
                 
                 const style = ui.getPlaylistStyle(name);
-                document.getElementById('pl-view-art').className = `w-40 h-40 md:w-52 md:h-52 flex-shrink-0 rounded-2xl shadow-2xl flex items-center justify-center text-4xl md:text-5xl font-bold text-white shadow-black/50 overflow-hidden ${style.bg}`;
+                document.getElementById('pl-view-art').className = `pl-hero-art ${style.bg}`;
                 document.getElementById('pl-view-art').innerHTML = style.customHtml || style.icon;
 
                 if (customActions) {
@@ -1409,7 +1410,8 @@
 
                 if (listEl) {
                     if (songs.length === 0) { listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>'; } 
-                    else { listEl.innerHTML = songs.map(song => ui.createListRow(song, name)).join(''); }
+                    // The playlist body is the app's own song card, not a row lookalike.
+                    else { listEl.innerHTML = songs.map(song => ui.createCard(song)).join(''); }
                 }
                 
                 document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name);
