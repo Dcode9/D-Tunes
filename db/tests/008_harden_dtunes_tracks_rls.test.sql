@@ -593,11 +593,15 @@ commit;
 \i db/migrations/014_dtunes_email_marketing.sql
 \i db/migrations/014_dtunes_email_marketing.sql
 
--- Apply migration 015 (harden dtunes_feedback RLS and column bounds) twice to verify idempotency.
-\i db/migrations/015_harden_dtunes_feedback_rls.sql
-\i db/migrations/015_harden_dtunes_feedback_rls.sql
+-- Apply migration 015 (email campaign sends log) and verify idempotency.
+\i db/migrations/015_dtunes_email_campaigns.sql
+\i db/migrations/015_dtunes_email_campaigns.sql
 
--- Verify dtunes_feedback policy metadata after migration 015.
+-- Apply migration 016 (harden dtunes_feedback RLS and column bounds) twice to verify idempotency.
+\i db/migrations/016_harden_dtunes_feedback_rls.sql
+\i db/migrations/016_harden_dtunes_feedback_rls.sql
+
+-- Verify dtunes_feedback policy metadata after migration 016.
 do $$
 declare
   legacy_policy_count integer;

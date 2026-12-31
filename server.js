@@ -24,6 +24,8 @@ const trackCatalogService = require('./lib/trackCatalogService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   sendWelcomeEmailForToken,
+  sendNewYear2027Campaign,
+  renderNewYearBroadcastControlPage,
   unsubscribeByToken,
   renderUnsubscribePage,
 } = require('./lib/emailService');
@@ -526,6 +528,25 @@ async function handleApi(req, res, url) {
       alreadySent: Boolean(result.alreadySent),
       id: result.id || null,
     });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/email/broadcast/new-year-2027') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderNewYearBroadcastControlPage());
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/email/broadcast/new-year-2027') {
+    const token = bearerToken(req);
+    const dryRun = url.searchParams.get('dryRun') === '1' || url.searchParams.get('dryRun') === 'true';
+    const testOnly = url.searchParams.get('testOnly') === '1' || url.searchParams.get('testOnly') === 'true';
+    const sendNow = url.searchParams.get('now') === '1' || url.searchParams.get('now') === 'true';
+    const scheduledAt = sendNow ? '' : (url.searchParams.get('scheduledAt') || undefined);
+    const result = await sendNewYear2027Campaign(token, { dryRun, testOnly, scheduledAt });
+    if (!result.ok) {
+      return sendJson(res, result.status || 500, { ok: false, error: result.error });
+    }
+    return sendJson(res, 200, result);
   }
 
   if ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/email/unsubscribe') {
