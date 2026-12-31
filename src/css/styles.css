@@ -653,6 +653,27 @@
             85%, 100% { transform: translate3d(var(--scroll-dist), 0, 0); }
         }
 
+        /* Playlist view at phone widths: the marquee slid long artist and title
+           lines under a two-sided fade, which reads as clipped text on a phone.
+           The app's other song rows truncate with an ellipsis, so this view
+           does the same below the md breakpoint and keeps the marquee above it. */
+        @media (max-width: 767px) {
+            #view-playlist .marquee-container {
+                mask-image: none !important;
+                -webkit-mask-image: none !important;
+                contain: none;
+            }
+            #view-playlist .marquee-text {
+                display: block;
+                max-width: 100%;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                animation: none !important;
+                transform: none !important;
+            }
+        }
+
         @keyframes marquee-mask-cycle {
             0%, 15% {
                 --marquee-fade-left: 1;
@@ -4131,6 +4152,97 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 /* Hidden edge blurs skip rendering entirely (the real optical filter is not free) */
 .row-blur-left.edge-hidden, .row-blur-right.edge-hidden { visibility: hidden; transition: opacity 0.22s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.22s; }
 
+
+/* ==========================================================================
+   PLAYLIST VIEW — built from the D'UI tokens, not a lookalike.
+   Surface, radius and shadow are the same ones the song card uses
+   (--dtunes-card-radius, #0a0a0e, 1px rgba(255,255,255,0.10)); the buttons are
+   the D'UI OpticalButton sizes and variants from the D-UI source
+   (solid = bg-white text-black, glass = zinc-900/80 with a 1px specular top
+   edge, md 42px / lg 48px minimums, rounded-2xl).
+   ========================================================================== */
+.playlist-hero {
+    position: relative;
+    /* D'UI GrainBlurSurface, variant="card", dark, bordered:
+       rounded-[32px], border-white/20, the 0 20px 50px shadow with its inset
+       specular, an 8.5px optical diffusion backdrop over rgba(8,8,12,0.65). */
+    border-radius: 32px;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    background: rgba(8, 8, 12, 0.65);
+    backdrop-filter: blur(8.5px);
+    -webkit-backdrop-filter: blur(8.5px);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+    overflow: hidden;
+    isolation: isolate;
+}
+.playlist-hero::before {
+    content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    border-radius: inherit; border-top: 1px solid rgba(255, 255, 255, 0.30);
+}
+.playlist-hero::after {
+    content: "";
+    position: absolute; inset: 0; z-index: 0; pointer-events: none;
+    background-image: var(--mezzotint-grain-overlay);
+    background-repeat: repeat; background-size: 128px 128px;
+    opacity: 0.18; mix-blend-mode: overlay;
+}
+.playlist-hero > * { position: relative; z-index: 1; }
+.pl-hero-art {
+    width: 9.5rem; height: 9.5rem; flex-shrink: 0;
+    border-radius: 32px;   /* same radius as the D'UI card surface */
+    overflow: hidden;
+    background: #101014;
+    box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.8);
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700; font-size: 2rem;
+}
+.pl-hero-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (min-width: 768px) { .pl-hero-art { width: 11.5rem; height: 11.5rem; } }
+.pl-hero-title {
+    font-size: 1.6rem; line-height: 1.15; font-weight: 700; color: #fff;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+@media (min-width: 768px) { .pl-hero-title { font-size: 2.1rem; } }
+.pl-hero-meta { font-size: 0.75rem; color: rgba(228, 228, 231, 0.8); margin-top: 0.35rem; }
+.pl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 1rem; }
+
+/* D'UI OpticalButton */
+.opt-btn {
+    position: relative;
+    display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+    border-radius: 1rem;              /* rounded-2xl */
+    transition: all 0.15s ease;
+    cursor: pointer;
+    user-select: none;
+}
+.opt-btn:active { transform: scale(0.95); }
+.opt-btn::before {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+    border-radius: inherit; background: rgba(255, 255, 255, 0.20); pointer-events: none;
+}
+.opt-btn-solid {
+    min-height: 48px; padding: 0.75rem 1.25rem;
+    background: #fff; color: #000; font-weight: 600; font-size: 0.95rem;
+    box-shadow: 0 6px 24px rgba(255, 255, 255, 0.25);
+}
+.opt-btn-solid:hover { background: #f4f4f5; }
+.opt-icon {
+    min-width: 42px; min-height: 42px; width: 42px; height: 42px; padding: 0.625rem;
+    color: #d4d4d8; background: rgba(24, 24, 27, 0.80);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6), inset 0 1px 0.5px rgba(255, 255, 255, 0.15);
+}
+.opt-icon:hover { color: #fff; background: rgba(39, 39, 42, 0.90); border-color: rgba(255, 255, 255, 0.25); }
+.opt-btn-danger { color: #f87171; background: rgba(239, 68, 68, 0.10); border-color: rgba(239, 68, 68, 0.25); }
+.opt-btn-danger:hover { color: #fca5a5; background: rgba(239, 68, 68, 0.18); }
+.opt-btn-warn { color: #fbbf24; background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.30); }
+.opt-btn-warn:hover { color: #fcd34d; background: rgba(245, 158, 11, 0.20); }
+
+/* The song list is the app's own song card, in a grid, so the page reads as the
+   same component the rest of the app uses rather than a row lookalike. */
+.pl-song-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+@media (min-width: 640px) { .pl-song-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem; } }
+@media (min-width: 1024px) { .pl-song-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; } }
 
 /* ==========================================================================
    MOBILE MEZZOTINT DESIGN SYSTEM & DEEP RESPONSIVE OVERHAUL (Beta 1.4.5+)
