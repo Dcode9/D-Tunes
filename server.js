@@ -360,6 +360,26 @@ function bearerToken(req) {
 // generated from a personal taste profile). Returns the verified Supabase user
 // id, or null when the caller presents no valid token. Never falls back to a
 // client-supplied id.
+
+// Which client is asking. Never a user setting: the server decides from what
+// the client sends, so the same listener gets the web set in a browser and the
+// short set in the Android app.
+function resolveClientPlatform(req, body) {
+  const explicit = (body && typeof body.platform === 'string' && body.platform)
+    || (req && req.headers && (req.headers['x-dtunes-platform'] || req.headers['x-client-platform']))
+    || '';
+  const value = String(explicit).toLowerCase().trim();
+  if (value) {
+    if (value.includes('android')) return 'android';
+    if (value.includes('ios')) return 'ios';
+    if (value.includes('web')) return 'web';
+  }
+  const agent = String((req && req.headers && req.headers['user-agent']) || '').toLowerCase();
+  if (agent.includes('d-tunes-android') || agent.includes('okhttp') || agent.includes('dalvik')) return 'android';
+  if (agent.includes('d-tunes-ios') || agent.includes('cfnetwork')) return 'ios';
+  return 'web';
+}
+
 async function resolveVerifiedUserId(req) {
   const authorization = getAuthorizationHeader(req);
   if (!authorization) return null;
@@ -626,8 +646,13 @@ async function handleApi(req, res, url) {
         });
       }
       body.userId = userId;
+      // The Android app is a native client on its own release cadence, so it
+      // gets a shorter set than the web shelf. The client identifies itself:
+      // an explicit platform field or header wins, otherwise the app's OkHttp
+      // user agent is the only signal we have.
       const result = await buildNewYearMixes(body, {
         accessToken: bearerToken(req),
+        platform: resolveClientPlatform(req, body),
         signal: reqCtx.signal,
         deadlineMs: reqCtx.deadlineMs,
       });
