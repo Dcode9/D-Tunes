@@ -2,7 +2,21 @@
         // UTILS & JS MARQUEE ENGINE
         // ============================================
         let _decodeEl = null;
+        const _UNICODE_DASH_RE = /[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/g;
         const _ALT_TRACK_REGEX = /remix|acoustic|lofi|lo-fi|live|slowed|sped up|orchestral|piano|instrumental|karaoke|club mix/i;
+        const _VARIOUS_ARTISTS_RE = /^(?:various(?:\s+artists)?|va|v\.a\.|multiple\s+artists|compilation)$/i;
+        const _COMPILATION_ALBUM_PATTERNS = [
+            /\b(?:19\d{2}|20\d{2})\s+(?:hits|top\s+hits|chartbusters|songs|pop|bollywood|punjabi|indie|mix|party|viral|trending|favorites|favourites|essentials|rewind|throwback|best|anthems|bang(?:ers)?|club)\b/i,
+            /\b(?:hits|top\s+hits|viral\s+songs|trending|chartbusters|best\s+of|party\s+hits|love\s+hits|sad\s+hits|romantic\s+hits|bollywood\s+hits|punjabi\s+hits|pop\s+hits|dance\s+hits|summer\s+hits|winter\s+hits|monsoon\s+hits|party\s+songs|top\s+songs|new\s+songs)\s+(?:of\s+)?(?:19\d{2}|20\d{2})\b/i,
+            /\bnow\s+that['’]?s\s+what\s+i\s+call\b/i,
+            /\b(?:top|best|greatest|ultimate|mega|super|all[\s-]?time|biggest|essential|non[\s-]?stop|evergreen|golden|classic|superhit|blockbuster|chart[\s-]?topping|most\s+played|viral)\s+(?:hits|songs|tracks|chartbusters|collection|anthology|classics|favorites|favourites|anthems|jukebox|melodies|numbers)\b/i,
+            /\b(?:best\s+of|hits\s+of|essentials\s+of|greatest\s+hits|hit\s+machine|chart\s+toppers|chartbusters|non[\s-]?stop\s+hits|jukebox|various\s+artists)\b/i,
+            /\b(?:workout|gym|running|cardio|party|club|road\s+trip|drive|driving|chill|study|focus|sleep|morning|evening|late\s+night|weekend|friday|summer|winter|monsoon|rainy|romantic|love|sad|heartbreak|breakup|wedding|sangeet|garba|holi|diwali|christmas|new\s+year|throwback|retro|90s|80s|2000s|2010s|2020s)\s+(?:hits|mix|playlist|vibes|jams|anthems|songs|tracks|essentials|collection|party)\b/i,
+            /\b(?:top\s+(?:10|20|25|40|50|100)|hot\s+100|billboard|tiktok|reels|instagram|spotify|apple\s+music|trending\s+now|viral\s+hits|today['’]?s\s+hits|fresh\s+hits|new\s+music\s+friday)\b/i,
+            /\b(?:compilation|anthology|box\s+set|collector['’]?s\s+edition|megamix|mashup\s+hits)\b/i,
+            /\b(?:hits|mix|collection|jukebox|party)\s*(?:vol(?:ume)?\.?\s*\d+|#\d+)\b/i,
+            /\b\w+\s+hits\b/i
+        ];
 
         const utils = {
             decodeHtml: (html) => {
@@ -134,7 +148,28 @@
                 const sharedArtist = artistsA.some((a) => artistsB.some((b) => a === b || a.includes(b) || b.includes(a)));
                 return sharedArtist && durationMatches;
             },
-            deduplicateSongs: (songs = []) => {
+            isVariousArtists: (rawArtist = '') => {
+                const cleaned = utils.decodeHtml(rawArtist || '').trim();
+                if (!cleaned) return false;
+                return _VARIOUS_ARTISTS_RE.test(cleaned);
+            },
+            isCompilationAlbum: (rawAlbum = '') => {
+                const album = utils.decodeHtml(rawAlbum || '').replace(_UNICODE_DASH_RE, '-').trim();
+                if (!album) return false;
+                for (let i = 0; i < _COMPILATION_ALBUM_PATTERNS.length; i++) {
+                    if (_COMPILATION_ALBUM_PATTERNS[i].test(album)) return true;
+                }
+                return false;
+            },
+            isCompilationRelease: (song = {}) => {
+                if (!song || typeof song !== 'object') return false;
+                const album = song.album?.name || song.album || song.album_name || song.albumTitle || '';
+                const artist = song.artist || song.primary_artists || song.primaryArtists || '';
+                if (utils.isVariousArtists(artist)) return true;
+                if (utils.isCompilationAlbum(album)) return true;
+                return false;
+            },
+            deduplicateSongs: (songs = [], options = {}) => {
                 if (!Array.isArray(songs) || songs.length === 0) return [];
                 const result = [];
                 const idToIndex = new Map();
@@ -234,9 +269,27 @@
                         }
                     } else {
                         const existing = result[existingIndex];
-                        if (!existing.url && song.url) {
+                        const existingIsComp = utils.isCompilationRelease(existing);
+                        const incomingIsComp = utils.isCompilationRelease(song);
+                        if (existingIsComp && !incomingIsComp) {
+                            result[existingIndex] = { ...existing, ...song };
+                        } else if (!existing.url && song.url) {
                             result[existingIndex] = { ...existing, ...song };
                         }
+                    }
+                }
+                if (options && options.deprioritizeCompilations && result.length > 1) {
+                    const originals = [];
+                    const compilations = [];
+                    for (let i = 0; i < result.length; i++) {
+                        if (result[i] && typeof result[i] === 'object' && utils.isCompilationRelease(result[i])) {
+                            compilations.push(result[i]);
+                        } else {
+                            originals.push(result[i]);
+                        }
+                    }
+                    if (originals.length > 0 && compilations.length > 0) {
+                        return [...originals, ...compilations];
                     }
                 }
                 return result;

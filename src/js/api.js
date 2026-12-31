@@ -119,7 +119,7 @@
                         const fetchCount = limit <= 3 ? 5 : Math.min(limit * 2, 24);
                         const data = await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
                         const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
-                        return utils.deduplicateSongs(songs).slice(0, limit);
+                        return utils.deduplicateSongs(songs, { deprioritizeCompilations: true }).slice(0, limit);
                     } catch (e) { return []; }
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
@@ -160,7 +160,8 @@
                             jiosaavnAPI.searchArtists(query)
                         ]);
 
-                        const dedupedSongs = utils.deduplicateSongs(songs || []);
+                        const dedupedSongs = utils.deduplicateSongs(songs || [], { deprioritizeCompilations: true })
+                            .map((song) => (typeof utils.applyCanonicalArtwork === 'function' ? utils.applyCanonicalArtwork(song) : song));
                         if (dedupedSongs.length === 0) return { top: null, songs: [], albums: albums || [], artists: artists || [] };
                         const top = dedupedSongs[0];
                         const remainingSongs = dedupedSongs.slice(1).filter(s => !utils.areDuplicateTracks(s, top)).slice(0, 10);
@@ -298,8 +299,11 @@
                 
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || 'Unknown Artist';
+                const rawAlbum = typeof song.album === 'object' ? (song.album?.name || song.album?.title || '') : (song.album || song.album_name || '');
                 return {
                     id: song.id, name: utils.decodeHtml(rawName), artist: utils.decodeHtml(rawArtist),
+                    album: utils.decodeHtml(rawAlbum),
+                    year: song.year || '',
                     img: sanitizeImageUrl(song.image?.[2]?.url || song.image?.[1]?.url || song.image?.[0]?.url || FALLBACK_ART),
                     url: jiosaavnAPI.isStreamingUrl(bestUrl) ? bestUrl : null,
                     duration: song.duration || 0,
