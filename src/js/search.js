@@ -48,7 +48,7 @@
         }
 
         function renderPlaylistCoverMarkup(style = {}, sizeClass = 'w-12 h-12') {
-            const color = utils.escapeHtml(utils.sanitizeCssColor(style.color));
+            const color = style.color || '#0ea5e9';
             const icon = PLAYLIST_COVER_ICONS[style.icon] || PLAYLIST_COVER_ICONS.MusicNote;
             const shapeStyle = playlistShapeCss(style);
             const iconWrap = style.shape === 'RotatedPill'
@@ -244,23 +244,11 @@
                 const seenIds = new Set();
                 const seenMeta = new Set();
                 const out = [];
-                for (const rawItem of list) {
-                    if (!rawItem || typeof rawItem !== 'object') continue;
-                    const item = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
-                        ? utils.applyCanonicalArtwork(rawItem)
-                        : rawItem;
+                for (const item of list) {
+                    if (!item || typeof item !== 'object') continue;
                     const { idKey, metaKey } = searchManager.getSearchHistoryKey(item);
                     if (!idKey && !metaKey) continue;
                     if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
-                    if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
-                        const existingIdx = out.findIndex(existing => utils.areDuplicateTracks(existing, item));
-                        if (existingIdx !== -1) {
-                            if (typeof utils.mergeDuplicateTracks === 'function') {
-                                out[existingIdx] = utils.mergeDuplicateTracks(out[existingIdx], item);
-                            }
-                            continue;
-                        }
-                    }
                     if (idKey) seenIds.add(idKey);
                     if (metaKey) seenMeta.add(metaKey);
                     out.push(item);
@@ -271,19 +259,14 @@
 
             addToRecentSearches: (song) => {
                 if (!song || !song.id) return;
-                const canonicalSong = (typeof utils !== 'undefined' && typeof utils.applyCanonicalArtwork === 'function')
-                    ? utils.applyCanonicalArtwork(song)
-                    : song;
                 const normalized = {
-                    id: canonicalSong.id,
-                    name: canonicalSong.name || canonicalSong.title || 'Unknown Track',
-                    title: canonicalSong.title || canonicalSong.name || 'Unknown Track',
-                    artist: canonicalSong.artist || 'Unknown Artist',
-                    album: canonicalSong.album || '',
-                    year: canonicalSong.year || '',
-                    img: canonicalSong.img || FALLBACK_ART,
-                    url: canonicalSong.url,
-                    duration: canonicalSong.duration || 0,
+                    id: song.id,
+                    name: song.name || song.title || 'Unknown Track',
+                    title: song.title || song.name || 'Unknown Track',
+                    artist: song.artist || 'Unknown Artist',
+                    img: song.img || FALLBACK_ART,
+                    url: song.url,
+                    duration: song.duration || 0,
                     searchedAt: Date.now()
                 };
 
@@ -365,7 +348,7 @@
 
                 if (history.length === 0) {
                     listEl.innerHTML = `
-                        <div class="py-8 text-center text-faint text-sm">
+                        <div class="py-8 text-center text-gray-500 text-sm">
                             No recent searches yet. Search for your favorite songs, artists, or albums.
                         </div>`;
                     return;
@@ -382,7 +365,7 @@
                         : 'swipe-song-card recent-search-pill cursor-pointer relative z-10';
                     const playAttr = blocked ? '' : `onclick="searchManager.playRecentSearch('${storeId}')" ondblclick="player.likeSong('${utils.escapeJs(song.id)}')"`;
                     const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
-                    const safeImg = utils.escapeHtml(utils.sanitizeImageUrl ? utils.sanitizeImageUrl(song.img || fallbackArt) : sanitizeImageUrl(song.img || fallbackArt));
+                    const safeImg = utils.sanitizeImageUrl ? utils.sanitizeImageUrl(song.img || fallbackArt) : (song.img || fallbackArt);
                     return `
                     <div class="${rowClass}" data-store-id="${storeId}">
                         <div class="swipe-reveal-left absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-full z-0 bg-emerald-600 text-white font-bold text-xs" style="width:0px;">
@@ -438,13 +421,12 @@
                 const topStoreId = songStore.add(data.top);
                 const topBlocked = ui.isOfflineUnavailable(data.top);
                 const topLikeAttr = topBlocked ? '' : `ondblclick="player.likeSong('${utils.escapeJs(data.top.id)}')"`;
-                const topImg = utils.escapeHtml(sanitizeImageUrl(data.top.img || FALLBACK_ART));
                 document.getElementById('search-top-result').innerHTML = `
                     <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
-                        <img src="${topImg}" class="scroll-card-ambient-img" alt="">
+                        <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
                     </div>
                     <div class="relative z-10 flex flex-col gap-4 ${topBlocked ? 'opacity-45 grayscale' : ''}" ${topBlocked ? 'aria-disabled="true"' : ''}>
-                        <img src="${topImg}" class="w-28 h-28 md:w-36 md:h-36 rounded-2xl shadow-2xl object-cover border border-white/10" ${topLikeAttr}>
+                        <img src="${data.top.img}" class="w-28 h-28 md:w-36 md:h-36 rounded-2xl shadow-2xl object-cover border border-white/10" ${topLikeAttr}>
                         
                         <div class="flex flex-col gap-1">
                             <h2 class="text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight" title="${utils.escapeHtml(data.top.name)}">${utils.escapeHtml(data.top.name)}</h2>
@@ -466,7 +448,9 @@
                             <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Add to queue" onclick="event.stopPropagation(); player.addToQueue(songStore.get('${topStoreId}'))">
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             </button>
-                            ${ui.createHeartButton ? ui.createHeartButton(data.top, { variant: 'top-result' }) : ''}
+                            <button class="w-9 h-9 rounded-full bg-black/60 border border-white/10 flex items-center justify-center text-white hover:bg-white/10 active:scale-90 transition" title="Like" onclick="event.stopPropagation(); player.likeSong('${utils.escapeJs(data.top.id)}')">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"/></svg>
+                            </button>
                         </div>`}
                     </div>`;
                 document.getElementById('search-songs-list').innerHTML = data.songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
@@ -515,7 +499,7 @@
                         <div class="flex flex-col gap-1 py-2 border-b border-white/5">
                             <div class="flex items-center justify-between text-xs font-bold">
                                 <span class="text-white flex items-center gap-2 truncate">
-                                    <span class="w-5 text-faint font-mono">#${index + 1}</span>
+                                    <span class="w-5 text-gray-500 font-mono">#${index + 1}</span>
                                     <span class="truncate">${utils.escapeHtml(name)}</span>
                                 </span>
                                 <span class="text-gray-400 font-mono">${count} plays</span>
@@ -525,7 +509,7 @@
                             </div>
                         </div>`;
                     }).join('')
-                    : '<p class="text-sm text-faint py-3">No artist data yet.</p>';
+                    : '<p class="text-sm text-gray-500 py-3">No artist data yet.</p>';
 
                 // Top 5 Tracks ranking with artwork
                 let topTracksList = [];
@@ -561,7 +545,7 @@
                         <div class="flex items-center justify-between p-2 rounded-xl bg-white/5 gap-3 ${blocked ? 'opacity-45 grayscale cursor-not-allowed select-none' : 'hover:bg-white/10 transition cursor-pointer'}"
                             ${blocked ? 'aria-disabled="true" title="Not downloaded — unavailable offline"' : `onclick="playSongById('${storeId}')"`}>
                             <span class="w-5 text-center text-xs font-mono font-bold text-gray-400 flex-shrink-0">#${index + 1}</span>
-                            <img src="${utils.escapeHtml(sanitizeImageUrl(song.img || FALLBACK_ART))}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0">
+                            <img src="${song.img || FALLBACK_ART}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0">
                             <div class="min-w-0 flex-1">
                                 <p class="text-xs font-bold ${blocked ? 'text-gray-400' : 'text-white'} truncate">${utils.escapeHtml(song.name || song.title || 'Track')}</p>
                                 <p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist || 'Artist')}</p>
@@ -572,7 +556,7 @@
                             </div>
                         </div>`;
                     }).join('')
-                    : '<p class="text-sm text-faint py-3">Play more songs to build track stats.</p>';
+                    : '<p class="text-sm text-gray-500 py-3">Play more songs to build track stats.</p>';
 
                 // 7-day / Daily Listening Activity
                 let dailyList = daily.length > 0 ? daily.slice(0, 7) : [];
@@ -595,7 +579,7 @@
                             <span class="text-gray-400 font-mono">${row.play_count || 0} plays · ${statsView.formatDuration(row.total_duration_ms || 0)}</span>
                         </div>
                     `).join('')
-                    : '<p class="text-sm text-faint py-3">Listening activity will appear as you play songs.</p>';
+                    : '<p class="text-sm text-gray-500 py-3">Listening activity will appear as you play songs.</p>';
 
                 container.innerHTML = `
                     <!-- 4 Metric Cards -->
@@ -757,7 +741,6 @@
                 const preferredLanguageSelect = document.getElementById('preferred-language-select');
                 if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
                 document.getElementById('setting-audio-quality').value = state.quality;
-                if (ui.syncReduceMotionToggle) ui.syncReduceMotionToggle();
                 ui.renderEqualizerSettings();
                 
                 ui.renderPlaylists(); ui.renderLibraryLists();
@@ -802,8 +785,16 @@
                 // Always render Trending so the homescreen has immediate, vibrant hits for both new and returning users
                 document.getElementById('section-trending').classList.remove('hidden');
                 const trendingGrid = document.getElementById('trending-grid');
-                if (trendingGrid && (trendingGrid.children.length === 0 || trendingGrid.querySelector('[data-inline-error="true"]'))) {
-                    homeView.loadTrending();
+                if (trendingGrid && trendingGrid.children.length === 0) {
+                    trendingGrid.innerHTML = Array(16).fill('<div class="scroll-card h-[200px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
+                    jiosaavnAPI.getTrending().then(trendingSongs => {
+                        if (trendingSongs && trendingSongs.length) {
+                            trendingGrid.innerHTML = trendingSongs.slice(0, 16).map(song => ui.createCard(song)).join('');
+                            if (window.aiHome && window.aiHome.writeTrendingCache) window.aiHome.writeTrendingCache(trendingSongs);
+                            updateMarquees();
+                            if (window.setupShelfNavButtons) setupShelfNavButtons();
+                        }
+                    }).catch(() => {});
                 }
 
                 if (!isNewUser) {
@@ -815,33 +806,6 @@
                 }
                 updateMarquees();
                 if (window.setupShelfNavButtons) setupShelfNavButtons();
-            },
-            loadTrending: () => {
-                const trendingGrid = document.getElementById('trending-grid');
-                if (!trendingGrid) return;
-                const renderTrendingError = () => {
-                    if (typeof ui !== 'undefined' && ui.renderInlineError) {
-                        ui.renderInlineError(trendingGrid, {
-                            title: "Couldn't load Trending right now.",
-                            message: 'Check your connection and try again.',
-                            onRetry: () => homeView.loadTrending()
-                        });
-                    }
-                    if (window.setupShelfNavButtons) setupShelfNavButtons();
-                };
-                trendingGrid.innerHTML = Array(16).fill('<div class="scroll-card h-[200px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
-                return jiosaavnAPI.getTrending().then(trendingSongs => {
-                    if (trendingSongs && trendingSongs.length) {
-                        trendingGrid.innerHTML = trendingSongs.slice(0, 16).map(song => ui.createCard(song)).join('');
-                        if (window.aiHome && window.aiHome.writeTrendingCache) window.aiHome.writeTrendingCache(trendingSongs);
-                        updateMarquees();
-                        if (window.setupShelfNavButtons) setupShelfNavButtons();
-                    } else {
-                        renderTrendingError();
-                    }
-                }).catch(() => {
-                    renderTrendingError();
-                });
             },
             renderDiscoverSection: async (forceRefresh = false) => {
                 const grid = document.getElementById('discover-grid');
@@ -979,33 +943,15 @@
                 if (deviceMode.isMobileUI()) ui.toggleMobilePlayer(true);
                 else if (!state.queueExpanded) ui.toggleQueue();
             },
-            autoplayNextIntelligentTracks: async (options = {}) => {
+            autoplayNextIntelligentTracks: async () => {
                 try {
                     const currentSong = state.currentTrack;
                     const seedId = currentSong?.id;
-                    const activePlayer = (typeof player !== 'undefined' && player) || (typeof window !== 'undefined' && window.player) || null;
-                    const expectedRequestId = (options && typeof options.requestId === 'number')
-                        ? options.requestId
-                        : (activePlayer && typeof activePlayer.getPlayRequestId === 'function' ? activePlayer.getPlayRequestId() : null);
-                    const isStale = () => expectedRequestId !== null
-                        && activePlayer
-                        && typeof activePlayer.getPlayRequestId === 'function'
-                        && activePlayer.getPlayRequestId() !== expectedRequestId;
-
                     const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
                     const newSongs = window.recommendationClient 
                         ? await window.recommendationClient.fetchPlaylist('similar', { seedSongId: seedId, limit: 10, language: preferredLanguage })
                         : [];
-                    if (isStale()) return false;
-
                     if (newSongs && newSongs.length > 0) {
-                        if (activePlayer && typeof activePlayer.appendAutoplayTracks === 'function') {
-                            const addedCount = activePlayer.appendAutoplayTracks(newSongs, {
-                                expectedRequestId,
-                                seedTrack: currentSong
-                            });
-                            return addedCount > 0;
-                        }
                         const filtered = newSongs.filter(s => {
                             if (!s || !s.id) return false;
                             if (currentSong && utils.areDuplicateTracks(s, currentSong)) return false;
@@ -1025,7 +971,7 @@
             },
             renderRecentlyPlayed: () => {
                 const grid = document.getElementById('recent-grid'); if(!grid) return;
-                if(state.playHistory.length === 0) { grid.innerHTML = '<p class="text-faint pl-8">Play some songs to see them here.</p>'; return; }
+                if(state.playHistory.length === 0) { grid.innerHTML = '<p class="text-gray-500 pl-8">Play some songs to see them here.</p>'; return; }
                 const dedupedHistory = utils.deduplicateSongs(state.playHistory);
                 grid.innerHTML = dedupedHistory.slice(0, 8).map(song => ui.createCard(song)).join('');
                 updateMarquees();
@@ -1064,7 +1010,7 @@
                         for (const artistSongs of artistResults) {
                             picks.push(...(artistSongs || []));
                         }
-                        const uniquePicks = utils.deduplicateSongs(picks, { deprioritizeCompilations: true });
+                        const uniquePicks = utils.deduplicateSongs(picks);
                         if (!state.quickPicks.length || forceRefresh) {
                             uniquePicks.sort(() => Math.random() - 0.5);
                         }

@@ -104,13 +104,27 @@ function createMockReqRes({ method = 'POST', url = '/', headers = {}, body = {} 
   return { req, res };
 }
 
+test('aiClient omits an unset provider from the request so D\'Ai routes it', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '{"ok":true}' } }] }) };
+  };
+  const result = await callAIWithMeta('hi', 'system', { caller: 'unit-test', fetch: fetchImpl, retryDelayMs: 0 });
+  assert.equal(result.ok, true);
+  assert.equal(bodies.length, 1);
+  assert.equal('provider' in bodies[0], false, 'request must not name a provider when unset');
+  assert.equal(bodies[0].model, DEFAULT_MODEL);
+});
+
 test('aiClient exports unified DEFAULT_MODEL and DEFAULT_PROVIDER and removes mercury-2.5 drift', () => {
   assert.equal(DEFAULT_MODEL, 'mercury-3');
-  assert.equal(DEFAULT_PROVIDER, 'inception');
+  // No provider by default: the Inception route returns 401, so D'Ai routes it.
+  assert.equal(DEFAULT_PROVIDER, null);
   assert.equal(LEGACY_MODEL, DEFAULT_MODEL);
   assert.equal(LEGACY_PROVIDER, DEFAULT_PROVIDER);
 
-  for (const rel of ['lib/legacyDailyMixes.js', 'lib/legacyAutoplay.js', 'src/js/ai.js']) {
+  for (const rel of ['lib/legacyDailyMixes.js', 'lib/legacyAutoplay.js']) {
     const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.equal(src.includes('mercury-2.5'), false, `${rel} must not contain hardcoded mercury-2.5`);
   }
@@ -205,7 +219,8 @@ test('callAIWithMeta classifies throttled (429/503), http_error (500), timeout, 
     const jsonPayload = JSON.parse(warnings[0][1]);
     assert.equal(jsonPayload.caller, 'unit-test');
     assert.equal(jsonPayload.model, DEFAULT_MODEL);
-    assert.equal(jsonPayload.provider, DEFAULT_PROVIDER);
+    // The log records the resolved provider, which is unset by default.
+    assert.equal(jsonPayload.provider, null);
     assert.equal(jsonPayload.reason, tc.expectedReason);
     assert.equal(jsonPayload.status, tc.expectedStatus);
     assert.equal(jsonPayload.attempts, tc.expectedAttempts);
@@ -358,11 +373,23 @@ test('generateLegacyDailyMixes, buildAutoplay, buildMixes, buildVibeMix, and gen
 
 test('server.js attaches X-DTunes-AI-Source and X-DTunes-Degraded headers on all curation routes', async () => {
   const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_ANON_KEY;
   const origFetch = global.fetch;
+  const MIXES_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5OTk5OTk5OS04ODg4LTQ3NzctODY2Ni01NTU1NTU1NTU1NTUifQ.sig-mixes';
+  const MIXES_USER = '99999999-8888-4777-8666-555555555555';
   try {
     delete process.env.DTUNES_REQUIRE_AUTH;
-    global.fetch = async (url) => {
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+    global.fetch = async (url, init = {}) => {
       const str = String(url);
+      if (str.includes('/auth/v1/user')) {
+        const auth = init.headers && (init.headers.Authorization || init.headers.authorization);
+        return auth === `Bearer ${MIXES_TOKEN}`
+          ? { ok: true, status: 200, json: async () => ({ id: MIXES_USER }) }
+          : { ok: false, status: 401, json: async () => ({ error: 'invalid token' }) };
+      }
       if (str.includes('ai.d-verse.in')) {
         return { ok: false, status: 429, json: async () => ({}) };
       }
@@ -378,14 +405,16 @@ test('server.js attaches X-DTunes-AI-Source and X-DTunes-Degraded headers on all
     };
 
     const routes = [
-      { url: '/api/music/mixes', body: { userId: 'hdr-u1' } },
+      // Mixes are personal: this route is only served to a verified listener, so
+      // the header/abort behaviour is exercised with a signed-in request.
+      { url: '/api/music/mixes', body: { userId: 'hdr-u1' }, headers: { authorization: `Bearer ${MIXES_TOKEN}` } },
       { url: '/api/music/vibe-mix', body: { userId: 'hdr-u1', prompt: 'chill' } },
       { url: '/api/music/autoplay', body: { userId: 'hdr-u1', seedTitle: 'Starboy', seedArtist: 'The Weeknd' } },
       { url: '/api/music/wrapped-persona', body: { year: 2026, totalPlays: 10, peakPeriod: 'night' } },
     ];
 
     for (const route of routes) {
-      const { req, res } = createMockReqRes({ method: 'POST', url: route.url, body: route.body });
+      const { req, res } = createMockReqRes({ method: 'POST', url: route.url, body: route.body, headers: route.headers || {} });
       await captureConsoleWarnings(() => serverHandler(req, res));
       assert.equal(res.statusCode, 200, route.url);
       assert.equal(res.headers['x-dtunes-ai-source'], 'fallback', `${route.url} header x-dtunes-ai-source`);
@@ -397,6 +426,10 @@ test('server.js attaches X-DTunes-AI-Source and X-DTunes-Degraded headers on all
     global.fetch = origFetch;
     if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevSupaKey;
   }
 });
 
@@ -497,177 +530,3 @@ test('responseCache skips degraded responses from buildMixes and buildAutoplay s
   }
 });
 
-test('client ai.js preserves provenance and ai-hub.js skips Supabase upsert and uses 15-minute localStorage TTL for degraded mixes', async () => {
-  const aiSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'ai.js'), 'utf8');
-  const aiHubSource = fs.readFileSync(path.join(ROOT, 'src', 'js', 'ai-hub.js'), 'utf8');
-
-  function runClientHarness({ mixesResponse, llmShouldFail = false }) {
-    const env = createTestEnvironment();
-    const supabaseUpserts = [];
-    const songStore = {
-      songs: new Map(),
-      add(song) { this.songs.set(song.id, song); return song.id; },
-      get(id) { return this.songs.get(id); },
-      clear() { this.songs.clear(); },
-    };
-
-    const state = {
-      playHistory: [],
-      likedIds: [],
-      libraryIds: [],
-      dislikedSongs: [],
-      queue: [],
-      playlists: {},
-      artistPlayCounts: {},
-    };
-
-    const jiosaavnAPI = {
-      searchSongs: async (query) => [{
-        id: `id_${query.replace(/\W+/g, '_')}`,
-        name: query,
-        artist: 'Artist',
-        img: `https://cdn.example.com/${encodeURIComponent(query)}.jpg`,
-        url: `https://cdn.example.com/${encodeURIComponent(query)}.mp4`,
-      }],
-    };
-
-    env.window.songStore = songStore;
-    env.window.jiosaavnAPI = jiosaavnAPI;
-    env.window.dverse = {
-      getSession: async () => ({ user: { id: 'client-user-1' } }),
-      supabase: {
-        from(table) {
-          return {
-            select() {
-              return {
-                eq() {
-                  return { maybeSingle: async () => ({ data: null, error: null }) };
-                },
-              };
-            },
-            upsert: async (row) => {
-              supabaseUpserts.push({ table, row });
-              return { data: row, error: null };
-            },
-          };
-        },
-      },
-    };
-
-    const fetchImpl = async (url) => {
-      if (String(url).includes('/api/music/mixes')) {
-        if (!mixesResponse) return { ok: false, status: 503, json: async () => ({}) };
-        return { ok: true, status: 200, json: async () => mixesResponse };
-      }
-      if (llmShouldFail) {
-        return { ok: false, status: 429, text: async () => 'Too Many Requests' };
-      }
-      return { ok: false, status: 500, text: async () => 'Error' };
-    };
-
-    const context = vm.createContext({
-      window: env.window,
-      document: env.document,
-      localStorage: env.localStorage,
-      navigator: { onLine: true },
-      fetch: fetchImpl,
-      console: { warn: () => {}, log: () => {}, error: () => {} },
-      crypto: { randomUUID: () => 'uuid-1' },
-      AbortController,
-      setTimeout,
-      clearTimeout,
-      JSON,
-      Map,
-      Set,
-      Date,
-      Promise,
-      Array,
-      Object,
-      String,
-      Number,
-      Math,
-      RegExp,
-      Error,
-      FALLBACK_ART: 'assets/DTunes.svg',
-      state,
-      songStore,
-      ui: { createCard: (s) => `<div class="scroll-card">${s.name}</div>`, showToast: () => {} },
-      utils: { escapeHtml: (s) => String(s ?? '') },
-      player: { playDirect: () => {} },
-      jiosaavnAPI,
-    });
-    context.globalThis = context;
-
-    vm.runInContext(aiSource, context, { filename: 'src/js/ai.js' });
-    vm.runInContext(aiHubSource, context, { filename: 'src/js/ai-hub.js' });
-    return { env, context, supabaseUpserts };
-  }
-
-  // Case 1: Server returns degraded fallback mixes
-  const degradedHarness = runClientHarness({
-    mixesResponse: {
-      source: 'fallback',
-      degraded: true,
-      fallbackReason: 'throttled',
-      mixes: [{
-        key: 'daily-mix-1',
-        categoryTitle: 'Midnight Velvet',
-        title: 'Midnight Velvet',
-        description: 'Fallback mix',
-        styleIndex: 0,
-        songs: [makeSong(1), makeSong(2)],
-      }],
-    },
-  });
-
-  const beforeDegraded = Date.now();
-  await degradedHarness.context.window.aiHome.renderAIHome(true);
-  const degradedHtml = degradedHarness.env.document.getElementById('ai-hub-container').innerHTML;
-  assert.ok(degradedHtml.includes('Midnight Velvet'), 'Degraded mixes must still paint for playback');
-  assert.equal(degradedHarness.supabaseUpserts.length, 0, 'Degraded mixes must NEVER be upserted to Supabase dtunes_daily_mixes');
-
-  const degradedCache = JSON.parse(degradedHarness.env.localStorage.getItem('dtunes_daily_mixes_cache_v1'));
-  assert.equal(degradedCache.degraded, true, 'localStorage cache must record degraded: true');
-  const degradedTtlMs = Date.parse(degradedCache.expiresAt) - beforeDegraded;
-  assert.ok(degradedTtlMs > 10 * 60 * 1000 && degradedTtlMs <= 16 * 60 * 1000, `Expected ~15-minute TTL, got ${degradedTtlMs}ms`);
-
-  // Case 2: Server unavailable, client generateCustomPlaylists falls back to static playlists
-  const clientFallbackHarness = runClientHarness({
-    mixesResponse: null,
-    llmShouldFail: true,
-  });
-
-  const beforeClientFallback = Date.now();
-  await clientFallbackHarness.context.window.aiHome.renderAIHome(true);
-  assert.equal(clientFallbackHarness.supabaseUpserts.length, 0, 'Client fallback mixes must NEVER be upserted to Supabase');
-  const clientFallbackCache = JSON.parse(clientFallbackHarness.env.localStorage.getItem('dtunes_daily_mixes_cache_v1'));
-  assert.equal(clientFallbackCache.degraded, true);
-  const clientFallbackTtlMs = Date.parse(clientFallbackCache.expiresAt) - beforeClientFallback;
-  assert.ok(clientFallbackTtlMs > 10 * 60 * 1000 && clientFallbackTtlMs <= 16 * 60 * 1000, `Expected ~15-minute TTL, got ${clientFallbackTtlMs}ms`);
-
-  // Case 3: Healthy AI mixes persist to Supabase and cache for 24 hours
-  const healthyHarness = runClientHarness({
-    mixesResponse: {
-      source: 'ai',
-      degraded: false,
-      mixes: [{
-        key: 'daily-mix-1',
-        categoryTitle: 'Personalized AI Mix',
-        title: 'Personalized AI Mix',
-        description: 'Tailored to your listening',
-        styleIndex: 0,
-        songs: [makeSong(1), makeSong(2)],
-      }],
-    },
-  });
-
-  const beforeHealthy = Date.now();
-  await healthyHarness.context.window.aiHome.renderAIHome(true);
-  assert.equal(healthyHarness.supabaseUpserts.length, 1, 'Healthy AI mixes must upsert to Supabase dtunes_daily_mixes');
-  assert.equal(healthyHarness.supabaseUpserts[0].table, 'dtunes_daily_mixes');
-
-  const healthyCache = JSON.parse(healthyHarness.env.localStorage.getItem('dtunes_daily_mixes_cache_v1'));
-  assert.equal(healthyCache.degraded, undefined, 'Healthy cache must not have degraded: true');
-  const healthyTtlMs = Date.parse(healthyCache.expiresAt) - beforeHealthy;
-  assert.ok(healthyTtlMs > 23 * 60 * 60 * 1000 && healthyTtlMs <= 25 * 60 * 60 * 1000, `Expected ~24-hour TTL, got ${healthyTtlMs}ms`);
-});

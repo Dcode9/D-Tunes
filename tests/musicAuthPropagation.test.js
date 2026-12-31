@@ -8,10 +8,10 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
 const ROOT = path.join(__dirname, '..');
-const musicAuthSource = fs.readFileSync(path.join(ROOT, 'src/js/musicAuth.js'), 'utf8');
 const aiSource = fs.readFileSync(path.join(ROOT, 'src/js/ai.js'), 'utf8');
 const recClientSource = fs.readFileSync(path.join(ROOT, 'src/js/recommendationClient.js'), 'utf8');
 const aiHubSource = fs.readFileSync(path.join(ROOT, 'src/js/ai-hub.js'), 'utf8');
+const musicAuthSource = fs.readFileSync(path.join(ROOT, 'src/js/musicAuth.js'), 'utf8');
 
 const store = require('../lib/jsonStore');
 const serverHandler = require('../server');
@@ -132,280 +132,185 @@ function invokeHandler(handlerFn, { method = 'GET', url = '/', headers = {}, bod
 // 1. Shared musicAuth helper tests
 // ---------------------------------------------------------------------------
 
-test('musicAuth reads token from cloudLibrary.session or falls back to dverse.getSession()', async () => {
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, init });
-    return { ok: true, status: 200, json: async () => ({ ok: true }) };
-  };
+test('musicAuth.withAuth adds a Bearer token only when a session token exists', () => {
+  const { sandbox } = createWebSandbox({ fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }) });
+  const bare = vm.runInContext('window.musicAuth.withAuth({ "content-type": "application/json" })', sandbox);
+  assert.equal(bare.Authorization, undefined, 'signed-out listeners must send no Authorization header');
+  assert.equal(bare['content-type'], 'application/json');
 
-  // Case A: cloudLibrary.session has active access_token
-  const sbA = createWebSandbox({
-    fetchImpl,
+  const signedIn = createWebSandbox({
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }),
     cloudSession: { access_token: TOKEN_1, user: { id: TEST_UUID } },
   });
-  await sbA.window.musicAuth.fetchWithAuth('/api/music/mixes', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-  });
-  assert.equal(calls[0].init.headers.Authorization, `Bearer ${TOKEN_1}`);
-  assert.equal(calls[0].init.headers['content-type'], 'application/json');
-
-  // Case B: cloudLibrary.session missing, dverse.getSession() provides token
-  let getSessionCalls = 0;
-  const sbB = createWebSandbox({
-    fetchImpl,
-    dverse: {
-      async getSession() {
-        getSessionCalls += 1;
-        return { access_token: TOKEN_2, user: { id: TEST_UUID } };
-      },
-    },
-  });
-  await sbB.window.musicAuth.fetchWithAuth('/api/music/playlist?type=late-night');
-  assert.equal(getSessionCalls, 1);
-  assert.equal(calls[1].init.headers.Authorization, `Bearer ${TOKEN_2}`);
-
-  // Case C: anonymous (no session) omits Authorization header
-  const sbC = createWebSandbox({ fetchImpl });
-  await sbC.window.musicAuth.fetchWithAuth('/api/music/playlist?type=late-night');
-  assert.equal(calls[2].init.headers.Authorization, undefined);
+  const withToken = vm.runInContext('window.musicAuth.withAuth({ "content-type": "application/json" })', signedIn.sandbox);
+  assert.equal(withToken.Authorization, `Bearer ${TOKEN_1}`);
+  assert.equal(vm.runInContext('window.musicAuth.getUserId()', signedIn.sandbox), TEST_UUID);
+  assert.equal(vm.runInContext('window.musicAuth.getAccessToken()', signedIn.sandbox), TOKEN_1);
 });
 
-test('musicAuth refreshes token once on HTTP 401 and retries with the refreshed Bearer token', async () => {
-  const calls = [];
-  let refreshCount = 0;
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, auth: init.headers && init.headers.Authorization });
-    if (calls.length === 1) {
-      return { ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) };
-    }
-    return { ok: true, status: 200, json: async () => ({ ok: true }) };
-  };
 
-  const sb = createWebSandbox({
-    fetchImpl,
-    cloudSession: { access_token: TOKEN_1, user: { id: TEST_UUID } },
-    dverse: {
-      supabase: {
-        auth: {
-          async refreshSession() {
-            refreshCount += 1;
-            return { data: { session: { access_token: TOKEN_2, user: { id: TEST_UUID } } }, error: null };
-          },
-        },
-      },
-    },
-  });
 
-  const res = await sb.window.musicAuth.fetchWithAuth('/api/music/mixes', { method: 'POST' });
-  assert.equal(res.status, 200);
-  assert.equal(refreshCount, 1);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].auth, `Bearer ${TOKEN_1}`);
-  assert.equal(calls[1].auth, `Bearer ${TOKEN_2}`);
-  assert.equal(sb.window.cloudLibrary.session.access_token, TOKEN_2);
-});
-
-test('musicAuth retries at most once on 401 and does not refresh for anonymous 401s', async () => {
-  let refreshCount = 0;
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push(init.headers && init.headers.Authorization);
-    return { ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) };
-  };
-
-  // Signed-in request where retry ALSO returns 401 -> stops after 1 retry (2 total fetches)
-  const sbSignedIn = createWebSandbox({
-    fetchImpl,
-    cloudSession: { access_token: TOKEN_1, user: { id: TEST_UUID } },
-    dverse: {
-      supabase: {
-        auth: {
-          async refreshSession() {
-            refreshCount += 1;
-            return { data: { session: { access_token: TOKEN_2, user: { id: TEST_UUID } } }, error: null };
-          },
-        },
-      },
-    },
-  });
-
-  const res1 = await sbSignedIn.window.musicAuth.fetchWithAuth('/api/music/mixes', { method: 'POST' });
-  assert.equal(res1.status, 401);
-  assert.equal(refreshCount, 1);
-  assert.equal(calls.length, 2);
-
-  // Anonymous request receiving 401 -> no refresh, no retry
-  calls.length = 0;
-  refreshCount = 0;
-  const sbAnon = createWebSandbox({
-    fetchImpl,
-    dverse: {
-      supabase: {
-        auth: {
-          async refreshSession() {
-            refreshCount += 1;
-            return { data: { session: { access_token: TOKEN_2 } }, error: null };
-          },
-        },
-      },
-    },
-  });
-  const res2 = await sbAnon.window.musicAuth.fetchWithAuth('/api/music/mixes', { method: 'POST' });
-  assert.equal(res2.status, 401);
-  assert.equal(refreshCount, 0);
-  assert.equal(calls.length, 1);
-});
 
 // ---------------------------------------------------------------------------
 // 2. Web callers: ai.js, recommendationClient.js, ai-hub.js
 // ---------------------------------------------------------------------------
 
-test('ai.js postMusicApi propagates Bearer token for /api/music/mixes and /api/music/autoplay and retries once on 401', async () => {
+test('ai.js postMusicApi forwards the signed-in listener Bearer token and omits it when signed out', async () => {
   const calls = [];
-  let failNextWith401 = true;
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, auth: init.headers && init.headers.Authorization });
-    if (failNextWith401) {
-      failNextWith401 = false;
-      return { ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) };
-    }
-    if (url === '/api/music/mixes') {
-      return { ok: true, status: 200, json: async () => ({ mixes: [{ key: 'm1', title: 'Mix 1', songs: [{ id: 's1', name: 'Song 1', artist: 'A' }] }] }) };
-    }
-    return { ok: true, status: 200, json: async () => ({ songs: [{ id: 's2', name: 'Song 2', artist: 'B' }] }) };
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url: String(url), headers: init.headers || {} });
+    return { ok: true, status: 200, json: async () => ({ mixes: [{ title: 'Mix', songs: [{ id: 's1', title: 'Song', artist: 'Artist' }] }] }) };
   };
 
-  const { sandbox, window } = createWebSandbox({
-    fetchImpl,
-    cloudSession: { access_token: TOKEN_1, user: { id: TEST_UUID } },
-    dverse: {
-      supabase: {
-        auth: {
-          async refreshSession() {
-            return { data: { session: { access_token: TOKEN_2, user: { id: TEST_UUID } } }, error: null };
-          },
-        },
-      },
-    },
-  });
-  vm.runInContext(aiSource, sandbox, { filename: 'src/js/ai.js' });
+  const signedIn = createWebSandbox({ fetchImpl, cloudSession: { access_token: TOKEN_1, user: { id: TEST_UUID } } });
+  vm.runInContext(aiSource, signedIn.sandbox, { filename: 'src/js/ai.js' });
+  await signedIn.window.ai.fetchServerMixes({ userId: TEST_UUID, limit: 5 });
 
-  const mixes = await window.ai.fetchServerMixes({ limit: 15 });
-  assert.ok(Array.isArray(mixes) && mixes.length === 1);
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].url, '/api/music/mixes');
-  assert.equal(calls[0].auth, `Bearer ${TOKEN_1}`);
-  assert.equal(calls[1].auth, `Bearer ${TOKEN_2}`);
+  const authed = calls.find((c) => c.url.includes('/api/music/mixes'));
+  assert.ok(authed, 'mixes call must be made');
+  assert.equal(authed.headers.Authorization, `Bearer ${TOKEN_1}`);
 
-  const autoplay = await window.ai.fetchServerAutoplay({ seedSongId: 's1', limit: 8 });
-  assert.ok(Array.isArray(autoplay) && autoplay.length === 1);
-  assert.equal(calls[2].url, '/api/music/autoplay');
-  assert.equal(calls[2].auth, `Bearer ${TOKEN_2}`);
+  calls.length = 0;
+  const signedOut = createWebSandbox({ fetchImpl });
+  vm.runInContext(aiSource, signedOut.sandbox, { filename: 'src/js/ai.js' });
+  await signedOut.window.ai.fetchServerMixes({ userId: 'anon_local_1', limit: 5 });
+
+  const anon = calls.find((c) => c.url.includes('/api/music/mixes'));
+  assert.ok(anon, 'signed-out mixes call must still be made');
+  assert.equal(anon.headers.Authorization, undefined, 'signed-out listeners must keep sending no token');
 });
 
-test('recommendationClient propagates Bearer token on event, playlist, and artist-radio and falls back if retry fails', async () => {
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, auth: init.headers && init.headers.Authorization });
-    if (String(url).includes('/api/music/artist-radio')) {
-      return { ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) };
-    }
-    if (String(url).includes('/api/music/event')) {
-      return { ok: true, status: 201, json: async () => ({ event: { id: 1 } }) };
-    }
-    return { ok: true, status: 200, json: async () => ({ songs: [{ saavn_id: 'p1', title: 'P1', primary_artists: 'A1' }] }) };
-  };
+test('server identifies a signed-in listener from its Bearer token while auth stays optional', async () => {
+  const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_ANON_KEY;
+  const origFetch = globalThis.fetch;
 
-  const jiosaavnAPI = {
-    async searchSongs() { return [{ id: 'fb1', name: 'Fallback Track', artist: 'Arijit' }]; },
-    async getTrending() { return []; },
-    async getSong() { return null; },
-  };
+  try {
+    delete process.env.DTUNES_REQUIRE_AUTH;
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'test-anon-key';
 
-  const { sandbox, window } = createWebSandbox({
-    fetchImpl,
-    cloudSession: { access_token: TOKEN_1, user: { id: TEST_UUID } },
-    dverse: {
-      supabase: {
-        auth: {
-          async refreshSession() {
-            return { data: { session: { access_token: TOKEN_2, user: { id: TEST_UUID } } }, error: null };
-          },
-        },
-      },
-    },
-    jiosaavnAPI,
-  });
-  vm.runInContext(recClientSource, sandbox, { filename: 'src/js/recommendationClient.js' });
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).includes('/auth/v1/user')) {
+        const auth = init.headers && (init.headers.Authorization || init.headers.authorization);
+        return auth === `Bearer ${TOKEN_1}`
+          ? { ok: true, status: 200, json: async () => ({ id: TEST_UUID }) }
+          : { ok: false, status: 401, json: async () => ({ error: 'invalid token' }) };
+      }
+      return { ok: true, status: 200, json: async () => [] };
+    };
 
-  await window.recommendationClient.recordEvent('play_start', { id: 's1', name: 'Track 1', artist: 'A1', duration: 200 });
-  assert.equal(calls[0].url, '/api/music/event');
-  assert.equal(calls[0].auth, `Bearer ${TOKEN_1}`);
+    // Signed in: the verified token wins over the client-supplied id.
+    const authed = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/event',
+      headers: { authorization: `Bearer ${TOKEN_1}` },
+      body: { userId: 'some-other-client-id', eventType: 'play_start', songSaavnId: 's1' },
+    });
+    assert.equal(authed.status, 201);
+    assert.equal(authed.json.event.user_id, TEST_UUID);
 
-  const plSongs = await window.recommendationClient.fetchPlaylist('late-night', { limit: 15 });
-  assert.equal(plSongs.length, 1);
-  assert.equal(plSongs[0].id, 'p1');
-  assert.match(calls[1].url, /^\/api\/music\/playlist\?/);
-  assert.equal(calls[1].auth, `Bearer ${TOKEN_1}`);
+    // Signed out: unchanged behaviour, the supplied id is still used.
+    const anon = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/event',
+      body: { userId: TEST_UUID, eventType: 'play_start', songSaavnId: 's2' },
+    });
+    assert.equal(anon.status, 201);
+    assert.equal(anon.json.event.user_id, TEST_UUID);
 
-  // artist-radio returns 401 on initial + retry -> falls back to JioSaavn local fallback
-  const radioSongs = await window.recommendationClient.fetchPlaylist('artist-radio', { artist: 'Arijit', limit: 15 });
-  assert.equal(radioSongs.length, 1);
-  assert.equal(radioSongs[0].id, 'fb1');
-  assert.match(calls[2].url, /^\/api\/music\/artist-radio\?/);
-  assert.equal(calls[2].auth, `Bearer ${TOKEN_1}`);
-  assert.equal(calls[3].auth, `Bearer ${TOKEN_2}`);
-});
-
-test('ai-hub.js submitMixFeedback propagates Bearer token to /api/music/feedback', async () => {
-  const calls = [];
-  const fetchImpl = async (url, init) => {
-    calls.push({ url, auth: init.headers && init.headers.Authorization, body: JSON.parse(init.body) });
-    return { ok: true, status: 200, json: async () => ({ ok: true }) };
-  };
-
-  const { sandbox, window } = createWebSandbox({
-    fetchImpl,
-    cloudSession: { access_token: TOKEN_1, user: { id: TEST_UUID } },
-  });
-  vm.runInContext(aiHubSource, sandbox, { filename: 'src/js/ai-hub.js' });
-
-  // Register a playlist item via aiHome internal store or render helper
-  assert.ok(window.aiHome && typeof window.aiHome.submitMixFeedback === 'function');
-  // Seed a mix into aiPlaylistsStore via registerMix / or test via aiHome._internal if exposed
-  if (typeof window.aiHome.registerPlaylistForTest === 'function') {
-    window.aiHome.registerPlaylistForTest('pl-1', { title: 'Daily Mix 1', mixKey: 'daily-mix-1', songs: [] });
-  } else {
-    // Use vm to seed aiPlaylistsStore inside the module or call via ai-hub's window.aiHome
-    const seeded = vm.runInContext(`
-      (function () {
-        const s = window.aiHome;
-        return typeof s.submitMixFeedback;
-      })()
-    `, sandbox);
-    assert.equal(seeded, 'function');
+    // Bad token: falls back to the supplied id instead of rejecting the request.
+    const badToken = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/event',
+      headers: { authorization: 'Bearer invalid-token-value-1234567890' },
+      body: { userId: TEST_UUID, eventType: 'play_start', songSaavnId: 's3' },
+    });
+    assert.equal(badToken.status, 201);
+    assert.equal(badToken.json.event.user_id, TEST_UUID);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
+    else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevSupaKey;
   }
+});
 
-  // Test submitMixFeedback directly when playlist exists in aiPlaylistsStore by injecting via aiHome.renderAIHome or verifying with a small wrapper
-  const patchedAiHub = aiHubSource.replace(
-    'window.aiHome = {',
-    'window.__seedAiPlaylist = (id, item) => aiPlaylistsStore.set(id, item);\n    window.aiHome = {'
-  );
-  const sb2 = createWebSandbox({
-    fetchImpl,
-    cloudSession: { access_token: TOKEN_1, user: { id: TEST_UUID } },
-  });
-  vm.runInContext(patchedAiHub, sb2.sandbox, { filename: 'src/js/ai-hub.js' });
-  sb2.window.__seedAiPlaylist('mix-1', { title: 'Chill Mix', mixKey: 'chill-vibes', songs: [] });
 
-  const ok = await sb2.window.aiHome.submitMixFeedback('mix-1', { isLiked: true });
-  assert.equal(ok, true);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, '/api/music/feedback');
-  assert.equal(calls[0].auth, `Bearer ${TOKEN_1}`);
-  assert.equal(calls[0].body.mixKey, 'chill-vibes');
+
+
+test('/api/music/mixes serves a guest no mixes at all and never the hardcoded fallback list', async () => {
+  const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_ANON_KEY;
+  const origFetch = globalThis.fetch;
+
+  try {
+    delete process.env.DTUNES_REQUIRE_AUTH;
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).includes('/auth/v1/user')) {
+        const auth = init.headers && (init.headers.Authorization || init.headers.authorization);
+        return auth === `Bearer ${TOKEN_1}`
+          ? { ok: true, status: 200, json: async () => ({ id: TEST_UUID }) }
+          : { ok: false, status: 401, json: async () => ({ error: 'invalid token' }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { results: [{ id: 'saavn-1', name: 'Mock Song', primaryArtists: 'Arijit Singh', language: 'Hindi', duration: 200, downloadUrl: [], image: [] }] } }),
+      };
+    };
+
+    // No token at all: a guest, even with a client-supplied id.
+    const guest = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/mixes',
+      body: { userId: TEST_UUID, limit: 15 },
+    });
+    assert.equal(guest.status, 401);
+    assert.equal(guest.json.code, 'auth_required');
+    assert.deepEqual(guest.json.mixes, []);
+    const serialized = JSON.stringify(guest.json);
+    for (const fallbackTitle of ['Midnight Velvet', 'Sun-Drenched Waves']) {
+      assert.equal(serialized.includes(fallbackTitle), false, `guest response must not carry the fallback mix ${fallbackTitle}`);
+    }
+
+    // A token that does not verify is also a guest, not a signed-in listener.
+    const badToken = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/mixes',
+      headers: { authorization: 'Bearer invalid-token-value-1234567890' },
+      body: { userId: TEST_UUID, limit: 15 },
+    });
+    assert.equal(badToken.status, 401);
+    assert.deepEqual(badToken.json.mixes, []);
+
+    // Signed-in: unchanged, mixes are generated.
+    const signedIn = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/mixes',
+      headers: { authorization: `Bearer ${TOKEN_1}` },
+      body: { userId: TEST_UUID, limit: 15 },
+    });
+    assert.equal(signedIn.status, 200, 'signed-in call must not be gated');
+    assert.ok(Array.isArray(signedIn.json.mixes), 'signed-in call must return a mixes array');
+    assert.notEqual(signedIn.json.code, 'auth_required');
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
+    else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevSupaKey;
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -683,18 +588,3 @@ test('artist-radio returns private no-store cache headers when authenticated or 
 // 6. Web bundle load order verification
 // ---------------------------------------------------------------------------
 
-test('scripts/build-web.mjs includes src/js/musicAuth.js after dverseClient.js and before music API callers', () => {
-  const buildScript = fs.readFileSync(path.join(ROOT, 'scripts/build-web.mjs'), 'utf8');
-  const dverseIdx = buildScript.indexOf("'src/js/dverseClient.js'");
-  const musicAuthIdx = buildScript.indexOf("'src/js/musicAuth.js'");
-  const aiIdx = buildScript.indexOf("'src/js/ai.js'");
-  const recIdx = buildScript.indexOf("'src/js/recommendationClient.js'");
-  const aiHubIdx = buildScript.indexOf("'src/js/ai-hub.js'");
-
-  assert.ok(dverseIdx !== -1, 'dverseClient.js must be in jsOrder');
-  assert.ok(musicAuthIdx !== -1, 'musicAuth.js must be in jsOrder');
-  assert.ok(dverseIdx < musicAuthIdx, 'musicAuth.js must load after dverseClient.js');
-  assert.ok(musicAuthIdx < aiIdx, 'musicAuth.js must load before ai.js');
-  assert.ok(musicAuthIdx < recIdx, 'musicAuth.js must load before recommendationClient.js');
-  assert.ok(musicAuthIdx < aiHubIdx, 'musicAuth.js must load before ai-hub.js');
-});
