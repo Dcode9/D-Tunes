@@ -150,6 +150,9 @@
     if (songs.length === 0) return '';
     const cover = songs[0].img || '';
     const label = mix.title || mix.categoryTitle || 'New Year 2027';
+    // The region suffix ("· India · North") is already in the hero pill, and it
+    // pushes the card headline into an ellipsis at shelf width.
+    const headline = String(label).split(' · ')[0];
     return `
       <button type="button" class="ny-card scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 text-left" data-ny-index="${index}" aria-label="Play ${escapeHtml(label)}">
         <div class="ny-cover aspect-square rounded-lg mb-3 relative overflow-hidden">
@@ -158,7 +161,7 @@
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
           </span>
         </div>
-        <div class="text-sm font-semibold text-white truncate">${escapeHtml(mix.title || 'New Year 2027')}</div>
+        <div class="text-sm font-semibold text-white leading-snug line-clamp-2">${escapeHtml(headline)}</div>
         <div class="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">${escapeHtml(mix.description || '')}</div>
         <div class="text-[10px] mt-1.5 ny-count">${songs.length} songs</div>
       </button>`;
