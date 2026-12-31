@@ -38,6 +38,15 @@
     return userId;
   }
 
+  // Bearer token for signed-in listeners; the server prefers it over a
+  // client-supplied userId so taste is read for the real account.
+  function withMusicAuth(headers) {
+    if (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.withAuth === 'function') {
+      return window.musicAuth.withAuth(headers);
+    }
+    return Object.assign({}, headers || {});
+  }
+
   function normalizeLimit(value) {
     const n = Number(value);
     if (!Number.isFinite(n)) return DEFAULT_LIMIT;
@@ -162,7 +171,7 @@
     try {
       const response = await fetch('/api/music/event', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: withMusicAuth({ 'content-type': 'application/json' }),
         body: JSON.stringify(payload),
         signal: makeTimeoutSignal(EVENT_TIMEOUT_MS),
       });
@@ -269,7 +278,7 @@
           : `/api/music/playlist?${params.toString()}`;
 
       try {
-        const response = await fetch(endpoint, { signal: makeTimeoutSignal(API_TIMEOUT_MS) });
+        const response = await fetch(endpoint, { headers: withMusicAuth(), signal: makeTimeoutSignal(API_TIMEOUT_MS) });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json().catch(() => null);
         const songs = normalizeSongs(data && data.songs);
