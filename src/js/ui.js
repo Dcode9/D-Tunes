@@ -1194,7 +1194,6 @@
             openPlaylist: async (nameOrMix, options = {}) => {
                 const isTransientMix = Boolean(nameOrMix && typeof nameOrMix === 'object');
                 ui.switchView('playlist');
-
                 const plPlayNext = document.getElementById('playlist-play-next');
                 const plAddQueue = document.getElementById('playlist-add-queue');
                 const saveBtn = document.getElementById('playlist-save-library');
@@ -1380,7 +1379,7 @@
                     mixFeedbackEl.classList.add('hidden');
                     mixFeedbackEl.classList.remove('flex');
                 }
-                document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
+                document.getElementById('playlist-view-title').textContent = name; // textContent: escaping here would print &#39; for an apostrophe
                 let songs = [];
                 if (name === 'Liked Songs') { 
                     const loaded = [];
