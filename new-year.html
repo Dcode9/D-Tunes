@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>New Year 2027 · D'Tunes</title>
+<meta name="theme-color" content="#050506">
+<style>
+  :root { --ice: #7cc0ff; --bg: #050506; --card: #0b0d12; --line: rgba(124,192,255,0.18); }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: #fff;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 22px 16px 120px; }
+  .hero {
+    position: relative; border-radius: 22px; padding: 20px; margin-bottom: 18px;
+    border: 1px solid var(--line); overflow: hidden;
+    background:
+      radial-gradient(120% 140% at 12% 0%, rgba(124,192,255,0.20) 0%, rgba(5,5,8,0) 62%),
+      radial-gradient(90% 120% at 92% 10%, rgba(124,192,255,0.10) 0%, rgba(5,5,8,0) 70%),
+      #050508;
+  }
+  .eyebrow { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--ice); }
+  .title { font-size: 24px; line-height: 1.15; font-weight: 800; margin: 8px 0 6px; }
+  .sub { font-size: 13px; color: #a1a1aa; max-width: 46ch; }
+  .shelf-head { margin: 22px 4px 10px; }
+  .shelf-head h2 { font-size: 19px; margin: 0; font-weight: 600; }
+  .shelf-head p { font-size: 12px; color: #8b8b93; margin: 4px 0 0; }
+  .mix {
+    border: 1px solid var(--line); border-radius: 18px; background: var(--card);
+    margin-bottom: 12px; overflow: hidden;
+  }
+  .mix-head { display: flex; gap: 14px; padding: 12px; align-items: center; cursor: pointer; }
+  .mix-cover {
+    width: 92px; height: 92px; border-radius: 12px; flex: 0 0 92px; object-fit: cover;
+    background: linear-gradient(160deg, rgba(124,192,255,0.22), rgba(5,5,8,0.9));
+  }
+  .mix-title { font-size: 15px; font-weight: 700; }
+  .mix-desc { font-size: 12px; color: #9b9ba4; margin-top: 3px; line-height: 1.35; }
+  .mix-meta { font-size: 11px; color: var(--ice); margin-top: 6px; }
+  .songs { display: none; border-top: 1px solid var(--line); }
+  .mix.open .songs { display: block; }
+  .song { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); cursor: pointer; }
+  .song:last-child { border-bottom: none; }
+  .song img { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: #12151c; }
+  .song-title { font-size: 13px; font-weight: 600; }
+  .song-artist { font-size: 11px; color: #8b8b93; margin-top: 2px; }
+  .song.playing .song-title { color: var(--ice); }
+  .note { font-size: 13px; color: #a1a1aa; padding: 18px 4px; }
+  .cta { display: inline-block; margin-top: 14px; padding: 11px 18px; border-radius: 999px; background: var(--ice); color: #05060a; font-weight: 700; font-size: 13px; text-decoration: none; }
+  .player {
+    position: fixed; left: 0; right: 0; bottom: 0; background: rgba(8,9,13,0.96);
+    border-top: 1px solid var(--line); padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    display: none; gap: 12px; align-items: center; backdrop-filter: blur(14px);
+  }
+  .player.on { display: flex; }
+  .player img { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; }
+  .player .meta { flex: 1; min-width: 0; }
+  .player .meta div:first-child { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .player .meta div:last-child { font-size: 11px; color: #8b8b93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .playbtn { width: 40px; height: 40px; border-radius: 999px; background: var(--ice); color: #05060a; border: none; font-size: 16px; font-weight: 800; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="eyebrow">New Year 2027</div>
+    <div class="title">The last hour, then the first song of 2027</div>
+    <div class="sub">A special set built from the music you already love.</div>
+  </div>
+  <div class="shelf-head">
+    <h2>New Year Special</h2>
+    <p>Picks for the countdown.</p>
+  </div>
+  <div id="list"><div class="note">Loading your mixes…</div></div>
+</div>
+<div class="player" id="player">
+  <img id="p-art" alt="">
+  <div class="meta"><div id="p-title"></div><div id="p-artist"></div></div>
+  <button class="playbtn" id="p-toggle" aria-label="Play or pause">❚❚</button>
+</div>
+<audio id="audio" preload="none"></audio>
+<script>
+(function () {
+  'use strict';
+  var audio = document.getElementById('audio');
+  var player = document.getElementById('player');
+  var pArt = document.getElementById('p-art');
+  var pTitle = document.getElementById('p-title');
+  var pArtist = document.getElementById('p-artist');
+  var pToggle = document.getElementById('p-toggle');
+  var list = document.getElementById('list');
+
+  function token() {
+    var hash = (location.hash || '').replace(/^#/, '');
+    var params = new URLSearchParams(hash);
+    return params.get('dtunes_handoff_token') || params.get('access_token') || '';
+  }
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function play(song, row) {
+    if (!song || !song.url) return;
+    document.querySelectorAll('.song.playing').forEach(function (el) { el.classList.remove('playing'); });
+    if (row) row.classList.add('playing');
+    audio.src = song.url;
+    pArt.src = song.img || '';
+    pTitle.textContent = song.title || 'Track';
+    pArtist.textContent = song.artist || '';
+    player.classList.add('on');
+    pToggle.textContent = '❚❚';
+    audio.play().catch(function () { pToggle.textContent = '▶'; });
+  }
+
+  pToggle.addEventListener('click', function () {
+    if (audio.paused) { audio.play().catch(function () {}); pToggle.textContent = '❚❚'; }
+    else { audio.pause(); pToggle.textContent = '▶'; }
+  });
+
+  function render(mixes) {
+    if (!mixes || !mixes.length) {
+      list.innerHTML = '<div class="note">No mixes for this account yet.</div>';
+      return;
+    }
+    list.innerHTML = mixes.map(function (mix, index) {
+      var songs = (mix.songs || []).map(function (song, si) {
+        return '<div class="song" data-mix="' + index + '" data-song="' + si + '">'
+          + '<img src="' + esc(song.img || '') + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'
+          + '<div><div class="song-title">' + esc(song.title || song.name || '') + '</div>'
+          + '<div class="song-artist">' + esc(song.artist || song.primary_artists || '') + '</div></div></div>';
+      }).join('');
+      return '<div class="mix" data-index="' + index + '">'
+        + '<div class="mix-head">'
+        + '<img class="mix-cover" src="' + esc(mix.cover || '') + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'
+        + '<div><div class="mix-title">' + esc(mix.title || mix.categoryTitle || 'New Year 2027') + '</div>'
+        + '<div class="mix-desc">' + esc(mix.description || '') + '</div>'
+        + '<div class="mix-meta">' + (mix.songs ? mix.songs.length : 0) + ' songs</div></div></div>'
+        + '<div class="songs">' + songs + '</div></div>';
+    }).join('');
+
+    list.querySelectorAll('.mix-head').forEach(function (head) {
+      head.addEventListener('click', function () {
+        var card = head.parentElement;
+        var wasOpen = card.classList.contains('open');
+        list.querySelectorAll('.mix.open').forEach(function (el) { el.classList.remove('open'); });
+        if (!wasOpen) card.classList.add('open');
+      });
+    });
+
+    list.querySelectorAll('.song').forEach(function (row) {
+      row.addEventListener('click', function () {
+        var mix = mixes[Number(row.getAttribute('data-mix'))];
+        var song = mix && mix.songs ? mix.songs[Number(row.getAttribute('data-song'))] : null;
+        play(song, row);
+      });
+    });
+  }
+
+  var handoff = token();
+  if (!handoff) {
+    list.innerHTML = '<div class="note">Sign in on D\'Tunes to get your New Year mixes.</div>'
+      + '<a class="cta" href="https://tunes.d-verse.in/">Open D\'Tunes</a>';
+    return;
+  }
+
+  fetch('/api/music/new-year-2027', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + handoff },
+    body: JSON.stringify({ platform: 'android' })
+  }).then(function (res) {
+    if (!res.ok) throw new Error('http ' + res.status);
+    return res.json();
+  }).then(function (data) {
+    render(data && data.mixes);
+  }).catch(function () {
+    list.innerHTML = '<div class="note">Could not load your mixes just now. Pull to refresh in a moment.</div>';
+  });
+})();
+</script>
+</body>
+</html>
