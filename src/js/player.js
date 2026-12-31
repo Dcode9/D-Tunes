@@ -141,6 +141,9 @@
         const requestPlay = async () => {
             if (!state.loaded && !state.currentTrack) return;
             state.userPaused = false;
+            if (typeof window !== 'undefined' && window.automix && window.automix.unlockMobileAudio) {
+                window.automix.unlockMobileAudio();
+            }
             if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
                 window.automix.resumeBridge();
                 state.playing = true;
@@ -410,8 +413,9 @@
 
             playDirect: async (track) => {
                 if (!track) return;
-                if (typeof window !== 'undefined' && window.automix && window.automix.cancel) {
-                    window.automix.cancel('play_direct');
+                if (typeof window !== 'undefined' && window.automix) {
+                    if (window.automix.unlockMobileAudio) window.automix.unlockMobileAudio();
+                    if (window.automix.cancel) window.automix.cancel('play_direct');
                 }
                 if (isOfflineBlockedTrack(track)) {
                     notifyOfflineBlockedTrack(track);
@@ -614,6 +618,9 @@
             seek: (time) => {
                 if (!state.loaded || !Number.isFinite(time)) return;
                 const targetTime = Math.max(0, Math.min(time, audio.duration || time));
+                if (typeof window !== 'undefined' && window.automix && window.automix.seekToTrackTime && window.automix.seekToTrackTime(targetTime)) {
+                    return;
+                }
                 audio.currentTime = targetTime;
                 currentProgress = audio.duration ? targetTime / audio.duration : 0;
                 const sb = document.getElementById('seek-bar');

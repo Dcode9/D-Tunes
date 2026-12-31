@@ -3167,8 +3167,12 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 fsContainer.style.borderRadius = '0px';
                 fsContainer.style.opacity = '1';
 
-                if (state.currentTrack && window.lyricsManager && lyricsManager.syncTime) {
-                    lyricsManager.syncTime(audio.currentTime || 0, true);
+                if (state.currentTrack && window.lyricsManager) {
+                    if (window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive() && window.automix.prepared?.bridge && lyricsManager.syncIntermixTime) {
+                        lyricsManager.syncIntermixTime(window.automix.getBridgeElapsed(), window.automix.prepared.bridge, true);
+                    } else if (lyricsManager.syncTime) {
+                        lyricsManager.syncTime(audio.currentTime || 0, true);
+                    }
                 }
             },
             setFullscreenTab: (tab = 'split') => {
@@ -3185,8 +3189,12 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (tab === 'queue') {
                     ui.updateFullscreenQueue();
                 } else if (tab === 'lyrics' || tab === 'split') {
-                    if (state.currentTrack && window.lyricsManager && lyricsManager.syncTime) {
-                        lyricsManager.syncTime(audio.currentTime || 0, true);
+                    if (state.currentTrack && window.lyricsManager) {
+                        if (window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive() && window.automix.prepared?.bridge && lyricsManager.syncIntermixTime) {
+                            lyricsManager.syncIntermixTime(window.automix.getBridgeElapsed(), window.automix.prepared.bridge, true);
+                        } else if (lyricsManager.syncTime) {
+                            lyricsManager.syncTime(audio.currentTime || 0, true);
+                        }
                     }
                 }
             },
@@ -3267,7 +3275,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const rect = track.getBoundingClientRect();
                 const clickX = e.clientX - rect.left;
                 const ratio = Math.max(0, Math.min(1, clickX / rect.width));
-                if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
+                if (typeof window !== 'undefined' && window.automix && window.automix.isSeekbarScaling && window.automix.isSeekbarScaling()) {
                     window.automix.handleSeekDuringBridge(ratio);
                     return;
                 }

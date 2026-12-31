@@ -195,19 +195,15 @@
                 }
             };
             window.__dtunesStartPlayheadTick = startPlayheadTick;
-            const isCueSilentPrime = () => Boolean(window.__dtunesCuePrimingAudio || (audio && audio.src && String(audio.src).startsWith('data:audio/wav')));
             audio.addEventListener('play', () => {
-                if (isCueSilentPrime()) return;
                 startPlayheadTick();
                 if (!document.hidden && typeof viz !== 'undefined' && viz.start) viz.start();
             });
             audio.addEventListener('playing', () => {
-                if (isCueSilentPrime()) return;
                 startPlayheadTick();
                 if (!document.hidden && typeof viz !== 'undefined' && viz.start) viz.start();
             });
             audio.addEventListener('pause', () => {
-                if (isCueSilentPrime()) return;
                 const isBridging = Boolean(typeof window !== 'undefined' && window.automix && ((window.automix.isBridgeActive && window.automix.isBridgeActive()) || (window.automix.isSuppressingAudioEvents && window.automix.isSuppressingAudioEvents())));
                 if (isBridging) return;
                 stopPlayheadTick();
@@ -217,7 +213,6 @@
                 if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
             });
             audio.addEventListener('ended', () => {
-                if (isCueSilentPrime()) return;
                 const isBridging = Boolean(typeof window !== 'undefined' && window.automix && ((window.automix.isBridgeActive && window.automix.isBridgeActive()) || (window.automix.isSuppressingAudioEvents && window.automix.isSuppressingAudioEvents())));
                 if (isBridging) return;
                 stopPlayheadTick();
@@ -294,8 +289,12 @@
                 const maxVal = parseFloat(seekBar.max) || audio.duration || 100;
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
-                if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
-                    paintPlayhead(nextTime / Math.max(1e-6, maxVal));
+                if (typeof window !== 'undefined' && window.automix && window.automix.isSeekbarScaling && window.automix.isSeekbarScaling()) {
+                    if (window.automix.previewSeekDuringBridge) {
+                        window.automix.previewSeekDuringBridge(nextTime / Math.max(1e-6, maxVal));
+                    } else {
+                        paintPlayhead(nextTime / Math.max(1e-6, maxVal));
+                    }
                     return;
                 }
                 if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
@@ -312,12 +311,16 @@
                 const maxVal = parseFloat(seekBar.max) || audio.duration || 100;
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
-                if (typeof window !== 'undefined' && window.automix && window.automix.isBridgeActive && window.automix.isBridgeActive()) {
+                if (typeof window !== 'undefined' && window.automix && window.automix.isSeekbarScaling && window.automix.isSeekbarScaling()) {
                     window.automix.handleSeekDuringBridge(nextTime / Math.max(1e-6, maxVal));
                     setDragging(false);
                     return;
                 }
                 if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                if (typeof window !== 'undefined' && window.automix && window.automix.seekToTrackTime && window.automix.seekToTrackTime(nextTime)) {
+                    setDragging(false);
+                    return;
+                }
                 audio.currentTime = nextTime;
                 updateMediaPosition();
                 paintPlayhead(nextTime / audio.duration);
@@ -926,7 +929,6 @@
             
             // Seamless Swap Out Track Animation
             audio.addEventListener('ended', () => {
-                if (isCueSilentPrime()) return;
                 if (typeof window !== 'undefined' && window.automix && (window.automix.isBridgeActive() || window.automix.isSuppressingAudioEvents())) return;
                 resetSeekbarAndTimes(null);
                 if (state.currentTrack && recommendationEvents.completedSongId !== state.currentTrack.id) {

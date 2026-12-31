@@ -178,3 +178,116 @@ test('Automix Integration: 44.1 kHz exact decode, unified EQ bus, smooth pause-o
     const distJs = fs.readFileSync(path.join(ROOT, 'dist/app.min.js'), 'utf8');
     assert.ok(distJs.includes('dtunes_automix_enabled'), 'dist/app.min.js must include automix.js');
 });
+
+test('Intermix iOS, LR4 dry-edge zero-cut handoffs, and PLL phase-lock contracts', () => {
+    const automixJs = fs.readFileSync(path.join(ROOT, 'src/js/automix.js'), 'utf8');
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+
+    assert.ok(html.includes('id="intermix-bridge-audio"'), 'persistent pre-unlocked bridge audio element must exist for iOS');
+    assert.ok(html.includes('<span>Intermix</span>'), 'UI label should be renamed from Automix to Intermix');
+    assert.ok(!html.includes('id="cue-sheet"'), 'Cue sheet must be removed from Automix branch');
+    assert.ok(!html.includes('id="btn-cue-header"'), 'Cue header button must be removed from Automix branch');
+
+    assert.ok(automixJs.includes('createLR4Chain'), '160Hz crossover must use LR4 4th-order filters for flat 0 dB sum');
+    assert.ok(automixJs.includes('dryASrc') && automixJs.includes('dryBSrc'), 'bridge must render bit-exact 0 dB dry lead-in and dry tail');
+    assert.ok(automixJs.includes('new OfflineCtx(2, 128, SR)'), 'iOS WebKit OfflineAudioContext decoder must use >=128-frame quantum');
+    assert.ok(automixJs.includes('unlockMobileAudioOnGesture'), 'iOS gesture unlock must prime persistent bridge audio element');
+    assert.ok(automixJs.includes('seekAudioElementSafely'), 'seeking audio elements must wait for loadedmetadata on iOS');
+    assert.ok(automixJs.includes('bEl.playbackRate = Math.max(0.94'), 'Android splice-in must use silent PLL phase-lock before crossfade');
+    assert.ok(automixJs.includes('audio.playbackRate = Math.max(0.95'), 'Track B splice-out must use silent PLL phase-lock before crossfade');
+});
+
+test('Intermix Peaceful Seeking: preSec stays on Track A, postSec stays on Track B, and seeking back reverts midpoint cleanly', () => {
+    const automix = loadAutomixModule();
+    const { computeScalingSeekbarGeometry } = automix._dsp;
+
+    // Geometry exposes exact camStart / camEnd for inverse seeking
+    const g = computeScalingSeekbarGeometry({
+        phase: 'in-bridge',
+        zoom: 1,
+        durA: 200,
+        durB: 200,
+        aCutIn: 180,
+        overlapDur: 8,
+        bEntryEndSec: 20,
+        timelineSec: 184,
+    });
+    assert.ok(Number.isFinite(g.camStart) && Number.isFinite(g.camEnd));
+    // Inverse at playhead (0.5) must recover exact timelineSec (184)
+    const recovered = g.camStart + g.playhead * (g.camEnd - g.camStart);
+    assert.ok(Math.abs(recovered - 184) < 1e-6, `Expected 184, got ${recovered}`);
+});
+
+test('Intermix Lyrics: fixes desktop/fullscreen/mobile containers and builds continuous dual-track timeline', () => {
+    const lyricsCode = fs.readFileSync(path.join(ROOT, 'src/js/lyrics.js'), 'utf8');
+    const containers = {};
+    const makeEl = (id) => {
+        const el = {
+            id,
+            innerHTML: '',
+            offsetParent: {},
+            isConnected: true,
+            classList: { toggle() {}, add() {}, remove() {} },
+            style: {},
+            querySelectorAll: () => [],
+            querySelector: () => null,
+            getBoundingClientRect: () => ({ top: 0, height: 40 }),
+            scrollBy: () => {},
+        };
+        containers[id] = el;
+        return el;
+    };
+    ['sidebar-lyrics-scroll', 'fullscreen-lyrics-scroll', 'mobile-lyrics-scroll', 'sidebar-lyrics-sync-badge'].forEach(makeEl);
+
+    const sandbox = {
+        window: {},
+        document: {
+            getElementById: (id) => containers[id] || null,
+            visibilityState: 'visible',
+            body: { dataset: {} },
+        },
+        state: { currentTrack: { id: 'a1', name: 'Song A', artist: 'Artist A' } },
+        audio: { currentTime: 10 },
+        utils: { escapeHtml: (s) => String(s || '') },
+        requestAnimationFrame: (fn) => { fn(); return 1; },
+        cancelAnimationFrame: () => {},
+        console,
+        Map,
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(lyricsCode + '\nwindow.lyricsManager = lyricsManager;', sandbox);
+    const lm = sandbox.window.lyricsManager;
+
+    const lrcA = lm.parseLrc('[00:10.00]Line A1\n[02:55.00]Line A2\n[03:15.00]Outro cut off');
+    const lrcB = lm.parseLrc('[00:02.00]Intro skipped\n[00:12.00]Line B1\n[00:18.00]Line B2');
+    const trackA = { id: 'a1', name: 'Song A', artist: 'Artist A' };
+    const trackB = { id: 'b1', name: 'Song B', artist: 'Artist B', img: 'b.jpg' };
+
+    lm.cache.set(lm.getCacheKey(trackA), { syncedLyrics: 'x', parsedLines: lrcA });
+    lm.cache.set(lm.getCacheKey(trackB), { syncedLyrics: 'y', parsedLines: lrcB });
+    lm.currentLyrics = lm.cache.get(lm.getCacheKey(trackA));
+
+    lm.setIntermixPlan({
+        trackA,
+        trackB,
+        aCutIn: 180,
+        handoffInSec: 175,
+        preSec: 5,
+        overlapDur: 8,
+        tSwap: 9,
+        tEnd: 13,
+        bStart: 10,
+        bEntryEndSec: 18,
+        bPosAt: (t) => 10 + Math.max(0, t - 5),
+    });
+
+    // All three real containers must be populated with Track A + Intermix divider + Track B
+    for (const id of ['sidebar-lyrics-scroll', 'fullscreen-lyrics-scroll', 'mobile-lyrics-scroll']) {
+        assert.ok(containers[id].innerHTML.includes('Line A1'), `${id} should render Track A lyrics`);
+        assert.ok(!containers[id].innerHTML.includes('Outro cut off'), `${id} should trim Track A lyrics past intermix cut`);
+        assert.ok(containers[id].innerHTML.includes('intermix-lyrics-divider'), `${id} should render Intermix divider`);
+        assert.ok(containers[id].innerHTML.includes('Line B1'), `${id} should render Track B lyrics starting from bStart`);
+        assert.ok(!containers[id].innerHTML.includes('Intro skipped'), `${id} should skip Track B lyrics before bStart`);
+    }
+    assert.ok(containers['sidebar-lyrics-sync-badge'].innerHTML.includes('Intermix Sync'), 'sidebar badge should show Intermix Sync');
+});

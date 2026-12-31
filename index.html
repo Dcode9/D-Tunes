@@ -150,13 +150,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.min.css?v=1.6.0-automix11" as="style">
-    <link rel="preload" href="dist/app.min.js?v=1.6.0-automix11" as="script">
+    <link rel="preload" href="dist/app.min.css?v=1.6.0-automix12" as="style">
+    <link rel="preload" href="dist/app.min.js?v=1.6.0-automix12" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.min.css?v=1.6.0-automix11">
+    <link rel="stylesheet" href="dist/app.min.css?v=1.6.0-automix12">
     <script>
       (function () {
         try {
@@ -824,13 +824,7 @@
         <div class="flex-1 w-full hidden md:block"></div>
         
         <!-- Account Area (Profile & Settings) -->
-        <div id="header-account" class="relative flex items-center justify-end gap-2 w-auto md:w-auto flex-shrink-0">
-            <!-- Cue Live DJ Header Button -->
-            <button id="btn-cue-header" type="button" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.togglePanel();" class="cue-header-btn" title="Cue — Live AI DJ" aria-label="Open Cue Live DJ" aria-pressed="false">
-                <span class="cue-live-dot" aria-hidden="true"></span>
-                <span class="cue-header-label">Cue</span>
-            </button>
-
+        <div id="header-account" class="relative flex items-center justify-end gap-2 w-auto md:w-56 flex-shrink-0">
             <!-- Sleep Timer Badge -->
             <button id="sleep-timer-badge" onclick="ui.toggleSleepTimerModal(true)" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/25 text-xs font-mono font-bold hover:scale-105 active:scale-95 transition" title="Sleep Timer Active">
                 <span>⏳</span>
@@ -1787,9 +1781,9 @@
                                 </button>
                             </div>
                             <div class="flex items-center gap-1.5 flex-shrink-0">
-                                <button id="btn-automix-queue" onclick="window.automix && window.automix.toggle(); event.stopPropagation();" class="queue-automix-btn is-active" title="Automix — Seamless Intermix Transitions" aria-label="Toggle Automix" aria-pressed="true">
+                                <button id="btn-automix-queue" onclick="window.automix && window.automix.toggle(); event.stopPropagation();" class="queue-automix-btn is-active" title="Intermix — Seamless Track Blending" aria-label="Toggle Intermix" aria-pressed="true">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2.5-5 5.5-5 8 0s5.5 5 8 0"/><path d="M6 12c2.5 5 5.5 5 8 0s5.5-5 8 0" opacity="0.65"/></svg>
-                                    <span>Automix</span>
+                                    <span>Intermix</span>
                                 </button>
                                 <button id="btn-clear-queue" onclick="player.clearQueue(); event.stopPropagation();" class="queue-clear-btn" title="Clear queue" aria-label="Clear queue" disabled>
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7m-8 0 .8 11.1A1.9 1.9 0 0 0 9.7 20h4.6a1.9 1.9 0 0 0 1.9-1.9L17 7"/></svg>
@@ -1919,14 +1913,7 @@
                         <line x1="8" y1="22" x2="16" y2="22"/>
                     </svg>
                 </button>
-                <button onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.togglePanel();" id="btn-cue-player" class="control-icon-btn cue-icon-btn p-2" title="Cue — Live AI DJ" aria-label="Open Cue Live DJ" aria-pressed="false">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="9"/>
-                        <circle cx="12" cy="12" r="2.5"/>
-                        <path d="M12 3v3M18.36 5.64l-2.12 2.12"/>
-                    </svg>
-                </button>
-                <button onclick="window.automix && window.automix.toggle()" id="btn-automix-player" class="control-icon-btn automix-icon-btn p-2 is-active active-state" title="Automix — Seamless Intermix Transitions" aria-label="Toggle Automix" aria-pressed="true">
+                <button onclick="window.automix && window.automix.toggle()" id="btn-automix-player" class="control-icon-btn automix-icon-btn p-2 is-active active-state" title="Intermix — Seamless Track Blending" aria-label="Toggle Intermix" aria-pressed="true">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M2 12c2.5-5 5.5-5 8 0s5.5 5 8 0"/>
                         <path d="M6 12c2.5 5 5.5 5 8 0s5.5-5 8 0" opacity="0.55"/>
@@ -1981,63 +1968,6 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
         </button>
     </div>
-
-    <!-- CUE LIVE DJ SHEET -->
-    <aside id="cue-sheet" class="cue-sheet glass-panel" role="dialog" aria-label="Cue Live DJ">
-        <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-                <span class="cue-sheet-title">Cue</span>
-                <span id="cue-engine-badge" class="cue-badge">Live DJ</span>
-            </div>
-            <button id="cue-close-btn" type="button" class="text-zinc-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition" aria-label="Close Cue">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-            </button>
-        </div>
-
-        <div id="cue-status-strip" class="cue-status-strip">Set a mood or vibe. Cue picks Track 1 and queues beat-matched blends through Automix.</div>
-
-        <div id="cue-setlist" class="cue-setlist hidden" aria-label="Live DJ Setlist"></div>
-
-        <div id="cue-next-card" class="cue-next-card hidden">
-            <img id="cue-next-img" src="" alt="" class="w-9 h-9 rounded-lg object-cover bg-white/5 flex-shrink-0">
-            <div class="min-w-0 flex-1">
-                <div class="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Cued Next</div>
-                <div id="cue-next-title" class="text-xs font-semibold text-white truncate"></div>
-                <div id="cue-next-meta" class="text-[11px] text-zinc-400 truncate"></div>
-            </div>
-            <button id="cue-veto-btn" type="button" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.vetoNextTrack();" class="cue-veto-btn" title="Swap next song">Swap</button>
-        </div>
-
-        <div class="cue-pace-row" role="group" aria-label="DJ Pacing Mode">
-            <button type="button" class="cue-pace-btn is-active" data-cue-pace="dj_cut" aria-pressed="true" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.setPacingMode('dj_cut');">DJ Cuts</button>
-            <button type="button" class="cue-pace-btn" data-cue-pace="full" aria-pressed="false" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.setPacingMode('full');">Full</button>
-            <button type="button" class="cue-pace-btn" data-cue-pace="rapid" aria-pressed="false" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.setPacingMode('rapid');">Rapid</button>
-        </div>
-
-        <input id="cue-prompt-input" type="text" class="cue-input" placeholder="Set the vibe or steer live (e.g. bring in Hindi, play this full)..." autocomplete="off" />
-
-        <div class="flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-400 font-semibold px-0.5">
-            <span>Suggested for your taste</span>
-            <button id="cue-refresh-prompts-btn" type="button" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.refreshPrompts(true);" class="text-zinc-400 hover:text-white transition normal-case tracking-normal font-medium">Refresh</button>
-        </div>
-        <div id="cue-chips" class="cue-chips">
-            <button class="cue-chip" type="button" data-cue-prompt="Late night chill vibes tailored to my taste">Late Night</button>
-            <button class="cue-chip" type="button" data-cue-prompt="Upbeat, high-energy bangers across languages that fit my taste">High Energy</button>
-            <button class="cue-chip" type="button" data-cue-prompt="Surprise me with underrated gems I have never played before">Deep Discovery</button>
-        </div>
-
-        <div class="flex items-center gap-2.5 text-[11px] text-zinc-400">
-            <span>Prompt</span>
-            <input id="cue-balance" type="range" min="0" max="100" value="55" class="flex-1 accent-white" aria-label="Prompt to Taste balance" />
-            <span>Taste</span>
-        </div>
-
-        <div class="flex items-center gap-2">
-            <button id="cue-go-btn" class="cue-primary-btn flex-1" type="button" onclick="event.stopPropagation(); window.cueDJ && window.cueDJ.submitPrompt();">Start Cue</button>
-            <button id="cue-automix-btn" class="cue-secondary-btn is-active" type="button" aria-pressed="true"><span class="cue-automix-label">Automix On</span></button>
-            <button id="cue-stop-btn" class="cue-secondary-btn hidden" type="button">Stop</button>
-        </div>
-    </aside>
 
     <!-- Mobile Bottom Nav -->
     <nav id="mobile-nav" style="--nav-index:0;" class="fixed bottom-0 left-0 right-0 h-[64px] bg-[#050505]/95 mezzotint-surface border-t border-white/10 z-[100] flex md:hidden items-center justify-around pb-safe">
@@ -2239,9 +2169,10 @@
     </div>
 
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
+    <audio id="intermix-bridge-audio" crossorigin="anonymous" preload="auto" playsinline webkit-playsinline style="position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;"></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.min.js?v=1.6.0-automix11"></script>
+    <script defer src="dist/app.min.js?v=1.6.0-automix12"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

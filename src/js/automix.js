@@ -27,9 +27,10 @@
     const MARKER_2_ZOOMED = 0.85;    // Transition -> Track B anchor when zoomed in
     const ZOOM_IN_MS = 620;
     const ZOOM_OUT_MS = 640;
-    const SPLICE_IN_XFADE_SEC = 0.060;
+    const SPLICE_IN_XFADE_SEC = 0.090;
     const SPLICE_OUT_XFADE_SEC = 0.120;
-    const TRACK_B_PRECUE_LEAD_SEC = 0.45;
+    const TRACK_B_PRECUE_LEAD_SEC = 1.60;
+    const SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
     const PREPARE_LEAD_SEC = 42;
     const CACHE_MAX_ENTRIES = 4;
     const STORAGE_KEY = 'dtunes_automix_enabled';
@@ -614,48 +615,34 @@
     }
 
     // =========================================================================
-    // 2. BIT-EXACT 44.1 kHz INTERMIX BRIDGE RENDERER
+    // 2. BIT-EXACT 44.1 kHz INTERMIX BRIDGE RENDERER (LR4 + 0 dB DRY EDGES)
     // =========================================================================
-    function findNearestBarIndex(bars, targetSec, minIdx, maxIdx) {
-        if (!Array.isArray(bars) || !bars.length) return minIdx;
-        const lo = Math.max(0, minIdx);
-        const hi = Math.min(bars.length - 1, Math.max(lo, maxIdx));
-        let bestIdx = lo;
-        let bestDist = Infinity;
-        for (let i = lo; i <= hi; i++) {
-            const d = Math.abs((bars[i]?.startSec || 0) - targetSec);
-            if (d < bestDist) {
-                bestDist = d;
-                bestIdx = i;
-            }
-        }
-        return bestIdx;
+    const IS_IOS = (typeof navigator !== 'undefined') && (
+        /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+        (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints || 0) > 1)
+    );
+
+    function createLR4Chain(ctx, type, freq) {
+        const f1 = ctx.createBiquadFilter();
+        f1.type = type;
+        f1.frequency.value = freq;
+        f1.Q.value = Math.SQRT1_2;
+        const f2 = ctx.createBiquadFilter();
+        f2.type = type;
+        f2.frequency.value = freq;
+        f2.Q.value = Math.SQRT1_2;
+        f1.connect(f2);
+        return { input: f1, output: f2 };
     }
 
-    async function renderIntermixBridge(bufA, a, bufB, b, cueHint = null) {
+    async function renderIntermixBridge(bufA, a, bufB, b) {
         if (!a.bars.length || !b.bars.length) return null;
         const tempoMatch = computeBestTempoMatch(a.bpm, b.bpm);
 
         const provisionalExit = Math.max(1, Math.min(a.bars.length - 2, a.lastActiveBar - 3));
-        let entryBarIdx = Math.max(0, Math.min(b.bars.length - 1, b.smartEntryBar));
-        let overlapBars = chooseSmartOverlapBars(a, b, provisionalExit, entryBarIdx, tempoMatch);
-        let exitBarIdx = Math.max(1, Math.min(a.bars.length - 1, a.lastActiveBar - overlapBars + 1));
-
-        if (cueHint && typeof cueHint === 'object') {
-            if ([4, 8].includes(Number(cueHint.overlapBars))) {
-                overlapBars = Number(cueHint.overlapBars);
-            }
-            if (Number.isFinite(Number(cueHint.entrySec)) && Number(cueHint.entrySec) >= 0) {
-                const maxSafeEntrySec = Math.max(0, b.duration - (overlapBars * 4 * a.beatSec + 10));
-                const targetEntrySec = Math.min(maxSafeEntrySec, Math.max(0, Number(cueHint.entrySec)));
-                entryBarIdx = findNearestBarIndex(b.bars, targetEntrySec, 0, Math.max(0, b.bars.length - 2));
-            }
-            if (Number.isFinite(Number(cueHint.exitSec)) && Number(cueHint.exitSec) >= 8) {
-                const maxSafeExitSec = Math.max(12, a.duration - (overlapBars * 4 * a.beatSec + 2));
-                const targetExitSec = Math.min(maxSafeExitSec, Math.max(10, Number(cueHint.exitSec)));
-                exitBarIdx = findNearestBarIndex(a.bars, targetExitSec, 1, Math.max(1, a.bars.length - 2));
-            }
-        }
+        const entryBarIdx = Math.max(0, Math.min(b.bars.length - 1, b.smartEntryBar));
+        const overlapBars = chooseSmartOverlapBars(a, b, provisionalExit, entryBarIdx, tempoMatch);
+        const exitBarIdx = Math.max(1, Math.min(a.bars.length - 1, a.lastActiveBar - overlapBars + 1));
 
         const barA = a.bars[exitBarIdx] || { startSec: Math.max(0, a.duration - 8) };
         const barB = b.bars[entryBarIdx] || { startSec: 0 };
@@ -673,9 +660,9 @@
             : { offsetSec: 0, offsetMs: 0, confidence: 0 };
         const bStart = Math.max(0, rawBStart + micro.offsetSec);
 
-        // Exact standalone preSec & postSec so filter settling, reverb tail, and tempo glide are identical
+        // Generous dry lead-in & tail runway so splice-in and splice-out happen on 100% dry, unity-gain audio
         const preSec = Math.min(5.0, aCutIn);
-        const postSec = Math.min(7.0, Math.max(3.0, b.duration - (bStart + overlapDur)));
+        const postSec = Math.min(7.0, Math.max(3.5, b.duration - (bStart + overlapDur)));
         const totalDur = preSec + overlapDur + postSec;
         const handoffInSec = Math.max(0, aCutIn - preSec);
 
@@ -685,25 +672,72 @@
         const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
         if (!OfflineCtx) return null;
 
-        // Always render at exact SR = 44100 Hz (100% identical to standalone Intermix)
+        // Always render at exact SR = 44100 Hz
         const offCtx = new OfflineCtx(2, Math.ceil(totalDur * SR), SR);
         const shimmerIR = buildShimmerImpulse(offCtx, 2.0);
 
+        const tSwap = preSec + overlapDur * 0.50;
+        const tEnd = preSec + overlapDur;
+        const hasTempoGlide = beatLocked && Math.abs(tempoRatioB - 1.0) > 0.0005;
+        const tGlideEnd = hasTempoGlide ? Math.min(totalDur, tEnd + 2.2) : tEnd;
+        const bPosAt = createTrackBPositionMapper(bStart, preSec, overlapDur, tempoRatioB, beatLocked, totalDur);
+
+        // Equal-power transition windows between bit-exact dry edges and the DSP mix bus
+        const dryInEnd = Math.max(0.05, preSec - 0.04);
+        const dryInStart = Math.max(0, dryInEnd - 0.30);
+        const dryOutStart = Math.min(totalDur - 0.45, Math.max(tEnd + 0.05, tGlideEnd + 0.08));
+        const dryOutEnd = Math.min(totalDur - 0.05, dryOutStart + 0.36);
+        const canDryIn = dryInEnd - dryInStart >= 0.05;
+        const canDryOut = dryOutEnd - dryOutStart >= 0.05 && (b.duration - bPosAt(dryOutStart)) > 0.5;
+
+        // DSP Mix Bus (active across the intermixed overlap + tempo glide)
         const masterGain = offCtx.createGain();
         masterGain.gain.value = 0.94;
         const shaper = offCtx.createWaveShaper();
         shaper.curve = makeLimiterCurve();
+        const mixOutGain = offCtx.createGain();
+        if (canDryIn) {
+            mixOutGain.gain.setValueAtTime(0.0, 0);
+            mixOutGain.gain.setValueCurveAtTime(makeEqualPowerCurve(true), dryInStart, dryInEnd - dryInStart);
+        } else {
+            mixOutGain.gain.setValueAtTime(1.0, 0);
+        }
+        if (canDryOut) {
+            mixOutGain.gain.setValueCurveAtTime(makeEqualPowerCurve(false), dryOutStart, dryOutEnd - dryOutStart);
+        }
         masterGain.connect(shaper);
-        shaper.connect(offCtx.destination);
+        shaper.connect(mixOutGain);
+        mixOutGain.connect(offCtx.destination);
 
-        const tSwap = preSec + overlapDur * 0.50;
-        const tEnd = preSec + overlapDur;
+        // Bit-exact 0.00 dB dry Track A lead-in so Part 1 -> Part 2 has ZERO loudness or phase step
+        if (canDryIn) {
+            const dryASrc = offCtx.createBufferSource();
+            dryASrc.buffer = bufA;
+            const dryAGain = offCtx.createGain();
+            dryAGain.gain.setValueAtTime(1.0, 0);
+            dryAGain.gain.setValueCurveAtTime(makeEqualPowerCurve(false), dryInStart, dryInEnd - dryInStart);
+            dryASrc.connect(dryAGain);
+            dryAGain.connect(offCtx.destination);
+            dryASrc.start(0, handoffInSec, dryInEnd + 0.05);
+        }
 
-        // TRACK A — Sub/Kick (<160 Hz)
+        // Bit-exact 0.00 dB dry Track B tail so Part 2 -> Part 3 has ZERO loudness or phase step
+        if (canDryOut) {
+            const dryBSrc = offCtx.createBufferSource();
+            dryBSrc.buffer = bufB;
+            const dryBGain = offCtx.createGain();
+            dryBGain.gain.setValueAtTime(0.0, 0);
+            dryBGain.gain.setValueCurveAtTime(makeEqualPowerCurve(true), dryOutStart, dryOutEnd - dryOutStart);
+            dryBSrc.connect(dryBGain);
+            dryBGain.connect(offCtx.destination);
+            const dryBOffset = Math.max(0, bPosAt(dryOutStart));
+            dryBSrc.start(dryOutStart, dryBOffset, Math.max(0.1, totalDur - dryOutStart + 0.1));
+        }
+
+        // TRACK A — Sub/Kick (<160 Hz, 4th-order Linkwitz-Riley for 0 dB flat sum)
         const srcABeat = offCtx.createBufferSource();
         srcABeat.buffer = bufA;
-        const filtASub = offCtx.createBiquadFilter();
-        filtASub.type = 'lowpass'; filtASub.frequency.value = 160; filtASub.Q.value = 0.707;
+        const filtASub = createLR4Chain(offCtx, 'lowpass', 160);
         const gainABeat = offCtx.createGain();
         gainABeat.gain.setValueAtTime(1.0, 0);
         gainABeat.gain.setValueAtTime(1.0, preSec);
@@ -713,14 +747,13 @@
         } else {
             gainABeat.gain.linearRampToValueAtTime(0.0, preSec + overlapDur * 0.35);
         }
-        srcABeat.connect(filtASub); filtASub.connect(gainABeat); gainABeat.connect(masterGain);
+        srcABeat.connect(filtASub.input); filtASub.output.connect(gainABeat); gainABeat.connect(masterGain);
         srcABeat.start(0, handoffInSec, preSec + overlapDur + 0.2);
 
-        // TRACK A — Dry Mid/High Lead (>160 Hz, Strict Vocal Pocket)
+        // TRACK A — Dry Mid/High Lead (>160 Hz LR4, Strict Vocal Pocket)
         const srcALead = offCtx.createBufferSource();
         srcALead.buffer = bufA;
-        const filtALead = offCtx.createBiquadFilter();
-        filtALead.type = 'highpass'; filtALead.frequency.value = 160; filtALead.Q.value = 0.707;
+        const filtALead = createLR4Chain(offCtx, 'highpass', 160);
         const filtAPocket = offCtx.createBiquadFilter();
         filtAPocket.type = 'lowpass';
         filtAPocket.frequency.setValueAtTime(18000, 0);
@@ -732,7 +765,7 @@
         gainADry.gain.setValueAtTime(1.0, preSec);
         gainADry.gain.linearRampToValueAtTime(0.54, tSwap);
         gainADry.gain.linearRampToValueAtTime(0.0, tEnd);
-        srcALead.connect(filtALead); filtALead.connect(filtAPocket); filtAPocket.connect(gainADry); gainADry.connect(masterGain);
+        srcALead.connect(filtALead.input); filtALead.output.connect(filtAPocket); filtAPocket.connect(gainADry); gainADry.connect(masterGain);
         srcALead.start(0, handoffInSec, preSec + overlapDur + 0.25);
 
         // TRACK A — Locked 27% Shimmer Halo + Locked 11% Scale Pitch Morph (wet-only)
@@ -756,22 +789,21 @@
         srcAWet.connect(hpW); hpW.connect(lpW); lpW.connect(convA); convA.connect(gainAWet); gainAWet.connect(masterGain);
         srcAWet.start(0, handoffInSec, preSec + overlapDur + 0.4);
 
-        // TRACK B — Single Sample-Locked Clock across Sub & Lead!
+        // TRACK B — Single Sample-Locked Clock across Sub & Lead (LR4 160 Hz crossover)
         const mkSrcBLocked = () => {
             const s = offCtx.createBufferSource();
             s.buffer = bufB;
             s.playbackRate.setValueAtTime(tempoRatioB, preSec);
-            if (beatLocked && Math.abs(tempoRatioB - 1.0) > 0.0005) {
+            if (hasTempoGlide) {
                 s.playbackRate.setValueAtTime(tempoRatioB, tEnd);
-                s.playbackRate.linearRampToValueAtTime(1.0, Math.min(totalDur, tEnd + 2.2));
+                s.playbackRate.linearRampToValueAtTime(1.0, tGlideEnd);
             }
             return s;
         };
         const maxReadB = (overlapDur + postSec) / Math.min(1.0, tempoRatioB) + 1.5;
 
         const srcBBeat = mkSrcBLocked();
-        const filtBSub = offCtx.createBiquadFilter();
-        filtBSub.type = 'lowpass'; filtBSub.frequency.value = 160; filtBSub.Q.value = 0.707;
+        const filtBSub = createLR4Chain(offCtx, 'lowpass', 160);
         const gainBBeat = offCtx.createGain();
         gainBBeat.gain.setValueAtTime(0.0, 0);
         if (beatLocked) {
@@ -781,22 +813,21 @@
             gainBBeat.gain.setValueAtTime(0.0, preSec + overlapDur * 0.35);
             gainBBeat.gain.linearRampToValueAtTime(1.0, preSec + overlapDur * 0.65);
         }
-        srcBBeat.connect(filtBSub); filtBSub.connect(gainBBeat); gainBBeat.connect(masterGain);
+        srcBBeat.connect(filtBSub.input); filtBSub.output.connect(gainBBeat); gainBBeat.connect(masterGain);
         srcBBeat.start(preSec, bStart, maxReadB);
 
         const srcBLead = mkSrcBLocked();
-        const filtBLead = offCtx.createBiquadFilter();
-        filtBLead.type = 'highpass'; filtBLead.frequency.value = 160; filtBLead.Q.value = 0.707;
+        const filtBLead = createLR4Chain(offCtx, 'highpass', 160);
         const gainBLead = offCtx.createGain();
         gainBLead.gain.setValueAtTime(0.0, 0);
         gainBLead.gain.setValueAtTime(0.0, preSec);
         gainBLead.gain.linearRampToValueAtTime(0.62, tSwap);
         gainBLead.gain.linearRampToValueAtTime(1.0, tEnd);
-        srcBLead.connect(filtBLead); filtBLead.connect(gainBLead); gainBLead.connect(masterGain);
+        srcBLead.connect(filtBLead.input); filtBLead.output.connect(gainBLead); gainBLead.connect(masterGain);
         srcBLead.start(preSec, bStart, maxReadB);
 
         const rendered = await offCtx.startRendering();
-        const bPosAt = createTrackBPositionMapper(bStart, preSec, overlapDur, tempoRatioB, beatLocked, rendered.duration);
+        const bPosAtFinal = createTrackBPositionMapper(bStart, preSec, overlapDur, tempoRatioB, beatLocked, rendered.duration);
         const edgeGainComp = computeEdgeGainCompensation(bufA, rendered, handoffInSec, preSec);
 
         return {
@@ -807,12 +838,14 @@
             overlapDur,
             tSwap,
             tEnd,
+            tGlideEnd,
+            dryOutEnd,
             postSec,
             totalDur: rendered.duration,
             bStart,
-            bEntryEndSec: bPosAt(tEnd),
-            bResumeAtEnd: bPosAt(rendered.duration),
-            bPosAt,
+            bEntryEndSec: bPosAtFinal(tEnd),
+            bResumeAtEnd: bPosAtFinal(rendered.duration),
+            bPosAt: bPosAtFinal,
             edgeGainComp,
             tempoRatioB,
             beatLocked,
@@ -828,9 +861,9 @@
     }
 
     // =========================================================================
-    // 3. CORS-SAFE CHUNKED AUDIO FETCHER + 44.1 kHz DECODER + BOUNDED LRU CACHE
+    // 3. CORS-SAFE CHUNKED AUDIO FETCHER + iOS-SAFE 44.1 kHz DECODER + LRU CACHE
     // =========================================================================
-    const trackCache = new Map(); // cacheKey -> { buffer, analysis, url }
+    const trackCache = new Map();
 
     function cacheGet(key) {
         if (!key || !trackCache.has(key)) return null;
@@ -901,7 +934,6 @@
 
     async function resolvePlayableUrlForTrack(track, { preferLiveAudioSrc = false } = {}) {
         if (!track) return null;
-        // For Track A, always prefer the EXACT URL currently playing in <audio> so codec priming matches
         if (preferLiveAudioSrc && typeof audio !== 'undefined' && audio) {
             const liveSrc = audio.currentSrc || audio.src;
             if (liveSrc && (liveSrc.startsWith('http') || liveSrc.startsWith('blob:') || liveSrc.startsWith('dtunes-media://'))) {
@@ -926,19 +958,44 @@
         return track.url || null;
     }
 
-    // Dedicated 44.1 kHz OfflineAudioContext decoder: guarantees exact 44100 Hz PCM
-    // without allocating an extra hardware AudioContext or being skewed by 48 kHz devices!
+    function decodeWithContextCompat(ctx, arrayBuffer) {
+        return new Promise((resolve, reject) => {
+            try {
+                const copy = arrayBuffer.slice(0);
+                let settled = false;
+                const done = (buf) => { if (!settled) { settled = true; resolve(buf); } };
+                const fail = (err) => { if (!settled) { settled = true; reject(err || new Error('decodeAudioData failed')); } };
+                const maybePromise = ctx.decodeAudioData(copy, done, fail);
+                if (maybePromise && typeof maybePromise.then === 'function') {
+                    maybePromise.then(done, fail);
+                }
+            } catch (err) {
+                reject(err);
+            }
+        });
+    }
+
+    // Dedicated 44.1 kHz OfflineAudioContext decoder (128-frame quantum for iOS WebKit compatibility)
     async function decodeAt44100(arrayBuffer) {
         const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
         if (OfflineCtx) {
-            const decoderCtx = new OfflineCtx(2, 1, SR);
-            return decoderCtx.decodeAudioData(arrayBuffer.slice(0));
+            try {
+                const decoderCtx = new OfflineCtx(2, 128, SR);
+                return await decodeWithContextCompat(decoderCtx, arrayBuffer);
+            } catch (_) {
+                // Fall through to AudioContext fallback on older WebKit builds
+            }
         }
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
-        const ac = new AC({ sampleRate: SR });
+        let ac = null;
         try {
-            return await ac.decodeAudioData(arrayBuffer.slice(0));
+            ac = new AC({ sampleRate: SR });
+        } catch (_) {
+            ac = new AC();
+        }
+        try {
+            return await decodeWithContextCompat(ac, arrayBuffer);
         } finally {
             try { ac.close(); } catch (_) {}
         }
@@ -995,16 +1052,34 @@
         return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
     }
 
+    function seekAudioElementSafely(el, targetSec) {
+        if (!el || !Number.isFinite(targetSec)) return;
+        const safeT = Math.max(0, targetSec);
+        const apply = () => {
+            try {
+                const maxT = Number.isFinite(el.duration) && el.duration > 0 ? Math.max(0, el.duration - 0.05) : safeT;
+                el.currentTime = Math.min(safeT, maxT);
+            } catch (_) {}
+        };
+        if (el.readyState >= 1) {
+            apply();
+        } else {
+            const onMeta = () => {
+                el.removeEventListener('loadedmetadata', onMeta);
+                apply();
+            };
+            el.addEventListener('loadedmetadata', onMeta);
+        }
+    }
+
     // =========================================================================
-    // 4. GOOGLE MAPS-STYLE 1D CAMERA SEEKBAR PROJECTION (ZERO GLOW, ZERO SYMBOLS)
+    // 4. GOOGLE MAPS-STYLE 1D CAMERA SEEKBAR PROJECTION (WITH EXACT INVERSE)
     // =========================================================================
     function easeInOutCubic(t) {
         const x = clamp01(t);
         return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
     }
 
-    // True Google Maps-style camera: logarithmic scale interpolation + linear anchor pan.
-    // Guarantees constant perceptual zoom velocity with zero late-snap jerk.
     function computeScalingSeekbarGeometry(params) {
         const {
             phase,         // 'normal-a' | 'zoom-in' | 'in-bridge' | 'zoom-out' | 'idle'
@@ -1023,7 +1098,6 @@
         const t1 = aCutIn;
         const t2 = aCutIn + safeOverlap;
 
-        // Target zoomed camera frames [t1, t2] at [MARKER_1_ZOOMED (15%), MARKER_2_ZOOMED (85%)]
         const zoomSpan = safeOverlap / (MARKER_2_ZOOMED - MARKER_1_ZOOMED);
         const zoomStart = t1 - MARKER_1_ZOOMED * zoomSpan;
         const zoomEnd = zoomStart + zoomSpan;
@@ -1074,10 +1148,11 @@
             playhead: clamp01(project(timelineSec)),
             zoom: zoomFactor,
             phase,
+            camStart,
+            camEnd,
         };
     }
 
-    // Cached DOM refs + cached container widths so rAF NEVER causes layout thrashing!
     let _seekDomCache = null;
     function getSeekDomCache() {
         if (_seekDomCache && _seekDomCache[0]?.container?.isConnected) return _seekDomCache;
@@ -1128,7 +1203,6 @@
                 t.overlay.style.opacity = '0.55';
             }
 
-            // Pure GPU compositor transforms — zero layout reflow!
             if (t.span) {
                 t.span.style.transform = `translate3d(${x1Px.toFixed(2)}px, -50%, 0) scaleX(${(spanW / w).toFixed(5)})`;
             }
@@ -1144,13 +1218,67 @@
     }
 
     // =========================================================================
-    // 5. LIVE STREAM AUTOMIX ORCHESTRATOR (SINGLE rAF LOOP, ZERO LAG)
+    // 5. LIVE STREAM INTERMIX ORCHESTRATOR (iOS + ANDROID + DESKTOP)
     // =========================================================================
+    let _persistentBridgeEl = null;
+    let _bridgeElUnlocked = false;
+
+    function getPersistentBridgeAudioEl() {
+        if (typeof document === 'undefined') return null;
+        if (_persistentBridgeEl && _persistentBridgeEl.isConnected) return _persistentBridgeEl;
+        let el = document.getElementById('intermix-bridge-audio');
+        if (!el && document.body) {
+            el = document.createElement('audio');
+            el.id = 'intermix-bridge-audio';
+            el.setAttribute('playsinline', '');
+            el.setAttribute('webkit-playsinline', '');
+            el.preload = 'auto';
+            el.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0.001;pointer-events:none;width:1px;height:1px;';
+            document.body.appendChild(el);
+        }
+        _persistentBridgeEl = el;
+        return el;
+    }
+
+    function unlockMobileAudioOnGesture() {
+        try {
+            if (typeof navigator !== 'undefined' && navigator.audioSession && 'type' in navigator.audioSession) {
+                navigator.audioSession.type = 'playback';
+            }
+        } catch (_) {}
+        if (_bridgeElUnlocked) return;
+        const el = getPersistentBridgeAudioEl();
+        if (!el) return;
+        // Do not disturb if a real bridge blob is already loaded or playing
+        if (el.src && el.src.startsWith('blob:')) {
+            _bridgeElUnlocked = true;
+            return;
+        }
+        try {
+            el.src = SILENT_WAV_DATA_URI;
+            el.muted = true;
+            const p = el.play();
+            if (p && typeof p.then === 'function') {
+                p.then(() => {
+                    try {
+                        el.pause();
+                        el.currentTime = 0;
+                        el.muted = false;
+                        _bridgeElUnlocked = true;
+                    } catch (_) {}
+                }).catch(() => {
+                    el.muted = false;
+                });
+            }
+        } catch (_) {
+            try { el.muted = false; } catch (__) {}
+        }
+    }
+
     const engine = {
         enabled: readEnabledPref(),
         prepared: null,
         preparingKey: null,
-        cueHint: null,
         prepAbort: null,
         active: false,
         bridgePlaying: false,
@@ -1160,21 +1288,29 @@
         bridgeBlobUrl: null,
         bridgeAudioEl: null,
         midpointCommitted: false,
+        _preCommitQueueState: null,
         trackBPreloaded: false,
         trackBWarmed: false,
+        spliceInDone: false,
         spliceOutStarted: false,
         suppressAudioEvents: false,
         zoomPhase: 'idle',
         zoomStartPerf: 0,
         zoomOutDone: false,
         lastZoomOutMeta: null,
+        lastGeom: null,
         lastPaintedSecond: -1,
         rafId: 0,
         spliceInTimer: null,
         spliceOutTimer: null,
+        _pllRafId: 0,
 
         isEnabled() {
             return Boolean(this.enabled);
+        },
+
+        unlockMobileAudio() {
+            unlockMobileAudioOnGesture();
         },
 
         setEnabled(val, { silent = false } = {}) {
@@ -1188,7 +1324,7 @@
             }
             if (!silent && typeof ui !== 'undefined' && ui.showToast) {
                 ui.showToast(
-                    this.enabled ? 'Automix enabled' : 'Automix turned off',
+                    this.enabled ? 'Intermix enabled' : 'Intermix turned off',
                     this.enabled ? 'success' : 'info',
                     2200
                 );
@@ -1196,6 +1332,7 @@
         },
 
         toggle() {
+            this.unlockMobileAudio();
             this.setEnabled(!this.enabled);
         },
 
@@ -1237,31 +1374,6 @@
             return this.pausedOffset;
         },
 
-        setCueTransitionHint(hint) {
-            if (!hint || !hint.fromTrackId || !hint.toTrackId) {
-                this.cueHint = null;
-                return;
-            }
-            this.cueHint = {
-                fromTrackId: String(hint.fromTrackId),
-                toTrackId: String(hint.toTrackId),
-                exitSec: Number.isFinite(Number(hint.exitSec)) ? Number(hint.exitSec) : null,
-                entrySec: Number.isFinite(Number(hint.entrySec)) ? Number(hint.entrySec) : 0,
-                overlapBars: [4, 8].includes(Number(hint.overlapBars)) ? Number(hint.overlapBars) : null,
-                entryLabel: String(hint.entryLabel || ''),
-            };
-            if (!this.active) {
-                this.clearPrepared();
-            }
-        },
-
-        clearCueTransitionHint() {
-            this.cueHint = null;
-            if (!this.active) {
-                this.clearPrepared();
-            }
-        },
-
         getPreparedBridgeTiming() {
             if (!this.prepared || !this.prepared.bridge) return null;
             const b = this.prepared.bridge;
@@ -1288,15 +1400,7 @@
                 return;
             }
 
-            const activeHint = (
-                this.cueHint &&
-                this.cueHint.fromTrackId === trackA.id &&
-                this.cueHint.toTrackId === trackB.id
-            ) ? this.cueHint : null;
-            const hintSig = activeHint
-                ? `::${Math.round(activeHint.exitSec || 0)}:${Math.round(activeHint.entrySec || 0)}`
-                : '';
-            const pairKey = `${trackA.id}::${trackB.id}${hintSig}`;
+            const pairKey = `${trackA.id}::${trackB.id}`;
             if (this.prepared && this.prepared.pairKey === pairKey) return;
             if (this.preparingKey === pairKey) return;
 
@@ -1315,10 +1419,30 @@
                 if (abortCtrl.signal.aborted) return;
                 if (!dataA || !dataB) return;
 
-                const bridge = await renderIntermixBridge(dataA.buffer, dataA.analysis, dataB.buffer, dataB.analysis, activeHint);
+                const bridge = await renderIntermixBridge(dataA.buffer, dataA.analysis, dataB.buffer, dataB.analysis);
                 if (abortCtrl.signal.aborted || !bridge) return;
-
                 if (!state.currentTrack || state.currentTrack.id !== trackA.id) return;
+
+                // Pre-encode & pre-load bridge WAV blob in the background on mobile so handoff has 0ms stall
+                let preloadedBlobUrl = null;
+                const bus = window.dtunesAudioBus;
+                const useWebAudio = Boolean(bus && bus.isReady && bus.isReady());
+                if (!useWebAudio) {
+                    preloadedBlobUrl = encodeAudioBufferToWavBlobUrl(bridge.rendered);
+                    const bEl = getPersistentBridgeAudioEl();
+                    if (bEl && !this.active) {
+                        try {
+                            if (this.prepared?.preloadedBlobUrl && this.prepared.preloadedBlobUrl !== preloadedBlobUrl) {
+                                URL.revokeObjectURL(this.prepared.preloadedBlobUrl);
+                            }
+                            bEl.pause();
+                            bEl.muted = false;
+                            bEl.playbackRate = 1.0;
+                            bEl.src = preloadedBlobUrl;
+                            bEl.load();
+                        } catch (_) {}
+                    }
+                }
 
                 this.prepared = {
                     pairKey,
@@ -1326,10 +1450,28 @@
                     trackB: { ...trackB, url: dataB.url || trackB.url },
                     bridge,
                     trackBUrl: dataB.url || trackB.url,
+                    preloadedBlobUrl,
                 };
+
+                // Inform lyrics engine so Track B lyrics pre-fetch and intermix handoff divider renders
+                if (typeof lyricsManager !== 'undefined' && typeof lyricsManager.setIntermixPlan === 'function') {
+                    lyricsManager.setIntermixPlan({
+                        trackA: this.prepared.trackA,
+                        trackB: this.prepared.trackB,
+                        aCutIn: bridge.aCutIn,
+                        handoffInSec: bridge.handoffInSec,
+                        preSec: bridge.preSec,
+                        overlapDur: bridge.overlapDur,
+                        tSwap: bridge.tSwap,
+                        tEnd: bridge.tEnd,
+                        bStart: bridge.bStart,
+                        bEntryEndSec: bridge.bEntryEndSec,
+                        bPosAt: bridge.bPosAt,
+                    });
+                }
             } catch (err) {
                 if (!abortCtrl.signal.aborted) {
-                    console.warn('[DTunes Automix] Background prepare skipped:', err?.message || err);
+                    console.warn('[DTunes Intermix] Background prepare skipped:', err?.message || err);
                 }
             } finally {
                 if (this.preparingKey === pairKey) this.preparingKey = null;
@@ -1343,12 +1485,17 @@
             }
             this.preparingKey = null;
             if (!this.active) {
+                if (this.prepared?.preloadedBlobUrl) {
+                    try { URL.revokeObjectURL(this.prepared.preloadedBlobUrl); } catch (_) {}
+                }
                 this.prepared = null;
                 if (this.zoomPhase === 'idle') applySeekbarOverlayDom(null);
+                if (typeof lyricsManager !== 'undefined' && typeof lyricsManager.clearIntermixPlan === 'function') {
+                    lyricsManager.clearIntermixPlan(false);
+                }
             }
         },
 
-        // Called by main.js's single playhead rAF loop
         onPlaybackTick() {
             if (!this.enabled) return false;
             if (this.active) {
@@ -1367,15 +1514,7 @@
             const cur = audio.currentTime;
             const remaining = audio.duration - cur;
 
-            const cueTargetExit = (
-                this.cueHint &&
-                state.currentTrack &&
-                this.cueHint.fromTrackId === state.currentTrack.id &&
-                Number.isFinite(this.cueHint.exitSec)
-            ) ? this.cueHint.exitSec : null;
-            const timeToExit = cueTargetExit !== null ? (cueTargetExit - cur) : remaining;
-
-            if (timeToExit <= PREPARE_LEAD_SEC && !this.prepared && !this.preparingKey) {
+            if (remaining <= PREPARE_LEAD_SEC && !this.prepared && !this.preparingKey) {
                 this.prepareForCurrentAndNext();
             }
 
@@ -1394,7 +1533,7 @@
             const durA = audio.duration || b.durA;
 
             if (cur < b.handoffInSec) {
-                applySeekbarOverlayDom(computeScalingSeekbarGeometry({
+                const geom = computeScalingSeekbarGeometry({
                     phase: 'normal-a',
                     zoom: 0,
                     durA,
@@ -1403,11 +1542,14 @@
                     overlapDur: b.overlapDur,
                     bEntryEndSec: b.bEntryEndSec,
                     timelineSec: cur,
-                }));
+                });
+                this.lastGeom = geom;
+                applySeekbarOverlayDom(geom);
                 return false;
             }
 
-            if (cur >= b.handoffInSec && cur < b.aCutIn + 1.5) {
+            // Engage smoothly at ANY point in [handoffInSec, aCutIn + overlapDur) — including after seeking!
+            if (cur >= b.handoffInSec && cur < b.aCutIn + b.overlapDur - 0.15) {
                 this._engageBridge(cur);
                 this._stepBridgeFrame();
                 return true;
@@ -1416,12 +1558,20 @@
             return false;
         },
 
-        _engageBridge(currentTrackATime) {
-            if (this.active || !this.prepared) return;
-            const { bridge, trackB, trackBUrl } = this.prepared;
-            const offset = Math.max(0, Math.min(bridge.preSec + 0.5, currentTrackATime - bridge.handoffInSec));
+        _stopPllLoop() {
+            if (this._pllRafId) {
+                cancelAnimationFrame(this._pllRafId);
+                this._pllRafId = 0;
+            }
+        },
 
-            // Ensure desktop unified EQ bus is initialized before splicing
+        _engageBridge(currentTrackATime, { immediateOffset = null } = {}) {
+            if (this.active || !this.prepared) return;
+            const { bridge, trackB, trackBUrl, preloadedBlobUrl } = this.prepared;
+            const offset = immediateOffset !== null
+                ? Math.max(0, Math.min(bridge.totalDur - 0.25, immediateOffset))
+                : Math.max(0, Math.min(bridge.tEnd - 0.15, currentTrackATime - bridge.handoffInSec));
+
             if (typeof setupAudioContext === 'function' && !(window.dtunesAudioBus && window.dtunesAudioBus.isReady())) {
                 setupAudioContext();
             }
@@ -1430,12 +1580,15 @@
             this.bridgePlaying = true;
             this.pausedOffset = offset;
             this.midpointCommitted = false;
+            this._preCommitQueueState = null;
             this.trackBPreloaded = false;
             this.trackBWarmed = false;
+            this.spliceInDone = false;
             this.spliceOutStarted = false;
-            this.zoomPhase = 'idle';
+            this.zoomPhase = offset >= bridge.preSec ? 'in-bridge' : 'idle';
             this.zoomOutDone = false;
             this.lastPaintedSecond = -1;
+            this._stopPllLoop();
 
             const bus = window.dtunesAudioBus;
             const useWebAudio = Boolean(bus && bus.isReady && bus.isReady());
@@ -1443,7 +1596,7 @@
             if (useWebAudio) {
                 const ac = bus.getContext();
                 if (ac.state === 'suspended') ac.resume().catch(() => {});
-                if (bus.setBridgeGainCompensation) bus.setBridgeGainCompensation(bridge.edgeGainComp || 1.0);
+                if (bus.setBridgeGainCompensation) bus.setBridgeGainCompensation(1.0);
                 bus.syncVolume(audio.muted ? 0 : audio.volume);
 
                 const src = ac.createBufferSource();
@@ -1473,39 +1626,117 @@
                 this.spliceInTimer = setTimeout(() => {
                     this.spliceInTimer = null;
                     if (!this.active) return;
+                    this.spliceInDone = true;
                     this._silentlyPreloadTrackB(trackB, trackBUrl, bridge);
                 }, Math.ceil(SPLICE_IN_XFADE_SEC * 1000) + 25);
             } else {
+                // Mobile path: persistent pre-unlocked <audio> element (works on iOS Safari & Android Chrome!)
                 try {
-                    this.bridgeBlobUrl = encodeAudioBufferToWavBlobUrl(bridge.rendered);
-                    const bEl = new Audio();
+                    const blobUrl = preloadedBlobUrl || encodeAudioBufferToWavBlobUrl(bridge.rendered);
+                    if (!preloadedBlobUrl) this.prepared.preloadedBlobUrl = blobUrl;
+                    this.bridgeBlobUrl = blobUrl;
+
+                    const bEl = getPersistentBridgeAudioEl() || new Audio();
                     bEl.preload = 'auto';
                     bEl.setAttribute('playsinline', '');
                     bEl.setAttribute('webkit-playsinline', '');
-                    bEl.src = this.bridgeBlobUrl;
-                    bEl.volume = 0;
-                    bEl.currentTime = offset;
+                    bEl.muted = false;
+                    bEl.playbackRate = 1.0;
+
+                    if (bEl.src !== blobUrl) {
+                        bEl.src = blobUrl;
+                        bEl.load();
+                    }
                     this.bridgeAudioEl = bEl;
 
-                    bEl.play().then(() => {
-                        if (!this.active) return;
-                        const targetVol = audio.muted ? 0 : audio.volume;
-                        const t0 = performance.now();
-                        const fadeStep = () => {
-                            if (!this.active || !this.bridgeAudioEl) return;
-                            const u = clamp01((performance.now() - t0) / 80);
-                            bEl.volume = targetVol * Math.sin(u * Math.PI * 0.5);
-                            audio.volume = targetVol * Math.cos(u * Math.PI * 0.5);
-                            if (u < 1) requestAnimationFrame(fadeStep);
-                            else {
-                                audio.volume = targetVol;
-                                this._silentlyPreloadTrackB(trackB, trackBUrl, bridge);
-                            }
+                    bEl.onended = () => {
+                        if (this.active && !this.spliceOutStarted && this.bridgeAudioEl === bEl) {
+                            this._finishToTrackB();
+                        }
+                    };
+
+                    if (IS_IOS) {
+                        // iOS Safari: volume is read-only (always 1.0).
+                        // Pre-loaded WAV in RAM + bit-exact 0 dB dry Track A lead-in -> instantaneous sample-aligned cut!
+                        seekAudioElementSafely(bEl, offset);
+                        const onPlaying = () => {
+                            bEl.removeEventListener('playing', onPlaying);
+                            if (!this.active) return;
+                            this.spliceInDone = true;
+                            this._silentlyPreloadTrackB(trackB, trackBUrl, bridge);
                         };
-                        requestAnimationFrame(fadeStep);
-                    }).catch(() => {
-                        this.cancel('mobile_play_failed');
-                    });
+                        bEl.addEventListener('playing', onPlaying);
+                        const playPromise = bEl.play();
+                        if (playPromise && typeof playPromise.then === 'function') {
+                            playPromise.catch(() => {
+                                bEl.removeEventListener('playing', onPlaying);
+                                this.cancel('ios_play_failed');
+                            });
+                        }
+                    } else {
+                        // Android Chrome: writable volume -> silent PLL phase-lock (< 5ms) + 100ms equal-power crossfade!
+                        const targetVol = audio.muted ? 0 : (Number.isFinite(audio.volume) ? audio.volume : 1);
+                        bEl.volume = 0;
+                        seekAudioElementSafely(bEl, offset);
+
+                        bEl.play().then(() => {
+                            if (!this.active || this.bridgeAudioEl !== bEl) return;
+                            const lockStart = performance.now();
+                            const runFadeIn = () => {
+                                bEl.playbackRate = 1.0;
+                                const t0 = performance.now();
+                                const fadeStep = () => {
+                                    if (!this.active || this.bridgeAudioEl !== bEl) return;
+                                    const u = clamp01((performance.now() - t0) / 100);
+                                    bEl.volume = targetVol * Math.sin(u * Math.PI * 0.5);
+                                    audio.volume = targetVol * Math.cos(u * Math.PI * 0.5);
+                                    if (u < 1) {
+                                        this._pllRafId = requestAnimationFrame(fadeStep);
+                                    } else {
+                                        this._pllRafId = 0;
+                                        bEl.volume = targetVol;
+                                        audio.volume = targetVol;
+                                        this.spliceInDone = true;
+                                        this._silentlyPreloadTrackB(trackB, trackBUrl, bridge);
+                                    }
+                                };
+                                this._pllRafId = requestAnimationFrame(fadeStep);
+                            };
+
+                            // If user jumped directly into the overlap (immediateOffset), fade immediately
+                            if (immediateOffset !== null || audio.paused) {
+                                runFadeIn();
+                                return;
+                            }
+
+                            // Silent PLL phase-lock during the dry Track A lead-in runway
+                            let correctedOnce = false;
+                            const pllStep = () => {
+                                if (!this.active || this.bridgeAudioEl !== bEl) return;
+                                const targetBElTime = Math.max(0, audio.currentTime - bridge.handoffInSec);
+                                const drift = targetBElTime - bEl.currentTime;
+                                const waited = performance.now() - lockStart;
+
+                                if (!correctedOnce && Math.abs(drift) > 0.14 && waited < 250) {
+                                    correctedOnce = true;
+                                    seekAudioElementSafely(bEl, targetBElTime + 0.015);
+                                    this._pllRafId = requestAnimationFrame(pllStep);
+                                    return;
+                                }
+
+                                if (Math.abs(drift) <= 0.005 || waited >= 450) {
+                                    runFadeIn();
+                                    return;
+                                }
+
+                                bEl.playbackRate = Math.max(0.94, Math.min(1.06, 1.0 + drift * 2.5));
+                                this._pllRafId = requestAnimationFrame(pllStep);
+                            };
+                            this._pllRafId = requestAnimationFrame(pllStep);
+                        }).catch(() => {
+                            this.cancel('mobile_play_failed');
+                        });
+                    }
                 } catch (_) {
                     this.cancel('fallback_error');
                     return;
@@ -1521,17 +1752,17 @@
             this.suppressAudioEvents = true;
             try {
                 audio.pause();
+                audio.playbackRate = 1.0;
                 if (trackBUrl) {
                     audio.crossOrigin = 'anonymous';
                     audio.preload = 'auto';
                     audio.src = trackBUrl;
                     audio.load();
-                    const targetCue = Math.max(0, bridge.bPosAt(Math.max(bridge.tEnd, bridge.totalDur - TRACK_B_PRECUE_LEAD_SEC)));
-                    const onMeta = () => {
-                        audio.removeEventListener('loadedmetadata', onMeta);
-                        try { audio.currentTime = targetCue; } catch (_) {}
-                    };
-                    audio.addEventListener('loadedmetadata', onMeta);
+                    const cueAtBridge = IS_IOS
+                        ? Math.max(bridge.tEnd, bridge.totalDur - 0.10)
+                        : Math.max(bridge.dryOutEnd || bridge.tEnd, bridge.totalDur - TRACK_B_PRECUE_LEAD_SEC);
+                    const targetCue = Math.max(0, bridge.bPosAt(cueAtBridge));
+                    seekAudioElementSafely(audio, targetCue);
                 }
             } catch (_) {}
         },
@@ -1539,6 +1770,9 @@
         _warmStartTrackB(bridge, bridgeElapsed) {
             if (!this.active || this.trackBWarmed) return;
             this.trackBWarmed = true;
+            // On iOS, volume is read-only so we must NOT start Track B early at volume=0
+            if (IS_IOS) return;
+
             const bus = window.dtunesAudioBus;
             const targetBTime = Math.max(0, bridge.bPosAt(bridgeElapsed));
             try {
@@ -1550,8 +1784,32 @@
                 } else {
                     audio.volume = 0;
                 }
-                audio.currentTime = targetBTime;
-                audio.play().catch(() => {});
+                audio.playbackRate = 1.0;
+                seekAudioElementSafely(audio, targetBTime);
+                audio.play().then(() => {
+                    if (!this.active || this.spliceOutStarted) return;
+                    // Silently phase-lock Track B's clock to bPosAt(bridgeElapsed) BEFORE splice-out!
+                    const alignStep = () => {
+                        if (!this.active || this.spliceOutStarted) {
+                            audio.playbackRate = 1.0;
+                            return;
+                        }
+                        const elap = this.getBridgeElapsed();
+                        const expected = bridge.bPosAt(elap);
+                        const drift = expected - (audio.currentTime || 0);
+                        if (Math.abs(drift) <= 0.004) {
+                            audio.playbackRate = 1.0;
+                        } else if (Math.abs(drift) > 0.25) {
+                            audio.playbackRate = 1.0;
+                            seekAudioElementSafely(audio, expected);
+                        } else {
+                            audio.playbackRate = Math.max(0.95, Math.min(1.05, 1.0 + drift * 2.2));
+                        }
+                        this._pllRafId = requestAnimationFrame(alignStep);
+                    };
+                    this._stopPllLoop();
+                    this._pllRafId = requestAnimationFrame(alignStep);
+                }).catch(() => {});
             } catch (_) {}
         },
 
@@ -1559,6 +1817,13 @@
             if (this.midpointCommitted || !this.prepared) return;
             this.midpointCommitted = true;
             const { trackA, trackB } = this.prepared;
+
+            // Snapshot queue pointers so seeking back before tSwap can peacefully revert!
+            this._preCommitQueueState = {
+                idx: state.idx,
+                shufflePointer: state.shufflePointer,
+                shiftedFromUserQueue: Boolean(state.userQueue && state.userQueue.length > 0 && state.userQueue[0]?.id === trackB.id),
+            };
 
             if (typeof recommendationEvents !== 'undefined' && trackA && recommendationEvents.completedSongId !== trackA.id) {
                 recommendationEvents.completedSongId = trackA.id;
@@ -1568,7 +1833,7 @@
                 });
             }
 
-            if (state.userQueue && state.userQueue.length > 0 && state.userQueue[0]?.id === trackB.id) {
+            if (this._preCommitQueueState.shiftedFromUserQueue) {
                 state.userQueue.shift();
             } else if (state.queue && state.queue.length > 0) {
                 if (state.shuffle && state.shuffledOrder && state.shuffledOrder.length === state.queue.length) {
@@ -1603,8 +1868,8 @@
                 if (ui.renderQueue) ui.renderQueue();
                 if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
             }
-            if (typeof lyricsManager !== 'undefined' && lyricsManager.fetchLyricsForTrack) {
-                lyricsManager.fetchLyricsForTrack(state.currentTrack);
+            if (typeof lyricsManager !== 'undefined' && lyricsManager.prefetchLyricsForTrack) {
+                lyricsManager.prefetchLyricsForTrack(state.currentTrack);
             }
             if (window.listeningSession && window.listeningSession.start) {
                 window.listeningSession.start(state.currentTrack);
@@ -1612,17 +1877,66 @@
             if (typeof persist !== 'undefined' && persist.save) persist.save();
         },
 
+        _revertMidpointToTrackA() {
+            if (!this.midpointCommitted || !this.prepared) return;
+            this.midpointCommitted = false;
+            const { trackA, trackB } = this.prepared;
+            const snap = this._preCommitQueueState;
+            if (snap) {
+                if (snap.shiftedFromUserQueue && state.userQueue) {
+                    state.userQueue.unshift({ ...trackB });
+                } else {
+                    state.idx = snap.idx;
+                    state.shufflePointer = snap.shufflePointer;
+                }
+            }
+            this._preCommitQueueState = null;
+            state.currentTrack = { ...trackA };
+            if (typeof ui !== 'undefined') {
+                if (ui.updateMetadata) ui.updateMetadata(state.currentTrack);
+                if (ui.renderQueue) ui.renderQueue();
+                if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
+            }
+        },
+
         _beginSpliceOutToTrackB(bridge, bridgeElapsed) {
             if (!this.active || this.spliceOutStarted) return;
             this.spliceOutStarted = true;
+            this._stopPllLoop();
             if (!this.midpointCommitted) this._commitMidpointTrackB();
 
+            audio.playbackRate = 1.0;
             const bus = window.dtunesAudioBus;
             const useWebAudio = Boolean(bus && bus.isReady && bus.isReady() && this.bridgeSource);
             const expectedB = Math.max(0, bridge.bPosAt(bridgeElapsed));
 
-            if (Math.abs((audio.currentTime || 0) - expectedB) > 0.025) {
-                try { audio.currentTime = expectedB; } catch (_) {}
+            if (IS_IOS) {
+                // iOS Safari: start pre-cued Track B and pause bridgeEl the instant Track B outputs audio
+                if (Math.abs((audio.currentTime || 0) - expectedB) > 0.12) {
+                    seekAudioElementSafely(audio, expectedB);
+                }
+                const finishOnce = () => {
+                    audio.removeEventListener('playing', finishOnce);
+                    this._finishToTrackB();
+                };
+                audio.addEventListener('playing', finishOnce);
+                audio.play().catch(() => {
+                    audio.removeEventListener('playing', finishOnce);
+                    this._finishToTrackB();
+                });
+                // Safety net in case 'playing' already fired
+                if (this.spliceOutTimer) clearTimeout(this.spliceOutTimer);
+                this.spliceOutTimer = setTimeout(() => {
+                    this.spliceOutTimer = null;
+                    audio.removeEventListener('playing', finishOnce);
+                    if (this.active) this._finishToTrackB();
+                }, 140);
+                return;
+            }
+
+            // Desktop & Android: Track B is already PLL-locked to < 5ms! Do NOT re-seek unless wildly off.
+            if (Math.abs((audio.currentTime || 0) - expectedB) > 0.15) {
+                seekAudioElementSafely(audio, expectedB);
             }
             if (audio.paused) {
                 audio.play().catch(() => {});
@@ -1644,28 +1958,42 @@
                     this._finishToTrackB();
                 }, Math.ceil(SPLICE_OUT_XFADE_SEC * 1000) + 25);
             } else {
-                const targetVol = (typeof window.dtunesVolume === 'number') ? window.dtunesVolume : 1;
+                const targetVol = audio.muted ? 0 : ((typeof window.dtunesVolume === 'number') ? window.dtunesVolume : 1);
                 const bEl = this.bridgeAudioEl;
                 const t0 = performance.now();
                 const step = () => {
-                    const u = clamp01((performance.now() - t0) / 110);
+                    const u = clamp01((performance.now() - t0) / 120);
                     audio.volume = targetVol * Math.sin(u * Math.PI * 0.5);
                     if (bEl) bEl.volume = targetVol * Math.cos(u * Math.PI * 0.5);
-                    if (u < 1) requestAnimationFrame(step);
-                    else this._finishToTrackB();
+                    if (u < 1) {
+                        this._pllRafId = requestAnimationFrame(step);
+                    } else {
+                        this._pllRafId = 0;
+                        audio.volume = targetVol;
+                        this._finishToTrackB();
+                    }
                 };
-                requestAnimationFrame(step);
+                this._pllRafId = requestAnimationFrame(step);
             }
         },
 
-        _finishToTrackB() {
+        _finishToTrackB({ seekTargetB = null } = {}) {
             const prevPrepared = this.prepared;
-            this._teardownBridgeNodes();
+            const curBTime = seekTargetB !== null
+                ? seekTargetB
+                : (Number.isFinite(audio.currentTime) ? audio.currentTime : (prevPrepared ? prevPrepared.bridge.bResumeAtEnd : 0));
+
+            this._teardownBridgeNodes({ keepPersistentEl: true });
             this.active = false;
             this.bridgePlaying = false;
             this.suppressAudioEvents = false;
+            this._preCommitQueueState = null;
+            if (prevPrepared?.preloadedBlobUrl) {
+                try { URL.revokeObjectURL(prevPrepared.preloadedBlobUrl); } catch (_) {}
+            }
             this.prepared = null;
 
+            audio.playbackRate = 1.0;
             const bus = window.dtunesAudioBus;
             if (bus && bus.isReady && bus.isReady()) {
                 const ac = bus.getContext();
@@ -1675,6 +2003,9 @@
                 bus.getBridgeFadeGain().gain.setValueAtTime(0.0, ac.currentTime);
             }
 
+            if (seekTargetB !== null) {
+                seekAudioElementSafely(audio, seekTargetB);
+            }
             if (audio && audio.paused && state.playing) {
                 audio.play().catch(() => {});
             }
@@ -1689,11 +2020,21 @@
             if (durTimeEl && typeof utils !== 'undefined') durTimeEl.textContent = utils.formatTime(durB);
             if (fsDurEl && typeof utils !== 'undefined') fsDurEl.textContent = utils.formatTime(durB);
 
+            // Seamlessly hand off Intermix lyrics to Track B with zero reload flash
+            if (typeof lyricsManager !== 'undefined' && prevPrepared?.trackB) {
+                if (typeof lyricsManager.commitIntermixToTrackB === 'function') {
+                    lyricsManager.commitIntermixToTrackB(prevPrepared.trackB, curBTime);
+                } else if (lyricsManager.fetchLyricsForTrack) {
+                    lyricsManager.fetchLyricsForTrack(prevPrepared.trackB);
+                }
+            }
+
             if (typeof primeNextTrack === 'function') primeNextTrack();
             setTimeout(() => this.prepareForCurrentAndNext(), 600);
         },
 
-        _teardownBridgeNodes() {
+        _teardownBridgeNodes({ keepPersistentEl = true } = {}) {
+            this._stopPllLoop();
             if (this.spliceInTimer) { clearTimeout(this.spliceInTimer); this.spliceInTimer = null; }
             if (this.spliceOutTimer) { clearTimeout(this.spliceOutTimer); this.spliceOutTimer = null; }
             if (this.bridgeSource) {
@@ -1702,16 +2043,22 @@
                 this.bridgeSource = null;
             }
             if (this.bridgeAudioEl) {
-                try { this.bridgeAudioEl.pause(); this.bridgeAudioEl.src = ''; } catch (_) {}
+                try {
+                    this.bridgeAudioEl.onended = null;
+                    this.bridgeAudioEl.pause();
+                    this.bridgeAudioEl.playbackRate = 1.0;
+                    if (!keepPersistentEl || this.bridgeAudioEl !== _persistentBridgeEl) {
+                        this.bridgeAudioEl.src = '';
+                    }
+                } catch (_) {}
                 this.bridgeAudioEl = null;
             }
-            if (this.bridgeBlobUrl) {
+            if (this.bridgeBlobUrl && (!this.prepared || this.bridgeBlobUrl !== this.prepared.preloadedBlobUrl)) {
                 try { URL.revokeObjectURL(this.bridgeBlobUrl); } catch (_) {}
-                this.bridgeBlobUrl = null;
             }
+            this.bridgeBlobUrl = null;
         },
 
-        // Single-loop frame update called directly from main.js's tickPlayhead
         _stepBridgeFrame() {
             if (!this.active || !this.prepared) return;
             const b = this.prepared.bridge;
@@ -1722,17 +2069,24 @@
             if (!this.midpointCommitted && elapsed >= b.tSwap) {
                 this._commitMidpointTrackB();
             }
-            if (!this.trackBWarmed && elapsed >= b.totalDur - TRACK_B_PRECUE_LEAD_SEC) {
+            const warmTrigger = Math.max(b.dryOutEnd || b.tEnd, b.totalDur - TRACK_B_PRECUE_LEAD_SEC);
+            if (!this.trackBWarmed && elapsed >= warmTrigger) {
                 this._warmStartTrackB(b, elapsed);
             }
-            if (!this.spliceOutStarted && elapsed >= b.totalDur - SPLICE_OUT_XFADE_SEC - 0.03) {
+            const spliceOutLead = IS_IOS ? 0.10 : (SPLICE_OUT_XFADE_SEC + 0.03);
+            if (!this.spliceOutStarted && elapsed >= b.totalDur - spliceOutLead) {
                 this._beginSpliceOutToTrackB(b, elapsed);
             }
-            if (this.midpointCommitted && typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
-                lyricsManager.syncTime(b.bPosAt(elapsed));
+
+            // Continuous Intermix-aware lyrics sync on EVERY phase of the bridge!
+            if (typeof lyricsManager !== 'undefined') {
+                if (typeof lyricsManager.syncIntermixTime === 'function') {
+                    lyricsManager.syncIntermixTime(elapsed, b);
+                } else if (this.midpointCommitted && lyricsManager.syncTime) {
+                    lyricsManager.syncTime(b.bPosAt(elapsed));
+                }
             }
 
-            // Map elapsed bridge time onto the unified continuous camera timeline
             const t1 = b.aCutIn;
             const t2 = b.aCutIn + b.overlapDur;
             let timelineSec;
@@ -1755,13 +2109,16 @@
                     bEntryEndSec: b.bEntryEndSec,
                     timelineSec,
                 });
+                this.lastGeom = geom;
                 this._paintSeekbarTimeAndPlayhead(geom, b.handoffInSec + elapsed, durA);
             } else if (elapsed <= b.tEnd) {
                 if (this.zoomPhase === 'idle') {
                     this.zoomPhase = 'zoom-in';
                     this.zoomStartPerf = performance.now();
                 }
-                const zoomRaw = clamp01((performance.now() - this.zoomStartPerf) / ZOOM_IN_MS);
+                const zoomRaw = this.zoomPhase === 'in-bridge'
+                    ? 1
+                    : clamp01((performance.now() - this.zoomStartPerf) / ZOOM_IN_MS);
                 if (zoomRaw >= 1) this.zoomPhase = 'in-bridge';
                 geom = computeScalingSeekbarGeometry({
                     phase: this.zoomPhase,
@@ -1773,6 +2130,7 @@
                     bEntryEndSec: b.bEntryEndSec,
                     timelineSec,
                 });
+                this.lastGeom = geom;
                 const displayCurr = this.midpointCommitted ? b.bPosAt(elapsed) : (b.handoffInSec + elapsed);
                 const displayDur = this.midpointCommitted ? durB : durA;
                 this._paintSeekbarTimeAndPlayhead(geom, displayCurr, displayDur);
@@ -1786,8 +2144,11 @@
                         x2: 0,
                         playhead: clamp01(curBTime / Math.max(1, durB)),
                         zoom: 0,
-                        phase: 'idle',
+                        phase: 'normal-b',
+                        camStart: 0,
+                        camEnd: durB,
                     };
+                    this.lastGeom = geom;
                     this._paintSeekbarTimeAndPlayhead(geom, curBTime, durB);
                 } else {
                     if (this.zoomPhase !== 'zoom-out') {
@@ -1806,6 +2167,7 @@
                         bEntryEndSec: b.bEntryEndSec,
                         timelineSec,
                     });
+                    this.lastGeom = geom;
                     this._paintSeekbarTimeAndPlayhead(geom, curBTime, durB);
                     if (zoomOutRaw >= 1) {
                         this.zoomOutDone = true;
@@ -1840,6 +2202,7 @@
                 bEntryEndSec: m.bEntryEndSec,
                 timelineSec,
             });
+            this.lastGeom = geom;
             this._paintSeekbarTimeAndPlayhead(geom, liveCurr, liveDur);
             if (zoomOutRaw >= 1) {
                 this.zoomPhase = 'idle';
@@ -1858,7 +2221,6 @@
                 const maxVal = Number(seekBar.max) || displayDurSec || 100;
                 seekBar.value = geom.playhead * maxVal;
             }
-            // Only update DOM text nodes when the integer second changes (avoids 60fps text reflow)
             const secInt = Math.max(0, Math.floor(displayCurrSec));
             if (secInt !== this.lastPaintedSecond && typeof utils !== 'undefined' && utils.formatTime) {
                 this.lastPaintedSecond = secInt;
@@ -1888,17 +2250,17 @@
             if (!this.active || !this.bridgePlaying) return false;
             this.pausedOffset = this.getBridgeElapsed();
             this.bridgePlaying = false;
+            this._stopPllLoop();
             if (this.bridgeSource) {
                 try { this.bridgeSource.onended = null; this.bridgeSource.stop(); } catch (_) {}
                 try { this.bridgeSource.disconnect(); } catch (_) {}
                 this.bridgeSource = null;
             }
             if (this.bridgeAudioEl) {
-                try { this.bridgeAudioEl.pause(); } catch (_) {}
+                try { this.bridgeAudioEl.pause(); this.bridgeAudioEl.playbackRate = 1.0; } catch (_) {}
             }
             if (this.spliceInTimer) { clearTimeout(this.spliceInTimer); this.spliceInTimer = null; }
             if (this.spliceOutTimer) { clearTimeout(this.spliceOutTimer); this.spliceOutTimer = null; }
-            // Smoothly animate waveform out instead of snapping flat
             if (typeof viz !== 'undefined' && viz.drawStatic) viz.drawStatic();
             return true;
         },
@@ -1911,7 +2273,7 @@
             if (bus && bus.isReady && bus.isReady()) {
                 const ac = bus.getContext();
                 if (ac.state === 'suspended') ac.resume().catch(() => {});
-                if (bus.setBridgeGainCompensation) bus.setBridgeGainCompensation(bridge.edgeGainComp || 1.0);
+                if (bus.setBridgeGainCompensation) bus.setBridgeGainCompensation(1.0);
                 bus.syncVolume(audio.muted ? 0 : audio.volume);
                 const src = ac.createBufferSource();
                 src.buffer = bridge.rendered;
@@ -1928,7 +2290,8 @@
                     }
                 };
             } else if (this.bridgeAudioEl) {
-                this.bridgeAudioEl.currentTime = offset;
+                this.bridgeAudioEl.playbackRate = 1.0;
+                seekAudioElementSafely(this.bridgeAudioEl, offset);
                 this.bridgeAudioEl.play().catch(() => {});
             }
             this.bridgePlaying = true;
@@ -1937,51 +2300,270 @@
             return true;
         },
 
-        handleSeekDuringBridge(normX) {
-            if (!this.active || !this.prepared) return false;
-            const { bridge, trackA } = this.prepared;
-            const x = clamp01(normX);
-
-            if (x >= MARKER_1_ZOOMED && x <= MARKER_2_ZOOMED) {
-                const u = (x - MARKER_1_ZOOMED) / (MARKER_2_ZOOMED - MARKER_1_ZOOMED);
-                const newBridgeSec = bridge.preSec + u * bridge.overlapDur;
-                const wasPlaying = this.bridgePlaying;
-                this.pauseBridge();
-                this.pausedOffset = newBridgeSec;
-                this.spliceOutStarted = false;
-                this.trackBWarmed = false;
-                if (wasPlaying) this.resumeBridge();
-                else this._stepBridgeFrame();
-                return true;
+        // Peacefully exit the bridge back to Track A at targetA WITHOUT destroying this.prepared!
+        _returnToTrackAAt(targetA) {
+            if (!this.prepared) return;
+            const { trackA } = this.prepared;
+            const wasPlaying = this.bridgePlaying || state.playing;
+            if (this.midpointCommitted) {
+                this._revertMidpointToTrackA();
             }
-
-            if (x > MARKER_2_ZOOMED) {
-                const targetB = Math.min(bridge.durB - 0.5, bridge.bEntryEndSec + ((x - MARKER_2_ZOOMED) / (1 - MARKER_2_ZOOMED)) * Math.max(10, bridge.durB - bridge.bEntryEndSec));
-                if (!this.midpointCommitted) this._commitMidpointTrackB();
-                this._finishToTrackB();
-                try { audio.currentTime = Math.max(0, targetB); } catch (_) {}
-                return true;
-            }
-
-            const targetA = Math.max(0, (x / MARKER_1_ZOOMED) * bridge.aCutIn);
-            this.cancel('seek_back_a');
-            if (typeof player !== 'undefined' && player.playDirect && trackA) {
-                player.playDirect(trackA).then(() => {
-                    try { audio.currentTime = targetA; } catch (_) {}
-                }).catch(() => {});
-            }
-            return true;
-        },
-
-        cancel() {
-            if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
-            this._teardownBridgeNodes();
+            this._teardownBridgeNodes({ keepPersistentEl: true });
             this.active = false;
             this.bridgePlaying = false;
             this.suppressAudioEvents = false;
             this.zoomPhase = 'idle';
             this.zoomOutDone = false;
             this.lastZoomOutMeta = null;
+            this.lastPaintedSecond = -1;
+
+            const bus = window.dtunesAudioBus;
+            if (bus && bus.isReady && bus.isReady()) {
+                const ac = bus.getContext();
+                bus.getMainGain().gain.cancelScheduledValues(ac.currentTime);
+                bus.getMainGain().gain.setValueAtTime(1.0, ac.currentTime);
+                bus.getBridgeFadeGain().gain.cancelScheduledValues(ac.currentTime);
+                bus.getBridgeFadeGain().gain.setValueAtTime(0.0, ac.currentTime);
+            }
+
+            const safeTarget = Math.max(0, Math.min((this.prepared.bridge.durA || 180) - 0.5, targetA));
+            audio.playbackRate = 1.0;
+            if (!IS_IOS && typeof window.dtunesVolume === 'number') {
+                audio.volume = audio.muted ? 0 : window.dtunesVolume;
+            }
+
+            if (trackA.url && audio.src !== trackA.url && audio.currentSrc !== trackA.url) {
+                audio.crossOrigin = 'anonymous';
+                audio.src = trackA.url;
+                audio.load();
+            }
+            seekAudioElementSafely(audio, safeTarget);
+
+            if (wasPlaying) {
+                audio.play().catch(() => {});
+            }
+
+            const seekBar = document.getElementById('seek-bar');
+            const durA = this.prepared.bridge.durA || audio.duration || 100;
+            if (seekBar) {
+                seekBar.max = durA;
+                seekBar.value = safeTarget;
+            }
+            if (typeof paintPlayhead === 'function') paintPlayhead(safeTarget / Math.max(1, durA));
+            if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
+                lyricsManager.syncTime(safeTarget, true);
+            }
+            if (typeof window.__dtunesStartPlayheadTick === 'function') window.__dtunesStartPlayheadTick();
+        },
+
+        _seekInsideBridge(newBridgeSec) {
+            if (!this.active || !this.prepared) return;
+            const { bridge } = this.prepared;
+            const clamped = Math.max(0, Math.min(bridge.totalDur - 0.25, newBridgeSec));
+            const wasPlaying = this.bridgePlaying;
+
+            // Keep metadata & queue in sync with whichever side of tSwap we landed on
+            if (clamped < bridge.tSwap && this.midpointCommitted) {
+                this._revertMidpointToTrackA();
+            } else if (clamped >= bridge.tSwap && !this.midpointCommitted) {
+                this._commitMidpointTrackB();
+            }
+
+            this.pauseBridge();
+            this.pausedOffset = clamped;
+            this.spliceOutStarted = false;
+            this.trackBWarmed = false;
+            this.zoomOutDone = clamped > bridge.tEnd + 0.5;
+            if (clamped < bridge.preSec) {
+                this.zoomPhase = 'idle';
+            } else if (clamped <= bridge.tEnd) {
+                this.zoomPhase = 'in-bridge';
+            }
+            this.lastPaintedSecond = -1;
+
+            if (wasPlaying) this.resumeBridge();
+            this._stepBridgeFrame();
+        },
+
+        // Live scrub preview while dragging seekbar during bridge
+        previewSeekDuringBridge(normX) {
+            if (!this.active || !this.prepared) return false;
+            const { bridge } = this.prepared;
+            const x = clamp01(normX);
+            if (typeof paintPlayhead === 'function') paintPlayhead(x);
+
+            const geom = this.lastGeom;
+            let displaySec = 0;
+            if (geom && geom.phase === 'normal-a') {
+                displaySec = x * (bridge.durA || 180);
+            } else if (geom && geom.phase === 'normal-b') {
+                displaySec = x * (bridge.durB || 180);
+            } else if (geom && Number.isFinite(geom.camStart) && Number.isFinite(geom.camEnd)) {
+                const timelineSec = geom.camStart + x * (geom.camEnd - geom.camStart);
+                const t2 = bridge.aCutIn + bridge.overlapDur;
+                if (timelineSec <= t2) {
+                    const estElapsed = Math.max(0, timelineSec - bridge.handoffInSec);
+                    displaySec = estElapsed >= bridge.tSwap ? bridge.bPosAt(estElapsed) : timelineSec;
+                } else {
+                    displaySec = bridge.bEntryEndSec + (timelineSec - t2);
+                }
+            }
+            const currEl = document.getElementById('seek-current-time');
+            const fsCurrEl = document.getElementById('fs-curr-time');
+            if (typeof utils !== 'undefined' && utils.formatTime) {
+                const txt = utils.formatTime(Math.max(0, Math.floor(displaySec)));
+                if (currEl) currEl.textContent = txt;
+                if (fsCurrEl && state.fullscreenMode) fsCurrEl.textContent = txt;
+            }
+            return true;
+        },
+
+        // Unified, peaceful, unlocked seeking during ANY phase of the bridge or zoom-out!
+        handleSeekDuringBridge(normX) {
+            const x = clamp01(normX);
+
+            // If we are in post-bridge zoom-out (bridge already finished), finish zoom-out and seek Track B directly
+            if (!this.active && this.zoomPhase === 'zoom-out') {
+                this.zoomPhase = 'idle';
+                this.lastZoomOutMeta = null;
+                applySeekbarOverlayDom(null);
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                    const targetB = x * audio.duration;
+                    seekAudioElementSafely(audio, targetB);
+                    if (typeof paintPlayhead === 'function') paintPlayhead(x);
+                    if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) lyricsManager.syncTime(targetB, true);
+                }
+                return true;
+            }
+
+            if (!this.active || !this.prepared) return false;
+            const { bridge } = this.prepared;
+            const durA = bridge.durA || 180;
+            const durB = (Number.isFinite(audio.duration) && audio.duration > 0) ? audio.duration : (bridge.durB || 180);
+            const geom = this.lastGeom;
+            const phase = geom ? geom.phase : (this.zoomOutDone ? 'normal-b' : 'in-bridge');
+
+            // Case 1: Seekbar is still showing full Track A (during preSec before zoom-in)
+            if (phase === 'normal-a') {
+                const targetA = x * durA;
+                if (targetA < bridge.handoffInSec) {
+                    this._returnToTrackAAt(targetA);
+                } else if (targetA <= bridge.aCutIn + bridge.overlapDur) {
+                    this._seekInsideBridge(targetA - bridge.handoffInSec);
+                } else {
+                    const targetB = Math.min(durB - 0.5, bridge.bEntryEndSec);
+                    if (!this.midpointCommitted) this._commitMidpointTrackB();
+                    this._finishToTrackB({ seekTargetB: targetB });
+                }
+                return true;
+            }
+
+            // Case 2: Seekbar has already zoomed out to full Track B (during postSec)
+            if (phase === 'normal-b' || this.zoomOutDone) {
+                const targetB = Math.max(0, Math.min(durB - 0.5, x * durB));
+                if (!this.midpointCommitted) this._commitMidpointTrackB();
+                this._finishToTrackB({ seekTargetB: targetB });
+                return true;
+            }
+
+            // Case 3: Zoomed in ('zoom-in', 'in-bridge', 'zoom-out') — exact inverse of camera projection!
+            const camStart = (geom && Number.isFinite(geom.camStart)) ? geom.camStart : (bridge.aCutIn - MARKER_1_ZOOMED * (bridge.overlapDur / (MARKER_2_ZOOMED - MARKER_1_ZOOMED)));
+            const camEnd = (geom && Number.isFinite(geom.camEnd)) ? geom.camEnd : (camStart + bridge.overlapDur / (MARKER_2_ZOOMED - MARKER_1_ZOOMED));
+            const timelineSec = camStart + x * (camEnd - camStart);
+            const t2 = bridge.aCutIn + bridge.overlapDur;
+
+            if (timelineSec < bridge.handoffInSec) {
+                this._returnToTrackAAt(Math.max(0, timelineSec));
+                return true;
+            }
+            if (timelineSec <= t2) {
+                this._seekInsideBridge(timelineSec - bridge.handoffInSec);
+                return true;
+            }
+
+            // Right of Marker 2 -> jump peacefully onto Track B
+            const extraB = Math.max(0, timelineSec - t2);
+            const targetB = Math.min(durB - 0.5, bridge.bEntryEndSec + extraB);
+            if (!this.midpointCommitted) this._commitMidpointTrackB();
+            this._finishToTrackB({ seekTargetB: targetB });
+            return true;
+        },
+
+        // Peaceful seek by raw track timestamp (used by player.seek & lyric clicks)
+        seekToTrackTime(targetSec) {
+            if (!Number.isFinite(targetSec)) return false;
+            if (!this.active || !this.prepared) {
+                // If user seeks on Track A directly into the intermix zone, let onPlaybackTick engage cleanly
+                if (this.prepared && state.currentTrack && state.currentTrack.id === this.prepared.trackA.id) {
+                    const b = this.prepared.bridge;
+                    if (targetSec >= b.handoffInSec && targetSec < b.aCutIn + b.overlapDur - 0.15) {
+                        this._engageBridge(targetSec, { immediateOffset: targetSec - b.handoffInSec });
+                        this._stepBridgeFrame();
+                        return true;
+                    }
+                }
+                return false;
+            }
+            const side = this.midpointCommitted ? 'B' : 'A';
+            return this.seekToIntermixLyric(side, targetSec);
+        },
+
+        seekToIntermixLyric(side, timeSec) {
+            if (!this.prepared || !Number.isFinite(timeSec)) return false;
+            const { bridge } = this.prepared;
+            if (side === 'A') {
+                if (timeSec < bridge.handoffInSec) {
+                    if (this.active) {
+                        this._returnToTrackAAt(timeSec);
+                    } else {
+                        seekAudioElementSafely(audio, timeSec);
+                        if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) lyricsManager.syncTime(timeSec, true);
+                    }
+                    return true;
+                }
+                const off = Math.max(0, Math.min(bridge.tEnd - 0.15, timeSec - bridge.handoffInSec));
+                if (this.active) this._seekInsideBridge(off);
+                else {
+                    this._engageBridge(timeSec, { immediateOffset: off });
+                    this._stepBridgeFrame();
+                }
+                return true;
+            }
+
+            // side === 'B'
+            if (timeSec <= bridge.bEntryEndSec) {
+                // Invert bPosAt linearly across overlap
+                const ratio = bridge.tempoRatioB || 1.0;
+                const off = bridge.preSec + Math.max(0, (timeSec - bridge.bStart) / ratio);
+                if (this.active) this._seekInsideBridge(off);
+                else {
+                    this._engageBridge(bridge.aCutIn, { immediateOffset: off });
+                    this._stepBridgeFrame();
+                }
+                return true;
+            }
+            // Past overlap -> jump straight to Track B at timeSec
+            if (!this.midpointCommitted) this._commitMidpointTrackB();
+            if (this.active) {
+                this._finishToTrackB({ seekTargetB: timeSec });
+            } else {
+                this._engageBridge(bridge.aCutIn, { immediateOffset: bridge.tEnd });
+                this._finishToTrackB({ seekTargetB: timeSec });
+            }
+            return true;
+        },
+
+        cancel() {
+            if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = 0; }
+            this._teardownBridgeNodes({ keepPersistentEl: true });
+            this.active = false;
+            this.bridgePlaying = false;
+            this.suppressAudioEvents = false;
+            this._preCommitQueueState = null;
+            this.zoomPhase = 'idle';
+            this.zoomOutDone = false;
+            this.lastZoomOutMeta = null;
+            this.lastGeom = null;
             this.clearPrepared();
             applySeekbarOverlayDom(null);
 
@@ -2006,16 +2588,24 @@
             makeEqualPowerCurve,
             makeLimiterCurve,
             computeEdgeGainCompensation,
+            createLR4Chain,
         },
     };
 
     window.automix = engine;
+    window.intermix = engine;
 
     if (typeof document !== 'undefined') {
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', () => engine.syncToggleButtons(), { once: true });
-        } else {
+        const bindUnlock = () => {
+            ['pointerdown', 'touchstart', 'click'].forEach((evt) => {
+                document.addEventListener(evt, unlockMobileAudioOnGesture, { once: true, passive: true });
+            });
             engine.syncToggleButtons();
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bindUnlock, { once: true });
+        } else {
+            bindUnlock();
         }
     }
 })();

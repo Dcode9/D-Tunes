@@ -5724,279 +5724,79 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     border-radius: 9999px;
 }
 
-
 /* ============================================================================
-   CUE LIVE DJ — MEZZOTINT GLASS HEADER BUTTON & SHEET
+   INTERMIX LYRICS — SEAMLESS DUAL-TRACK HANDOFF DIVIDER & TRANSITION STATES
    ============================================================================ */
-.cue-header-btn {
-    position: relative;
-    z-index: 5;
-    pointer-events: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border-radius: 9999px;
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: #f4f4f5;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
-    cursor: pointer;
-    white-space: nowrap;
-}
-.cue-header-btn:hover {
-    background: rgba(255, 255, 255, 0.15);
-    border-color: rgba(255, 255, 255, 0.24);
-}
-.cue-header-btn:active {
-    transform: scale(0.96);
-}
-.cue-header-btn.is-active {
-    background: #ffffff;
-    color: #09090b;
-    border-color: #ffffff;
-    box-shadow: 0 2px 14px rgba(255, 255, 255, 0.2);
-}
-.cue-live-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 9999px;
-    background: #a1a1aa;
-    transition: background-color 0.2s ease, box-shadow 0.2s ease;
-}
-.cue-header-btn.is-active .cue-live-dot {
-    background: #10b981;
-    box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
-}
-.cue-icon-btn.is-active {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.16);
-    border-radius: 9999px;
-}
-
-.cue-sheet {
-    position: fixed !important;
-    right: 24px;
-    bottom: 108px;
-    z-index: 190 !important;
-    width: min(370px, calc(100vw - 28px));
-    padding: 16px;
-    border-radius: 24px;
-    background: rgba(10, 10, 14, 0.94);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
-    backdrop-filter: blur(28px);
-    -webkit-backdrop-filter: blur(28px);
-    display: none;
-    flex-direction: column;
-    gap: 11px;
-    color: #f4f4f5;
-}
-.cue-sheet.is-open {
-    display: flex !important;
-}
-@media (max-width: 767px) {
-    .cue-sheet {
-        left: 12px;
-        right: 12px;
-        width: auto;
-        bottom: 138px;
-    }
-}
-.cue-sheet-title {
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: #ffffff;
-}
-.cue-badge {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    padding: 2px 8px;
-    border-radius: 9999px;
-    background: rgba(255, 255, 255, 0.08);
-    color: #a1a1aa;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-}
-.cue-badge.is-live {
-    background: rgba(16, 185, 129, 0.16);
-    color: #6ee7b7;
-    border-color: rgba(16, 185, 129, 0.32);
-}
-.cue-badge.is-fallback {
-    background: rgba(245, 158, 11, 0.15);
-    color: #fcd34d;
-    border-color: rgba(245, 158, 11, 0.28);
-}
-.cue-status-strip {
-    font-size: 12px;
-    line-height: 1.4;
-    color: #d4d4d8;
-    padding: 9px 11px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-}
-.cue-next-card {
+.intermix-lyrics-divider {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 10px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    margin: 18px 0 14px;
+    padding: 0 4px;
+    opacity: 0.62;
+    transition: opacity 0.35s ease, transform 0.35s ease;
 }
-.cue-input {
-    width: 100%;
-    padding: 10px 14px;
-    border-radius: 14px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.06);
-    color: #ffffff;
-    font-size: 13px;
-    outline: none;
-    transition: border-color 0.2s ease;
+.intermix-lyrics-divider.is-live {
+    opacity: 1;
 }
-.cue-input:focus {
-    border-color: rgba(255, 255, 255, 0.36);
+.intermix-lyrics-divider::before,
+.intermix-lyrics-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
 }
-.cue-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-.cue-chip {
-    padding: 5px 10px;
+.intermix-lyrics-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 240px;
+    padding: 4px 11px 4px 5px;
     border-radius: 9999px;
-    font-size: 11px;
-    font-weight: 500;
-    color: #e4e4e7;
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    cursor: pointer;
-    transition: background-color 0.15s ease, color 0.15s ease;
-}
-.cue-chip:hover {
-    background: rgba(255, 255, 255, 0.15);
-    color: #ffffff;
-}
-.cue-primary-btn {
-    padding: 10px 14px;
-    border-radius: 14px;
-    border: none;
-    background: #ffffff;
-    color: #09090b;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: opacity 0.15s ease, transform 0.15s ease;
-}
-.cue-primary-btn:hover {
-    opacity: 0.92;
-}
-.cue-primary-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-}
-.cue-secondary-btn {
-    padding: 10px 12px;
-    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.07);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
     color: #e4e4e7;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
-    cursor: pointer;
+    letter-spacing: -0.01em;
     white-space: nowrap;
-    transition: background-color 0.15s ease, color 0.15s ease;
-}
-.cue-secondary-btn:hover {
-    background: rgba(255, 255, 255, 0.14);
-    color: #ffffff;
-}
-.cue-secondary-btn.is-active {
-    border-color: rgba(255, 255, 255, 0.35);
-    background: rgba(255, 255, 255, 0.15);
-    color: #ffffff;
-}
-
-.cue-pace-row {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    padding: 3px;
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-}
-.cue-pace-btn {
-    padding: 5px 8px;
-    border-radius: 9px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #a1a1aa;
-    background: transparent;
-    transition: background-color 0.16s ease, color 0.16s ease;
-    cursor: pointer;
-}
-.cue-pace-btn:hover {
-    color: #ffffff;
-}
-.cue-pace-btn.is-active {
-    background: rgba(255, 255, 255, 0.14);
-    color: #ffffff;
-}
-.cue-veto-btn {
-    padding: 5px 10px;
-    border-radius: 9999px;
-    font-size: 11px;
-    font-weight: 600;
-    color: #e4e4e7;
-    background: rgba(255, 255, 255, 0.09);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    flex-shrink: 0;
-    cursor: pointer;
-    transition: background-color 0.15s ease;
-}
-.cue-veto-btn:hover {
-    background: rgba(255, 255, 255, 0.18);
-    color: #ffffff;
-}
-.cue-next-card.hidden,
-.cue-setlist.hidden {
-    display: none !important;
-}
-.cue-setlist {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 1px;
-}
-.cue-setlist::-webkit-scrollbar {
-    display: none;
-}
-.cue-setlist-pill {
-    font-size: 10px;
-    font-weight: 600;
-    color: #a1a1aa;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 9999px;
-    padding: 3px 9px;
-    white-space: nowrap;
-    max-width: 130px;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.cue-setlist-pill.is-current {
+.intermix-lyrics-divider.is-live .intermix-lyrics-pill {
+    background: rgba(196, 181, 253, 0.16);
+    border-color: rgba(196, 181, 253, 0.38);
     color: #ffffff;
-    background: rgba(16, 185, 129, 0.16);
-    border-color: rgba(16, 185, 129, 0.32);
+}
+.intermix-lyrics-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 9999px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.1);
+}
+.intermix-lyrics-tag {
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #c4b5fd;
+    flex-shrink: 0;
+}
+.intermix-lyrics-next-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.lyric-line.intermix-next-line {
+    opacity: 0.52;
+}
+.lyric-line.intermix-next-line.active {
+    opacity: 1;
+}
+.lyric-line.intermix-next-line.past {
+    opacity: 0.34;
 }
