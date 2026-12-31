@@ -239,6 +239,77 @@ test('server identifies a signed-in listener from its Bearer token while auth st
     else process.env.SUPABASE_ANON_KEY = prevSupaKey;
   }
 });
+
+test('/api/music/mixes serves a guest no mixes at all and never the hardcoded fallback list', async () => {
+  const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_ANON_KEY;
+  const origFetch = globalThis.fetch;
+
+  try {
+    delete process.env.DTUNES_REQUIRE_AUTH;
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+
+    globalThis.fetch = async (url, init = {}) => {
+      if (String(url).includes('/auth/v1/user')) {
+        const auth = init.headers && (init.headers.Authorization || init.headers.authorization);
+        return auth === `Bearer ${TOKEN_1}`
+          ? { ok: true, status: 200, json: async () => ({ id: TEST_UUID }) }
+          : { ok: false, status: 401, json: async () => ({ error: 'invalid token' }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: { results: [{ id: 'saavn-1', name: 'Mock Song', primaryArtists: 'Arijit Singh', language: 'Hindi', duration: 200, downloadUrl: [], image: [] }] } }),
+      };
+    };
+
+    // No token at all: a guest, even with a client-supplied id.
+    const guest = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/mixes',
+      body: { userId: TEST_UUID, limit: 15 },
+    });
+    assert.equal(guest.status, 401);
+    assert.equal(guest.json.code, 'auth_required');
+    assert.deepEqual(guest.json.mixes, []);
+    const serialized = JSON.stringify(guest.json);
+    for (const fallbackTitle of ['Midnight Velvet', 'Sun-Drenched Waves']) {
+      assert.equal(serialized.includes(fallbackTitle), false, `guest response must not carry the fallback mix ${fallbackTitle}`);
+    }
+
+    // A token that does not verify is also a guest, not a signed-in listener.
+    const badToken = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/mixes',
+      headers: { authorization: 'Bearer invalid-token-value-1234567890' },
+      body: { userId: TEST_UUID, limit: 15 },
+    });
+    assert.equal(badToken.status, 401);
+    assert.deepEqual(badToken.json.mixes, []);
+
+    // Signed-in: unchanged, mixes are generated.
+    const signedIn = await invokeHandler(serverHandler, {
+      method: 'POST',
+      url: '/api/music/mixes',
+      headers: { authorization: `Bearer ${TOKEN_1}` },
+      body: { userId: TEST_UUID, limit: 15 },
+    });
+    assert.equal(signedIn.status, 200, 'signed-in call must not be gated');
+    assert.ok(Array.isArray(signedIn.json.mixes), 'signed-in call must return a mixes array');
+    assert.notEqual(signedIn.json.code, 'auth_required');
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
+    else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevSupaKey;
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 3. lib/jsonStore.js anon-key fallback prevention
 // ---------------------------------------------------------------------------

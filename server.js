@@ -355,6 +355,16 @@ function bearerToken(req) {
   return match ? match[1].trim() : null;
 }
 
+// Identity for routes that only make sense for a signed-in listener (mixes are
+// generated from a personal taste profile). Returns the verified Supabase user
+// id, or null when the caller presents no valid token. Never falls back to a
+// client-supplied id.
+async function resolveVerifiedUserId(req) {
+  const authorization = getAuthorizationHeader(req);
+  if (!authorization) return null;
+  return verifySupabaseJwt(authorization).catch(() => null);
+}
+
 async function resolveUserId(req, supplied) {
   const authorization = getAuthorizationHeader(req);
   if (isAuthRequired()) {
@@ -589,8 +599,17 @@ async function handleApi(req, res, url) {
     try {
       const body = await parseBodyAllowInvalid(req);
       if (reqCtx.signal.aborted) return;
-      const userId = await resolveUserId(req, body.userId);
-      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+      // Mixes are personal: a guest gets none. No hardcoded fallback list and no
+      // mix generated from an unknown taste.
+      const userId = await resolveVerifiedUserId(req);
+      if (!userId) {
+        return sendJson(res, 401, {
+          error: 'Sign in to get your mixes',
+          code: 'auth_required',
+          requiresAuth: true,
+          mixes: []
+        });
+      }
       body.userId = userId;
       const result = await buildMixes(body, {
         accessToken: bearerToken(req),
