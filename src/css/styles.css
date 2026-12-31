@@ -461,6 +461,20 @@
             padding-bottom: 0;
         }
 
+        @media (max-width: 767px) {
+            html[data-ui-mode="desktop"] #search-positioner {
+                top: 3.75rem;
+                left: 1rem;
+                right: 1rem;
+                height: auto;
+                padding-left: 0;
+                padding-right: 0;
+            }
+            html[data-ui-mode="desktop"] #main-container {
+                padding-top: 8.75rem;
+            }
+        }
+
         .header-avatar-btn {
             width: 46px;
             height: 46px;
