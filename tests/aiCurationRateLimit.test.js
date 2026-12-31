@@ -284,7 +284,11 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
   const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
   const prevMax = process.env.AI_CURATION_RATE_LIMIT_MAX;
   const prevFrMax = process.env.AI_CURATION_FORCE_REFRESH_MAX;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_ANON_KEY;
   const origFetch = global.fetch;
+  const MIXES_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5OTk5OTk5OS04ODg4LTQ3NzctODY2Ni01NTU1NTU1NTU1NTUifQ.sig-mixes';
+  const MIXES_USER = '99999999-8888-4777-8666-555555555555';
 
   let aiFetchCount = 0;
 
@@ -292,9 +296,17 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
     delete process.env.DTUNES_REQUIRE_AUTH;
     process.env.AI_CURATION_RATE_LIMIT_MAX = '4';
     process.env.AI_CURATION_FORCE_REFRESH_MAX = '2';
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'test-anon-key';
 
-    global.fetch = async (url) => {
+    global.fetch = async (url, init = {}) => {
       const str = String(url);
+      if (str.includes('/auth/v1/user')) {
+        const auth = init.headers && (init.headers.Authorization || init.headers.authorization);
+        return auth === `Bearer ${MIXES_TOKEN}`
+          ? { ok: true, status: 200, json: async () => ({ id: MIXES_USER }) }
+          : { ok: false, status: 401, json: async () => ({ error: 'invalid token' }) };
+      }
       if (str.includes('ai.d-verse.in')) {
         aiFetchCount += 1;
         return {
@@ -341,6 +353,7 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
     };
 
     const clientHeaders = { 'x-forwarded-for': '198.51.100.42' };
+    const authClientHeaders = { ...clientHeaders, authorization: `Bearer ${MIXES_TOKEN}` };
 
     // 1. Identical vibe-mix calls: first hits AI (1/4), next 4 hit short-TTL vibeMixCache (0 additional AI calls)
     for (let i = 0; i < 5; i++) {
@@ -360,7 +373,7 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
       const { req, res } = createMockReqRes({
         method: 'POST',
         url: '/api/music/mixes',
-        headers: clientHeaders,
+        headers: authClientHeaders,
         body: { userId: 'u-cache', taste: { artists: [{ name: 'The Weeknd', count: 5 }] } },
       });
       await serverHandler(req, res);
@@ -373,7 +386,7 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
       const { req, res } = createMockReqRes({
         method: 'POST',
         url: i === 0 ? '/api/music/mixes' : '/api/music/autoplay',
-        headers: clientHeaders,
+        headers: i === 0 ? authClientHeaders : clientHeaders,
         body: i === 0
           ? { userId: 'u-cache', taste: { artists: [{ name: 'The Weeknd', count: 5 }] }, forceRefresh: true }
           : { userId: 'u-cache', seedTitle: 'Starboy', seedArtist: 'The Weeknd', limit: 8, forceRefresh: true },
@@ -404,7 +417,7 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
     const { req: cachedReq, res: cachedRes } = createMockReqRes({
       method: 'POST',
       url: '/api/music/mixes',
-      headers: clientHeaders,
+      headers: authClientHeaders,
       body: { userId: 'u-cache', taste: { artists: [{ name: 'The Weeknd', count: 5 }] } },
     });
     await serverHandler(cachedReq, cachedRes);
@@ -418,6 +431,10 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
     else process.env.AI_CURATION_RATE_LIMIT_MAX = prevMax;
     if (prevFrMax === undefined) delete process.env.AI_CURATION_FORCE_REFRESH_MAX;
     else process.env.AI_CURATION_FORCE_REFRESH_MAX = prevFrMax;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevSupaKey;
     resetCurationRateLimits();
     clearResponseCache();
   }
