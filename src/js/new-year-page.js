@@ -7,6 +7,9 @@
   var pArtist = document.getElementById('p-artist');
   var pToggle = document.getElementById('p-toggle');
   var list = document.getElementById('list');
+  var shelf = document.getElementById('shelf');
+  var playlistView = document.getElementById('playlist');
+  var currentMix = null;
 
   function token() {
     var hash = (location.hash || '').replace(/^#/, '');
@@ -47,47 +50,89 @@
     else { audio.pause(); pToggle.textContent = '▶'; }
   });
 
+  function bindImageErrors(root) {
+    root.querySelectorAll('.ny-page-img').forEach(function (img) {
+      img.addEventListener('error', function () {
+        img.classList.add('img-hidden');
+      }, { once: true });
+    });
+  }
+
+  function showShelf() {
+    currentMix = null;
+    playlistView.classList.remove('on');
+    playlistView.innerHTML = '';
+    if (shelf) shelf.classList.remove('is-hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // A card opens the playlist. Nothing plays until the listener taps a song or
+  // Play all, which is how every other playlist in the app behaves.
+  function openPlaylist(mix) {
+    if (!mix || !Array.isArray(mix.songs)) return;
+    currentMix = mix;
+    var songs = mix.songs || [];
+    var totalSec = songs.reduce(function (acc, song) { return acc + (Number(song.duration) || 0); }, 0);
+    var mins = Math.max(1, Math.round(totalSec / 60));
+    playlistView.innerHTML =
+      '<button class="pl-back" id="pl-back" type="button">← All mixes</button>'
+      + '<div class="pl-hero">'
+      + '<img class="pl-cover ny-page-img" src="' + esc(safeImg(mix.cover || '')) + '" alt="">'
+      + '<div class="pl-body">'
+      + '<div class="pl-eyebrow">New Year 2027</div>'
+      + '<div class="pl-title">' + esc(mix.title || 'New Year 2027') + '</div>'
+      + '<div class="pl-desc">' + esc(mix.description || '') + '</div>'
+      + '<div class="pl-meta">' + songs.length + ' songs · ' + mins + ' min</div>'
+      + '<div class="pl-actions"><button class="pl-play" id="pl-play" type="button">▶ Play all</button></div>'
+      + '</div></div>'
+      + '<div class="pl-list">'
+      + songs.map(function (song, si) {
+          return '<div class="song" data-song="' + si + '">'
+            + '<img class="ny-page-img" src="' + esc(safeImg(song.img || '')) + '" alt="" loading="lazy">'
+            + '<div><div class="song-title">' + esc(song.title || song.name || '') + '</div>'
+            + '<div class="song-artist">' + esc(song.artist || song.primary_artists || '') + '</div></div></div>';
+        }).join('')
+      + '</div>';
+
+    if (shelf) shelf.classList.add('is-hidden');
+    playlistView.classList.add('on');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    bindImageErrors(playlistView);
+    document.getElementById('pl-back').addEventListener('click', showShelf);
+    document.getElementById('pl-play').addEventListener('click', function () {
+      var rows = playlistView.querySelectorAll('.song');
+      if (rows.length) play(songs[0], rows[0]);
+    });
+    playlistView.querySelectorAll('.song').forEach(function (row) {
+      row.addEventListener('click', function () {
+        play(songs[Number(row.getAttribute('data-song'))], row);
+      });
+    });
+  }
+
   function render(mixes) {
     if (!mixes || !mixes.length) {
       list.innerHTML = '<div class="note">No mixes for this account yet.</div>';
       return;
     }
     list.innerHTML = mixes.map(function (mix, index) {
-      var songs = (mix.songs || []).map(function (song, si) {
-        return '<div class="song" data-mix="' + index + '" data-song="' + si + '">'
-          + '<img class="ny-page-img" src="' + esc(safeImg(song.img || '')) + '" alt="" loading="lazy">'
-          + '<div><div class="song-title">' + esc(song.title || song.name || '') + '</div>'
-          + '<div class="song-artist">' + esc(song.artist || song.primary_artists || '') + '</div></div></div>';
-      }).join('');
       return '<div class="mix" data-index="' + index + '">'
-        + '<div class="mix-head">'
+        + '<div class="mix-head" role="button" tabindex="0">'
         + '<img class="mix-cover ny-page-img" src="' + esc(safeImg(mix.cover || '')) + '" alt="" loading="lazy">'
-        + '<div><div class="mix-title">' + esc(mix.title || mix.categoryTitle || 'New Year 2027') + '</div>'
+        + '<div class="mix-body"><div class="mix-title">' + esc(mix.title || mix.categoryTitle || 'New Year 2027') + '</div>'
         + '<div class="mix-desc">' + esc(mix.description || '') + '</div>'
         + '<div class="mix-meta">' + (mix.songs ? mix.songs.length : 0) + ' songs</div></div></div>'
-        + '<div class="songs">' + songs + '</div></div>';
+        + '</div>';
     }).join('');
 
-    list.querySelectorAll('.ny-page-img').forEach(function (img) {
-      img.addEventListener('error', function () {
-        img.classList.add('img-hidden');
-      }, { once: true });
-    });
+    bindImageErrors(list);
 
     list.querySelectorAll('.mix-head').forEach(function (head) {
-      head.addEventListener('click', function () {
-        var card = head.parentElement;
-        var wasOpen = card.classList.contains('open');
-        list.querySelectorAll('.mix.open').forEach(function (el) { el.classList.remove('open'); });
-        if (!wasOpen) card.classList.add('open');
-      });
-    });
-
-    list.querySelectorAll('.song').forEach(function (row) {
-      row.addEventListener('click', function () {
-        var mix = mixes[Number(row.getAttribute('data-mix'))];
-        var song = mix && mix.songs ? mix.songs[Number(row.getAttribute('data-song'))] : null;
-        play(song, row);
+      var open = function () { openPlaylist(mixes[Number(head.parentElement.getAttribute('data-index'))]); };
+      head.addEventListener('click', open);
+      head.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
       });
     });
   }
