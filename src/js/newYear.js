@@ -148,7 +148,13 @@
   function cardMarkup(mix, index) {
     const songs = (mix.songs || []).map(toPlayable).filter(Boolean);
     if (songs.length === 0) return '';
-    const cover = songs[0].img || '';
+    // Editorial cover when the endpoint supplies one, album art otherwise, and
+    // album art again if the cover image itself fails to load.
+    const albumCover = songs[0].img || '';
+    const cover = mix.cover || albumCover;
+    const coverFallback = albumCover && cover !== albumCover
+      ? ` onerror="this.onerror=null;this.src='${escapeHtml(albumCover)}'"`
+      : " onerror=\"this.style.display='none'\"";
     const label = mix.title || mix.categoryTitle || 'New Year 2027';
     // The region suffix ("· India · North") is already in the hero pill, and it
     // pushes the card headline into an ellipsis at shelf width.
@@ -156,7 +162,7 @@
     return `
       <button type="button" class="ny-card scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 text-left" data-ny-index="${index}" aria-label="Play ${escapeHtml(label)}">
         <div class="ny-cover aspect-square rounded-lg mb-3 relative overflow-hidden">
-          ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="w-full h-full object-cover" onerror="this.style.display='none'">` : ''}
+          ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="w-full h-full object-cover"${coverFallback}>` : ''}
           <span class="ny-play" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
           </span>
