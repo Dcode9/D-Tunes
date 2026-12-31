@@ -588,3 +588,31 @@ commit;
 -- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+
+-- Apply migration 014 (harden stream health telemetry RLS and column CHECK bounds) and verify idempotency.
+\i db/migrations/014_harden_stream_health_telemetry_rls.sql
+\i db/migrations/014_harden_stream_health_telemetry_rls.sql
+
+begin;
+  set local role anon;
+  do $$
+  begin
+    insert into public.dtunes_stream_health_events (event_type, track_id)
+    values ('buffer_stall', 'anon-blocked-after-014');
+    raise exception 'Expected anon INSERT on dtunes_stream_health_events to fail after migration 014';
+  exception
+    when insufficient_privilege then null;
+  end $$;
+commit;
+
+begin;
+  set local role authenticated;
+  do $$
+  begin
+    insert into public.dtunes_stream_health_events (event_type, track_id)
+    values ('buffer_stall', 'auth-blocked-after-014');
+    raise exception 'Expected authenticated INSERT on dtunes_stream_health_events to fail after migration 014';
+  exception
+    when insufficient_privilege then null;
+  end $$;
+commit;
