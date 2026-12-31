@@ -1,3 +1,10 @@
+/*
+ * musicAuth — attaches the signed-in listener's Supabase access token to the
+ * /api/music/* calls, supports 401 session refresh retries via fetchWithAuth,
+ * and exposes sync helpers (getSession, getAccessToken, getUserId, withAuth)
+ * so the server can resolve who is listening instead of trusting a
+ * client-supplied id. Signed-out listeners send nothing and keep the old behaviour.
+ */
 (function () {
   let inFlightRefresh = null;
 
@@ -14,9 +21,31 @@
     return expiresAt * 1000 <= Date.now();
   }
 
+  function getSession() {
+    try {
+      if (typeof window === 'undefined') return null;
+      const lib = window.cloudLibrary;
+      return (lib && lib.session) || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getAccessToken() {
+    const session = getSession();
+    const token = normalizeToken(session && session.access_token);
+    return token || '';
+  }
+
+  function getUserId() {
+    const session = getSession();
+    const id = session && session.user && session.user.id;
+    return typeof id === 'string' && id ? id : '';
+  }
+
   function readCloudLibraryToken() {
     try {
-      const session = typeof window !== 'undefined' && window.cloudLibrary && window.cloudLibrary.session;
+      const session = getSession();
       if (!session) return { token: null, expired: false };
       return {
         token: normalizeToken(session.access_token),
@@ -36,7 +65,7 @@
     } catch (_) {}
   }
 
-  async function getAccessToken() {
+  async function resolveAccessToken() {
     const cached = readCloudLibraryToken();
     if (cached.token && !cached.expired) {
       return cached.token;
@@ -135,6 +164,10 @@
     return out;
   }
 
+  function withAuth(headers) {
+    return buildAuthHeaders(headers, getAccessToken());
+  }
+
   function resolveFetch(explicitFetch) {
     if (typeof explicitFetch === 'function') return explicitFetch;
     if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
@@ -148,7 +181,7 @@
     const fetchFn = resolveFetch(options.fetch);
     if (!fetchFn) throw new Error('fetch is not available');
 
-    const token = await getAccessToken();
+    const token = await resolveAccessToken();
     const initialHeaders = buildAuthHeaders(init && init.headers, token);
     const requestInit = { ...(init || {}), headers: initialHeaders };
     if (typeof options.createSignal === 'function' && !requestInit.signal) {
@@ -179,7 +212,10 @@
   }
 
   const api = {
+    getSession,
     getAccessToken,
+    getUserId,
+    withAuth,
     refreshAccessToken,
     buildAuthHeaders,
     fetchWithAuth,
