@@ -1219,7 +1219,7 @@
                 const playlistLoadToken = ++ui._playlistLoadToken;
                 const playlistTitle = name || 'Playlist';
                 ui.switchView('playlist', { routeTitle: playlistTitle });
-                document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
+                document.getElementById('playlist-view-title').textContent = name;
                 let songs = [];
                 if (name === 'Liked Songs') { 
                     const loaded = [];
