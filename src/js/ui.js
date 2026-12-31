@@ -1219,7 +1219,7 @@
                 const playlistLoadToken = ++ui._playlistLoadToken;
                 const playlistTitle = name || 'Playlist';
                 ui.switchView('playlist', { routeTitle: playlistTitle });
-                document.getElementById('playlist-view-title').textContent = name;
+                document.getElementById('playlist-view-title').textContent = name; // textContent: escaping here would print &#39; for an apostrophe
                 let songs = [];
                 if (name === 'Liked Songs') { 
                     const loaded = [];
