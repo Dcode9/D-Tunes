@@ -24,6 +24,9 @@
   --radius: 20px;
   --glow: rgba(120, 180, 255, 0.18);
   --grad-text: linear-gradient(100deg, #5d6068 0%, #8a8d94 30%, #fff 78%);
+  /* WCAG 2.2 AA SC 2.4.11 (C43): scroll-padding offset for fixed .brand-nav */
+  --scroll-focus-buffer: 1rem;
+  --brand-nav-scroll-top: calc(80px + var(--scroll-focus-buffer));
 }
 
 * { box-sizing: border-box; }
@@ -112,6 +115,10 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* Fixed blurred nav (about page language) */
+html:has(.brand-nav) {
+  scroll-padding-top: var(--brand-nav-scroll-top);
+}
+
 .brand-nav {
   position: fixed;
   z-index: 40;
