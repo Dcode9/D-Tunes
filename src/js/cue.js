@@ -14,14 +14,62 @@
   'use strict';
 
   const STATS_STORAGE_KEY = 'dtunes_unified_song_stats_v1';
+  const STATS_MIGRATION_FLAG = 'dtunes_unified_song_stats_v1_migrated_to';
   const MIN_HISTORY_SECONDS = 7;
   const PREFETCH_REMAINING_THRESHOLD = 3;
   const DAY_MS = 24 * 60 * 60 * 1000;
 
+  // --- Signed-in identity (Cue keeps working for guests) ---
+  function getCueSession() {
+    try {
+      const lib = (typeof window !== 'undefined' && window.cloudLibrary) || null;
+      return (lib && lib.session) || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function getCueUserId() {
+    const session = getCueSession();
+    const id = session && session.user && session.user.id;
+    return typeof id === 'string' && id ? id : '';
+  }
+
+  function getCueAccessToken() {
+    const session = getCueSession();
+    const token = session && session.access_token;
+    return typeof token === 'string' && token ? token : '';
+  }
+
+  // Per-listener stats: signed-in listeners keep their own namespace so two
+  // accounts on one browser cannot pool taste. Guests keep the legacy key.
+  function statsStorageKey() {
+    const userId = getCueUserId();
+    return userId ? `${STATS_STORAGE_KEY}:${userId}` : STATS_STORAGE_KEY;
+  }
+
+  // One-time hand-off of the pre-namespacing key to the first account that
+  // signs in on this browser, so existing local history is not stranded.
+  function migrateLegacyStats() {
+    const userId = getCueUserId();
+    if (!userId) return;
+    try {
+      if (localStorage.getItem(STATS_MIGRATION_FLAG)) return;
+      const scopedKey = `${STATS_STORAGE_KEY}:${userId}`;
+      const legacy = localStorage.getItem(STATS_STORAGE_KEY);
+      if (legacy && !localStorage.getItem(scopedKey)) {
+        localStorage.setItem(scopedKey, legacy);
+        localStorage.removeItem(STATS_STORAGE_KEY);
+      }
+      localStorage.setItem(STATS_MIGRATION_FLAG, userId);
+    } catch (_) {}
+  }
+
   // --- Unified Song Datapoint Store ---
   function readStatsMap() {
+    migrateLegacyStats();
     try {
-      const raw = JSON.parse(localStorage.getItem(STATS_STORAGE_KEY) || '{}');
+      const raw = JSON.parse(localStorage.getItem(statsStorageKey()) || '{}');
       return raw && typeof raw === 'object' ? raw : {};
     } catch (_) {
       return {};
@@ -29,8 +77,9 @@
   }
 
   function writeStatsMap(map) {
+    migrateLegacyStats();
     try {
-      localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(map));
+      localStorage.setItem(statsStorageKey(), JSON.stringify(map));
     } catch (_) {}
   }
 
@@ -475,12 +524,17 @@
     renderCueUI();
 
     try {
+      const cueUserId = getCueUserId();
+      const cueToken = getCueAccessToken();
+      const cueHeaders = { 'content-type': 'application/json' };
+      if (cueToken) cueHeaders.Authorization = `Bearer ${cueToken}`;
       const resp = await fetch('/api/cue/session', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: cueHeaders,
         body: JSON.stringify({
           moodPrompt: cueState.moodPrompt,
           tasteBalance: cueState.tasteBalance,
+          ...(cueUserId ? { userId: cueUserId } : {}),
           songStats: getUnifiedSongDatapoints(window.state),
         }),
       });
@@ -511,11 +565,16 @@
     const audioEl = document.getElementById('audio-el');
     const current = window.state?.currentTrack || {};
     try {
+      const cueWakeUserId = getCueUserId();
+      const cueWakeToken = getCueAccessToken();
+      const cueWakeHeaders = { 'content-type': 'application/json' };
+      if (cueWakeToken) cueWakeHeaders.Authorization = `Bearer ${cueWakeToken}`;
       const resp = await fetch('/api/cue/wake', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: cueWakeHeaders,
         body: JSON.stringify({
           moodPrompt: cueState.moodPrompt,
+          ...(cueWakeUserId ? { userId: cueWakeUserId } : {}),
           userRequest: String(userRequest || '').trim() || undefined,
           currentTrack: current,
           currentTime: Math.floor(audioEl?.currentTime || 0),
