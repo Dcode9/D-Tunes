@@ -160,17 +160,19 @@
     // The region suffix ("· India · North") is already in the hero pill, and it
     // pushes the card headline into an ellipsis at shelf width.
     const headline = String(label).split(' · ')[0];
+    // The art fills the card edge to edge, the way the album art container on a
+    // song row does: no frame, no padding, the card's own radius doing the
+    // clipping. Text sits below the art in its own padding.
     return `
-      <button type="button" class="ny-card scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 text-left" data-ny-index="${index}" aria-label="Play ${escapeHtml(label)}">
-        <div class="ny-cover aspect-square rounded-lg mb-3 relative overflow-hidden">
+      <button type="button" class="ny-card scroll-card glass-panel rounded-xl flex flex-col w-40 flex-shrink-0 text-left overflow-hidden" data-ny-index="${index}" aria-label="Open ${escapeHtml(label)}">
+        <div class="ny-cover aspect-square relative overflow-hidden w-full">
           ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="w-full h-full object-cover"${coverFallback}>` : ''}
-          <span class="ny-play" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-          </span>
         </div>
-        <div class="text-sm font-semibold text-white leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(headline)}</div>
-        <div class="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">${escapeHtml(mix.description || '')}</div>
-        <div class="text-[10px] mt-1.5" style="color:${ICE}">${songs.length} songs</div>
+        <div class="px-3 pt-2 pb-3">
+          <div class="text-sm font-semibold text-white leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(headline)}</div>
+          <div class="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">${escapeHtml(mix.description || '')}</div>
+          <div class="text-[10px] mt-1.5" style="color:${ICE}">${songs.length} songs</div>
+        </div>
       </button>`;
   }
 
@@ -205,7 +207,6 @@
         #${LAYER_ID} .ny-card { scroll-snap-align: start; cursor: pointer; border: 1px solid rgba(124,192,255,0.16); }
         #${LAYER_ID} .ny-card:active { transform: scale(0.98); }
         #${LAYER_ID} .ny-cover { background: linear-gradient(160deg, rgba(124,192,255,0.22), rgba(5,5,8,0.9)); }
-        #${LAYER_ID} .ny-play { position: absolute; right: 8px; bottom: 8px; width: 30px; height: 30px; border-radius: 999px; display: flex; align-items: center; justify-content: center; background: ${ICE}; color: #05060a; box-shadow: 0 6px 18px rgba(0,0,0,0.45); }
         #${LAYER_ID} .ny-dismiss { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 999px; color: #a1a1aa; background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
       </style>
       <div class="ny-hero">
@@ -235,32 +236,47 @@
     layer.querySelectorAll('[data-ny-index]').forEach((el) => {
       el.addEventListener('click', () => {
         const idx = Number(el.getAttribute('data-ny-index'));
-        playMix(mixes[idx]);
+        openMix(mixes[idx]);
       });
     });
   }
 
-  async function playMix(mix) {
+  // A New Year card opens the mix, the way any other playlist card does. It
+  // never starts a track on its own: the first tap belongs to the listener.
+  async function openMix(mix) {
     if (!mix || !Array.isArray(mix.songs)) return;
     const songs = mix.songs.map(toPlayable).filter(Boolean);
     if (songs.length === 0) return;
-    const [first, ...rest] = songs;
+    const name = mix.title || mix.categoryTitle || 'New Year 2027';
     try {
-      let playable = first;
-      if (!playable.url && first.id && window.jiosaavnAPI && typeof window.jiosaavnAPI.getSong === 'function') {
-        const full = await window.jiosaavnAPI.getSong(first.id).catch(() => null);
-        if (full) playable = Object.assign({}, first, toPlayable(full) || {});
+      // The seasonal mixes are not saved playlists, so they are registered in
+      // memory under their own name just long enough for the playlist view to
+      // render them. Nothing is written to storage.
+      if (typeof state !== 'undefined' && state && state.playlists) {
+        state.playlists[name] = songs;
       }
-      if (window.player && typeof window.player.playDirect === 'function') {
-        window.player.playDirect(playable);
+      if (window.ui && typeof window.ui.openPlaylist === 'function') {
+        await window.ui.openPlaylist(name);
+        // The playlist view draws a two-letter placeholder for a playlist with
+        // no saved cover style, which reads as an unfinished grey tile. The
+        // seasonal mixes have real art, so it goes in the header instead.
+        const art = document.getElementById('pl-view-art');
+        const artUrl = mix.cover || (songs[0] && songs[0].img) || '';
+        if (art && artUrl) {
+          art.className = 'pl-hero-art';
+          art.innerHTML = '<img src="' + escapeHtml(artUrl) + '" alt="" class="w-full h-full object-cover">';
+        }
+        return;
       }
+    } catch (_) {}
+    // No playlist view available (older shell): fall back to queueing the mix
+    // rather than leaving the tap dead.
+    try {
       if (typeof state !== 'undefined') {
-        state.queue = rest;
+        state.queue = songs.slice();
+        state.userQueue = [];
         state.idx = 0;
         if (window.ui && typeof window.ui.renderQueue === 'function') window.ui.renderQueue();
-      }
-      if (window.ui && typeof window.ui.showToast === 'function') {
-        window.ui.showToast(`Playing ${mix.title || 'New Year 2027'}`, 'success');
       }
     } catch (_) {}
   }
@@ -328,7 +344,7 @@
     window.addEventListener('dverse:auth-change', () => mount(true));
   }
 
-  window.dtunesNewYear = { mount, removeLayer, isActive };
+  window.dtunesNewYear = { mount, removeLayer, isActive, openMix };
 
   init();
 })();
