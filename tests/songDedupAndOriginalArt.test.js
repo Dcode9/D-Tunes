@@ -229,3 +229,157 @@ test('Backend saavnClient.searchSongs(query, 1) widens fetch window and returns 
 
 
 
+test('Backend deduplicateSongs preserves unchanged-winner object references and clones only when merging fields', () => {
+  const original = {
+    id: 'orig-ref',
+    title: 'Blinding Lights',
+    artist: 'The Weeknd',
+    album: 'After Hours',
+    year: '2020',
+    duration: 200,
+    img: 'https://cdn.example.com/after-hours-500x500.jpg',
+    url: 'https://cdn.example.com/orig.mp4',
+  };
+  const compilation = {
+    id: 'comp-ref',
+    title: 'Blinding Lights',
+    artist: 'The Weeknd',
+    album: '2026 Hits',
+    year: '2026',
+    duration: 200,
+    img: 'https://cdn.example.com/2026-hits-500x500.jpg',
+    url: 'https://cdn.example.com/comp.mp4',
+  };
+
+  // Existing wins unchanged -> exact reference preserved
+  const be1 = dedup.deduplicateSongs([original, compilation]);
+  assert.equal(be1.length, 1);
+  assert.equal(be1[0], original);
+
+  // Incoming wins unchanged -> exact reference preserved
+  const be2 = dedup.deduplicateSongs([compilation, original]);
+  assert.equal(be2.length, 1);
+  assert.equal(be2[0], original);
+
+  // Missing field on winner -> clones and fills without mutating original
+  const originalNoUrl = { ...original, url: '' };
+  const be3 = dedup.deduplicateSongs([originalNoUrl, compilation]);
+  assert.equal(be3.length, 1);
+  assert.notEqual(be3[0], originalNoUrl);
+  assert.equal(be3[0].url, 'https://cdn.example.com/comp.mp4');
+  assert.equal(be3[0].album, 'After Hours');
+  assert.equal(originalNoUrl.url, '');
+});
+
+test('Backend deduplicateSongs handles multi-collision compilation upgrades and deprioritizeCompilations consistently', () => {
+  const comp1 = {
+    id: 'mc-1',
+    title: 'Tum Hi Ho',
+    artist: 'Arijit Singh',
+    album: '2025 Hits',
+    year: '2025',
+    duration: 262,
+    img: 'https://cdn.example.com/2025-hits.jpg',
+    url: 'https://cdn.example.com/mc1.mp4',
+  };
+  const comp2 = {
+    id: 'mc-2',
+    title: 'Tum Hi Ho',
+    artist: 'Various Artists',
+    album: 'Top Bollywood Hits 2026',
+    year: '2026',
+    duration: 262,
+    img: 'https://cdn.example.com/bollywood-2026.jpg',
+    url: 'https://cdn.example.com/mc2.mp4',
+  };
+  const original = {
+    id: 'mc-orig',
+    title: 'Tum Hi Ho',
+    artist: 'Arijit Singh',
+    album: 'Aashiqui 2',
+    year: '2013',
+    duration: 262,
+    img: 'https://cdn.example.com/aashiqui-2-500x500.jpg',
+    url: 'https://cdn.example.com/orig.mp4',
+  };
+  const comp3 = {
+    id: 'mc-3',
+    title: 'Tum Hi Ho',
+    artist: 'Arijit Singh',
+    album: 'Greatest Hits Collection',
+    year: '2026',
+    duration: 262,
+    img: 'https://cdn.example.com/greatest-hits.jpg',
+    url: 'https://cdn.example.com/mc3.mp4',
+  };
+  const standaloneComp = {
+    id: 'mc-standalone-comp',
+    title: 'Other Track',
+    artist: 'Other Artist',
+    album: 'Summer Hits 2026',
+    year: '2026',
+    duration: 210,
+    img: 'https://cdn.example.com/summer-2026.jpg',
+    url: 'https://cdn.example.com/other.mp4',
+  };
+
+  const beRes = dedup.deduplicateSongs([standaloneComp, comp1, comp2, original, comp3], { deprioritizeCompilations: true });
+  assert.equal(beRes.length, 2);
+  assert.equal(beRes[0].id, 'mc-orig');
+  assert.equal(beRes[0].img, 'https://cdn.example.com/aashiqui-2-500x500.jpg');
+  assert.equal(beRes[1].id, 'mc-standalone-comp');
+});
+
+test('Backend getTrackIdentityKey filters Various Artists tokens from mixed artist strings', () => {
+  const mixedArtistComp = {
+    id: 'va-mix-1',
+    title: 'Kesariya',
+    artist: 'Various Artists, Arijit Singh',
+    album: 'Top Bollywood Hits 2026',
+    year: '2026',
+    duration: 268,
+    img: 'https://cdn.example.com/hits-2026.jpg',
+  };
+  assert.equal(dedup.getTrackIdentityKey(mixedArtistComp), 'kesariya|arijit singh|');
+});
+
+test('Optimization regression guard: cached backend release scoring evaluates winner once across collisions', () => {
+  let scoreEvalReads = 0;
+  const winnerTrack = {
+    id: 'cache-winner',
+    title: 'Cached Track',
+    artist: 'Cached Artist',
+    album: 'Studio Release',
+    year: '2018',
+    duration: 210,
+    img: 'https://cdn.example.com/studio-500x500.jpg',
+    url: 'https://cdn.example.com/studio.mp4',
+  };
+  Object.defineProperty(winnerTrack, 'play_url', {
+    enumerable: true,
+    get() {
+      scoreEvalReads++;
+      return 'https://cdn.example.com/studio.mp4';
+    },
+  });
+
+  const beInput = [winnerTrack];
+  for (let i = 0; i < 6; i++) {
+    beInput.push({
+      id: `cache-loser-${i}`,
+      title: 'Cached Track',
+      artist: 'Cached Artist',
+      album: '2026 Hits',
+      year: '2026',
+      duration: 210,
+      img: 'https://cdn.example.com/hits-500x500.jpg',
+      url: 'https://cdn.example.com/hits.mp4',
+    });
+  }
+
+  const beOut = dedup.deduplicateSongs(beInput, { deprioritizeCompilations: true });
+  assert.equal(beOut.length, 1);
+  assert.equal(beOut[0], winnerTrack);
+  // Cached release scoring evaluates winnerTrack only once on the first collision (instead of 6 times without caching)
+  assert.equal(scoreEvalReads, 1, `Expected winnerTrack.play_url to be read once via cached release info, got ${scoreEvalReads}`);
+});
