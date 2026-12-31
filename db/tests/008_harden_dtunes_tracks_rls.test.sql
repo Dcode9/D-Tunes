@@ -593,9 +593,13 @@ commit;
 \i db/migrations/014_dtunes_email_marketing.sql
 \i db/migrations/014_dtunes_email_marketing.sql
 
--- Apply migration 015 (saved albums and followed artists) and verify idempotency + RLS.
-\i db/migrations/015_saved_albums_and_followed_artists.sql
-\i db/migrations/015_saved_albums_and_followed_artists.sql
+-- Apply migration 015 (email campaigns send log) and verify idempotency.
+\i db/migrations/015_dtunes_email_campaigns.sql
+\i db/migrations/015_dtunes_email_campaigns.sql
+
+-- Apply migration 016 (saved albums and followed artists) and verify idempotency + RLS.
+\i db/migrations/016_saved_albums_and_followed_artists.sql
+\i db/migrations/016_saved_albums_and_followed_artists.sql
 
 do $$
 declare
