@@ -282,19 +282,31 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
   resetCurationRateLimits();
   clearResponseCache();
   const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_ANON_KEY;
   const prevMax = process.env.AI_CURATION_RATE_LIMIT_MAX;
   const prevFrMax = process.env.AI_CURATION_FORCE_REFRESH_MAX;
   const origFetch = global.fetch;
+  const MIXES_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI4ODg4ODg4OC03Nzc3LTQ2NjYtODU1NS00NDQ0NDQ0NDQ0NDQifQ.sig-rl';
+  const MIXES_USER = '88888888-7777-4666-8555-444444444444';
 
   let aiFetchCount = 0;
 
   try {
     delete process.env.DTUNES_REQUIRE_AUTH;
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'test-anon-key';
     process.env.AI_CURATION_RATE_LIMIT_MAX = '4';
     process.env.AI_CURATION_FORCE_REFRESH_MAX = '2';
 
-    global.fetch = async (url) => {
+    global.fetch = async (url, init = {}) => {
       const str = String(url);
+      if (str.includes('/auth/v1/user')) {
+        const auth = init.headers && (init.headers.Authorization || init.headers.authorization);
+        return auth === `Bearer ${MIXES_TOKEN}`
+          ? { ok: true, status: 200, json: async () => ({ id: MIXES_USER }) }
+          : { ok: false, status: 401, json: async () => ({ error: 'invalid token' }) };
+      }
       if (str.includes('ai.d-verse.in')) {
         aiFetchCount += 1;
         return {
@@ -341,6 +353,7 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
     };
 
     const clientHeaders = { 'x-forwarded-for': '198.51.100.42' };
+    const signedInMixHeaders = { ...clientHeaders, authorization: `Bearer ${MIXES_TOKEN}` };
 
     // 1. Identical vibe-mix calls: first hits AI (1/4), next 4 hit short-TTL vibeMixCache (0 additional AI calls)
     for (let i = 0; i < 5; i++) {
@@ -360,7 +373,7 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
       const { req, res } = createMockReqRes({
         method: 'POST',
         url: '/api/music/mixes',
-        headers: clientHeaders,
+        headers: signedInMixHeaders,
         body: { userId: 'u-cache', taste: { artists: [{ name: 'The Weeknd', count: 5 }] } },
       });
       await serverHandler(req, res);
@@ -373,7 +386,7 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
       const { req, res } = createMockReqRes({
         method: 'POST',
         url: i === 0 ? '/api/music/mixes' : '/api/music/autoplay',
-        headers: clientHeaders,
+        headers: i === 0 ? signedInMixHeaders : clientHeaders,
         body: i === 0
           ? { userId: 'u-cache', taste: { artists: [{ name: 'The Weeknd', count: 5 }] }, forceRefresh: true }
           : { userId: 'u-cache', seedTitle: 'Starboy', seedArtist: 'The Weeknd', limit: 8, forceRefresh: true },
@@ -404,7 +417,7 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
     const { req: cachedReq, res: cachedRes } = createMockReqRes({
       method: 'POST',
       url: '/api/music/mixes',
-      headers: clientHeaders,
+      headers: signedInMixHeaders,
       body: { userId: 'u-cache', taste: { artists: [{ name: 'The Weeknd', count: 5 }] } },
     });
     await serverHandler(cachedReq, cachedRes);
@@ -414,6 +427,10 @@ test('server.js returns HTTP 429 with Retry-After on exhausted quota while cache
     global.fetch = origFetch;
     if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevSupaKey;
     if (prevMax === undefined) delete process.env.AI_CURATION_RATE_LIMIT_MAX;
     else process.env.AI_CURATION_RATE_LIMIT_MAX = prevMax;
     if (prevFrMax === undefined) delete process.env.AI_CURATION_FORCE_REFRESH_MAX;
@@ -427,9 +444,23 @@ test('end-to-end server.js throttles repeated vibe-mix and forceRefresh mixes/au
   let aiHits = 0;
   let saavnHits = 0;
 
+  const E2E_MIXES_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI3Nzc3Nzc3Ny02NjY2LTQ1NTUtODQ0NC0zMzMzMzMzMzMzMzMifQ.sig-e2e';
+  const E2E_MIXES_USER = '77777777-6666-4555-8444-333333333333';
+
   const mockAiServer = http.createServer((req, res) => {
-    aiHits += 1;
     req.resume();
+    if (String(req.url || '').includes('/auth/v1/user')) {
+      const auth = req.headers.authorization || '';
+      if (auth === `Bearer ${E2E_MIXES_TOKEN}`) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: E2E_MIXES_USER }));
+      } else {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'invalid token' }));
+      }
+      return;
+    }
+    aiHits += 1;
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({
       choices: [{
@@ -487,6 +518,8 @@ test('end-to-end server.js throttles repeated vibe-mix and forceRefresh mixes/au
       PORT: String(appPort),
       AI_ENDPOINT: `http://127.0.0.1:${aiPort}/api/chat`,
       JIOSAAVN_API_ENDPOINTS: `http://127.0.0.1:${saavnPort}/api`,
+      SUPABASE_URL: `http://127.0.0.1:${aiPort}`,
+      SUPABASE_ANON_KEY: 'test-anon-key',
       DTUNES_REQUIRE_AUTH: '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -518,11 +551,17 @@ test('end-to-end server.js throttles repeated vibe-mix and forceRefresh mixes/au
       statuses.vibeMix.push(r.status);
     }
     for (let i = 0; i < 6; i++) {
-      const m = await postJson(appPort, '/api/music/mixes', { userId: 'test-user', mixKeys: ['your-mix'], limit: 3, forceRefresh: true });
+      const m = await postJson(
+        appPort,
+        '/api/music/mixes',
+        { userId: 'test-user', mixKeys: ['your-mix'], limit: 3, forceRefresh: true },
+        { authorization: `Bearer ${E2E_MIXES_TOKEN}` }
+      );
       statuses.mixes.push(m.status);
       const a = await postJson(appPort, '/api/music/autoplay', { userId: 'test-user', seedTitle: 'Starboy', seedArtist: 'The Weeknd', limit: 3, forceRefresh: true });
       statuses.autoplay.push(a.status);
     }
+    assert.ok(statuses.mixes.includes(429), `expected 429 on /api/music/mixes burst, got ${JSON.stringify(statuses.mixes)}`);
 
     const total429 = [...statuses.vibeMix, ...statuses.mixes, ...statuses.autoplay].filter((s) => s === 429).length;
     assert.ok(total429 > 0, `expected HTTP 429 responses once quota reached, got statuses=${JSON.stringify(statuses)}`);
