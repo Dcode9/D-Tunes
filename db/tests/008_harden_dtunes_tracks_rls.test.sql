@@ -1282,4 +1282,9 @@ begin;
   end $$;
 commit;
 
+-- Apply migration 025 (idempotent email campaign send log) twice for idempotency.
+\i db/migrations/025_dtunes_email_campaigns.sql
+\i db/migrations/025_dtunes_email_campaigns.sql
+
+
 
