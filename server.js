@@ -21,10 +21,16 @@ const { handleStreamProxy } = require('./lib/streamProxy');
 const trackCatalogService = require('./lib/trackCatalogService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
+  sendWelcomeEmailForToken,
+  unsubscribeByToken,
+  renderUnsubscribePage,
+} = require('./lib/emailService');
+const {
   recommendationDeps,
   buildAutoplay,
   buildRecommendations,
   buildMixes,
+  buildNewYearMixes,
   buildVibeMix,
   recordFeedback,
 } = require('./lib/recommendationRoutes');
@@ -350,9 +356,27 @@ function bearerToken(req) {
   return match ? match[1].trim() : null;
 }
 
+// Identity for routes that only make sense for a signed-in listener (mixes are
+// generated from a personal taste profile). Returns the verified Supabase user
+// id, or null when the caller presents no valid token. Never falls back to a
+// client-supplied id.
+async function resolveVerifiedUserId(req) {
+  const authorization = getAuthorizationHeader(req);
+  if (!authorization) return null;
+  return verifySupabaseJwt(authorization).catch(() => null);
+}
+
 async function resolveUserId(req, supplied) {
+  const authorization = getAuthorizationHeader(req);
   if (isAuthRequired()) {
-    return verifySupabaseJwt(getAuthorizationHeader(req));
+    return verifySupabaseJwt(authorization);
+  }
+  // Auth is optional here: a caller that presents a verifiable Supabase token is
+  // identified by that token, so taste is read for the real listener instead of
+  // whatever id the client sent. Signed-out callers keep the old behaviour.
+  if (authorization) {
+    const verifiedUserId = await verifySupabaseJwt(authorization).catch(() => null);
+    if (verifiedUserId) return verifiedUserId;
   }
   return normalizeUserId(supplied);
 }
@@ -451,6 +475,43 @@ async function handleApi(req, res, url) {
     }
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/email/welcome') {
+    const token = bearerToken(req);
+    const result = await sendWelcomeEmailForToken(token);
+    if (!result.ok) {
+      return sendJson(res, result.status || 500, { ok: false, error: result.error });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      sent: Boolean(result.sent),
+      alreadySent: Boolean(result.alreadySent),
+      id: result.id || null,
+    });
+  }
+
+  if ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/email/unsubscribe') {
+    const token = url.searchParams.get('token') || '';
+    const result = await unsubscribeByToken(token);
+    if (req.method === 'POST') {
+      if (!result.ok) {
+        return sendJson(res, result.status || 400, { ok: false, error: result.error });
+      }
+      return sendJson(res, 200, { ok: true, unsubscribed: true });
+    }
+    const html = renderUnsubscribePage({
+      ok: result.ok,
+      message: result.ok
+        ? "You won't receive future D'Tunes marketing emails. You can still use D'Tunes anytime."
+        : 'This unsubscribe link is invalid or has already expired.',
+    });
+    res.writeHead(result.ok ? 200 : (result.status || 400), {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(html);
+    return;
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/telemetry/stream-health') {
     const declaredLength = Number(req.headers && req.headers['content-length']);
     if (Number.isFinite(declaredLength) && declaredLength > STREAM_HEALTH_MAX_BODY_BYTES) {
@@ -525,8 +586,17 @@ async function handleApi(req, res, url) {
     try {
       const body = await parseBodyAllowInvalid(req);
       if (reqCtx.signal.aborted) return;
-      const userId = await resolveUserId(req, body.userId);
-      if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
+      // Mixes are personal: a guest gets none. No hardcoded fallback list and no
+      // mix generated from an unknown taste.
+      const userId = await resolveVerifiedUserId(req);
+      if (!userId) {
+        return sendJson(res, 401, {
+          error: 'Sign in to get your mixes',
+          code: 'auth_required',
+          requiresAuth: true,
+          mixes: []
+        });
+      }
       body.userId = userId;
       const result = await buildMixes(body, {
         accessToken: bearerToken(req),
@@ -535,6 +605,34 @@ async function handleApi(req, res, url) {
       });
       if (reqCtx.signal.aborted) return;
       return sendCurationJson(res, 200, result);
+    } finally {
+      reqCtx.cleanup();
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/music/new-year-2027') {
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_MIXES_BUDGET_MS });
+    try {
+      const body = await parseBodyAllowInvalid(req);
+      if (reqCtx.signal.aborted) return;
+      // The New Year layer is personal like the mixes: guests get nothing.
+      const userId = await resolveVerifiedUserId(req);
+      if (!userId) {
+        return sendJson(res, 401, {
+          error: 'Sign in for your New Year mix',
+          code: 'auth_required',
+          requiresAuth: true,
+          mixes: []
+        });
+      }
+      body.userId = userId;
+      const result = await buildNewYearMixes(body, {
+        accessToken: bearerToken(req),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
     }
