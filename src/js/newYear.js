@@ -257,6 +257,15 @@
       }
       if (window.ui && typeof window.ui.openPlaylist === 'function') {
         await window.ui.openPlaylist(name);
+        // The playlist view draws a two-letter placeholder for a playlist with
+        // no saved cover style, which reads as an unfinished grey tile. The
+        // seasonal mixes have real art, so it goes in the header instead.
+        const art = document.getElementById('pl-view-art');
+        const artUrl = mix.cover || (songs[0] && songs[0].img) || '';
+        if (art && artUrl) {
+          art.className = 'w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl shadow-black/50 overflow-hidden bg-zinc-900';
+          art.innerHTML = '<img src="' + escapeHtml(artUrl) + '" alt="" class="w-full h-full object-cover">';
+        }
         return;
       }
     } catch (_) {}
