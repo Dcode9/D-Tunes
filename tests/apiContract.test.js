@@ -113,8 +113,8 @@ test('API contract: recordEvent posts required fields to /api/music/event', asyn
 
 test('limit policy: clamps playlist limits to 15-25 and uses correct endpoint contract', async () => {
   const calls = [];
-  const fetchImpl = async (url) => {
-    calls.push(url);
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init, body: init && init.body ? JSON.parse(init.body) : null });
     return { ok: true, json: async () => ({ songs: [{ saavn_id: 'x', title: 'X', primary_artists: 'A' }] }) };
   };
   const { client } = loadClient({ fetchImpl, localStorage: createLocalStorage({ dtunesAnonymousUserId: 'anon_u' }) });
@@ -125,21 +125,22 @@ test('limit policy: clamps playlist limits to 15-25 and uses correct endpoint co
   await client.fetchPlaylist('similar', { songId: 'seed1', limit: 99 });
   await client.fetchPlaylist('artist-radio', { artist: 'Arijit Singh', limit: 10 });
   assert.equal(calls.length, 3);
-  const u1 = new URL(calls[0], 'http://local');
-  assert.equal(u1.pathname, '/api/music/playlist');
-  assert.equal(u1.searchParams.get('type'), 'late-night');
-  assert.equal(u1.searchParams.get('limit'), '15');
-  assert.equal(u1.searchParams.get('userId'), 'anon_u');
-  assert.equal(u1.searchParams.get('language'), 'hi');
-  const u2 = new URL(calls[1], 'http://local');
-  assert.equal(u2.pathname, '/api/music/similar');
-  assert.equal(u2.searchParams.get('songId'), 'seed1');
-  assert.equal(u2.searchParams.get('limit'), '25');
-  const u3 = new URL(calls[2], 'http://local');
-  assert.equal(u3.pathname, '/api/music/artist-radio');
-  assert.equal(u3.searchParams.get('artist'), 'Arijit Singh');
-  assert.equal(u3.searchParams.get('userId'), 'anon_u');
-  assert.equal(u3.searchParams.get('limit'), '15');
+  for (const call of calls) {
+    assert.equal(call.url, '/api/music/recommendations');
+    assert.equal(call.init.method, 'POST');
+  }
+  assert.equal(calls[0].body.type, 'late-night');
+  assert.equal(calls[0].body.limit, 15);
+  assert.equal(calls[0].body.userId, 'anon_u');
+  assert.equal(calls[0].body.language, 'hi');
+  assert.equal(calls[1].body.type, 'similar');
+  assert.equal(calls[1].body.seedSongId, 'seed1');
+  assert.equal(calls[1].body.limit, 25);
+  assert.equal(calls[1].body.userId, 'anon_u');
+  assert.equal(calls[2].body.type, 'artist-radio');
+  assert.equal(calls[2].body.seedArtist, 'Arijit Singh');
+  assert.equal(calls[2].body.userId, 'anon_u');
+  assert.equal(calls[2].body.limit, 15);
 });
 
 test('fallback behavior: HTTP error/empty/malformed responses fall back to local JioSaavn results', async () => {

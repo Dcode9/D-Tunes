@@ -240,9 +240,6 @@ test('server identifies a signed-in listener from its Bearer token while auth st
   }
 });
 
-
-
-
 test('/api/music/mixes serves a guest no mixes at all and never the hardcoded fallback list', async () => {
   const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
   const prevSupaUrl = process.env.SUPABASE_URL;
