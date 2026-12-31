@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.5.3-beta13';
+const VERSION = 'dtunes-shell-v1.6.5';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -169,6 +169,32 @@ function unversionedUrl(url) {
   return url.split('?')[0];
 }
 
+// Versioned shell assets (?v=...) must come from the network first. Serving the
+// cached copy first here meant every deploy cost every user one stale load: the
+// request for ?v=1.6.3 was answered from the cached ?v=1.6.1 entry, and the new
+// file only arrived on the next visit. The cache stays as the offline fallback.
+async function networkFirstAsset(request) {
+  const cache = await caches.open(VERSION);
+  try {
+    const fresh = await fetch(request);
+    if (fresh && (fresh.ok || fresh.type === 'opaque')) {
+      const writes = [cache.put(request, fresh.clone())];
+      // Keep the precached unversioned key in step, so an unversioned request
+      // can never shadow a newer bundle.
+      if (urlHasSearch(request.url)) {
+        writes.push(cache.put(unversionedUrl(request.url), fresh.clone()));
+      }
+      Promise.allSettled(writes).catch(() => {});
+    }
+    return fresh;
+  } catch (_) {
+    const cached = (await cache.match(request))
+      || (await cache.match(request, { ignoreSearch: true }));
+    if (cached) return cached;
+    return new Response('', { status: 504 });
+  }
+}
+
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
   const cached = (await cache.match(request))
@@ -208,6 +234,10 @@ self.addEventListener('fetch', (event) => {
 
   // Same-origin static assets & shell
   if (url.origin === self.location.origin) {
+    if (urlHasSearch(request.url)) {
+      event.respondWith(networkFirstAsset(request));
+      return;
+    }
     event.respondWith(staleWhileRevalidate(request));
     return;
   }
