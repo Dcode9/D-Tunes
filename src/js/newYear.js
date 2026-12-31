@@ -263,7 +263,7 @@
         const art = document.getElementById('pl-view-art');
         const artUrl = mix.cover || (songs[0] && songs[0].img) || '';
         if (art && artUrl) {
-          art.className = 'w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl shadow-black/50 overflow-hidden bg-zinc-900';
+          art.className = 'w-40 h-40 md:w-52 md:h-52 flex-shrink-0 rounded-2xl shadow-2xl shadow-black/50 overflow-hidden bg-zinc-900';
           art.innerHTML = '<img src="' + escapeHtml(artUrl) + '" alt="" class="w-full h-full object-cover">';
         }
         return;
