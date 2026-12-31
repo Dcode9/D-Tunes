@@ -30,6 +30,7 @@ const {
   buildAutoplay,
   buildRecommendations,
   buildMixes,
+  buildNewYearMixes,
   buildVibeMix,
   recordFeedback,
 } = require('./lib/recommendationRoutes');
@@ -359,10 +360,46 @@ function bearerToken(req) {
 // generated from a personal taste profile). Returns the verified Supabase user
 // id, or null when the caller presents no valid token. Never falls back to a
 // client-supplied id.
+
+// Which client is asking. Never a user setting: the server decides from what
+// the client sends, so the same listener gets the web set in a browser and the
+// short set in the Android app.
+function resolveClientPlatform(req, body) {
+  const explicit = (body && typeof body.platform === 'string' && body.platform)
+    || (req && req.headers && (req.headers['x-dtunes-platform'] || req.headers['x-client-platform']))
+    || '';
+  const value = String(explicit).toLowerCase().trim();
+  if (value) {
+    if (value.includes('android')) return 'android';
+    if (value.includes('ios')) return 'ios';
+    if (value.includes('web')) return 'web';
+  }
+  const agent = String((req && req.headers && req.headers['user-agent']) || '').toLowerCase();
+  if (agent.includes('d-tunes-android') || agent.includes('okhttp') || agent.includes('dalvik')) return 'android';
+  if (agent.includes('d-tunes-ios') || agent.includes('cfnetwork')) return 'ios';
+  return 'web';
+}
+
 async function resolveVerifiedUserId(req) {
   const authorization = getAuthorizationHeader(req);
   if (!authorization) return null;
   return verifySupabaseJwt(authorization).catch(() => null);
+}
+
+// Legacy identity for the shipped Android app only. That app version cannot
+// send a Supabase token (its HTTP layer posts a JSON body with userId and no
+// Authorization header), so the verified-token gate returns 401 for every mix
+// request it makes. Until an app release carries the token, a request that
+// identifies itself as the Android client may name its own userId here.
+// This is weaker identity than a verified token and it is NOT the real fix:
+// the real fix is the app sending the token, tracked as the next Android
+// release item. Never use this for anything that writes, registers or records.
+function resolveLegacyAndroidUserId(req, body) {
+  if (resolveClientPlatform(req, body) !== 'android') return null;
+  const supplied = body && body.userId;
+  if (typeof supplied !== 'string' || !supplied.trim()) return null;
+  const normalized = normalizeUserId(supplied);
+  return normalized === 'anonymous' ? null : normalized;
 }
 
 async function resolveUserId(req, supplied) {
@@ -587,7 +624,10 @@ async function handleApi(req, res, url) {
       if (reqCtx.signal.aborted) return;
       // Mixes are personal: a guest gets none. No hardcoded fallback list and no
       // mix generated from an unknown taste.
-      const userId = await resolveVerifiedUserId(req);
+      const verifiedId = await resolveVerifiedUserId(req);
+      // See resolveLegacyAndroidUserId: the shipped Android app cannot send a
+      // token yet, so it keeps the pre-gate identity for these read-only mixes.
+      const userId = verifiedId || resolveLegacyAndroidUserId(req, body);
       if (!userId) {
         return sendJson(res, 401, {
           error: 'Sign in to get your mixes',
@@ -604,6 +644,41 @@ async function handleApi(req, res, url) {
       });
       if (reqCtx.signal.aborted) return;
       return sendCurationJson(res, 200, result);
+    } finally {
+      reqCtx.cleanup();
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/music/new-year-2027') {
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_MIXES_BUDGET_MS });
+    try {
+      const body = await parseBodyAllowInvalid(req);
+      if (reqCtx.signal.aborted) return;
+      // The New Year layer is personal like the mixes: guests get nothing.
+      const verifiedId = await resolveVerifiedUserId(req);
+      // Same legacy path as /api/music/mixes, same scope: read-only mixes.
+      const userId = verifiedId || resolveLegacyAndroidUserId(req, body);
+      if (!userId) {
+        return sendJson(res, 401, {
+          error: 'Sign in for your New Year mix',
+          code: 'auth_required',
+          requiresAuth: true,
+          mixes: []
+        });
+      }
+      body.userId = userId;
+      // The Android app is a native client on its own release cadence, so it
+      // gets a shorter set than the web shelf. The client identifies itself:
+      // an explicit platform field or header wins, otherwise the app's OkHttp
+      // user agent is the only signal we have.
+      const result = await buildNewYearMixes(body, {
+        accessToken: bearerToken(req),
+        platform: resolveClientPlatform(req, body),
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
+      });
+      if (reqCtx.signal.aborted) return;
+      return sendJson(res, 200, result);
     } finally {
       reqCtx.cleanup();
     }
