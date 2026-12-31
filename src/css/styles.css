@@ -649,6 +649,27 @@
             85%, 100% { transform: translate3d(var(--scroll-dist), 0, 0); }
         }
 
+        /* Playlist view at phone widths: the marquee slid long artist and title
+           lines under a two-sided fade, which reads as clipped text on a phone.
+           The app's other song rows truncate with an ellipsis, so this view
+           does the same below the md breakpoint and keeps the marquee above it. */
+        @media (max-width: 767px) {
+            #view-playlist .marquee-container {
+                mask-image: none !important;
+                -webkit-mask-image: none !important;
+                contain: none;
+            }
+            #view-playlist .marquee-text {
+                display: block;
+                max-width: 100%;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                animation: none !important;
+                transform: none !important;
+            }
+        }
+
         @keyframes marquee-mask-cycle {
             0%, 15% {
                 --marquee-fade-left: 1;
