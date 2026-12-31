@@ -283,5 +283,3 @@ test('buildAutoplay passes per-route AI budget under 5000ms and completes fallba
     global.fetch = origFetch;
   }
 });
-
-

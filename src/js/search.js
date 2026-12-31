@@ -741,6 +741,7 @@
                 const preferredLanguageSelect = document.getElementById('preferred-language-select');
                 if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
                 document.getElementById('setting-audio-quality').value = state.quality;
+                if (ui.syncAutoplayToggle) ui.syncAutoplayToggle();
                 ui.renderEqualizerSettings();
                 
                 ui.renderPlaylists(); ui.renderLibraryLists();
@@ -942,32 +943,6 @@
                 player.playDirect(songs[0]);
                 if (deviceMode.isMobileUI()) ui.toggleMobilePlayer(true);
                 else if (!state.queueExpanded) ui.toggleQueue();
-            },
-            autoplayNextIntelligentTracks: async () => {
-                try {
-                    const currentSong = state.currentTrack;
-                    const seedId = currentSong?.id;
-                    const preferredLanguage = document.getElementById('preferred-language-select')?.value || localStorage.getItem('preferredLanguage') || '';
-                    const newSongs = window.recommendationClient 
-                        ? await window.recommendationClient.fetchPlaylist('similar', { seedSongId: seedId, limit: 10, language: preferredLanguage })
-                        : [];
-                    if (newSongs && newSongs.length > 0) {
-                        const filtered = newSongs.filter(s => {
-                            if (!s || !s.id) return false;
-                            if (currentSong && utils.areDuplicateTracks(s, currentSong)) return false;
-                            return !state.queue.some(existing => utils.areDuplicateTracks(existing, s));
-                        });
-                        if (filtered.length > 0) {
-                            state.queue.push(...utils.deduplicateSongs(filtered));
-                            ui.renderQueue();
-                            primeNextTrack();
-                            return true;
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[Autoplay] Could not fetch intelligent continuation tracks:', e);
-                }
-                return false;
             },
             renderRecentlyPlayed: () => {
                 const grid = document.getElementById('recent-grid'); if(!grid) return;
