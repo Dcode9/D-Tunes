@@ -145,9 +145,12 @@
                 ? window.fetch.bind(window)
                 : (typeof fetch === 'function' ? fetch : null);
             if (fetchFn) {
+                const musicAuthHeaders = (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.withAuth === 'function')
+                    ? window.musicAuth.withAuth({ 'content-type': 'application/json' })
+                    : { 'content-type': 'application/json' };
                 await fetchFn('/api/music/feedback', {
                     method: 'POST',
-                    headers: { 'content-type': 'application/json' },
+                    headers: musicAuthHeaders,
                     body: JSON.stringify(payload)
                 });
             }
