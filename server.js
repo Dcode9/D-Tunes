@@ -23,6 +23,7 @@ const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   sendWelcomeEmailForToken,
   sendNewYear2027Campaign,
+  renderNewYearBroadcastControlPage,
   unsubscribeByToken,
   renderUnsubscribePage,
 } = require('./lib/emailService');
@@ -524,6 +525,12 @@ async function handleApi(req, res, url) {
       alreadySent: Boolean(result.alreadySent),
       id: result.id || null,
     });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/email/broadcast/new-year-2027') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(renderNewYearBroadcastControlPage());
+    return;
   }
 
   if (req.method === 'POST' && url.pathname === '/api/email/broadcast/new-year-2027') {
