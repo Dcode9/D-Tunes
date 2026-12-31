@@ -489,6 +489,15 @@ Requirements:
             .map(String);
     }
 
+    // Attach the Supabase access token when the listener is signed in, so the
+    // server can resolve who is asking instead of trusting a client-supplied id.
+    function withMusicAuth(headers) {
+        if (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.withAuth === 'function') {
+            return window.musicAuth.withAuth(headers);
+        }
+        return Object.assign({}, headers || {});
+    }
+
     async function postMusicApi(path, payload) {
         if (isOfflineNow()) return null;
         let controller = null;
@@ -500,7 +509,7 @@ Requirements:
             }
             const res = await fetch(path, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: withMusicAuth({ 'content-type': 'application/json' }),
                 body: JSON.stringify(payload),
                 signal: controller ? controller.signal : undefined
             });
