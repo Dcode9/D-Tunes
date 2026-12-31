@@ -1179,7 +1179,7 @@
             },
             openPlaylist: async (name) => {
                 ui.switchView('playlist');
-                document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
+                document.getElementById('playlist-view-title').textContent = name;
                 let songs = [];
                 if (name === 'Liked Songs') { 
                     const loaded = [];
