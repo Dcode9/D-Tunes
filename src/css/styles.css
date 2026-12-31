@@ -4227,7 +4227,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     position: relative;
     background: var(--surface-card);
     border: none;
-    border-radius: var(--dtunes-card-radius);
+    border-radius: 32px;
     box-shadow: var(--surface-ambient-shadow);
     overflow: hidden;
     isolation: isolate;
@@ -4243,7 +4243,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 .pl-hero-art {
     position: relative; z-index: 10;
     width: 9.5rem; height: 9.5rem; flex-shrink: 0;
-    border-radius: var(--dtunes-card-radius);
+    border-radius: 32px;   /* same radius as the D'UI card surface */
     overflow: hidden;
     background: #101014;
     box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.8);
