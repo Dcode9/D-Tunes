@@ -1510,7 +1510,7 @@
                 document.getElementById('playlist-view-content')?.classList.remove('hidden');
                 const saveSharedBtn = document.getElementById('playlist-btn-save-shared');
                 if (saveSharedBtn) saveSharedBtn.classList.add('hidden');
-                document.getElementById('playlist-view-title').textContent = utils.escapeHtml(name);
+                document.getElementById('playlist-view-title').textContent = name;
                 ui.updateViewTitle('playlist', name);
                 let songs = [];
                 if (name === 'Liked Songs') { 
