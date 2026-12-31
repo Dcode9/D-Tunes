@@ -3,7 +3,7 @@
  * D'Tunes Web Production Build Pipeline
  * - Compiles Tailwind CSS v3 at build time (eliminates synchronous cdn.tailwindcss.com JIT compiler)
  * - Minifies & bundles CSS -> dist/app.min.css, dist/glass-ios.min.css, dist/wrapped.min.css
- * - Concatenates & minifies all 22 local JS scripts in exact load order -> dist/app.min.js
+ * - Concatenates & minifies all 23 local JS scripts in exact load order -> dist/app.min.js
  * - Preserves global scope semantics for inline HTML handlers & tests
  */
 import fs from 'node:fs';
@@ -82,6 +82,7 @@ const jsOrder = [
   'src/js/ui.js',
   'src/js/search.js',
   'src/js/ai-hub.js',
+  'src/js/newYear.js',
   'src/js/main.js',
   'src/js/desktop.js',
   'src/js/csp-handlers.js',
