@@ -104,9 +104,23 @@ function createMockReqRes({ method = 'POST', url = '/', headers = {}, body = {} 
   return { req, res };
 }
 
+test('aiClient omits an unset provider from the request so D\'Ai routes it', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '{"ok":true}' } }] }) };
+  };
+  const result = await callAIWithMeta('hi', 'system', { caller: 'unit-test', fetch: fetchImpl, retryDelayMs: 0 });
+  assert.equal(result.ok, true);
+  assert.equal(bodies.length, 1);
+  assert.equal('provider' in bodies[0], false, 'request must not name a provider when unset');
+  assert.equal(bodies[0].model, DEFAULT_MODEL);
+});
+
 test('aiClient exports unified DEFAULT_MODEL and DEFAULT_PROVIDER and removes mercury-2.5 drift', () => {
   assert.equal(DEFAULT_MODEL, 'mercury-3');
-  assert.equal(DEFAULT_PROVIDER, 'inception');
+  // No provider by default: the Inception route returns 401, so D'Ai routes it.
+  assert.equal(DEFAULT_PROVIDER, null);
   assert.equal(LEGACY_MODEL, DEFAULT_MODEL);
   assert.equal(LEGACY_PROVIDER, DEFAULT_PROVIDER);
 
@@ -205,7 +219,8 @@ test('callAIWithMeta classifies throttled (429/503), http_error (500), timeout, 
     const jsonPayload = JSON.parse(warnings[0][1]);
     assert.equal(jsonPayload.caller, 'unit-test');
     assert.equal(jsonPayload.model, DEFAULT_MODEL);
-    assert.equal(jsonPayload.provider, DEFAULT_PROVIDER);
+    // The log records the resolved provider, which is unset by default.
+    assert.equal(jsonPayload.provider, null);
     assert.equal(jsonPayload.reason, tc.expectedReason);
     assert.equal(jsonPayload.status, tc.expectedStatus);
     assert.equal(jsonPayload.attempts, tc.expectedAttempts);
@@ -358,11 +373,23 @@ test('generateLegacyDailyMixes, buildAutoplay, buildMixes, buildVibeMix, and gen
 
 test('server.js attaches X-DTunes-AI-Source and X-DTunes-Degraded headers on all curation routes', async () => {
   const prevAuth = process.env.DTUNES_REQUIRE_AUTH;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_ANON_KEY;
   const origFetch = global.fetch;
+  const MIXES_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5OTk5OTk5OS04ODg4LTQ3NzctODY2Ni01NTU1NTU1NTU1NTUifQ.sig-mixes';
+  const MIXES_USER = '99999999-8888-4777-8666-555555555555';
   try {
     delete process.env.DTUNES_REQUIRE_AUTH;
-    global.fetch = async (url) => {
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+    global.fetch = async (url, init = {}) => {
       const str = String(url);
+      if (str.includes('/auth/v1/user')) {
+        const auth = init.headers && (init.headers.Authorization || init.headers.authorization);
+        return auth === `Bearer ${MIXES_TOKEN}`
+          ? { ok: true, status: 200, json: async () => ({ id: MIXES_USER }) }
+          : { ok: false, status: 401, json: async () => ({ error: 'invalid token' }) };
+      }
       if (str.includes('ai.d-verse.in')) {
         return { ok: false, status: 429, json: async () => ({}) };
       }
@@ -378,14 +405,16 @@ test('server.js attaches X-DTunes-AI-Source and X-DTunes-Degraded headers on all
     };
 
     const routes = [
-      { url: '/api/music/mixes', body: { userId: 'hdr-u1' } },
+      // Mixes are personal: this route is only served to a verified listener, so
+      // the header/abort behaviour is exercised with a signed-in request.
+      { url: '/api/music/mixes', body: { userId: 'hdr-u1' }, headers: { authorization: `Bearer ${MIXES_TOKEN}` } },
       { url: '/api/music/vibe-mix', body: { userId: 'hdr-u1', prompt: 'chill' } },
       { url: '/api/music/autoplay', body: { userId: 'hdr-u1', seedTitle: 'Starboy', seedArtist: 'The Weeknd' } },
       { url: '/api/music/wrapped-persona', body: { year: 2026, totalPlays: 10, peakPeriod: 'night' } },
     ];
 
     for (const route of routes) {
-      const { req, res } = createMockReqRes({ method: 'POST', url: route.url, body: route.body });
+      const { req, res } = createMockReqRes({ method: 'POST', url: route.url, body: route.body, headers: route.headers || {} });
       await captureConsoleWarnings(() => serverHandler(req, res));
       assert.equal(res.statusCode, 200, route.url);
       assert.equal(res.headers['x-dtunes-ai-source'], 'fallback', `${route.url} header x-dtunes-ai-source`);
@@ -397,6 +426,10 @@ test('server.js attaches X-DTunes-AI-Source and X-DTunes-Degraded headers on all
     global.fetch = origFetch;
     if (prevAuth === undefined) delete process.env.DTUNES_REQUIRE_AUTH;
     else process.env.DTUNES_REQUIRE_AUTH = prevAuth;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevSupaKey;
   }
 });
 
