@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS user_events (
     song_id BIGINT NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
     event_type TEXT NOT NULL CHECK (event_type IN (
         'play_start', 'play_complete', 'skip', 'like', 'unlike',
-        'search_play', 'playlist_add', 'repeat', 'queue_add'
+        'dislike', 'search_play', 'playlist_add', 'repeat', 'queue_add'
     )),
     play_duration_seconds INTEGER,
     song_duration_seconds INTEGER,

@@ -87,7 +87,7 @@ test('remote history, likes, and library hydrate into engine events', async () =
 
   const events = await store.hydrateUserEvents(USER_ID, { enabled: true, fetch: fakeFetch });
   assert.equal(events.length, 3);
-  assert.equal(fakeFetch.calls.length, 3);
+  assert.equal(fakeFetch.calls.length, 4);
 
   const play = events.find((event) => event.event_type === 'play_complete');
   assert.ok(play, 'a >90% play should map to play_complete');

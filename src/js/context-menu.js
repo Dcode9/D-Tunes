@@ -92,8 +92,8 @@
                 const recDivider = document.getElementById('cm-rec-divider');
                 const dislikeBtn = document.getElementById('cm-dislike-song');
                 const reportAiBtn = document.getElementById('cm-report-ai');
-                if (recDivider) { recDivider.classList.toggle('hidden', !isAiMixSong); recDivider.style.display = isAiMixSong ? '' : 'none'; }
-                if (dislikeBtn) { dislikeBtn.classList.toggle('hidden', !isAiMixSong); dislikeBtn.style.display = isAiMixSong ? '' : 'none'; }
+                if (recDivider) { recDivider.classList.remove('hidden'); recDivider.style.display = ''; }
+                if (dislikeBtn) { dislikeBtn.classList.remove('hidden'); dislikeBtn.style.display = ''; }
                 if (reportAiBtn) { reportAiBtn.classList.toggle('hidden', !isAiMixSong); reportAiBtn.style.display = isAiMixSong ? '' : 'none'; }
                 const dislikeLabel = document.getElementById('cm-dislike-song-label');
                 if (dislikeLabel && song) {
