@@ -5867,18 +5867,6 @@ html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
     margin-top: 6px;
     max-width: 46ch;
 }
-#new-year-2027-layer .ny-region {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 12px;
-    padding: 5px 11px;
-    border-radius: 999px;
-    font-size: 11px;
-    color: #7cc0ff;
-    background: rgba(124, 192, 255, 0.10);
-    border: 1px solid rgba(124, 192, 255, 0.28);
-}
 #new-year-2027-layer .ny-shelf {
     display: flex;
     gap: 12px;

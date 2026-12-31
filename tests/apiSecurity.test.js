@@ -708,6 +708,7 @@ test('CONTENT_SECURITY_POLICY and vercel.json enforce strict script-src/style-sr
     'downloads/index.html',
     'feedback/index.html',
     'privacy_policy/index.html',
+    'new-year.html',
   ];
   for (const relPath of htmlRoutes) {
     const html = fs.readFileSync(path.join(__dirname, '..', relPath), 'utf8');
