@@ -1,9 +1,10 @@
 /*
  * New Year 2027 — a seasonal layer over the home page, not a redesign.
  *
- * One region-aware special playlist pair, derived from what the app already
- * knows about the listener (their language taste) plus the verified session.
- * Guests get nothing. The layer removes itself after 2 Jan 2027 IST, and the
+ * Seven seasonal mixes derived from what the app already knows about the
+ * listener (their language taste) plus the verified session. The region is a
+ * quiet input to the selection: it is never shown to the listener. Guests get
+ * nothing. The layer removes itself after 2 Jan 2027 IST, and the
  * whole feature can be taken off by dropping this file from the bundle.
  */
 (function () {
@@ -145,30 +146,46 @@
     mounted = false;
   }
 
+  function sanitizeCoverUrl(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^\/dist\/new-year-2027\/[a-z0-9._-]+$/i.test(trimmed)) return trimmed;
+    if (typeof window !== 'undefined' && window.utils && typeof window.utils.sanitizeImageUrl === 'function') {
+      return window.utils.sanitizeImageUrl(trimmed);
+    }
+    return trimmed;
+  }
+
   function cardMarkup(mix, index) {
     const songs = (mix.songs || []).map(toPlayable).filter(Boolean);
     if (songs.length === 0) return '';
-    const rawCover = songs[0].img || '';
-    const cover = (typeof window !== 'undefined' && window.utils && typeof window.utils.sanitizeImageUrl === 'function')
-      ? window.utils.sanitizeImageUrl(rawCover)
-      : rawCover;
+    // Editorial cover when the endpoint supplies one, album art otherwise, and
+    // album art again if the cover image itself fails to load.
+    const albumCover = sanitizeCoverUrl(songs[0].img || '');
+    const cover = sanitizeCoverUrl(mix.cover || '') || albumCover;
+    const fallbackAttr = albumCover && cover !== albumCover
+      ? ` data-fallback-src="${escapeHtml(albumCover)}"`
+      : '';
     const label = mix.title || mix.categoryTitle || 'New Year 2027';
+    // The region suffix ("· India · North") is kept out of the card headline
+    // so it doesn't push the title into an ellipsis at shelf width.
+    const headline = String(label).split(' · ')[0];
     return `
       <button type="button" class="ny-card scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 text-left" data-ny-index="${index}" aria-label="Play ${escapeHtml(label)}">
         <div class="ny-cover aspect-square rounded-lg mb-3 relative overflow-hidden">
-          ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="ny-cover-img w-full h-full object-cover">` : ''}
+          ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="ny-cover-img w-full h-full object-cover"${fallbackAttr}>` : ''}
           <span class="ny-play" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
           </span>
         </div>
-        <div class="text-sm font-semibold text-white truncate">${escapeHtml(mix.title || 'New Year 2027')}</div>
+        <div class="text-sm font-semibold text-white leading-snug line-clamp-2">${escapeHtml(headline)}</div>
         <div class="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">${escapeHtml(mix.description || '')}</div>
         <div class="ny-count text-[10px] mt-1.5">${songs.length} songs</div>
       </button>`;
   }
 
   function render(layer, payload) {
-    const region = (payload && payload.region) || {};
     const mixes = (payload && Array.isArray(payload.mixes)) ? payload.mixes : [];
     const cards = mixes.map(cardMarkup).filter(Boolean).join('');
     if (!cards) {
@@ -180,16 +197,12 @@
         <button type="button" class="ny-dismiss" data-ny-dismiss aria-label="Dismiss New Year">×</button>
         <div class="ny-eyebrow">New Year 2027</div>
         <div class="ny-title">The last hour, then the first song of 2027</div>
-        <div class="ny-sub">A special set for where you are listening from, built from the music you already love.</div>
-        <div class="ny-region">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-2.5a15.6 15.6 0 0 0-1.3-3.4A8 8 0 0 1 18.9 8zM12 4.1c.6.9 1.2 2.1 1.6 3.9h-3.2c.4-1.8 1-3 1.6-3.9zM4.3 14a8 8 0 0 1 0-4h2.9a19 19 0 0 0 0 4H4.3zm.8 2h2.5c.3 1.2.7 2.4 1.3 3.4A8 8 0 0 1 5.1 16zm2.5-8H5.1a8 8 0 0 1 3.8-3.4A15.6 15.6 0 0 0 7.6 8zM12 19.9c-.6-.9-1.2-2.1-1.6-3.9h3.2c-.4 1.8-1 3-1.6 3.9zM14 14h-4a17 17 0 0 1 0-4h4a17 17 0 0 1 0 4zm1.1 5.4c.6-1 1-2.2 1.3-3.4h2.5a8 8 0 0 1-3.8 3.4zM16.8 14a19 19 0 0 0 0-4h2.9a8 8 0 0 1 0 4h-2.9z"/></svg>
-          ${escapeHtml(region.label || 'Global')}
-        </div>
+        <div class="ny-sub">A special set built from the music you already love.</div>
       </div>
       <div class="flex items-center justify-between px-4 md:px-8 mb-3">
         <div>
           <h2 class="text-xl md:text-2xl font-medium text-white tracking-tight">New Year Special</h2>
-          <p class="text-xs text-gray-400 mt-1">Region-aware picks for the countdown.</p>
+          <p class="text-xs text-gray-400 mt-1">Picks for the countdown.</p>
         </div>
       </div>
       <div class="ny-shelf">${cards}</div>
@@ -197,8 +210,14 @@
 
     layer.querySelectorAll('.ny-cover-img').forEach((img) => {
       img.addEventListener('error', () => {
+        const fallback = img.getAttribute('data-fallback-src');
+        if (fallback && img.getAttribute('src') !== fallback) {
+          img.removeAttribute('data-fallback-src');
+          img.setAttribute('src', fallback);
+          return;
+        }
         img.classList.add('hidden');
-      }, { once: true });
+      });
     });
 
     const dismiss = layer.querySelector('[data-ny-dismiss]');

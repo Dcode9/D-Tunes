@@ -286,7 +286,7 @@ test('verifySupabaseJwt returns null when Supabase is unavailable or rejects the
   );
 });
 
-test('verifySupabaseJwt returns null without SUPABASE_URL and never logs the token', async () => {
+test('verifySupabaseJwt falls back to the project defaults and never logs the token', async () => {
   const previousUrl = process.env.SUPABASE_URL;
   const previousLog = console.log;
   const previousWarn = console.warn;
@@ -301,9 +301,15 @@ test('verifySupabaseJwt returns null without SUPABASE_URL and never logs the tok
     console.error = capture;
 
     const fetchImpl = fakeFetchFactory(jsonResponse({ id: 'user-123' }));
-    assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { fetch: fetchImpl }), null);
+    // Vercel does not set SUPABASE_URL for this project, so the module uses the
+    // same project defaults as the other Supabase-backed libs and still verifies.
+    assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { fetch: fetchImpl }), 'user-123');
+    const defaultCall = fetchImpl.tracker.calls[0];
+    assert.equal(defaultCall.url, 'https://gmwieijbrrztukqpfwkg.supabase.co/auth/v1/user');
+    assert.equal(defaultCall.init.headers.apikey, 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE');
+    const before = fetchImpl.tracker.calls.length;
     assert.equal(await verifySupabaseJwt(`Bearer ${VALID_TOKEN}`, { fetch: fetchImpl, supabaseUrl: '   ' }), null);
-    assert.equal(fetchImpl.tracker.calls.length, 0);
+    assert.equal(fetchImpl.tracker.calls.length, before);
     assert.equal(logs.some((line) => line.includes(VALID_TOKEN)), false);
   } finally {
     console.log = previousLog;
