@@ -1538,7 +1538,7 @@
                 document.getElementById('playlist-view-count').textContent = `${songs.length} tracks • ${durationStr}`;
                 
                 const style = ui.getPlaylistStyle(name);
-                document.getElementById('pl-view-art').className = `w-40 h-40 md:w-52 md:h-52 flex-shrink-0 rounded-2xl shadow-2xl flex items-center justify-center text-4xl md:text-5xl font-bold text-white shadow-black/50 overflow-hidden ${style.bg}`;
+                document.getElementById('pl-view-art').className = `pl-hero-art ${style.bg}`;
                 document.getElementById('pl-view-art').innerHTML = style.customHtml || style.icon;
 
                 const customActions = document.getElementById('playlist-custom-actions');
@@ -1560,7 +1560,8 @@
                 ui._activePlaylistSongs = [...songs];
                 const collectionKey = ui.registerCollectionContext(`playlist:${name}`, songs, name);
                 if (songs.length === 0) { listEl.innerHTML = '<p class="text-gray-400 py-4">No songs in this playlist yet.</p>'; } 
-                else { listEl.innerHTML = songs.map((song, index) => ui.createListRow(song, name, { key: collectionKey, index })).join(''); }
+                // The playlist body is the app's own song card, not a row lookalike.
+                else { listEl.innerHTML = songs.map((song, index) => ui.createCard(song, { key: collectionKey, index })).join(''); }
                 ui.updatePlaylistDownloadUI();
                 
                 document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name);
