@@ -67,11 +67,15 @@ function loadServiceWorker({ cachedResponse = null, previousShells = [], clients
     return { dispatch, puts, deleted, activate };
 }
 
-test('Service worker: cached shell still answers while a fresh version is written', async () => {
+test('Service worker: a versioned bundle is served fresh from the network', async () => {
     const stale = new Response('stale', { status: 200 });
-    const { dispatch } = loadServiceWorker({ cachedResponse: stale });
-    const response = await dispatch('https://app.example.com/src/js/ai-hub.js?v=1.3.7');
-    assert.equal(await response.text(), 'stale', 'Cached shell must render immediately');
+    const { dispatch, puts } = loadServiceWorker({ cachedResponse: stale });
+    const url = 'https://app.example.com/src/js/ai-hub.js?v=1.3.7';
+    const response = await dispatch(url);
+    assert.equal(await response.text(), 'fresh',
+        'A versioned bundle must come from the network, never from the stale cache entry');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(puts.includes(url), 'The fresh copy is still cached for offline use');
 });
 
 test('Service worker: versioned requests also refresh the unversioned shell key', async () => {
