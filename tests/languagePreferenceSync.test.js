@@ -146,10 +146,10 @@ test('buildVibeMix and buildMixes(your-mix) inject explicit language instruction
 });
 
 test('GET /api/music/similar and /api/music/artist-radio pass language and keep /api/music/similar CDN-safe', async () => {
-  // Verify server.js source routes read language and pass it to recommendationDeps & getRecommendations
+  // Verify server.js source routes delegate through the shared curation handler with language & seed parameters
   const serverSource = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
-  assert.match(serverSource, /pathname === '\/api\/music\/similar'[\s\S]*?recommendationDeps\(\{ seedSongId, language \}(?:\s*,\s*\{[^}]*\})?\)[\s\S]*?getRecommendations\('anonymous', \{ limit, playlistType: PLAYLIST_TYPES\.SIMILAR, seedSongId, language \}, deps\)/);
-  assert.match(serverSource, /pathname === '\/api\/music\/artist-radio'[\s\S]*?recommendationDeps\(\{ seedArtist, language \}(?:\s*,\s*\{[^}]*\})?\)[\s\S]*?getRecommendations\(userId, \{ limit, playlistType: PLAYLIST_TYPES\.ARTIST_RADIO, seedArtist, language \}, deps\)/);
+  assert.match(serverSource, /pathname === '\/api\/music\/similar'[\s\S]*?handleRecommendationCuration\(req, res, \{[\s\S]*?type: PLAYLIST_TYPES\.SIMILAR,[\s\S]*?seedSongId:[\s\S]*?language:/);
+  assert.match(serverSource, /pathname === '\/api\/music\/artist-radio'[\s\S]*?handleRecommendationCuration\(req, res, \{[\s\S]*?type: PLAYLIST_TYPES\.ARTIST_RADIO,[\s\S]*?seedArtist:[\s\S]*?language:/);
 
   // Live invocation check via vercelHandler (api/index.js) for CDN cache-control rules
   const { req: reqSimPublic, res: resSimPublic } = createMockReqRes({

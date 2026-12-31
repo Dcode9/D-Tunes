@@ -414,10 +414,11 @@ test('POST /api/music/wrapped-persona enforces auth when DTUNES_REQUIRE_AUTH=1, 
     assert.equal(resOk2.json.cached, true);
     assert.equal(stubAiCalls, 1);
 
-    // 3. Burst of distinct uncached summaries from same IP triggers HTTP 429 (even if userId is rotated)
+    // 3. Burst of distinct uncached summaries from same IP triggers HTTP 429 (even if userId and X-Forwarded-For are rotated)
     for (let i = 1; i <= 4; i++) {
       const { req: r, res: s } = createMockReqRes({
         body: { userId: `spoof-${i}`, totalPlays: 100 + i, peakPeriod: 'night' },
+        headers: { 'x-forwarded-for': `198.51.100.${i}` },
         remoteAddress: '203.0.113.10',
       });
       await serverHandler(r, s);
@@ -427,6 +428,7 @@ test('POST /api/music/wrapped-persona enforces auth when DTUNES_REQUIRE_AUTH=1, 
 
     const { req: req429, res: res429 } = createMockReqRes({
       body: { userId: 'spoof-6', totalPlays: 200, peakPeriod: 'night' },
+      headers: { 'x-forwarded-for': '198.51.100.99' },
       remoteAddress: '203.0.113.10',
     });
     await serverHandler(req429, res429);

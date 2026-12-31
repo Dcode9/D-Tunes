@@ -141,5 +141,219 @@ test('POST /api/catalog/tracks/register rejects unauthenticated requests with 40
   assert.equal(res.json().error, 'Unauthorized');
 });
 
+test('trackCatalogService: pre-check skips upstream and upsert for 100 existing track IDs', async () => {
+  const trackIds = Array.from({ length: 100 }, (_, i) => `existing-track-${i}`);
+  let precheckQueries = 0;
+  let upsertQueries = 0;
+  let upstreamCalls = 0;
 
+  const mockFetch = async (url, opts = {}) => {
+    const method = (opts.method || 'GET').toUpperCase();
+    if (method === 'GET' && String(url).includes('/rest/v1/dtunes_tracks?select=id&id=in.(')) {
+      precheckQueries += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => trackIds.map((id) => ({ id })),
+      };
+    }
+    if (method === 'POST' && String(url).includes('/rest/v1/dtunes_tracks')) {
+      upsertQueries += 1;
+      return { ok: true, status: 201 };
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  };
 
+  const res = await trackCatalogService.registerCatalogTracks(
+    { trackIds },
+    {
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'service-role-test-key',
+      fetch: mockFetch,
+      fetchCatalogSong: async () => {
+        upstreamCalls += 1;
+        throw new Error('Upstream should not be called for existing tracks');
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 200);
+  assert.equal(precheckQueries, 1);
+  assert.equal(upstreamCalls, 0);
+  assert.equal(upsertQueries, 0);
+  assert.equal(res.registeredIds.length, 100);
+  assert.deepEqual(res.registeredIds, trackIds);
+});
+
+test('trackCatalogService: mixed batch fetches and upserts only missing track IDs while returning all valid IDs', async () => {
+  const precheckCalls = [];
+  const upstreamFetched = [];
+  const upsertedRows = [];
+
+  const mockFetch = async (url, opts = {}) => {
+    const method = (opts.method || 'GET').toUpperCase();
+    if (method === 'GET' && String(url).includes('/rest/v1/dtunes_tracks?select=id&id=in.(')) {
+      precheckCalls.push(String(url));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 'exist-1' }, { id: 'exist-2' }],
+      };
+    }
+    if (method === 'POST' && String(url).includes('/rest/v1/dtunes_tracks?on_conflict=id')) {
+      upsertedRows.push(...JSON.parse(opts.body));
+      return { ok: true, status: 201 };
+    }
+    throw new Error(`Unexpected fetch: ${method} ${url}`);
+  };
+
+  const res = await trackCatalogService.registerCatalogTracks(
+    { trackIds: ['exist-1', 'new-1', 'exist-2', 'new-2'] },
+    {
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'service-role-test-key',
+      fetch: mockFetch,
+      fetchCatalogSong: async (id) => {
+        upstreamFetched.push(id);
+        return {
+          id,
+          title: `Canonical ${id}`,
+          artist: 'Artist',
+          duration_seconds: 180,
+          img: 'https://c.saavncdn.com/cover.jpg',
+        };
+      },
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 200);
+  assert.equal(precheckCalls.length, 1);
+  assert.deepEqual(upstreamFetched, ['new-1', 'new-2']);
+  assert.deepEqual(upsertedRows.map((r) => r.id), ['new-1', 'new-2']);
+  assert.deepEqual(res.registeredIds, ['exist-1', 'new-1', 'exist-2', 'new-2']);
+});
+
+test('trackCatalogService: returns retryable 503 when pre-check query fails without upstream calls or writes', async () => {
+  let upstreamCalls = 0;
+  let upsertCalls = 0;
+
+  const mockFetch = async (url, opts = {}) => {
+    if ((opts.method || 'GET').toUpperCase() === 'GET') {
+      return { ok: false, status: 500 };
+    }
+    upsertCalls += 1;
+    return { ok: true, status: 201 };
+  };
+
+  const res = await trackCatalogService.registerCatalogTracks(
+    { trackIds: ['song-a', 'song-b'] },
+    {
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'service-role-test-key',
+      fetch: mockFetch,
+      fetchCatalogSong: async () => {
+        upstreamCalls += 1;
+        return { id: 'song-a', title: 'Song A' };
+      },
+    }
+  );
+
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 503);
+  assert.equal(res.retryable, true);
+  assert.equal(upstreamCalls, 0);
+  assert.equal(upsertCalls, 0);
+});
+
+test('trackCatalogService: aborting signal mid-batch stops subsequent concurrency waves and avoids partial upsert', async () => {
+  const controller = new AbortController();
+  const trackIds = Array.from({ length: 18 }, (_, i) => `wave-track-${i}`);
+  let upstreamCalls = 0;
+  let upsertCalled = false;
+
+  const res = await trackCatalogService.registerCatalogTracks(
+    { trackIds },
+    {
+      concurrency: 3,
+      signal: controller.signal,
+      fetchExistingTrackIds: async () => new Set(),
+      fetchCatalogSong: async (id, { signal } = {}) => {
+        upstreamCalls += 1;
+        if (upstreamCalls === 2) {
+          controller.abort(new Error('Client disconnected'));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (signal && signal.aborted) {
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          throw err;
+        }
+        return { id, title: `Track ${id}` };
+      },
+      upsertTracks: async () => {
+        upsertCalled = true;
+      },
+    }
+  );
+
+  assert.equal(res.ok, false);
+  assert.equal(res.status, 503);
+  assert.equal(res.retryable, true);
+  assert.equal(res.aborted, true);
+  assert.equal(upsertCalled, false, 'must not persist partial rows when aborted');
+  assert.ok(upstreamCalls <= 6, `expected subsequent waves to stop after abort, got ${upstreamCalls} calls`);
+});
+
+test('POST /api/catalog/tracks/register propagates client disconnect abort signal', async () => {
+  const { EventEmitter } = require('node:events');
+  const origAuth = trackCatalogService.authenticateRequest;
+  const origRegister = trackCatalogService.registerCatalogTracks;
+  let observedSignal = null;
+  let abortedObserved = false;
+
+  try {
+    trackCatalogService.authenticateRequest = async () => 'user-abort-test';
+    trackCatalogService.registerCatalogTracks = async (_body, deps = {}) => {
+      observedSignal = deps.signal || null;
+      await new Promise((resolve) => {
+        if (observedSignal && observedSignal.aborted) {
+          abortedObserved = true;
+          resolve();
+          return;
+        }
+        if (observedSignal) {
+          observedSignal.addEventListener('abort', () => {
+            abortedObserved = true;
+            resolve();
+          }, { once: true });
+        } else {
+          setTimeout(resolve, 50);
+        }
+      });
+      return { ok: false, status: 503, retryable: true, aborted: true, error: 'Aborted' };
+    };
+
+    const emitter = new EventEmitter();
+    const res = Object.assign(emitter, createMockRes(), { writableEnded: false });
+    const req = {
+      method: 'POST',
+      url: '/api/catalog/tracks/register',
+      headers: { host: 'localhost:3000', authorization: 'Bearer test-token' },
+      body: { trackIds: ['song-abort-1'] },
+    };
+
+    const handlerPromise = serverHandler(req, res);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    res.emit('close');
+    await handlerPromise;
+
+    assert.ok(observedSignal, 'registerCatalogTracks must receive an AbortSignal');
+    assert.equal(observedSignal.aborted, true, 'AbortSignal must abort when response closes');
+    assert.equal(abortedObserved, true);
+  } finally {
+    trackCatalogService.authenticateRequest = origAuth;
+    trackCatalogService.registerCatalogTracks = origRegister;
+  }
+});
