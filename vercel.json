@@ -109,7 +109,7 @@
         },
         {
           "key": "Access-Control-Expose-Headers",
-          "value": "Content-Length, Content-Range, Accept-Ranges"
+          "value": "Content-Length, Content-Range, Accept-Ranges, ETag"
         },
         {
           "key": "Access-Control-Max-Age",
