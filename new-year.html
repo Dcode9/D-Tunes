@@ -30,13 +30,16 @@
   .shelf-head p { font-size: 12px; color: #8b8b93; margin: 4px 0 0; }
   .mix {
     border: 1px solid var(--line); border-radius: 18px; background: var(--card);
-    margin-bottom: 12px; overflow: hidden;
+    margin-bottom: 14px; overflow: hidden;
   }
-  .mix-head { display: flex; gap: 14px; padding: 12px; align-items: center; cursor: pointer; }
+  .mix-head { display: block; padding: 0; cursor: pointer; }
+  /* The art fills the card edge to edge, the way the album art container on a
+     song row does: no frame, no inset, the card's own radius clips it. */
   .mix-cover {
-    width: 92px; height: 92px; border-radius: 12px; flex: 0 0 92px; object-fit: cover;
-    background: linear-gradient(160deg, rgba(124,192,255,0.22), rgba(5,5,8,0.9));
+    display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover;
+    border-radius: 0; background: linear-gradient(160deg, rgba(124,192,255,0.22), rgba(5,5,8,0.9));
   }
+  .mix-body { padding: 12px 14px 14px; }
   .mix-title { font-size: 15px; font-weight: 700; }
   .mix-desc { font-size: 12px; color: #9b9ba4; margin-top: 3px; line-height: 1.35; }
   .mix-meta { font-size: 11px; color: var(--ice); margin-top: 6px; }
@@ -60,6 +63,19 @@
   .player .meta { flex: 1; min-width: 0; }
   .player .meta div:first-child { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .player .meta div:last-child { font-size: 11px; color: #8b8b93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pl-view { display: none; }
+  .pl-view.on { display: block; }
+  .pl-hero { border: 1px solid var(--line); border-radius: 20px; background: var(--card); overflow: hidden; }
+  .pl-cover { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
+  .pl-body { padding: 14px 16px 16px; }
+  .pl-eyebrow { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--ice); }
+  .pl-title { font-size: 21px; font-weight: 800; margin: 6px 0 4px; line-height: 1.2; }
+  .pl-desc { font-size: 12.5px; color: #9b9ba4; line-height: 1.4; }
+  .pl-meta { font-size: 11px; color: var(--ice); margin-top: 8px; }
+  .pl-actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+  .pl-play { padding: 11px 20px; border-radius: 999px; background: var(--ice); color: #05060a; font-weight: 700; font-size: 13px; border: none; }
+  .pl-back { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 8px 14px; border-radius: 999px; background: rgba(255,255,255,0.06); color: #d4d4d8; font-size: 12.5px; border: 1px solid var(--line); }
+  .pl-list { margin-top: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); overflow: hidden; }
   .playbtn { width: 40px; height: 40px; border-radius: 999px; background: var(--ice); color: #05060a; border: none; font-size: 16px; font-weight: 800; }
 </style>
 </head>
@@ -70,11 +86,14 @@
     <div class="title">The last hour, then the first song of 2027</div>
     <div class="sub">A special set built from the music you already love.</div>
   </div>
-  <div class="shelf-head">
-    <h2>New Year Special</h2>
-    <p>Picks for the countdown.</p>
+  <div id="shelf">
+    <div class="shelf-head">
+      <h2>New Year Special</h2>
+      <p>Picks for the countdown.</p>
+    </div>
+    <div id="list"><div class="note">Loading your mixes…</div></div>
   </div>
-  <div id="list"><div class="note">Loading your mixes…</div></div>
+  <div id="playlist" class="pl-view"></div>
 </div>
 <div class="player" id="player">
   <img id="p-art" alt="">
@@ -92,6 +111,9 @@
   var pArtist = document.getElementById('p-artist');
   var pToggle = document.getElementById('p-toggle');
   var list = document.getElementById('list');
+  var shelf = document.getElementById('shelf');
+  var playlistView = document.getElementById('playlist');
+  var currentMix = null;
 
   function token() {
     var hash = (location.hash || '').replace(/^#/, '');
@@ -123,6 +145,58 @@
     else { audio.pause(); pToggle.textContent = '▶'; }
   });
 
+  function showShelf() {
+    currentMix = null;
+    playlistView.classList.remove('on');
+    playlistView.innerHTML = '';
+    shelf.style.display = '';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // A card opens the playlist. Nothing plays until the listener taps a song or
+  // Play all, which is how every other playlist in the app behaves.
+  function openPlaylist(mix) {
+    if (!mix || !Array.isArray(mix.songs)) return;
+    currentMix = mix;
+    var songs = mix.songs || [];
+    var totalSec = songs.reduce(function (acc, song) { return acc + (Number(song.duration) || 0); }, 0);
+    var mins = Math.max(1, Math.round(totalSec / 60));
+    playlistView.innerHTML =
+      '<button class="pl-back" id="pl-back" type="button">← All mixes</button>'
+      + '<div class="pl-hero">'
+      + '<img class="pl-cover" src="' + esc(mix.cover || '') + '" alt="" onerror="this.style.visibility=\'hidden\'">'
+      + '<div class="pl-body">'
+      + '<div class="pl-eyebrow">New Year 2027</div>'
+      + '<div class="pl-title">' + esc(mix.title || 'New Year 2027') + '</div>'
+      + '<div class="pl-desc">' + esc(mix.description || '') + '</div>'
+      + '<div class="pl-meta">' + songs.length + ' songs · ' + mins + ' min</div>'
+      + '<div class="pl-actions"><button class="pl-play" id="pl-play" type="button">▶ Play all</button></div>'
+      + '</div></div>'
+      + '<div class="pl-list">'
+      + songs.map(function (song, si) {
+          return '<div class="song" data-song="' + si + '">'
+            + '<img src="' + esc(song.img || '') + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'
+            + '<div><div class="song-title">' + esc(song.title || song.name || '') + '</div>'
+            + '<div class="song-artist">' + esc(song.artist || song.primary_artists || '') + '</div></div></div>';
+        }).join('')
+      + '</div>';
+
+    shelf.style.display = 'none';
+    playlistView.classList.add('on');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+
+    document.getElementById('pl-back').addEventListener('click', showShelf);
+    document.getElementById('pl-play').addEventListener('click', function () {
+      var rows = playlistView.querySelectorAll('.song');
+      if (rows.length) play(songs[0], rows[0]);
+    });
+    playlistView.querySelectorAll('.song').forEach(function (row) {
+      row.addEventListener('click', function () {
+        play(songs[Number(row.getAttribute('data-song'))], row);
+      });
+    });
+  }
+
   function render(mixes) {
     if (!mixes || !mixes.length) {
       list.innerHTML = '<div class="note">No mixes for this account yet.</div>';
@@ -136,28 +210,19 @@
           + '<div class="song-artist">' + esc(song.artist || song.primary_artists || '') + '</div></div></div>';
       }).join('');
       return '<div class="mix" data-index="' + index + '">'
-        + '<div class="mix-head">'
+        + '<div class="mix-head" role="button" tabindex="0">'
         + '<img class="mix-cover" src="' + esc(mix.cover || '') + '" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">'
-        + '<div><div class="mix-title">' + esc(mix.title || mix.categoryTitle || 'New Year 2027') + '</div>'
+        + '<div class="mix-body"><div class="mix-title">' + esc(mix.title || mix.categoryTitle || 'New Year 2027') + '</div>'
         + '<div class="mix-desc">' + esc(mix.description || '') + '</div>'
         + '<div class="mix-meta">' + (mix.songs ? mix.songs.length : 0) + ' songs</div></div></div>'
-        + '<div class="songs">' + songs + '</div></div>';
+        + '</div>';
     }).join('');
 
     list.querySelectorAll('.mix-head').forEach(function (head) {
-      head.addEventListener('click', function () {
-        var card = head.parentElement;
-        var wasOpen = card.classList.contains('open');
-        list.querySelectorAll('.mix.open').forEach(function (el) { el.classList.remove('open'); });
-        if (!wasOpen) card.classList.add('open');
-      });
-    });
-
-    list.querySelectorAll('.song').forEach(function (row) {
-      row.addEventListener('click', function () {
-        var mix = mixes[Number(row.getAttribute('data-mix'))];
-        var song = mix && mix.songs ? mix.songs[Number(row.getAttribute('data-song'))] : null;
-        play(song, row);
+      var open = function () { openPlaylist(mixes[Number(head.parentElement.getAttribute('data-index'))]); };
+      head.addEventListener('click', open);
+      head.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
       });
     });
   }
