@@ -226,11 +226,19 @@ test('HTTP disconnect on /api/music/autoplay, /api/music/vibe-mix, and /api/musi
   clearResponseCache();
   saavnClient.clearCache();
   const originalFetch = globalThis.fetch;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_ANON_KEY;
+  process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+  process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+  const MIXES_TOKEN = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI5OTk5OTk5OS04ODg4LTQ3NzctODY2Ni01NTU1NTU1NTU1NTUifQ.sig-mixes';
+  const MIXES_USER = '99999999-8888-4777-8666-555555555555';
 
   const routes = [
     { path: '/api/music/autoplay', body: { userId: 'u-abort', seedTitle: 'Starboy', seedArtist: 'The Weeknd', limit: 8 }, runner: serverHandler },
     { path: '/api/music/vibe-mix', body: { userId: 'u-abort', prompt: 'Midnight drive', limit: 8 }, runner: vercelApiHandler },
-    { path: '/api/music/mixes', body: { userId: 'u-abort', taste: { artists: [{ name: 'The Weeknd', count: 5 }] } }, runner: vercelApiHandler },
+    // Mixes are only served to a verified listener now, so the abort behaviour is
+    // exercised with a signed-in request.
+    { path: '/api/music/mixes', body: { userId: 'u-abort', taste: { artists: [{ name: 'The Weeknd', count: 5 }] } }, runner: vercelApiHandler, headers: { authorization: `Bearer ${MIXES_TOKEN}` } },
   ];
 
   try {
@@ -240,6 +248,9 @@ test('HTTP disconnect on /api/music/autoplay, /api/music/vibe-mix, and /api/musi
 
       globalThis.fetch = (url, init = {}) => {
         const strUrl = String(url);
+        if (strUrl.includes('/auth/v1/user')) {
+          return Promise.resolve({ ok: true, status: 200, json: async () => ({ id: MIXES_USER }) });
+        }
         if (strUrl.includes('ai.d-verse.in')) {
           aiFetchStarted = true;
           return new Promise((_resolve, reject) => {
@@ -262,7 +273,7 @@ test('HTTP disconnect on /api/music/autoplay, /api/music/vibe-mix, and /api/musi
         });
       };
 
-      const { req, res } = createMockReqRes({ method: 'POST', url: route.path, body: route.body });
+      const { req, res } = createMockReqRes({ method: 'POST', url: route.path, body: route.body, headers: route.headers || {} });
       const pending = route.runner(req, res);
 
       // Wait briefly for AI fetch to start, then simulate client disconnect
@@ -277,6 +288,10 @@ test('HTTP disconnect on /api/music/autoplay, /api/music/vibe-mix, and /api/musi
     globalThis.fetch = originalFetch;
     clearResponseCache();
     saavnClient.clearCache();
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+    else process.env.SUPABASE_ANON_KEY = prevSupaKey;
   }
 });
 
