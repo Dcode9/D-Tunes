@@ -386,6 +386,22 @@ async function resolveVerifiedUserId(req) {
   return verifySupabaseJwt(authorization).catch(() => null);
 }
 
+// Legacy identity for the shipped Android app only. That app version cannot
+// send a Supabase token (its HTTP layer posts a JSON body with userId and no
+// Authorization header), so the verified-token gate returns 401 for every mix
+// request it makes. Until an app release carries the token, a request that
+// identifies itself as the Android client may name its own userId here.
+// This is weaker identity than a verified token and it is NOT the real fix:
+// the real fix is the app sending the token, tracked as the next Android
+// release item. Never use this for anything that writes, registers or records.
+function resolveLegacyAndroidUserId(req, body) {
+  if (resolveClientPlatform(req, body) !== 'android') return null;
+  const supplied = body && body.userId;
+  if (typeof supplied !== 'string' || !supplied.trim()) return null;
+  const normalized = normalizeUserId(supplied);
+  return normalized === 'anonymous' ? null : normalized;
+}
+
 async function resolveUserId(req, supplied) {
   const authorization = getAuthorizationHeader(req);
   if (isAuthRequired()) {
@@ -608,7 +624,10 @@ async function handleApi(req, res, url) {
       if (reqCtx.signal.aborted) return;
       // Mixes are personal: a guest gets none. No hardcoded fallback list and no
       // mix generated from an unknown taste.
-      const userId = await resolveVerifiedUserId(req);
+      const verifiedId = await resolveVerifiedUserId(req);
+      // See resolveLegacyAndroidUserId: the shipped Android app cannot send a
+      // token yet, so it keeps the pre-gate identity for these read-only mixes.
+      const userId = verifiedId || resolveLegacyAndroidUserId(req, body);
       if (!userId) {
         return sendJson(res, 401, {
           error: 'Sign in to get your mixes',
@@ -636,7 +655,9 @@ async function handleApi(req, res, url) {
       const body = await parseBodyAllowInvalid(req);
       if (reqCtx.signal.aborted) return;
       // The New Year layer is personal like the mixes: guests get nothing.
-      const userId = await resolveVerifiedUserId(req);
+      const verifiedId = await resolveVerifiedUserId(req);
+      // Same legacy path as /api/music/mixes, same scope: read-only mixes.
+      const userId = verifiedId || resolveLegacyAndroidUserId(req, body);
       if (!userId) {
         return sendJson(res, 401, {
           error: 'Sign in for your New Year mix',
