@@ -121,3 +121,84 @@ test('unsubscribeByToken rejects malformed tokens and updates valid tokens', asy
   assert.equal(good.ok, true);
   assert.equal(good.unsubscribed, true);
 });
+
+test('renderNewYear2027Email renders escaped dark-mode HTML and plain text', () => {
+  const { renderNewYear2027Email } = require('../lib/emailService');
+  const out = renderNewYear2027Email({
+    firstName: 'Dhairya <Admin>',
+    unsubscribeUrl: 'https://tunes.d-verse.in/api/email/unsubscribe?token=ny2027',
+  });
+  assert.match(out.subject, /Happy 2027/);
+  assert.ok(out.html.includes('Happy 2027, Dhairya &lt;Admin&gt;.'));
+  assert.ok(out.html.includes('dist/new-year-2027/new-year-2027.webp'));
+  assert.ok(out.html.includes('https://tunes.d-verse.in/api/email/unsubscribe?token=ny2027'));
+  assert.ok(out.text.includes('Happy 2027, Dhairya <Admin>.'));
+});
+
+test('sendNewYear2027Campaign enforces admin gate, respects opt-outs, and is idempotent', async () => {
+  const { sendNewYear2027Campaign } = require('../lib/emailService');
+  const sentTo = [];
+  const mockFetch = async (url, init = {}) => {
+    if (url.endsWith('/auth/v1/user')) {
+      const auth = init.headers && init.headers.Authorization;
+      const email = auth === 'Bearer admin-jwt' ? '9dhairy@gmail.com' : 'random@example.com';
+      return new Response(JSON.stringify({ id: 'u-admin', email }), { status: 200 });
+    }
+    if (url.includes('/auth/v1/admin/users')) {
+      return new Response(
+        JSON.stringify({
+          users: [
+            { id: 'u-1', email: 'alice@example.com', user_metadata: { full_name: 'Alice' } },
+            { id: 'u-2', email: 'optedout@example.com', user_metadata: { full_name: 'Bob' } },
+            { id: 'u-3', email: 'alreadysent@example.com', user_metadata: { full_name: 'Cara' } },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (url.includes('/rest/v1/dtunes_email_subscriptions') && (!init.method || init.method === 'GET')) {
+      return new Response(
+        JSON.stringify([
+          { user_id: 'u-1', email: 'alice@example.com', marketing_opt_in: true, unsubscribe_token: 'c'.repeat(48) },
+          { user_id: 'u-2', email: 'optedout@example.com', marketing_opt_in: false, unsubscribe_token: 'd'.repeat(48) },
+        ]),
+        { status: 200 }
+      );
+    }
+    if (url.includes('/rest/v1/dtunes_email_campaign_sends') && (!init.method || init.method === 'GET')) {
+      return new Response(JSON.stringify([{ user_id: 'u-3', status: 'sent' }]), { status: 200 });
+    }
+    if (url.includes('/rest/v1/dtunes_email_campaign_sends')) {
+      return new Response(JSON.stringify([{ ok: true }]), { status: 200 });
+    }
+    if (url === 'https://api.resend.com/emails') {
+      const body = JSON.parse(init.body);
+      sentTo.push(body.to[0]);
+      return new Response(JSON.stringify({ id: 're_ny_1' }), { status: 200 });
+    }
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+
+  const env = {
+    RESEND_API: 're_test_key',
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_SERVICE_ROLE_KEY: 'svc-role-key',
+  };
+
+  const forbidden = await sendNewYear2027Campaign('user-jwt', { fetch: mockFetch, env, delayMs: 0 });
+  assert.equal(forbidden.ok, false);
+  assert.equal(forbidden.status, 403);
+
+  const dry = await sendNewYear2027Campaign('admin-jwt', { fetch: mockFetch, env, dryRun: true, delayMs: 0 });
+  assert.equal(dry.ok, true);
+  assert.equal(dry.eligibleCount, 1);
+  assert.equal(dry.skippedOptOut, 1);
+  assert.equal(dry.skippedAlreadySent, 1);
+  assert.deepEqual(dry.recipients, ['alice@example.com']);
+
+  const live = await sendNewYear2027Campaign('admin-jwt', { fetch: mockFetch, env, delayMs: 0 });
+  assert.equal(live.ok, true);
+  assert.equal(live.sentCount, 1);
+  assert.equal(live.failedCount, 0);
+  assert.deepEqual(sentTo, ['alice@example.com']);
+});
