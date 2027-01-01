@@ -281,3 +281,157 @@ test('WCAG 2.2 SC 2.1.1 / 2.1.4 / 4.1.2: global shortcut guards, Settings toggle
   dispatch('MediaTrackNext');
   assert.deepEqual(calls, ['fullscreen:false', 'togglePlay', 'next']);
 });
+
+test('Heading focus rings are gated on keyboard modality and unclipped on marquee headings', () => {
+  const stylesCss = read('src/css/styles.css');
+  const uiJs = read('src/js/ui.js');
+  const indexHtml = read('index.html');
+  const manifest = JSON.parse(read('dist/asset-manifest.json'));
+  const appCss = read(manifest.assets['app.min.css'].replace(/^\/+/, ''));
+  const appJs = read(manifest.assets['app.min.js'].replace(/^\/+/, ''));
+
+  // CSS suppresses outlines on focused h1/h2[tabindex="-1"] by default (pointer navigation)
+  assert.match(
+    stylesCss,
+    /h1\[tabindex="-1"\]:focus,\s*h2\[tabindex="-1"\]:focus\s*\{\s*outline:\s*none;\s*\}/,
+    'styles.css must suppress default focus outline on h1[tabindex="-1"] and h2[tabindex="-1"]'
+  );
+
+  // CSS gates heading focus-visible outlines under html[data-input-modality="keyboard"]
+  assert.match(
+    stylesCss,
+    /html\[data-input-modality="keyboard"\]\s+h1\[tabindex="-1"\]:focus-visible,\s*html\[data-input-modality="keyboard"\]\s+h2\[tabindex="-1"\]:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/s,
+    'styles.css must gate h1/h2[tabindex="-1"]:focus-visible outlines under html[data-input-modality="keyboard"]'
+  );
+
+  // CSS moves keyboard focus outline onto .marquee-container:has(...) and clears inner heading outline
+  assert.match(
+    stylesCss,
+    /html\[data-input-modality="keyboard"\]\s+\.marquee-container:has\(h1\[tabindex="-1"\]:focus-visible\)[\s\S]*?outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/,
+    'styles.css must render keyboard focus outline on .marquee-container:has(h1[tabindex="-1"]:focus-visible)'
+  );
+  assert.match(
+    stylesCss,
+    /html\[data-input-modality="keyboard"\]\s+\.marquee-container\s*>\s*h1\[tabindex="-1"\]:focus-visible[\s\S]*?outline:\s*none;/,
+    'styles.css must clear inner heading outline inside .marquee-container to prevent overflow clipping'
+  );
+
+  // Interactive control focus rules remain intact and not gated behind data-input-modality
+  assert.match(
+    stylesCss,
+    /:focus-visible\s*\{\s*outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/,
+    'Global :focus-visible rule for interactive controls must remain unchanged'
+  );
+  assert.match(
+    stylesCss,
+    /\.dt-control:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/s,
+    '.dt-control:focus-visible rule must remain unchanged'
+  );
+
+  // Built assets include the modality attribute and marquee :has() focus rules
+  assert.ok(
+    appCss.includes('data-input-modality=keyboard') || appCss.includes('data-input-modality="keyboard"'),
+    'Built app.min.css must include data-input-modality="keyboard" heading focus rules'
+  );
+  assert.ok(
+    appCss.includes('.marquee-container:has(h1[tabindex="-1"]:focus-visible)')
+      || appCss.includes('.marquee-container:has(h1[tabindex=-1]:focus-visible)'),
+    'Built app.min.css must include .marquee-container:has() focus ring rule'
+  );
+  assert.ok(appJs.includes('data-input-modality'), 'Built app.min.js must include input modality tracking');
+
+  // Detail marquee headings and fallback h2 headings exist with tabindex="-1"
+  assert.match(indexHtml, /class="marquee-container[^"]*"[^>]*><h1[^>]*id="playlist-view-title"[^>]*tabindex="-1"/);
+  assert.match(indexHtml, /class="marquee-container[^"]*"[^>]*><h1[^>]*id="album-view-title"[^>]*tabindex="-1"/);
+  assert.match(indexHtml, /<h2[^>]*id="playlist-unavailable-title"[^>]*tabindex="-1"/);
+  assert.match(indexHtml, /<h2[^>]*id="song-unavailable-title"[^>]*tabindex="-1"/);
+
+  // Verify runtime behavior of initInputModalityTracking and applyViewA11y in ui.js
+  assert.ok(uiJs.includes('heading.focus({ preventScroll: true })'), 'ui.applyViewA11y must keep programmatic heading.focus({ preventScroll: true })');
+
+  const attrs = new Map();
+  const listeners = new Map();
+  const focusedIds = [];
+  const makeHeading = (id, hidden = false) => ({
+    id,
+    attrs: new Map([['tabindex', '-1']]),
+    classList: { contains: (c) => hidden && c === 'hidden' },
+    closest: () => null,
+    hasAttribute: (k) => k === 'tabindex',
+    setAttribute: () => {},
+    focus: (opts) => focusedIds.push({ id, preventScroll: !!(opts && opts.preventScroll) }),
+  });
+  const headings = {
+    'album-view-title': makeHeading('album-view-title', false),
+    'playlist-view-title': makeHeading('playlist-view-title', true),
+    'playlist-unavailable-title': makeHeading('playlist-unavailable-title', false),
+    'search-title': makeHeading('search-title', false),
+  };
+  const mockDoc = {
+    title: '',
+    activeElement: null,
+    documentElement: {
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+    },
+    getElementById: (id) => headings[id] || null,
+    addEventListener: (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+  };
+
+  const sandbox = {
+    document: mockDoc,
+    window: undefined,
+    module: { exports: {} },
+    exports: {},
+    console,
+    Set,
+    Map,
+  };
+  sandbox.exports = sandbox.module.exports;
+  vm.runInNewContext(uiJs, sandbox, { filename: 'src/js/ui.js' });
+  const { ui } = sandbox.module.exports;
+  assert.equal(typeof ui.initInputModalityTracking, 'function');
+
+  // Keyboard navigation keys set data-input-modality="keyboard"
+  const keydownHandlers = listeners.get('keydown') || [];
+  const pointerdownHandlers = listeners.get('pointerdown') || [];
+  assert.ok(keydownHandlers.length >= 1, 'ui.js must register a document keydown listener');
+  assert.ok(pointerdownHandlers.length >= 1, 'ui.js must register a document pointerdown listener');
+
+  for (const key of ['Tab', 'Enter', ' ', 'ArrowDown', 'ArrowRight']) {
+    attrs.delete('data-input-modality');
+    keydownHandlers.forEach((fn) => fn({ key, ctrlKey: false, metaKey: false, altKey: false }));
+    assert.equal(attrs.get('data-input-modality'), 'keyboard', `Key "${key}" must set data-input-modality="keyboard"`);
+  }
+
+  // Modifier shortcuts (Ctrl/Meta/Alt) do not switch modality to keyboard
+  attrs.set('data-input-modality', 'pointer');
+  keydownHandlers.forEach((fn) => fn({ key: 'Enter', ctrlKey: true, metaKey: false, altKey: false }));
+  assert.equal(attrs.get('data-input-modality'), 'pointer', 'Ctrl+Enter must not override pointer modality');
+
+  // Pointerdown switches modality to pointer
+  attrs.set('data-input-modality', 'keyboard');
+  pointerdownHandlers.forEach((fn) => fn({ target: {} }));
+  assert.equal(attrs.get('data-input-modality'), 'pointer', 'pointerdown must set data-input-modality="pointer"');
+
+  // Programmatic heading focus still runs on view transitions (skipping first page load and active search input)
+  ui._hasSwitchedView = false;
+  ui.applyViewA11y('home');
+  assert.equal(focusedIds.length, 0, 'First page load must skip heading focus');
+
+  ui.applyViewA11y('album');
+  assert.deepEqual(focusedIds.at(-1), { id: 'album-view-title', preventScroll: true }, 'Album navigation must programmatically focus #album-view-title');
+
+  // Fallback h2 heading focus when primary heading is hidden
+  ui.applyViewA11y('playlist');
+  assert.deepEqual(focusedIds.at(-1), { id: 'playlist-unavailable-title', preventScroll: true }, 'Unavailable playlist must focus fallback h2 heading');
+
+  // Search view skips heading focus when #search-input is active
+  const beforeSearchCount = focusedIds.length;
+  mockDoc.activeElement = { id: 'search-input' };
+  ui.applyViewA11y('search');
+  assert.equal(focusedIds.length, beforeSearchCount, 'Search view must not steal focus from #search-input');
+});
