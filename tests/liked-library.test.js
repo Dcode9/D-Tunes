@@ -341,7 +341,6 @@ test('track renderers emit unified CSP-safe like buttons and omit them when offl
         rUi.createCard(likedSong),
         rUi.createNowPlayingInner(likedSong, '', null, 'queue'),
         rUi.createNowPlayingInner(likedSong, '', null, 'island'),
-        rUi.createQueuePill(likedSong, 'manual', 0),
         rUi.createAutoplayQueuePill(likedSong, 0),
         rUi.createSongPill(likedSong, '', 'quicksearch'),
         rUi.createListRow(likedSong)
@@ -353,6 +352,12 @@ test('track renderers emit unified CSP-safe like buttons and omit them when offl
         assert.match(html, /aria-pressed="true"/);
         assert.doesNotMatch(html, /onclick=/i);
     }
+
+    // Queue rows move Like into the row overflow menu to prevent row crowding
+    const queuePillHtml = rUi.createQueuePill(likedSong, 'manual', 0);
+    assert.match(queuePillHtml, /data-action="ui\.openQueueRowMenu"/);
+    assert.match(queuePillHtml, /data-stop="1"/);
+    assert.doesNotMatch(queuePillHtml, /onclick=/i);
 
     // Offline-unavailable surfaces omit interactive like buttons
     assert.doesNotMatch(rUi.createCard(offlineSong), /data-like-song-id/);

@@ -866,10 +866,10 @@ test('Context-aware playback and Spotify-parity queue management', async (t) => 
         rt.state.userQueue = [makeSong('m0', 'Manual Zero'), makeSong('m1', 'Manual One')];
         rt.ui.renderQueue();
 
-        // First manual row has Move Up disabled; last auto row has Move Down disabled
+        // Rows expose a single overflow menu trigger (Like, Move up, Move down, Remove live in #queue-row-menu)
         const initialHtml = rt.document.getElementById('queue-list').innerHTML;
-        assert.ok(initialHtml.includes('data-queue-move="up" data-action="ui.moveQueueItem" data-arg="manual" data-arg2="0" data-arg3="-1" data-stop="1" title="Move up" aria-label="Move Manual Zero up in queue" disabled'));
-        assert.ok(initialHtml.includes('data-queue-move="down" data-action="ui.moveQueueItem" data-arg="auto" data-arg2="1" data-arg3="1" data-stop="1" title="Move down" aria-label="Move Auto One down in queue" disabled'));
+        assert.ok(initialHtml.includes('data-action="ui.openQueueRowMenu" data-arg="manual" data-arg2="0"'));
+        assert.ok(initialHtml.includes('data-action="ui.openQueueRowMenu" data-arg="auto" data-arg2="1"'));
 
         // Boundary no-ops return false
         assert.equal(rt.ui.moveQueueItem('manual', 0, -1), false);

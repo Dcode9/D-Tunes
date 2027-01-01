@@ -809,6 +809,27 @@
         </div>
     </div>
 
+    <!-- Queue Row Overflow Menu -->
+    <div id="queue-row-menu" class="queue-row-menu hidden" role="menu" aria-label="Queue track actions">
+        <button id="qrm-like-btn" type="button" role="menuitem" class="queue-row-menu-item" data-action="ui.runQueueMenuAction" data-arg="like" data-stop="1" aria-pressed="false">
+            <svg class="w-4 h-4 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.65a1.5 1.5 0 01-.96-.35C6.15 16.22 3 13.18 3 9.2 3 6.27 5.27 4 8.15 4c1.66 0 3.22.79 3.85 2.02C12.63 4.79 14.19 4 15.85 4 18.73 4 21 6.27 21 9.2c0 3.98-3.15 7.02-8.04 11.1a1.5 1.5 0 01-.96.35z"/></svg>
+            <span id="qrm-like-label">Like song</span>
+        </button>
+        <button id="qrm-move-up-btn" type="button" role="menuitem" class="queue-row-menu-item" data-action="ui.runQueueMenuAction" data-arg="move-up" data-stop="1">
+            <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
+            <span>Move up</span>
+        </button>
+        <button id="qrm-move-down-btn" type="button" role="menuitem" class="queue-row-menu-item" data-action="ui.runQueueMenuAction" data-arg="move-down" data-stop="1">
+            <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            <span>Move down</span>
+        </button>
+        <div class="h-px bg-white/10 my-1" role="separator"></div>
+        <button id="qrm-remove-btn" type="button" role="menuitem" class="queue-row-menu-item queue-row-menu-item--danger" data-action="ui.runQueueMenuAction" data-arg="remove" data-stop="1">
+            <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            <span>Remove from queue</span>
+        </button>
+    </div>
+
     <!-- Global Context Menu -->
     <div id="context-menu" class="hidden">
         <div id="cm-song-options" class="flex flex-col gap-0.5">
@@ -2188,6 +2209,10 @@
 
         <!-- MAIN PLAYER PILL -->
         <div class="w-full glass-panel rounded-full shadow-2xl flex items-center h-[58px] pointer-events-auto relative z-[50]" id="player-card">
+            <!-- DESKTOP DOCKED NOW-PLAYING SLOT -->
+            <div id="player-now-playing-dock" class="hidden md:flex items-center min-w-0 flex-shrink-0"></div>
+            <div id="player-dock-divider" class="hidden md:block w-px h-5 bg-white/10 flex-shrink-0 mx-1"></div>
+
             <!-- LEFT CONCENTRIC CONTROLS: Play (Concentric with bar's left circle), Shuffle, Repeat -->
             <div class="flex items-center flex-shrink-0" id="player-left-group">
                 <button data-action="player.togglePlay" id="btn-play" class="btn-mezzotint-play is-paused" disabled title="Play / Pause (Space / K)" aria-label="Play">

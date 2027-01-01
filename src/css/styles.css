@@ -480,6 +480,8 @@
             --dtunes-optical-filter: blur(var(--dtunes-optical-diffusion));
 
             --mezzotint-bg: rgba(12, 12, 16, 0.74);
+            --mezzotint-scrim-bg: rgba(14, 14, 18, 0.97);
+            --mezzotint-scrim-header: rgba(16, 16, 20, 0.98);
             --mezzotint-bg-card: rgba(10, 10, 14, 0.78);
             --mezzotint-bg-hover: rgba(18, 18, 24, 0.82);
             --mezzotint-border: rgba(255, 255, 255, 0.16);
@@ -731,7 +733,7 @@
         #player-card {
             backdrop-filter: var(--dtunes-optical-filter);
             -webkit-backdrop-filter: var(--dtunes-optical-filter);
-            background: var(--mezzotint-bg-card);
+            background: var(--mezzotint-scrim-bg);
             border: 1px solid var(--mezzotint-border);
             box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.85), inset 0 1px 0 var(--mezzotint-ridge);
             border-radius: 9999px;
@@ -1369,7 +1371,7 @@
             display: flex;
             flex-direction: column;
             border-radius: 1.25rem;
-            background: var(--mezzotint-bg);
+            background: var(--mezzotint-scrim-bg);
             backdrop-filter: var(--dtunes-optical-filter);
             -webkit-backdrop-filter: var(--dtunes-optical-filter);
             border: 1px solid var(--mezzotint-border);
@@ -1478,16 +1480,17 @@
         #queue-expandable-area {
             border-radius: 1.5rem;
             margin-top: 0.6rem;
-            background: var(--mezzotint-bg);
+            background: var(--mezzotint-scrim-bg);
             border-color: var(--mezzotint-border);
-            box-shadow: var(--mezzotint-shadow);
+            box-shadow: var(--mezzotint-shadow), inset 0 1px 0 var(--mezzotint-ridge);
         }
         /* max-height handled dynamically and via desktop variable */
 
-        #queue-tabs.queue-panel-head {
+        #queue-tabs.queue-panel-head,
+        #sidebar-lyrics-content .queue-panel-head {
             padding: 0.75rem 0.75rem 0.65rem 0.75rem;
-            background: transparent;
-            border-bottom-color: rgba(255, 255, 255, 0.07);
+            background: var(--mezzotint-scrim-header);
+            border-bottom-color: rgba(255, 255, 255, 0.08);
         }
 
         .segmented-tabs {
@@ -2821,12 +2824,12 @@ html[data-ui-mode="mobile"] body.mobile-player-open .mobile-queue-btn {
     font-weight: 700;
     letter-spacing: -0.015em;
     line-height: 1.45;
-    color: rgba(255, 255, 255, 0.45);
+    color: rgba(255, 255, 255, 0.74);
     padding: 0.65rem 1.25rem;
     border-radius: 1.15rem;
     cursor: pointer;
-    filter: blur(1.2px);
-    opacity: 0.35;
+    filter: none;
+    opacity: 0.80;
     transform: scale(0.96);
     transform-origin: center center;
     transition: filter 0.38s cubic-bezier(0.25, 1, 0.5, 1),
@@ -2866,9 +2869,9 @@ html[data-ui-mode="mobile"] body.mobile-player-open .mobile-queue-btn {
 }
 
 .lyric-line.past {
-    color: rgba(255, 255, 255, 0.3);
-    opacity: 0.28;
-    filter: blur(1.4px);
+    color: rgba(255, 255, 255, 0.62);
+    opacity: 0.72;
+    filter: none;
 }
 
 .plain-lyrics-text {
@@ -3370,8 +3373,6 @@ button, input[type="range"], a, .scroll-card, .song-pill {
    as the top header; the expanded queue stays solid black.
    ======================================================== */
 html[data-ui-mode="desktop"] header.glass-panel,
-html[data-ui-mode="desktop"] #player-card,
-html[data-ui-mode="desktop"] #info-island,
 html[data-ui-mode="desktop"] #queue-preview-pill,
 html[data-ui-mode="desktop"] .np-pill {
     background: var(--mezzotint-bg) !important;
@@ -3380,19 +3381,25 @@ html[data-ui-mode="desktop"] .np-pill {
     border: 1px solid var(--mezzotint-border) !important;
     box-shadow: var(--mezzotint-shadow) !important;
 }
+html[data-ui-mode="desktop"] #player-card {
+    background: var(--mezzotint-scrim-bg) !important;
+    backdrop-filter: var(--dtunes-optical-filter) !important;
+    -webkit-backdrop-filter: var(--dtunes-optical-filter) !important;
+    border: 1px solid var(--mezzotint-border) !important;
+    box-shadow: var(--mezzotint-shadow), inset 0 1px 0 var(--mezzotint-ridge) !important;
+}
 html[data-ui-mode="desktop"] header.glass-panel::before,
 html[data-ui-mode="desktop"] #player-card::before,
-html[data-ui-mode="desktop"] #info-island::before,
 html[data-ui-mode="desktop"] #queue-preview-pill::before {
     opacity: 0.38 !important;
 }
 
 html[data-ui-mode="desktop"] #queue-expandable-area {
-    background: var(--mezzotint-bg) !important;
+    background: var(--mezzotint-scrim-bg) !important;
     backdrop-filter: var(--dtunes-optical-filter) !important;
     -webkit-backdrop-filter: var(--dtunes-optical-filter) !important;
     border: 1px solid var(--mezzotint-border) !important;
-    box-shadow: var(--mezzotint-shadow) !important;
+    box-shadow: var(--mezzotint-shadow), inset 0 1px 0 var(--mezzotint-ridge) !important;
 }
 html[data-ui-mode="desktop"] #queue-expandable-area::before {
     opacity: 0.38 !important;
@@ -3801,7 +3808,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active .home-signin-banner-btn,
 html[data-ui-mode="desktop"] body.queue-sidebar-active #home-signin-banner-btn,
 html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.p-6 > button,
 html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\:p-8 > button {
-    transform: translateX(-390px);
+    transform: none;
 }
 
 /* Hardware-accelerated compositing for interactive controls (eliminates INP / render latency) */
@@ -3878,12 +3885,12 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     font-size: 13.5px;
     font-weight: 700;
     line-height: 1.4;
-    color: rgba(255, 255, 255, 0.45);
+    color: rgba(255, 255, 255, 0.74);
     border-radius: 0.9rem;
     cursor: pointer;
     text-align: center;
-    filter: blur(1px);
-    opacity: 0.35;
+    filter: none;
+    opacity: 0.82;
     transform: scale(0.97);
     transition: filter 0.35s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.35s ease, transform 0.35s cubic-bezier(0.25, 1, 0.5, 1), color 0.25s ease, background 0.25s ease;
 }
@@ -3921,7 +3928,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     inset: 0;
     z-index: 150;
     overflow: hidden;
-    background: rgba(8, 8, 12, 0.97);
+    background: #08080c;
     contain: layout style paint;
     transition: opacity 0.38s ease, visibility 0.38s ease;
     opacity: 0;
@@ -4077,12 +4084,12 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     font-weight: 700;
     letter-spacing: -0.02em;
     line-height: 1.45;
-    color: rgba(255, 255, 255, 0.4);
+    color: rgba(255, 255, 255, 0.72);
     border-radius: 1.25rem;
     cursor: pointer;
     text-align: left;
-    filter: blur(1.4px);
-    opacity: 0.35;
+    filter: none;
+    opacity: 0.78;
     transform: scale(0.96);
     transform-origin: left center;
     transition: filter 0.4s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.4s ease, transform 0.4s cubic-bezier(0.25, 1, 0.5, 1), color 0.25s ease, background 0.25s ease;
@@ -7249,3 +7256,334 @@ html[data-ui-mode="mobile"] .dt-modal-action-row > .dt-modal-btn {
         animation: none !important;
     }
 }
+
+/* ==========================================================================
+   DOCKED DESKTOP NOW-PLAYING, OPAQUE RIGHT INSPECTOR RAIL & COMPACT QUEUE ROWS
+   ========================================================================== */
+:root {
+    --queue-sidebar-width: 340px;
+}
+
+/* Mobile hides desktop dock container cleanly */
+html[data-ui-mode="mobile"] #player-now-playing-dock,
+html[data-ui-mode="mobile"] #player-dock-divider {
+    display: none !important;
+}
+
+/* Mobile opaque dark scrim on queue/lyrics panel and mini-player */
+html[data-ui-mode="mobile"] #queue-expandable-area {
+    background: var(--mezzotint-scrim-bg) !important;
+}
+html[data-ui-mode="mobile"] #info-island {
+    background: rgba(14, 14, 18, 0.96) !important;
+}
+
+/* Desktop: Dock #info-island seamlessly into left zone of #player-card */
+html[data-ui-mode="desktop"] #player-card {
+    overflow: visible !important;
+    padding-left: 6px;
+    padding-right: 10px;
+}
+html[data-ui-mode="desktop"] #player-now-playing-dock {
+    display: flex !important;
+    align-items: center;
+    min-width: 0;
+    width: 268px;
+    max-width: 280px;
+    flex-shrink: 0;
+    position: relative;
+}
+html[data-ui-mode="desktop"] #player-dock-divider {
+    display: block !important;
+}
+html[data-ui-mode="desktop"] #info-island {
+    position: relative !important;
+    width: 100% !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 9999px !important;
+    padding: 0 4px 0 2px !important;
+    overflow: visible !important;
+}
+html[data-ui-mode="desktop"] #info-island::before,
+html[data-ui-mode="desktop"] #info-island::after {
+    display: none !important;
+}
+html[data-ui-mode="desktop"] #btn-expand-queue.np-expand,
+html[data-ui-mode="desktop"] #queue-preview-slot,
+html[data-ui-mode="desktop"] #queue-blur-bg {
+    display: none !important;
+}
+html[data-ui-mode="desktop"] #info-island-compact-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    gap: 2px;
+}
+html[data-ui-mode="desktop"] #album-art-wrapper {
+    width: 42px !important;
+    height: 42px !important;
+}
+html[data-ui-mode="desktop"] #player-track-meta {
+    margin-left: 8px;
+    min-width: 0;
+    flex: 1 1 0%;
+}
+html[data-ui-mode="desktop"] #p-like-btn {
+    width: 36px !important;
+    height: 36px !important;
+    margin-left: 4px !important;
+    flex-shrink: 0;
+}
+
+/* Desktop Song Intel popover anchored upward from docked now-playing */
+html[data-ui-mode="desktop"] #info-island #song-details-drawer {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 14px);
+    width: 340px;
+    border-radius: 1.25rem;
+    background: var(--mezzotint-scrim-bg);
+    backdrop-filter: var(--dtunes-optical-filter);
+    -webkit-backdrop-filter: var(--dtunes-optical-filter);
+    border: 1px solid var(--mezzotint-border);
+    box-shadow: var(--mezzotint-shadow), inset 0 1px 0 var(--mezzotint-ridge);
+    padding: 0 0.75rem;
+    z-index: 65;
+}
+html[data-ui-mode="desktop"] #info-island.details-expanded {
+    background: transparent !important;
+    box-shadow: none !important;
+    border-radius: 9999px !important;
+}
+html[data-ui-mode="desktop"] #info-island.details-expanded #song-details-drawer {
+    max-height: 320px;
+    padding: 0.75rem;
+    margin-top: 0;
+}
+
+/* Desktop: Right-side inspector rail reserving layout width next to <main> */
+html[data-ui-mode="desktop"] #main-container {
+    transition: margin-right 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html[data-ui-mode="desktop"] body.queue-sidebar-active #main-container {
+    margin-right: calc(var(--queue-sidebar-width, 340px) + 24px);
+}
+html[data-ui-mode="desktop"] body.queue-sidebar-active .shelf-nav-next {
+    --nav-shift: 0px;
+}
+html[data-ui-mode="desktop"] body.queue-sidebar-active .horizontal-scroll::after {
+    content: none;
+    flex: 0 0 0;
+}
+
+html[data-ui-mode="desktop"] #queue-anchor {
+    position: fixed !important;
+    top: calc(58px + 24px + 12px);
+    right: 24px;
+    bottom: calc(58px + 24px + 12px);
+    width: var(--queue-sidebar-width, 340px) !important;
+    height: auto !important;
+    pointer-events: none;
+    z-index: 40 !important;
+}
+html[data-ui-mode="desktop"] #queue-wrapper {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+}
+html[data-ui-mode="desktop"] #queue-wrapper:not(.queue-expanded) {
+    visibility: hidden;
+    opacity: 0;
+}
+html[data-ui-mode="desktop"] #queue-wrapper.queue-expanded {
+    visibility: visible;
+    opacity: 1;
+    height: 100% !important;
+    max-height: 100% !important;
+    pointer-events: auto;
+}
+html[data-ui-mode="desktop"] #player-active-area {
+    display: none !important;
+}
+html[data-ui-mode="desktop"] #queue-expandable-area {
+    margin-top: 0 !important;
+    border-radius: 1.25rem;
+    height: 100%;
+}
+html[data-ui-mode="desktop"] #queue-wrapper.queue-expanded #queue-expandable-area {
+    max-height: 100% !important;
+    height: 100% !important;
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Streamlined Queue Rows & Single Overflow Menu Trigger */
+.queue-reorder-row .np-pill {
+    gap: 2px;
+    padding-right: 2px;
+}
+.queue-reorder-row .dt-row-trigger {
+    min-width: 0;
+    flex: 1 1 0%;
+}
+.queue-reorder-row .np-copy {
+    min-width: 0;
+    flex: 1 1 0%;
+}
+.queue-more-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    color: rgba(255, 255, 255, 0.72);
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.queue-more-btn:hover,
+.queue-more-btn[aria-expanded="true"] {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+.queue-more-btn:focus-visible {
+    outline: 2px solid var(--dt-control-focus, #7cc0ff);
+    outline-offset: 2px;
+    color: #ffffff;
+}
+html[data-ui-mode="desktop"] .queue-reorder-row .np-pill {
+    background: rgba(24, 24, 30, 0.72) !important;
+    border-color: rgba(255, 255, 255, 0.08) !important;
+    box-shadow: none !important;
+}
+html[data-ui-mode="desktop"] .queue-reorder-row .np-pill:hover {
+    background: rgba(36, 36, 44, 0.88) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+/* Queue Row Overflow Action Menu (Desktop Popover + Mobile Bottom Sheet) */
+.queue-row-menu {
+    position: fixed;
+    z-index: 360;
+    width: 216px;
+    background: var(--mezzotint-scrim-bg);
+    backdrop-filter: var(--dtunes-optical-filter);
+    -webkit-backdrop-filter: var(--dtunes-optical-filter);
+    border: 1px solid var(--mezzotint-border);
+    box-shadow: var(--mezzotint-shadow), inset 0 1px 0 var(--mezzotint-ridge);
+    border-radius: 1.15rem;
+    padding: 0.35rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+    isolation: isolate;
+}
+.queue-row-menu.hidden {
+    display: none !important;
+}
+.queue-row-menu::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: var(--mezzotint-grain-overlay);
+    background-repeat: repeat;
+    background-size: 160px 160px;
+    opacity: 0.34;
+    mix-blend-mode: overlay;
+    z-index: 0;
+}
+.queue-row-menu > * {
+    position: relative;
+    z-index: 1;
+}
+.queue-row-menu-item {
+    width: 100%;
+    min-height: 44px;
+    padding: 0.5rem 0.85rem;
+    border-radius: 0.75rem;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 0.875rem;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+.queue-row-menu-item:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.11);
+    color: #ffffff;
+}
+.queue-row-menu-item:focus-visible {
+    outline: 2px solid var(--dt-control-focus, #7cc0ff);
+    outline-offset: -2px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+.queue-row-menu-item:disabled {
+    opacity: 0.36;
+    cursor: not-allowed;
+}
+.queue-row-menu-item.is-liked svg {
+    color: #f43f5e;
+}
+.queue-row-menu-item--danger {
+    color: #fca5a5;
+}
+.queue-row-menu-item--danger:hover:not(:disabled) {
+    background: rgba(244, 63, 94, 0.16);
+    color: #fecdd3;
+}
+
+html[data-ui-mode="mobile"] .queue-row-menu {
+    left: 12px !important;
+    right: 12px !important;
+    top: auto !important;
+    bottom: calc(12px + env(safe-area-inset-bottom)) !important;
+    width: auto !important;
+    border-radius: 1.4rem;
+    padding: 0.5rem;
+    z-index: 380 !important;
+}
+html[data-ui-mode="mobile"] .queue-row-menu-item {
+    min-height: 48px;
+    font-size: 0.9375rem;
+}
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list {
+    padding-left: 4px !important;
+    padding-right: 4px !important;
+}
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .queue-reorder-row .np-pill {
+    padding: 4px 2px 4px 4px !important;
+    gap: 0 !important;
+}
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .queue-reorder-row .np-drag {
+    width: 24px !important;
+    min-width: 24px !important;
+    margin: 0 2px 0 0 !important;
+    padding: 0 !important;
+}
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .queue-reorder-row .np-art {
+    width: 40px !important;
+    height: 40px !important;
+}
+html[data-ui-mode="mobile"] body.mobile-player-open #queue-list .queue-reorder-row .np-copy {
+    margin-left: 8px !important;
+}
+
