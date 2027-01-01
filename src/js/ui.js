@@ -130,6 +130,34 @@
                 document.getElementById('main-container')?.scrollTo({ top: 0, behavior: 'smooth' });
             },
 
+            _keyboardModalityKeys: new Set([
+                'Tab', 'Enter', ' ', 'Spacebar',
+                'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+                'Home', 'End', 'PageUp', 'PageDown', 'Escape'
+            ]),
+            _inputModalityInitialized: false,
+            _setInputModality: (modality) => {
+                if (typeof document === 'undefined') return;
+                const root = document.documentElement;
+                if (root && typeof root.setAttribute === 'function') {
+                    root.setAttribute('data-input-modality', modality);
+                }
+            },
+            initInputModalityTracking: () => {
+                if (ui._inputModalityInitialized) return;
+                if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+                ui._inputModalityInitialized = true;
+                document.addEventListener('keydown', (e) => {
+                    if (!e || e.ctrlKey || e.metaKey || e.altKey) return;
+                    if (ui._keyboardModalityKeys.has(e.key)) {
+                        ui._setInputModality('keyboard');
+                    }
+                }, { capture: true, passive: true });
+                document.addEventListener('pointerdown', () => {
+                    ui._setInputModality('pointer');
+                }, { capture: true, passive: true });
+            },
+
             _viewA11yRegistry: {
                 home: { headingId: 'home-view-heading', label: 'Home' },
                 library: { headingId: 'library-view-title', label: 'Your Library' },
@@ -6351,8 +6379,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
             module.exports = { ui, aiReportManager, reviewsManager, mixFeedbackManager };
         }
 
-// Outside click dismiss for profile dropdown
+// Outside click dismiss for profile dropdown & input modality tracking
 if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    ui.initInputModalityTracking();
     document.addEventListener('pointerdown', (e) => {
         const acc = document.getElementById('header-account');
         const dd = document.getElementById('profile-dropdown');
