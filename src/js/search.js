@@ -488,7 +488,7 @@
                 const topBlocked = ui.isOfflineUnavailable(data.top);
                 const topLikeAttr = topBlocked ? '' : `ondblclick="player.likeSong('${utils.escapeJs(data.top.id)}')"`;
                 const topResultHtml = `
-                    <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
+                    <div class="scroll-card-ambient absolute" aria-hidden="true" ${topLikeAttr}>
                         <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
                     </div>
                     <div class="relative z-10 flex flex-col gap-4 ${topBlocked ? 'opacity-45 grayscale' : ''}" ${topBlocked ? 'aria-disabled="true"' : ''}>
