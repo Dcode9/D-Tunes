@@ -1900,6 +1900,9 @@
                 if (typeof sleepTimer !== 'undefined' && sleepTimer?.cancel) {
                     sleepTimer.cancel();
                 }
+                if (typeof ui !== 'undefined' && typeof ui.cancelPendingPlaylistDeletions === 'function') {
+                    ui.cancelPendingPlaylistDeletions();
+                }
 
                 // Halt playback and detach audio source without triggering persistence
                 if (typeof audio !== 'undefined' && audio) {

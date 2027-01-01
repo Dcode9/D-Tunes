@@ -1315,8 +1315,14 @@
                 document.body.classList.remove('queue-sidebar-active');
                 document.getElementById('player-footer').classList.add('translate-y-[150%]', 'opacity-0');
                 document.body.classList.remove('mobile-player-open');
+                if (typeof ui.cancelPendingPlaylistDeletions === 'function') ui.cancelPendingPlaylistDeletions();
                 document.getElementById('p-title').textContent = 'Not Playing';
-                document.getElementById('p-artist').textContent = 'Select song';
+                const pArtistReset = document.getElementById('p-artist');
+                if (pArtistReset) { pArtistReset.textContent = 'Select song'; pArtistReset.disabled = true; }
+                ['p-more-btn', 'fs-more-btn', 'm-btn-more', 'fullscreen-mini-artist', 'fullscreen-hero-artist'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.disabled = true;
+                });
                 document.getElementById('curr-art-img').src = FALLBACK_ART;
                 ui.setPlayerLoading(false);
                 ui.updateProfileUI();
@@ -1332,6 +1338,10 @@
             createPlaylist: () => {
                 const name = document.getElementById('new-playlist-name').value.trim();
                 if(name && !state.playlists[name]) { 
+                    if (ui._pendingPlaylistDeletes && ui._pendingPlaylistDeletes.has(name)) {
+                        clearTimeout(ui._pendingPlaylistDeletes.get(name).timer);
+                        ui._pendingPlaylistDeletes.delete(name);
+                    }
                     state.playlists[name] = [...stagedPlaylistSongs];
                     state.playlistStyles[name] = {
                         color: playlistCoverDraft.color,
@@ -1367,7 +1377,9 @@
             addSongToPlaylist: (playlistName) => {
                 const song = songStore.get(ctxMenu.activeStoreId);
                 if (song && state.playlists[playlistName]) {
-                    if (!state.playlists[playlistName].some(s => s.id === song.id)) {
+                    const songIdStr = String(song.id || '');
+                    const alreadyExists = state.playlists[playlistName].some(s => s && String(s.id) === songIdStr);
+                    if (!alreadyExists) {
                         state.playlists[playlistName].push(song);
                         recommendationEvents.record('playlist_add', song, { context: { source: 'playlist' } });
                         localStorage.setItem('playlists', JSON.stringify(state.playlists));
@@ -1377,6 +1389,9 @@
                         if (col && typeof col.syncPinnedPlaylist === 'function') {
                             col.syncPinnedPlaylist(playlistName, state.playlists[playlistName]).catch(() => {});
                         }
+                        if (ui.showToast) ui.showToast(`Added "${song.name || song.title || 'song'}" to "${playlistName}"`, 'success');
+                    } else if (ui.showToast) {
+                        ui.showToast(`Already in "${playlistName}"`, 'info');
                     }
                 }
                 if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.closePlaylistSelector === 'function') {
@@ -1388,7 +1403,55 @@
                     }
                 }
             },
-            removeSongFromPlaylist: (playlistName, songId) => {
+            createPlaylistAndAddSong: () => {
+                const input = document.getElementById('pl-sel-new-name');
+                const rawName = input ? input.value.trim() : '';
+                if (!rawName) {
+                    if (ui.showToast) ui.showToast('Enter a playlist name', 'error');
+                    if (input && typeof input.focus === 'function') input.focus();
+                    return false;
+                }
+                if (rawName === 'Liked Songs') {
+                    if (ui.showToast) ui.showToast('Choose a different playlist name', 'error');
+                    return false;
+                }
+                const song = songStore.get(ctxMenu.activeStoreId);
+                if (ui._pendingPlaylistDeletes && ui._pendingPlaylistDeletes.has(rawName)) {
+                    clearTimeout(ui._pendingPlaylistDeletes.get(rawName).timer);
+                    ui._pendingPlaylistDeletes.delete(rawName);
+                }
+                const isNew = !Array.isArray(state.playlists[rawName]);
+                if (isNew) {
+                    state.playlists[rawName] = [];
+                }
+                if (song) {
+                    const songIdStr = String(song.id || '');
+                    const alreadyExists = state.playlists[rawName].some(s => s && String(s.id) === songIdStr);
+                    if (!alreadyExists) {
+                        state.playlists[rawName].push(song);
+                        recommendationEvents.record('playlist_add', song, { context: { source: 'playlist' } });
+                        localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                        cloudLibrary.savePlaylist(rawName);
+                        ui.renderPlaylists();
+                        const col = ui._getCollectionOffline();
+                        if (col && typeof col.syncPinnedPlaylist === 'function') {
+                            col.syncPinnedPlaylist(rawName, state.playlists[rawName]).catch(() => {});
+                        }
+                        if (ui.showToast) ui.showToast(isNew ? `Created "${rawName}" and added "${song.name || song.title || 'song'}"` : `Added "${song.name || song.title || 'song'}" to "${rawName}"`, 'success');
+                    } else if (ui.showToast) {
+                        ui.showToast(`Already in "${rawName}"`, 'info');
+                    }
+                } else if (isNew) {
+                    localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                    cloudLibrary.savePlaylist(rawName);
+                    ui.renderPlaylists();
+                    if (ui.showToast) ui.showToast(`Created "${rawName}"`, 'success');
+                }
+                if (input) input.value = '';
+                document.getElementById('playlist-selector-modal')?.classList.add('hidden');
+                return true;
+            },
+            removeSongFromPlaylist: (playlistName, songId, options = {}) => {
                 if(playlistName === 'Liked Songs') { 
                     const song = state.likedIds.find(item => (typeof item === 'string' ? item : item.id) === songId) || state.playHistory.find(item => item.id === songId);
                     state.likedIds = state.likedIds.filter(item => (typeof item === 'string' ? item : item.id) !== songId);
@@ -1410,17 +1473,123 @@
                         }
                     }
                 } 
-                else if (state.playlists[playlistName]) { 
-                    state.playlists[playlistName] = state.playlists[playlistName].filter(s => s.id !== songId); 
+                else if (state.playlists[playlistName]) {
+                    const list = state.playlists[playlistName];
+                    const targetIdStr = String(songId || '');
+                    const prevIdx = list.findIndex(s => s && String(s.id) === targetIdStr);
+                    const removedSong = prevIdx >= 0 ? list[prevIdx] : null;
+                    if (prevIdx < 0) return;
+                    state.playlists[playlistName] = list.filter((s, i) => i !== prevIdx);
                     localStorage.setItem('playlists', JSON.stringify(state.playlists)); 
                     cloudLibrary.savePlaylist(playlistName);
                     const col = ui._getCollectionOffline();
                     if (col && typeof col.syncPinnedPlaylist === 'function') {
                         col.syncPinnedPlaylist(playlistName, state.playlists[playlistName]).catch(() => {});
                     }
+                    if (!options?.silent && ui.showToast && removedSong) {
+                        ui.showToast(`Removed "${removedSong.name || removedSong.title || 'track'}" from "${playlistName}"`, 'info', 6000, {
+                            actionLabel: 'Undo',
+                            onAction: () => {
+                                if (!Array.isArray(state.playlists[playlistName])) return;
+                                if (!state.playlists[playlistName].some(s => s && String(s.id) === targetIdStr)) {
+                                    const insertAt = Math.max(0, Math.min(prevIdx, state.playlists[playlistName].length));
+                                    state.playlists[playlistName].splice(insertAt, 0, removedSong);
+                                    localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                                    cloudLibrary.savePlaylist(playlistName);
+                                    const colUndo = ui._getCollectionOffline();
+                                    if (colUndo && typeof colUndo.syncPinnedPlaylist === 'function') {
+                                        colUndo.syncPinnedPlaylist(playlistName, state.playlists[playlistName]).catch(() => {});
+                                    }
+                                    ui.renderPlaylists();
+                                    if (ui._activePlaylistName === playlistName) ui.openPlaylist(playlistName, { skipHistory: true });
+                                    ui.showToast(`Restored "${removedSong.name || removedSong.title || 'track'}"`, 'success');
+                                }
+                            }
+                        });
+                    }
                 }
                 ui.renderPlaylists(); ui.openPlaylist(playlistName);
                 if(state.currentTrack && state.currentTrack.id === songId) ui.updateMetadata(state.currentTrack);
+            },
+            _pendingPlaylistDeleteTarget: null,
+            _pendingPlaylistDeletes: new Map(),
+            cancelPendingPlaylistDeletions: () => {
+                if (!ui._pendingPlaylistDeletes) return;
+                ui._pendingPlaylistDeletes.forEach((entry) => {
+                    if (entry && entry.timer) clearTimeout(entry.timer);
+                });
+                ui._pendingPlaylistDeletes.clear();
+                ui._pendingPlaylistDeleteTarget = null;
+            },
+            requestDeletePlaylist: (name) => {
+                if (!name || name === 'Liked Songs' || !state.playlists[name]) return;
+                ui._pendingPlaylistDeleteTarget = name;
+                const modal = document.getElementById('playlist-delete-confirm-modal');
+                const titleEl = document.getElementById('pl-del-confirm-title');
+                const msgEl = document.getElementById('pl-del-confirm-message');
+                const count = Array.isArray(state.playlists[name]) ? state.playlists[name].length : 0;
+                if (titleEl) titleEl.textContent = `Delete "${name}"?`;
+                if (msgEl) msgEl.textContent = `This will remove "${name}" (${count} track${count === 1 ? '' : 's'}) from your library. You can undo this for 6 seconds after confirming.`;
+                if (modal) {
+                    modal.classList.remove('hidden');
+                } else {
+                    ui.deletePlaylist(name);
+                }
+            },
+            cancelDeletePlaylistModal: () => {
+                ui._pendingPlaylistDeleteTarget = null;
+                document.getElementById('playlist-delete-confirm-modal')?.classList.add('hidden');
+            },
+            confirmDeletePlaylist: () => {
+                const name = ui._pendingPlaylistDeleteTarget;
+                ui._pendingPlaylistDeleteTarget = null;
+                document.getElementById('playlist-delete-confirm-modal')?.classList.add('hidden');
+                if (!name || name === 'Liked Songs' || !state.playlists[name]) return;
+                const snapshotSongs = [...(state.playlists[name] || [])];
+                const snapshotStyle = state.playlistStyles?.[name] ? { ...state.playlistStyles[name] } : null;
+
+                delete state.playlists[name];
+                if (state.playlistStyles) delete state.playlistStyles[name];
+                localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles || {}));
+                ui.renderPlaylists();
+                if (ui._activePlaylistName === name) ui.switchView('home');
+
+                if (ui._pendingPlaylistDeletes.has(name)) {
+                    clearTimeout(ui._pendingPlaylistDeletes.get(name).timer);
+                }
+                const timer = setTimeout(() => {
+                    ui._pendingPlaylistDeletes.delete(name);
+                    if (typeof cloudLibrary !== 'undefined' && typeof cloudLibrary.deletePlaylist === 'function') {
+                        cloudLibrary.deletePlaylist(name);
+                    }
+                    const col = ui._getCollectionOffline();
+                    if (col && typeof col.handlePlaylistDeleted === 'function') {
+                        col.handlePlaylistDeleted(name).catch(() => {});
+                    }
+                }, 6000);
+                if (timer && typeof timer.unref === 'function') timer.unref();
+                ui._pendingPlaylistDeletes.set(name, { timer, songs: snapshotSongs, style: snapshotStyle });
+
+                if (ui.showToast) {
+                    ui.showToast(`Deleted "${name}"`, 'info', 6000, {
+                        actionLabel: 'Undo',
+                        onAction: () => {
+                            const pending = ui._pendingPlaylistDeletes.get(name);
+                            if (pending && pending.timer) clearTimeout(pending.timer);
+                            ui._pendingPlaylistDeletes.delete(name);
+                            state.playlists[name] = snapshotSongs;
+                            if (snapshotStyle) {
+                                if (!state.playlistStyles) state.playlistStyles = {};
+                                state.playlistStyles[name] = snapshotStyle;
+                            }
+                            localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                            localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles || {}));
+                            ui.renderPlaylists();
+                            ui.showToast(`Restored "${name}"`, 'success');
+                        }
+                    });
+                }
             },
             deletePlaylist: (name) => {
                 if(name === 'Liked Songs') return;
@@ -1435,7 +1604,7 @@
                 }
                 ui.renderPlaylists(); ui.switchView('home');
             },
-            playPlaylist: async (name) => {
+            playPlaylist: async (name, options = {}) => {
                 let songs = [];
                 if (name === 'Liked Songs') { 
                     songs = state.likedIds.map(item => typeof item === 'object' ? item : null).filter(Boolean);
@@ -1446,7 +1615,7 @@
                 } 
                 else { songs = state.playlists[name] || []; }
                 if (songs.length > 0) {
-                    player.playCollection(songs, 0, name, { clearUserQueue: true });
+                    player.playCollection(songs, 0, name, { clearUserQueue: true, ...(options && options.shuffle ? { shuffle: true } : {}) });
                 }
             },
             getPlaylistStyle: (name) => {
@@ -1472,7 +1641,7 @@
                 const index = name.length % themes.length;
                 return { bg: themes[index], icon: `<span class="text-gray-300 drop-shadow-md uppercase">${name.substring(0, 2)}</span>`, customHtml: null };
             },
-            showToast: (message, type = 'info', duration = 3000) => {
+            showToast: (message, type = 'info', duration = 3000, options = {}) => {
                 const container = document.getElementById('toast-container');
                 if (!container) return;
                 const toast = document.createElement('div');
@@ -1483,20 +1652,45 @@
                         ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'
                         : '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>');
 
+                const hasAction = Boolean(options && options.actionLabel && typeof options.onAction === 'function');
+                const actionHtml = hasAction
+                    ? `<button type="button" data-toast-action="1" class="ml-1.5 px-2.5 py-1 rounded-full bg-white text-black text-[11px] font-bold hover:bg-zinc-200 transition cursor-pointer">${utils.escapeHtml(options.actionLabel)}</button>`
+                    : '';
+
                 toast.className = `flex items-center gap-2 px-4 py-2.5 rounded-2xl glass-panel shadow-2xl border text-xs font-bold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0 ${borderClass}`;
-                toast.innerHTML = `<span>${iconHtml}</span><span>${utils.escapeHtml(message)}</span>`;
+                toast.innerHTML = `<span>${iconHtml}</span><span>${utils.escapeHtml(message)}</span>${actionHtml}`;
                 container.appendChild(toast);
 
-                requestAnimationFrame(() => {
-                    toast.classList.remove('translate-y-4', 'opacity-0');
-                    toast.classList.add('translate-y-0', 'opacity-100');
-                });
-
-                setTimeout(() => {
+                const dismiss = () => {
                     toast.classList.remove('translate-y-0', 'opacity-100');
                     toast.classList.add('translate-y-2', 'opacity-0');
-                    setTimeout(() => toast.remove(), 300);
-                }, duration);
+                    const rmTimer = setTimeout(() => toast.remove(), 300);
+                    if (rmTimer && typeof rmTimer.unref === 'function') rmTimer.unref();
+                };
+
+                const hideTimer = setTimeout(dismiss, duration);
+                if (hideTimer && typeof hideTimer.unref === 'function') hideTimer.unref();
+
+                if (hasAction) {
+                    const actionBtn = toast.querySelector('[data-toast-action="1"]');
+                    if (actionBtn) {
+                        actionBtn.addEventListener('click', () => {
+                            clearTimeout(hideTimer);
+                            dismiss();
+                            try { options.onAction(); } catch (_) {}
+                        });
+                    }
+                }
+
+                if (typeof requestAnimationFrame === 'function') {
+                    requestAnimationFrame(() => {
+                        toast.classList.remove('translate-y-4', 'opacity-0');
+                        toast.classList.add('translate-y-0', 'opacity-100');
+                    });
+                } else {
+                    toast.classList.remove('translate-y-4', 'opacity-0');
+                    toast.classList.add('translate-y-0', 'opacity-100');
+                }
             },
             hideUpdatePrompt: () => {
                 const existing = document.getElementById('sw-update-toast');
@@ -1843,6 +2037,8 @@
                 ui.updatePlaylistDownloadUI();
                 
                 document.getElementById('playlist-play-all').onclick = () => ui.playPlaylist(name);
+                const plShuffle = document.getElementById('playlist-shuffle');
+                if (plShuffle) plShuffle.onclick = () => ui.playPlaylist(name, { shuffle: true });
                 const plPlayNext = document.getElementById('playlist-play-next');
                 if (plPlayNext) plPlayNext.onclick = () => player.addPlaylistNext(name);
                 const plAddQueue = document.getElementById('playlist-add-queue');
@@ -1850,7 +2046,7 @@
                 const plBtnEdit = document.getElementById('playlist-btn-edit');
                 if (plBtnEdit) plBtnEdit.onclick = () => ui.openPlaylistEditor(name);
                 const plBtnDelete = document.getElementById('playlist-btn-delete');
-                if (plBtnDelete) plBtnDelete.onclick = () => ui.deletePlaylist(name);
+                if (plBtnDelete) plBtnDelete.onclick = () => ui.requestDeletePlaylist(name);
                 const aiReportBtn = document.getElementById('playlist-ai-report-btn');
                 const isAiPlaylist = /vibe|capsule|daily|mix|ai|generated/i.test(name) || (state.playlistStyles && (state.playlistStyles[name]?.icon === 'sparkles' || state.playlistStyles[name]?.icon === 'history'));
                 if (listEl) listEl.setAttribute('data-ai-mix', isAiPlaylist ? 'true' : 'false');
@@ -2245,6 +2441,11 @@
                     : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5 cursor-pointer';
             },
             openAlbum: async (albumId, options = {}) => {
+                if (state.fullscreenMode && typeof ui.toggleFullscreenPlayer === 'function') ui.toggleFullscreenPlayer(false);
+                if (state.songDetailsExpanded && typeof ui.toggleSongDetails === 'function') ui.toggleSongDetails();
+                if (typeof document !== 'undefined' && document.body && document.body.classList && document.body.classList.contains('mobile-player-open') && typeof ui.toggleMobilePlayer === 'function') {
+                    ui.toggleMobilePlayer(false);
+                }
                 const cleanAlbumId = String(albumId || '').trim();
                 ui._recordNavEntry({ view: 'album', albumId: cleanAlbumId }, options);
                 ui.switchView('album', { ...options, skipHistory: true, deferNavRecord: true });
@@ -2336,6 +2537,14 @@
                         albumPlayAll.onclick = () => {
                             if (safeSongs.length > 0) {
                                 player.playCollection(safeSongs, 0, title, { clearUserQueue: true });
+                            }
+                        };
+                    }
+                    const albumShuffle = document.getElementById('album-shuffle');
+                    if (albumShuffle) {
+                        albumShuffle.onclick = () => {
+                            if (safeSongs.length > 0) {
+                                player.playCollection(safeSongs, 0, title, { clearUserQueue: true, shuffle: true });
                             }
                         };
                     }
@@ -2776,6 +2985,11 @@
             },
             openArtist: async (artistId, fallbackName = 'Artist', options = {}) => {
                 const reqToken = (ui._artistLoadToken = (ui._artistLoadToken || 0) + 1);
+                if (state.fullscreenMode && typeof ui.toggleFullscreenPlayer === 'function') ui.toggleFullscreenPlayer(false);
+                if (state.songDetailsExpanded && typeof ui.toggleSongDetails === 'function') ui.toggleSongDetails();
+                if (typeof document !== 'undefined' && document.body && document.body.classList && document.body.classList.contains('mobile-player-open') && typeof ui.toggleMobilePlayer === 'function') {
+                    ui.toggleMobilePlayer(false);
+                }
                 const cleanArtistId = String(artistId || '').trim();
                 ui._recordNavEntry({ view: 'artist', artistId: cleanArtistId, artistName: fallbackName || 'Artist' }, options);
                 ui.switchView('artist', { ...options, skipHistory: true, deferNavRecord: true });
@@ -2925,6 +3139,16 @@
                             }
                         };
                     }
+                    const artistShuffle = document.getElementById('artist-shuffle');
+                    if (artistShuffle) {
+                        artistShuffle.onclick = () => {
+                            if (localSongs.length > 0) {
+                                player.playCollection(localSongs, 0, name, { clearUserQueue: true, shuffle: true });
+                            } else if (ui.showToast) {
+                                ui.showToast('No downloaded tracks available offline for this artist', 'error');
+                            }
+                        };
+                    }
                     const artistAddQueue = document.getElementById('artist-add-queue');
                     if (artistAddQueue) {
                         artistAddQueue.onclick = () => {
@@ -3030,6 +3254,14 @@
                         artistPlayAll.onclick = () => {
                             if (topSongs.length > 0) {
                                 player.playCollection(topSongs, 0, name, { clearUserQueue: true });
+                            }
+                        };
+                    }
+                    const artistShuffle = document.getElementById('artist-shuffle');
+                    if (artistShuffle) {
+                        artistShuffle.onclick = () => {
+                            if (topSongs.length > 0) {
+                                player.playCollection(topSongs, 0, name, { clearUserQueue: true, shuffle: true });
                             }
                         };
                     }
@@ -4305,6 +4537,42 @@
                     : '';
                 return item?.artist || nested || item?.primaryArtists || item?.singers || 'Unknown Artist';
             },
+            _resolvePrimaryArtist: (song) => {
+                if (!song || typeof song !== 'object') return null;
+                const primaryList = Array.isArray(song?.artists?.primary) ? song.artists.primary : [];
+                const firstPrimary = primaryList.find((a) => a && (a.id || a.name));
+                const rawName = String(
+                    (firstPrimary && firstPrimary.name) ||
+                    song.artist ||
+                    song.primaryArtists ||
+                    song.primary_artists ||
+                    song.singers ||
+                    ''
+                ).trim();
+                const primaryName = rawName.split(',')[0].trim();
+                const lower = primaryName.toLowerCase();
+                if (!primaryName || lower === 'unknown' || lower === 'unknown artist' || lower === 'artist' || lower === "d'tunes" || lower === 'loading...') {
+                    return null;
+                }
+                const rawId = String((firstPrimary && firstPrimary.id) || song.artistId || song.artist_id || primaryName).trim();
+                return { id: rawId || primaryName, name: primaryName };
+            },
+            openCurrentArtist: () => {
+                const resolved = ui._resolvePrimaryArtist(state.currentTrack);
+                if (!resolved) return;
+                ui.openArtist(resolved.id, resolved.name);
+            },
+            renderArtistLinkHtml: (song, extraClass = '', suffixHtml = '') => {
+                const displayArtist = ui.cardArtistName(song);
+                const escapedDisplay = utils.escapeHtml(displayArtist);
+                const resolved = ui._resolvePrimaryArtist(song);
+                if (!resolved) {
+                    return `<span class="${extraClass}">${escapedDisplay}</span>${suffixHtml}`;
+                }
+                const escapedId = utils.escapeHtml(resolved.id);
+                const escapedName = utils.escapeHtml(resolved.name);
+                return `<button type="button" class="dt-artist-link${extraClass ? ' ' + extraClass : ''}" data-action="ui.openArtist" data-arg="${escapedId}" data-arg2="${escapedName}" data-stop="1" title="Go to artist: ${escapedName}" aria-label="Go to artist ${escapedName}">${escapedDisplay}</button>${suffixHtml}`;
+            },
             createCard: (item, collectionOpts = null) => {
                 const storeId = (typeof songStore !== 'undefined' && songStore && typeof songStore.add === 'function')
                     ? songStore.add(item)
@@ -4373,17 +4641,33 @@
                     ? `Open album ${utils.escapeHtml(item.name || '')}`
                     : (item.type === 'artist' ? `Open artist ${utils.escapeHtml(item.name || '')}` : `Play ${utils.escapeHtml(item.name || '')} by ${utils.escapeHtml(item.artist || '')}`);
 
+                const artTriggerHtml = item.type === 'artist'
+                    ? `<div class="sc-art-wrap">
+                        <button type="button" class="sc-art cursor-pointer" ${clickAttrs} aria-label="${scActionLabel}">
+                            <img src="${safeImg}" data-fallback-src="${FALLBACK_ART}" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
+                            <span class="sc-play" aria-hidden="true"></span>
+                        </button>
+                        <button type="button" class="sc-artist-play-btn" data-action="playContext" data-arg="artist" data-arg2="${utils.escapeHtml(String(item.id || ''))}" data-stop="1" title="Play ${utils.escapeHtml(item.name || 'artist')}" aria-label="Play ${utils.escapeHtml(item.name || 'artist')}">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                        </button>
+                    </div>`
+                    : `<button type="button" class="sc-art cursor-pointer" ${clickAttrs} aria-label="${scActionLabel}">
+                        <img src="${safeImg}" data-fallback-src="${FALLBACK_ART}" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
+                        <span class="sc-play" aria-hidden="true"></span>
+                    </button>`;
+
+                const artistLineHtml = item.type === 'artist'
+                    ? `<p class="sc-artist marquee-text">${utils.escapeHtml(ui.cardArtistName(item))}</p>`
+                    : ui.renderArtistLinkHtml(item, 'sc-artist marquee-text');
+
                 return `
                 <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (state.playing ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
                     <div class="sc-bg" aria-hidden="true">${bgLayers}</div>
-                    <button type="button" class="sc-art cursor-pointer" ${clickAttrs} aria-label="${scActionLabel}">
-                        <img src="${safeImg}" data-fallback-src="${FALLBACK_ART}" class="w-full h-full object-cover sc-art-img" loading="lazy" decoding="async" alt="">
-                        <span class="sc-play" aria-hidden="true"></span>
-                    </button>
+                    ${artTriggerHtml}
                     <div class="sc-meta">
                         <div class="min-w-0 flex-1">
                             <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(item.name)}</h3></div>
-                            <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${utils.escapeHtml(ui.cardArtistName(item))}</p></div>
+                            <div class="marquee-container w-full mt-0.5">${artistLineHtml}</div>
                         </div>
                         <div class="sc-actions">
                             ${!isContext ? ui.renderTrackLikeButton(item, 'sc-like-btn') : ''}
@@ -4466,6 +4750,25 @@
                         </div>
                     `;
                 }
+                const artistHtml = typeof ui.renderArtistLinkHtml === 'function'
+                    ? ui.renderArtistLinkHtml(song, 'np-artist marquee-text', artistSuffix)
+                    : `<div class="np-artist marquee-text">${artist}${artistSuffix}</div>`;
+                if (primaryAttrs) {
+                    return `
+                        <div class="dt-row-main">
+                            <button type="button" class="dt-row-trigger dt-row-art-trigger" ${primaryAttrs} aria-label="Play ${title} by ${artist}">
+                                <div class="np-art">
+                                    <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="np-art-img" decoding="async" loading="lazy">
+                                </div>
+                            </button>
+                            <div class="np-copy">
+                                <div class="marquee-container w-full"><button type="button" class="dt-row-title-btn np-title marquee-text" ${primaryAttrs}>${title}</button></div>
+                                <div class="marquee-container w-full">${artistHtml}</div>
+                            </div>
+                        </div>
+                        ${rightControls}
+                    `;
+                }
                 const mediaAndCopy = `
                     <div class="np-art">
                         <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="np-art-img" decoding="async" loading="lazy">
@@ -4475,14 +4778,6 @@
                         <div class="marquee-container w-full"><div class="np-artist marquee-text">${artist}${artistSuffix}</div></div>
                     </div>
                 `;
-                if (primaryAttrs) {
-                    return `
-                        <button type="button" class="dt-row-trigger" ${primaryAttrs} aria-label="Play ${title} by ${artist}">
-                            ${mediaAndCopy}
-                        </button>
-                        ${rightControls}
-                    `;
-                }
                 return `${mediaAndCopy}${rightControls}`;
             },
             _clickHandlerToDataAttrs: (handlerStr, fallbackStoreId) => {
@@ -4577,21 +4872,23 @@
                         </div>
                     </div>
                     <div class="swipe-song-card dt-track-card glass-panel rounded-2xl p-2 pr-2.5 sm:pr-3 flex items-center gap-3 w-full border border-white/10 bg-[#121212]/95 hover:bg-white/10 transition-colors relative z-10" data-dblclick-action="player.likeSong" data-dblclick-arg="${escapedSongId}">
-                        <button type="button" class="dt-row-trigger gap-3" ${playActionAttrs} aria-label="Play ${title} by ${artist}">
-                            <div class="relative w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 shadow-md border border-white/15 bg-zinc-900">
-                                <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="w-full h-full object-cover" decoding="async" loading="lazy">
-                                ${isCurrent
-                                    ? `<div class="absolute inset-0 bg-black/45 flex items-center justify-center">${eqMarkup}</div>`
-                                    : '<div class="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"><svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>'}
-                            </div>
+                        <div class="dt-row-main gap-3">
+                            <button type="button" class="dt-row-trigger dt-row-art-trigger" ${playActionAttrs} aria-label="Play ${title} by ${artist}">
+                                <div class="relative w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 shadow-md border border-white/15 bg-zinc-900">
+                                    <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="w-full h-full object-cover" decoding="async" loading="lazy">
+                                    ${isCurrent
+                                        ? `<div class="absolute inset-0 bg-black/45 flex items-center justify-center">${eqMarkup}</div>`
+                                        : '<div class="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"><svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>'}
+                                </div>
+                            </button>
                             <div class="flex-1 min-w-0 flex flex-col justify-center text-left">
                                 <div class="flex items-center gap-1.5 min-w-0">
-                                    <span class="dt-track-title font-semibold text-white text-sm truncate">${title}</span>
+                                    <button type="button" class="dt-row-title-btn dt-track-title font-semibold text-white text-sm truncate" ${playActionAttrs}>${title}</button>
                                     ${offlineBadge}
                                 </div>
-                                <div class="dt-track-artist text-xs text-zinc-400 truncate mt-0.5">${artist}${artistSuffix}</div>
+                                <div class="dt-track-artist text-xs text-zinc-400 truncate mt-0.5">${typeof ui.renderArtistLinkHtml === 'function' ? ui.renderArtistLinkHtml(song, 'text-xs text-zinc-400 truncate') : artist}${artistSuffix}</div>
                             </div>
-                        </button>
+                        </div>
                         <div class="dt-track-actions flex items-center gap-1 ml-1 flex-shrink-0">
                             ${ui.renderTrackLikeButton(song, 'dt-track-action-btn inline-flex')}
                             <button type="button" class="dt-track-action-btn dt-track-action-desktop hidden md:inline-flex md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100" title="Play Next" aria-label="Play Next" data-action="player.addNext" data-arg="${storeId}" data-stop="1">
@@ -4612,7 +4909,7 @@
             createPlayerListPill: (song, clickHandlerStr, context = 'queue', reorder = null) => {
                 return ui.createTrackRow(song, { clickHandlerStr, context, reorder });
             },
-            createSongPillInner: (song) => {
+            createSongPillInner: (song, primaryAttrs = '') => {
                 const isCurrent = state.currentTrack && state.currentTrack.id === song.id;
                 const isOffline = ui._isTrackDownloadedOffline(song);
                 const offlineBadge = isOffline ? '<svg class="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" title="Available offline" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' : '';
@@ -4623,9 +4920,30 @@
                         <span class="playing-eq-bar"></span>
                     </div>
                 ` : '';
+                if (primaryAttrs) {
+                    const titleEsc = utils.escapeHtml(song.name || song.title || 'track');
+                    const artistEsc = utils.escapeHtml(song.artist || '');
+                    const artistLink = typeof ui.renderArtistLinkHtml === 'function'
+                        ? ui.renderArtistLinkHtml(song, 'text-xs text-gray-400 marquee-text')
+                        : `<div class="text-xs text-gray-400 marquee-text">${artistEsc}</div>`;
+                    return `
+                        <div class="dt-row-main">
+                            <button type="button" class="dt-row-trigger dt-row-art-trigger" ${primaryAttrs} aria-label="Play ${titleEsc} by ${artistEsc}">
+                                <div class="w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 shadow-md border border-white/20 ml-1 relative">
+                                    <img src="${song.img}" data-fallback-src="${FALLBACK_ART}" class="w-full h-full object-cover" decoding="async" loading="lazy" alt="">
+                                    ${isCurrent ? `<div class="absolute inset-0 bg-black/45 flex items-center justify-center">${eqMarkup}</div>` : ''}
+                                </div>
+                            </button>
+                            <div class="flex-1 min-w-0 flex flex-col justify-center ml-3">
+                                <div class="marquee-container w-full flex items-center gap-1.5"><button type="button" class="dt-row-title-btn font-bold text-white text-sm marquee-text" ${primaryAttrs}>${titleEsc}</button>${offlineBadge}${isCurrent ? eqMarkup : ''}</div>
+                                <div class="marquee-container w-full mt-0.5">${artistLink}</div>
+                            </div>
+                        </div>
+                    `;
+                }
                 return `
                     <div class="w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 shadow-md border border-white/20 ml-1 relative">
-                        <img src="${song.img}" data-fallback-src="${FALLBACK_ART}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
+                        <img src="${song.img}" data-fallback-src="${FALLBACK_ART}" class="w-full h-full object-cover" decoding="async" loading="lazy" alt="">
                         ${isCurrent ? `<div class="absolute inset-0 bg-black/45 flex items-center justify-center">${eqMarkup}</div>` : ''}
                     </div>
                     <div class="flex-1 min-w-0 flex flex-col justify-center ml-3">
@@ -4660,19 +4978,21 @@
                             </svg>
                         </button>
 
-                        <!-- Primary Play Trigger -->
-                        <button type="button" class="dt-row-trigger" data-action="player.playFromQueue" data-arg="${safeSection}" data-arg2="${safeIndex}" aria-label="Play ${title} by ${artist}">
-                            <!-- Album Art -->
-                            <div class="np-art flex-shrink-0">
-                                <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="np-art-img" decoding="async" loading="lazy">
-                            </div>
+                        <!-- Primary Play Trigger + Clickable Artist -->
+                        <div class="dt-row-main">
+                            <button type="button" class="dt-row-trigger dt-row-art-trigger" data-action="player.playFromQueue" data-arg="${safeSection}" data-arg2="${safeIndex}" aria-label="Play ${title} by ${artist}">
+                                <!-- Album Art -->
+                                <div class="np-art flex-shrink-0">
+                                    <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="np-art-img" decoding="async" loading="lazy">
+                                </div>
+                            </button>
 
                             <!-- Track Info -->
                             <div class="np-copy flex-1 min-w-0 ml-2.5">
-                                <div class="marquee-container w-full"><div class="np-title marquee-text">${title}</div></div>
-                                <div class="marquee-container w-full"><div class="np-artist marquee-text">${artist}</div></div>
+                                <div class="marquee-container w-full"><button type="button" class="dt-row-title-btn np-title marquee-text" data-action="player.playFromQueue" data-arg="${safeSection}" data-arg2="${safeIndex}">${title}</button></div>
+                                <div class="marquee-container w-full">${typeof ui.renderArtistLinkHtml === 'function' ? ui.renderArtistLinkHtml(song, 'np-artist marquee-text') : `<div class="np-artist marquee-text">${artist}</div>`}</div>
                             </div>
-                        </button>
+                        </div>
 
                         <!-- Single Overflow Menu Trigger (Like, Move up, Move down, Remove) -->
                         <button type="button" class="queue-more-btn np-action-btn flex-shrink-0" data-action="ui.openQueueRowMenu" data-arg="${safeSection}" data-arg2="${safeIndex}" data-arg3="${storeId}" data-stop="1" title="More actions" aria-label="More actions for ${title}" aria-haspopup="menu" aria-expanded="false" aria-controls="queue-row-menu">
@@ -4695,18 +5015,20 @@
                 return `
                 <div class="queue-autoplay-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full" data-queue-section="autoplay" data-queue-index="${safeIndex}" data-store-id="${storeId}">
                     <div class="swipe-song-card np-pill relative z-10 flex items-center w-full" data-dblclick-action="player.likeSong" data-dblclick-arg="${utils.escapeHtml(song.id || '')}">
-                        <button type="button" class="dt-row-trigger" data-action="player.playAutoplayTrack" data-arg="${safeIndex}" aria-label="Play ${title} by ${artist}">
-                            <!-- Album Art -->
-                            <div class="np-art flex-shrink-0 ml-1">
-                                <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="np-art-img" decoding="async" loading="lazy">
-                            </div>
+                        <div class="dt-row-main">
+                            <button type="button" class="dt-row-trigger dt-row-art-trigger" data-action="player.playAutoplayTrack" data-arg="${safeIndex}" aria-label="Play ${title} by ${artist}">
+                                <!-- Album Art -->
+                                <div class="np-art flex-shrink-0 ml-1">
+                                    <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="np-art-img" decoding="async" loading="lazy">
+                                </div>
+                            </button>
 
                             <!-- Track Info -->
                             <div class="np-copy flex-1 min-w-0 ml-2.5">
-                                <div class="marquee-container w-full"><div class="np-title marquee-text">${title}</div></div>
-                                <div class="marquee-container w-full"><div class="np-artist marquee-text">${artist}</div></div>
+                                <div class="marquee-container w-full"><button type="button" class="dt-row-title-btn np-title marquee-text" data-action="player.playAutoplayTrack" data-arg="${safeIndex}">${title}</button></div>
+                                <div class="marquee-container w-full">${typeof ui.renderArtistLinkHtml === 'function' ? ui.renderArtistLinkHtml(song, 'np-artist marquee-text') : `<div class="np-artist marquee-text">${artist}</div>`}</div>
                             </div>
-                        </button>
+                        </div>
 
                         ${typeof ui.renderTrackLikeButton === 'function' ? ui.renderTrackLikeButton(song, 'np-action-btn ml-auto') : ''}
 
@@ -4944,10 +5266,18 @@
                         ui.showToast(`Added ${trackList.length} tracks to queue`, 'success');
                     };
                 }
+                const genShuffleBtn = document.getElementById('playlist-shuffle');
+                if (genShuffleBtn) {
+                    genShuffleBtn.onclick = () => {
+                        if (trackList.length > 0) {
+                            player.playCollection(trackList, 0, title, { clearUserQueue: true, shuffle: true });
+                        }
+                    };
+                }
                 updateMarquees();
             },
             enableControls: () => {
-                ['seek-bar-container', 'seek-bar', 'fs-seek-bar', 'btn-play', 'btn-prev', 'btn-next', 'p-like-btn', 'fs-like-btn', 'btn-shuffle', 'btn-repeat'].forEach(id => {
+                ['seek-bar-container', 'seek-bar', 'fs-seek-bar', 'btn-play', 'btn-prev', 'btn-next', 'p-like-btn', 'p-more-btn', 'fs-like-btn', 'fs-more-btn', 'm-btn-more', 'btn-shuffle', 'btn-repeat'].forEach(id => {
                     const el = document.getElementById(id); if(el) { el.classList.remove('disabled'); el.disabled = false; }
                 });
             },
@@ -5012,7 +5342,16 @@
             updateMetadata: (track, options = {}) => {
                 if (!track) return;
                 document.getElementById('p-title').textContent = track.name || track.title || 'Unknown Track'; 
-                document.getElementById('p-artist').textContent = (options.loading && !track.artist) ? 'Loading...' : (track.artist || 'Unknown Artist');
+                const artistEl = document.getElementById('p-artist');
+                if (artistEl) {
+                    artistEl.textContent = (options.loading && !track.artist) ? 'Loading...' : (track.artist || 'Unknown Artist');
+                    const resolvedArtist = ui._resolvePrimaryArtist(track);
+                    artistEl.disabled = !resolvedArtist;
+                    artistEl.title = resolvedArtist ? `Go to artist: ${resolvedArtist.name}` : 'Artist';
+                    if (typeof artistEl.setAttribute === 'function') {
+                        artistEl.setAttribute('aria-label', resolvedArtist ? `Go to artist ${resolvedArtist.name}` : 'Artist');
+                    }
+                }
                 const safeArt = sanitizeImageUrl(track.img);
                 const artImg = document.getElementById('curr-art-img');
                 if (artImg) {
@@ -5571,21 +5910,33 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 }
 
                 const albumName = utils.escapeHtml(details.album || 'Single');
+                const albumId = String(details.albumId || details.album_id || (state.currentTrack && (state.currentTrack.albumId || state.currentTrack.album_id)) || '').trim();
                 const releaseYear = utils.escapeHtml(details.releaseDate || details.year || 'Unknown');
                 const genreLang = utils.escapeHtml((details.genre || 'Music') + (details.language && details.language !== 'Unknown' && details.language !== 'Original' ? (' · ' + details.language) : ''));
                 const labelName = utils.escapeHtml(details.label || 'Digital Release');
                 const durationFormatted = utils.formatTime(details.duration || 0);
                 const playCountStr = details.playCount ? (details.playCount + ' streams') : null;
 
-                content.innerHTML = `
-                    <div class="grid grid-cols-2 gap-2 text-left font-sans">
-                        <div class="flex items-start gap-2.5 bg-white/[0.03] hover:bg-white/[0.05] rounded-xl p-2.5 border border-white/[0.08] min-w-0 transition-colors">
+                const albumTileHtml = albumId
+                    ? `<button type="button" class="dt-album-tile-btn flex items-start gap-2.5 bg-white/[0.03] hover:bg-white/[0.08] rounded-xl p-2.5 border border-white/[0.08] min-w-0 transition-colors text-left" data-action="ui.openAlbum" data-arg="${utils.escapeHtml(albumId)}" data-stop="1" title="Open album: ${albumName}" aria-label="Open album ${albumName}">
                             <svg class="w-3.5 h-3.5 text-zinc-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
                             <div class="min-w-0 flex-1">
                                 <div class="text-[9.5px] text-zinc-400 uppercase font-semibold tracking-wider leading-none mb-1">Album</div>
                                 <div class="text-[11.5px] font-medium text-white truncate" title="${albumName}">${albumName}</div>
                             </div>
-                        </div>
+                            <svg class="w-3.5 h-3.5 text-zinc-400 flex-shrink-0 mt-1" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                        </button>`
+                    : `<div class="flex items-start gap-2.5 bg-white/[0.03] hover:bg-white/[0.05] rounded-xl p-2.5 border border-white/[0.08] min-w-0 transition-colors">
+                            <svg class="w-3.5 h-3.5 text-zinc-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+                            <div class="min-w-0 flex-1">
+                                <div class="text-[9.5px] text-zinc-400 uppercase font-semibold tracking-wider leading-none mb-1">Album</div>
+                                <div class="text-[11.5px] font-medium text-white truncate" title="${albumName}">${albumName}</div>
+                            </div>
+                        </div>`;
+
+                content.innerHTML = `
+                    <div class="grid grid-cols-2 gap-2 text-left font-sans">
+                        ${albumTileHtml}
 
                         <div class="flex items-start gap-2.5 bg-white/[0.03] hover:bg-white/[0.05] rounded-xl p-2.5 border border-white/[0.08] min-w-0 transition-colors">
                             <svg class="w-3.5 h-3.5 text-zinc-400 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
@@ -5845,7 +6196,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (!moved) return false;
 
                 if (typeof document !== 'undefined') {
-                    const listEl = document.getElementById('queue-list');
+                    const listEl = (state.fullscreenMode && document.getElementById('fullscreen-queue-list')) || document.getElementById('queue-list');
                     if (listEl && typeof listEl.querySelector === 'function') {
                         const movedRow = listEl.querySelector(`.queue-reorder-row[data-queue-section="${targetSection}"][data-queue-index="${targetIndex}"]`);
                         if (movedRow && typeof movedRow.querySelector === 'function') {
@@ -6156,8 +6507,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 updateMarquees();
                 ui.adjustQueueMaxHeight();
             },
-            initQueuePointerReorder: () => {
-                const list = document.getElementById('queue-list');
+            initQueuePointerReorder: (listId = 'queue-list') => {
+                const list = document.getElementById(listId);
                 if (!list) return;
 
                 let activeDrag = null;
@@ -6451,13 +6802,22 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const title = track.name || track.title || 'Unknown Track';
                 const artist = track.artist || 'Unknown Artist';
                 const art = sanitizeImageUrl(track.img || 'DTunes.svg');
+                const resolvedArtist = ui._resolvePrimaryArtist(track);
 
                 if (miniTitle) miniTitle.textContent = title;
-                if (miniArtist) miniArtist.textContent = artist;
+                if (miniArtist) {
+                    miniArtist.textContent = artist;
+                    miniArtist.disabled = !resolvedArtist;
+                    miniArtist.title = resolvedArtist ? `Go to artist: ${resolvedArtist.name}` : 'Artist';
+                }
                 if (miniArt) miniArt.src = art;
 
                 if (heroTitle) heroTitle.textContent = title;
-                if (heroArtist) heroArtist.textContent = artist;
+                if (heroArtist) {
+                    heroArtist.textContent = artist;
+                    heroArtist.disabled = !resolvedArtist;
+                    heroArtist.title = resolvedArtist ? `Go to artist: ${resolvedArtist.name}` : 'Artist';
+                }
                 if (heroImg) heroImg.src = art;
 
                 const playBtn = document.getElementById('fs-btn-play');
@@ -6470,6 +6830,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 ui.updateShuffleBtn();
                 ui.updateRepeatBtn();
+                const fsMoreBtn = document.getElementById('fs-more-btn');
+                if (fsMoreBtn) {
+                    fsMoreBtn.disabled = false;
+                    fsMoreBtn.classList.remove('disabled');
+                }
+                if (typeof window !== 'undefined' && typeof window.updateVolumeUI === 'function' && typeof audio !== 'undefined' && audio) {
+                    window.updateVolumeUI(audio.muted ? 0 : (Number.isFinite(audio.volume) ? audio.volume : 1));
+                }
 
                 const fsLikeBtn = document.getElementById('fs-like-btn');
                 if (fsLikeBtn) {
@@ -6516,22 +6884,42 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     const rawId = String(s.id || '');
                     const escapedId = utils.escapeHtml(rawId);
                     const escapedName = utils.escapeHtml(s.name || s.title || '');
+                    const escapedArtist = utils.escapeHtml(s.artist || '');
                     const isLiked = (typeof player !== 'undefined' && player.isLiked) ? player.isLiked(s.id) : (Array.isArray(state.likedIds) ? state.likedIds.some(item => String(typeof item === 'object' && item !== null ? item.id : item) === rawId) : false);
+                    const canMoveUp = section === 'manual' ? sectionIdx > 0 : (sectionIdx > 0 || manual.length > 0);
+                    const canMoveDown = section === 'manual' ? (sectionIdx < manual.length - 1 || auto.length > 0) : (sectionIdx < auto.length - 1);
+                    const artistHtml = typeof ui.renderArtistLinkHtml === 'function'
+                        ? ui.renderArtistLinkHtml(s, 'text-[11px] text-zinc-400 truncate mt-0.5')
+                        : `<div class="text-[11px] text-zinc-400 truncate mt-0.5">${escapedArtist}</div>`;
                     return `
-                    <div class="swipe-song np-row flex items-center justify-between p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all group" data-queue-section="${section}" data-queue-index="${sectionIdx}">
-                        <button type="button" class="dt-row-trigger gap-3" data-action="player.playFromQueue" data-arg="${section}" data-arg2="${sectionIdx}" aria-label="Play ${escapedName} by ${utils.escapeHtml(s.artist || '')}">
-                            <span class="text-[11px] font-mono text-zinc-500 w-5 text-center group-hover:text-white transition-colors">${displayIdx}</span>
-                            <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
-                            <div class="min-w-0">
-                                <div class="text-xs font-semibold text-white truncate group-hover:text-white transition-colors">${escapedName}</div>
-                                <div class="text-[11px] text-zinc-400 truncate mt-0.5">${utils.escapeHtml(s.artist || '')}</div>
-                            </div>
+                    <div class="queue-reorder-row swipe-song np-row flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/5 hover:border-white/10 transition-all group" draggable="true" data-queue-section="${section}" data-queue-index="${sectionIdx}">
+                        <button class="queue-drag-handle np-drag text-zinc-500 hover:text-white transition p-1 flex-shrink-0 cursor-grab active:cursor-grabbing" title="Drag to rearrange" aria-label="Drag to rearrange ${escapedName}" data-action="stop" data-stop="1" type="button">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg>
                         </button>
-                        <div class="flex items-center gap-3 flex-shrink-0">
+                        <div class="dt-row-main gap-3">
+                            <button type="button" class="dt-row-trigger dt-row-art-trigger gap-2.5" data-action="player.playFromQueue" data-arg="${section}" data-arg2="${sectionIdx}" aria-label="Play ${escapedName} by ${escapedArtist}">
+                                <span class="text-[11px] font-mono text-zinc-500 w-5 text-center group-hover:text-white transition-colors">${displayIdx}</span>
+                                <img src="${sanitizeImageUrl(s.img || 'DTunes.svg')}" class="w-10 h-10 rounded-xl object-cover shadow-md flex-shrink-0" alt="" loading="lazy" decoding="async">
+                            </button>
+                            <div class="min-w-0 flex-1 flex flex-col">
+                                <button type="button" class="dt-row-title-btn text-xs font-semibold text-white truncate group-hover:text-white transition-colors" data-action="player.playFromQueue" data-arg="${section}" data-arg2="${sectionIdx}">${escapedName}</button>
+                                ${artistHtml}
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1 flex-shrink-0">
                             <button type="button" data-like-song-id="${escapedId}" data-song-name="${escapedName}" data-action="player.toggleLike" data-arg="${escapedId}" data-stop="1" aria-pressed="${isLiked ? 'true' : 'false'}" class="track-like-btn dtunes-target-min text-zinc-500 hover:text-white p-1 rounded-full transition active:scale-90${isLiked ? ' is-liked' : ''}" title="${isLiked ? 'Remove from Liked Songs' : 'Like song'}" aria-label="${isLiked ? 'Unlike' : 'Like'} ${escapedName}">
                                 <svg class="heart-glyph" width="15" height="15" viewBox="0 0 24 24" fill="${isLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             </button>
-                            <span class="text-[11px] font-mono text-zinc-500">${utils.formatTime(s.duration || 0)}</span>
+                            <button type="button" class="queue-move-btn" data-queue-move="up" data-action="ui.moveQueueItem" data-arg="${section}" data-arg2="${sectionIdx}" data-arg3="-1" data-stop="1" title="Move up" aria-label="Move ${escapedName} up in queue"${canMoveUp ? '' : ' disabled'}>
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
+                            </button>
+                            <button type="button" class="queue-move-btn" data-queue-move="down" data-action="ui.moveQueueItem" data-arg="${section}" data-arg2="${sectionIdx}" data-arg3="1" data-stop="1" title="Move down" aria-label="Move ${escapedName} down in queue"${canMoveDown ? '' : ' disabled'}>
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                            </button>
+                            <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0" title="Remove from queue" aria-label="Remove ${escapedName} from queue" data-action="player.removeFromQueue" data-arg="${section}" data-arg2="${sectionIdx}" data-stop="1">
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                            </button>
+                            <span class="text-[11px] font-mono text-zinc-500 ml-1">${utils.formatTime(s.duration || 0)}</span>
                         </div>
                     </div>`;
                 };
@@ -6555,6 +6943,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     html += auto.slice(0, visibleLimit).map((s, idx) => renderFsRow(s, displayCounter++, 'auto', idx)).join('');
                 }
                 queueCont.innerHTML = html;
+                if (ui.initQueuePointerReorder) ui.initQueuePointerReorder('fullscreen-queue-list');
             },
             handleFullscreenSeek: (e) => {
                 const track = document.getElementById('fs-seek-bar-container') || document.getElementById('fs-seek-track');

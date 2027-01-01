@@ -268,6 +268,11 @@
       case 'ui.toggleArtistBio':
         if (typeof ui.toggleArtistBio === 'function') ui.toggleArtistBio();
         return;
+      case 'ui.openCurrentArtist':
+        if (typeof ui !== 'undefined' && typeof ui.openCurrentArtist === 'function') {
+          ui.openCurrentArtist();
+        }
+        return;
       case 'ui.toggleAlbumSave': {
         var albumObj = parseJsonAttr(el, 'data-album');
         if (albumObj) ui.toggleAlbumSave(albumObj);
@@ -332,6 +337,21 @@
         return;
       case 'ui.addSongToPlaylist':
         ui.addSongToPlaylist(arg);
+        return;
+      case 'ui.createPlaylistAndAddSong':
+        if (typeof ui !== 'undefined' && typeof ui.createPlaylistAndAddSong === 'function') {
+          ui.createPlaylistAndAddSong();
+        }
+        return;
+      case 'ui.cancelDeletePlaylistModal':
+        if (typeof ui !== 'undefined' && typeof ui.cancelDeletePlaylistModal === 'function') {
+          ui.cancelDeletePlaylistModal();
+        }
+        return;
+      case 'ui.confirmDeletePlaylist':
+        if (typeof ui !== 'undefined' && typeof ui.confirmDeletePlaylist === 'function') {
+          ui.confirmDeletePlaylist();
+        }
         return;
       case 'ui.removeSongFromPlaylist':
         ui.removeSongFromPlaylist(arg, arg2);
@@ -443,10 +463,20 @@
           playContext('liked', '');
         }
         return;
+      case 'shuffleLiked':
+        if (typeof state !== 'undefined' && state.likedIds && state.likedIds.length > 0) {
+          playContext('liked', '', { shuffle: true });
+        }
+        return;
 
       // Context menu
       case 'ctxMenu.showSong':
         ctxMenu.showSong(event, arg);
+        return;
+      case 'ctxMenu.showCurrentSong':
+        if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.showCurrentSong === 'function') {
+          ctxMenu.showCurrentSong(event);
+        }
         return;
       case 'ctxMenu.showPlaylist':
         ctxMenu.showPlaylist(event, arg);

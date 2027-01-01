@@ -1160,14 +1160,16 @@
             } 
         };
 
-        window.playContext = async (type, id) => {
+        window.playContext = async (type, id, options = {}) => {
+            const shuffleOpt = Boolean(options && options.shuffle);
+            const playOpts = { clearUserQueue: true, ...(shuffleOpt ? { shuffle: true } : {}) };
             const playOfflineFallback = async () => {
                 const facade = typeof window !== 'undefined' ? window.offlineMedia : null;
                 if (!facade) return false;
                 if (type === 'album' && typeof facade.resolveAlbum === 'function') {
                     const resolved = await facade.resolveAlbum(id, { savedAlbums: state.savedAlbums });
                     if (resolved && Array.isArray(resolved.songs) && resolved.songs.length > 0) {
-                        player.playCollection(resolved.songs, 0, resolved.title || 'Album', { clearUserQueue: true });
+                        player.playCollection(resolved.songs, 0, resolved.title || 'Album', playOpts);
                         return true;
                     }
                 } else if (type === 'artist' && typeof facade.resolveArtist === 'function') {
@@ -1176,7 +1178,7 @@
                         likedArtists: state.likedArtists
                     });
                     if (resolved && Array.isArray(resolved.songs) && resolved.songs.length > 0) {
-                        player.playCollection(resolved.songs, 0, resolved.name || 'Artist', { clearUserQueue: true });
+                        player.playCollection(resolved.songs, 0, resolved.name || 'Artist', playOpts);
                         return true;
                     }
                 }
@@ -1185,7 +1187,7 @@
 
             try {
                 if (type === 'liked' && typeof ui !== 'undefined' && ui.playPlaylist) {
-                    await ui.playPlaylist('Liked Songs');
+                    await ui.playPlaylist('Liked Songs', { shuffle: shuffleOpt });
                     return;
                 }
                 if (typeof isOfflineNow === 'function' && isOfflineNow()) {
@@ -1205,7 +1207,7 @@
                 const contextName = typeof utils !== 'undefined' && utils.decodeHtml ? utils.decodeHtml(rawContextName) : rawContextName;
                 
                 if (songs.length > 0) {
-                    player.playCollection(songs, 0, contextName, { clearUserQueue: true });
+                    player.playCollection(songs, 0, contextName, playOpts);
                 }
             } catch (e) {
                 const ok = await playOfflineFallback().catch(() => false);

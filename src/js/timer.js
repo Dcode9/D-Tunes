@@ -123,10 +123,25 @@
                 const badgeText = document.getElementById('sleep-timer-badge-text');
                 const statusBox = document.getElementById('sleep-timer-status-box');
                 const statusText = document.getElementById('sleep-timer-status-text');
+                const barBtn = document.getElementById('btn-sleep-timer');
+                const fsBtn = document.getElementById('fs-btn-sleep-timer');
+                const fsLabel = document.getElementById('fs-sleep-timer-label');
+                const mobileBtn = document.getElementById('m-btn-sleep-timer');
 
                 if (sleepTimer.mode === 'off') {
                     if (badge) { badge.classList.add('hidden'); badge.classList.remove('flex'); }
                     if (statusBox) statusBox.classList.add('hidden');
+                    [barBtn, fsBtn, mobileBtn].forEach((btn) => {
+                        if (!btn) return;
+                        btn.classList.remove('active-state', 'is-active', 'text-amber-300');
+                        btn.setAttribute('aria-pressed', 'false');
+                        btn.title = 'Sleep Timer';
+                        btn.setAttribute('aria-label', 'Sleep Timer');
+                    });
+                    if (fsLabel) {
+                        fsLabel.textContent = '';
+                        fsLabel.classList.add('hidden');
+                    }
                     return;
                 }
 
@@ -149,6 +164,17 @@
                 if (statusBox) {
                     statusBox.classList.remove('hidden');
                     if (statusText) statusText.textContent = `${label} remaining`;
+                }
+                [barBtn, fsBtn, mobileBtn].forEach((btn) => {
+                    if (!btn) return;
+                    btn.classList.add('active-state', 'is-active', 'text-amber-300');
+                    btn.setAttribute('aria-pressed', 'true');
+                    btn.title = `Sleep Timer (${label})`;
+                    btn.setAttribute('aria-label', `Sleep Timer active: ${label} remaining`);
+                });
+                if (fsLabel) {
+                    fsLabel.textContent = label;
+                    fsLabel.classList.remove('hidden');
                 }
             }
         };
