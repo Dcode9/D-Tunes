@@ -57,6 +57,15 @@ body {
 .player .meta div:last-child { font-size: 11px; color: #8b8b93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-view { display: none; }
 .pl-view.on { display: block; }
+.countdown {
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ice);
+  font-variant-numeric: tabular-nums;
+}
+.countdown[data-phase="after"] { color: #fff; }
 .pl-hero { border: 1px solid var(--line); border-radius: 20px; background: var(--card); overflow: hidden; }
 .pl-cover { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
 .pl-body { padding: 14px 16px 16px; }
