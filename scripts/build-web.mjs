@@ -103,6 +103,27 @@ const appJsRes = esbuild.transformSync(combinedJs, {
 });
 fs.writeFileSync(path.join(DIST, 'app.min.js'), appJsRes.code, 'utf8');
 
+// 5. Stamp the service-worker shell version from the release version in
+//    index.html. A shell constant that a human has to remember to bump is how
+//    a deploy ends up serving last week's bundle to everyone who already
+//    installed the app; deriving it here means sw.js changes on every release
+//    and browsers pick the new shell up.
+const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const releaseMatch = indexHtml.match(/[?&]v=(\d+\.\d+\.\d+)/);
+if (!releaseMatch) {
+  throw new Error('[build] index.html carries no ?v=<x.y.z> asset version; refusing to stamp the service worker blindly');
+}
+const releaseVersion = releaseMatch[1];
+const swPath = path.join(ROOT, 'sw.js');
+const swSource = fs.readFileSync(swPath, 'utf8');
+const shellVersion = `dtunes-shell-v${releaseVersion}`;
+const stamped = swSource.replace(/const VERSION = '[^']*';/, `const VERSION = '${shellVersion}';`);
+if (stamped === swSource && !swSource.includes(`const VERSION = '${shellVersion}';`)) {
+  throw new Error('[build] could not find the service-worker VERSION constant to stamp');
+}
+if (stamped !== swSource) fs.writeFileSync(swPath, stamped, 'utf8');
+console.log(`[build] sw.js shell version ${shellVersion}`);
+
 // Report exact build sizes (raw, gzip, brotli)
 function report(name) {
   const buf = fs.readFileSync(path.join(DIST, name));
