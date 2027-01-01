@@ -3538,10 +3538,11 @@ html[data-ui-mode="desktop"] #p-like-btn:hover {
         pointer-events: auto;
     }
 }
-.np-row { border-radius: 9999px; margin-bottom: 8px; }
+.np-row { border-radius: 1rem; margin-bottom: 8px; }
 .np-row .swipe-reveal-left,
 .np-row .swipe-reveal-right,
-.np-row .swipe-song-card { border-radius: 9999px; }
+.np-row .swipe-song-card,
+.np-row .np-pill { border-radius: 1rem; }
 .np-pill.is-disabled { opacity: 0.45; filter: grayscale(1); pointer-events: none; }
 .np-drag {
     width: 36px !important;
@@ -4177,6 +4178,33 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 }
 .np-action-btn:active {
     transform: scale(0.92);
+}
+.dt-track-action-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    border-radius: 9999px;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    color: rgba(212, 212, 216, 0.72);
+    transition: opacity 0.18s ease, color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+.dt-track-action-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+.dt-track-action-btn:active {
+    transform: scale(0.92);
+}
+.dt-track-action-btn:focus-visible {
+    outline: 2px solid var(--dt-control-focus, #7cc0ff);
+    outline-offset: 2px;
 }
 .queue-move-btn {
     min-width: 28px;

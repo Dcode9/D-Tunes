@@ -3794,40 +3794,122 @@
                 }
                 return `data-action="playSongById" data-arg="${esc(fallbackStoreId || "")}"`;
             },
-            createPlayerListPill: (song, clickHandlerStr, context = 'queue', reorder = null) => {
-                const storeId = songStore.add(song);
-                const clickAttrs = ui._clickHandlerToDataAttrs(clickHandlerStr, storeId);
+            createTrackRow: (song, options = {}) => {
+                const opts = (options && typeof options === 'object') ? options : {};
+                const storeId = opts.storeId || songStore.add(song);
+                const context = opts.context || 'list';
+                const reorder = opts.reorder || null;
+                const playlistName = opts.playlistName || null;
+                const collectionOpts = opts.collectionOpts || null;
+                const title = utils.escapeHtml(song.name || song.title || 'Unknown');
+                const artist = utils.escapeHtml(song.artist || 'Unknown');
+                const img = song.img || FALLBACK_ART;
+                const escapedSongId = utils.escapeHtml(String(song.id || ''));
+                const isCurrent = !!(typeof state !== 'undefined' && state.currentTrack && state.currentTrack.id === song.id);
+                const isOfflineDownloaded = (typeof ui._isTrackDownloadedOffline === 'function')
+                    ? ui._isTrackDownloadedOffline(song)
+                    : false;
+                const showOfflineBadge = isOfflineDownloaded && (typeof ui.isOfflinePlatformSupported !== 'function' || ui.isOfflinePlatformSupported());
+                const offlineBadge = showOfflineBadge
+                    ? '<span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-400 shrink-0" title="Available offline" aria-label="Available offline"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></span>'
+                    : '';
+                const eqMarkup = isCurrent ? `
+                    <div class="playing-eq-icon ${state.playing ? '' : 'paused'} flex-shrink-0" title="Playing">
+                        <span class="playing-eq-bar"></span>
+                        <span class="playing-eq-bar"></span>
+                        <span class="playing-eq-bar"></span>
+                    </div>
+                ` : '';
                 const playedTs = song.playedAt || song.played_at || null;
-                const suffix = (context === 'history' && playedTs) ? ` · ${utils.escapeHtml(ui.formatRelativeTime(playedTs))}` : '';
-                if (ui.isOfflineUnavailable(song)) {
-                    const inner = ui.createNowPlayingInner(song, suffix, storeId, context);
-                    return `<div class="np-row" data-store-id="${storeId}"><div class="np-pill is-disabled" aria-disabled="true" title="Not downloaded — unavailable offline">${inner}${ui.notDownloadedBadge('ml-2')}</div></div>`;
+                const artistSuffix = (playedTs && (context === 'history' || opts.showRelativeTime))
+                    ? ` · ${utils.escapeHtml(ui.formatRelativeTime(playedTs))}`
+                    : '';
+                const removeBtnHtml = playlistName
+                    ? `<button type="button" class="dt-track-action-btn dt-track-action-desktop text-red-400 hover:text-red-500 hover:bg-red-500/10 hidden md:inline-flex md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100" title="Remove from playlist" aria-label="Remove ${title} from playlist" data-action="ui.removeSongFromPlaylist" data-arg="${utils.escapeHtml(playlistName)}" data-arg2="${escapedSongId}" data-stop="1"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>`
+                    : '';
+
+                if (typeof ui.isOfflineUnavailable === 'function' && ui.isOfflineUnavailable(song)) {
+                    return `
+                    <div class="dt-track-row relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
+                        <div class="dt-track-card glass-panel rounded-2xl p-2 pr-3 flex items-center gap-3 w-full border border-white/10 bg-[#121212]/95 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
+                            <div class="relative w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 bg-zinc-900 border border-white/10">
+                                <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="w-full h-full object-cover" decoding="async" loading="lazy">
+                            </div>
+                            <div class="flex-1 min-w-0 flex flex-col justify-center text-left">
+                                <div class="text-sm font-semibold text-zinc-400 truncate">${title}</div>
+                                <div class="text-xs text-zinc-500 truncate mt-0.5">${artist}${artistSuffix}</div>
+                            </div>
+                            <div class="flex items-center gap-1.5 flex-shrink-0">
+                                ${ui.notDownloadedBadge('ml-1')}
+                                ${removeBtnHtml}
+                            </div>
+                        </div>
+                    </div>`;
                 }
-                const inner = ui.createNowPlayingInner(song, suffix, storeId, context, clickAttrs);
+
+                const playActionAttrs = (collectionOpts && collectionOpts.key !== undefined && Number.isInteger(Number(collectionOpts.index)))
+                    ? `data-action="player.playFromCollection" data-arg="${utils.escapeHtml(String(collectionOpts.key))}" data-arg2="${Number(collectionOpts.index)}"`
+                    : ui._clickHandlerToDataAttrs(opts.clickHandlerStr, storeId);
+
                 const reorderAttrs = reorder
                     ? `draggable="true" data-queue-section="${utils.escapeHtml(reorder.section)}" data-queue-index="${reorder.index}"`
                     : '';
-                const drag = reorder ? `<button class="queue-drag-handle np-drag" title="Drag to rearrange" aria-label="Rearrange ${utils.escapeHtml(song.name || '')}" data-action="stop" data-stop="1" type="button"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button>` : '';
-                const rowClass = reorder ? 'queue-reorder-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full' : 'swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full';
+                const dragHtml = reorder
+                    ? `<button class="queue-drag-handle np-drag" title="Drag to rearrange" aria-label="Rearrange ${title}" data-action="stop" data-stop="1" type="button"><svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM9 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm10 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button>`
+                    : '';
+                const rowClass = reorder
+                    ? 'queue-reorder-row swipe-song dt-track-row relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full'
+                    : 'swipe-song dt-track-row relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full';
+
                 return `
                 <div class="${rowClass}" ${reorderAttrs} data-store-id="${storeId}">
-                    <div class="swipe-reveal-left swipe-reveal-zero absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-full z-0 bg-emerald-600 text-white font-bold text-xs">
+                    <div class="swipe-reveal-left swipe-reveal-zero absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-2xl z-0 bg-emerald-600 text-white font-bold text-xs">
                         <div class="swipe-reveal-content flex items-center gap-2 px-4 whitespace-nowrap min-w-max h-full">
-                            <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+                            <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                             <span class="swipe-reveal-text font-bold text-xs tracking-wide">Play Next</span>
                         </div>
                     </div>
-                    <div class="swipe-reveal-right swipe-reveal-zero absolute inset-y-0 right-0 flex items-center justify-end overflow-hidden pointer-events-none rounded-full z-0 bg-white/20 text-white font-bold text-xs">
+                    <div class="swipe-reveal-right swipe-reveal-zero absolute inset-y-0 right-0 flex items-center justify-end overflow-hidden pointer-events-none rounded-2xl z-0 bg-white/20 text-white font-bold text-xs">
                         <div class="swipe-reveal-content flex items-center justify-end gap-2 px-4 whitespace-nowrap min-w-max h-full">
                             <span class="swipe-reveal-text font-bold text-xs tracking-wide">Add to Queue</span>
-                            <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
+                            <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                         </div>
                     </div>
-                    <div class="swipe-song-card np-pill relative z-10" data-dblclick-action="player.likeSong" data-dblclick-arg="${utils.escapeHtml(song.id)}">
-                        ${inner}
-                        ${drag}
+                    <div class="swipe-song-card dt-track-card glass-panel rounded-2xl p-2 pr-2.5 sm:pr-3 flex items-center gap-3 w-full border border-white/10 bg-[#121212]/95 hover:bg-white/10 transition-colors relative z-10" data-dblclick-action="player.likeSong" data-dblclick-arg="${escapedSongId}">
+                        <button type="button" class="dt-row-trigger gap-3" ${playActionAttrs} aria-label="Play ${title} by ${artist}">
+                            <div class="relative w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 shadow-md border border-white/15 bg-zinc-900">
+                                <img src="${img}" data-fallback-src="${FALLBACK_ART}" alt="" class="w-full h-full object-cover" decoding="async" loading="lazy">
+                                ${isCurrent
+                                    ? `<div class="absolute inset-0 bg-black/45 flex items-center justify-center">${eqMarkup}</div>`
+                                    : '<div class="absolute inset-0 bg-black/45 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"><svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>'}
+                            </div>
+                            <div class="flex-1 min-w-0 flex flex-col justify-center text-left">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span class="dt-track-title font-semibold text-white text-sm truncate">${title}</span>
+                                    ${offlineBadge}
+                                </div>
+                                <div class="dt-track-artist text-xs text-zinc-400 truncate mt-0.5">${artist}${artistSuffix}</div>
+                            </div>
+                        </button>
+                        <div class="dt-track-actions flex items-center gap-1 ml-1 flex-shrink-0">
+                            ${ui.renderTrackLikeButton(song, 'dt-track-action-btn inline-flex')}
+                            <button type="button" class="dt-track-action-btn dt-track-action-desktop hidden md:inline-flex md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100" title="Play Next" aria-label="Play Next" data-action="player.addNext" data-arg="${storeId}" data-stop="1">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
+                            </button>
+                            <button type="button" class="dt-track-action-btn dt-track-action-desktop hidden md:inline-flex md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-visible:opacity-100" title="Add to Queue" aria-label="Add to Queue" data-action="player.addToQueue" data-arg="${storeId}" data-stop="1">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M18 15v6m-3-3h6"/></svg>
+                            </button>
+                            ${removeBtnHtml}
+                            <button type="button" class="dt-track-action-btn inline-flex" title="More Options" aria-label="More options for ${title}" data-action="ctxMenu.showSong" data-arg="${storeId}" data-stop="1">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                            </button>
+                            ${dragHtml}
+                        </div>
                     </div>
                 </div>`;
+            },
+            createPlayerListPill: (song, clickHandlerStr, context = 'queue', reorder = null) => {
+                return ui.createTrackRow(song, { clickHandlerStr, context, reorder });
             },
             createSongPillInner: (song) => {
                 const isCurrent = state.currentTrack && state.currentTrack.id === song.id;
@@ -3962,118 +4044,10 @@
                 </div>`;
             },
             createSongPill: (song, clickHandlerStr, context = 'queue') => {
-                if (context === 'queue' || context === 'history') {
-                    return ui.createPlayerListPill(song, clickHandlerStr, context);
-                }
-                const storeId = songStore.add(song);
-                if (ui.isOfflineUnavailable(song)) {
-                    return `
-                    <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
-                        <div class="glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 bg-[#121212]/95 opacity-45 grayscale cursor-not-allowed select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
-                            ${ui.createSongPillInner(song)}
-                            ${ui.notDownloadedBadge('ml-2')}
-                        </div>
-                    </div>`;
-                }
-                const hoverBtnVis = context === 'quicksearch' ? 'opacity-100' : 'opacity-100 md:opacity-0 group-hover:opacity-100';
-                const playedTs = song.playedAt || song.played_at || null;
-                const timeBadge = playedTs ? `<span class="text-[10px] text-gray-400 font-mono px-2 py-0.5 rounded-md bg-white/5 flex-shrink-0 mr-1.5">${ui.formatRelativeTime(playedTs)}</span>` : '';
-
-                return `
-                <div class="swipe-song relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full" data-store-id="${storeId}">
-                    <div class="swipe-reveal-left swipe-reveal-zero absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-2xl z-0 bg-emerald-600 text-white font-bold text-xs">
-                        <div class="swipe-reveal-content flex items-center gap-2 px-4 whitespace-nowrap min-w-max h-full">
-                            <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-                            <span class="swipe-reveal-text font-bold text-xs tracking-wide">Play Next</span>
-                        </div>
-                    </div>
-                    <div class="swipe-reveal-right swipe-reveal-zero absolute inset-y-0 right-0 flex items-center justify-end overflow-hidden pointer-events-none rounded-2xl z-0 bg-white/20 text-white font-bold text-xs">
-                        <div class="swipe-reveal-content flex items-center justify-end gap-2 px-4 whitespace-nowrap min-w-max h-full">
-                            <span class="swipe-reveal-text font-bold text-xs tracking-wide">Add to Queue</span>
-                            <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
-                        </div>
-                    </div>
-                    <div class="swipe-song-card glass-panel rounded-2xl p-2 pr-4 flex items-center shadow-2xl w-full border border-white/10 transition-colors bg-[#121212]/95 relative z-10" data-dblclick-action="player.likeSong" data-dblclick-arg="${utils.escapeHtml(song.id)}">
-                        <button type="button" class="dt-row-trigger" ${ui._clickHandlerToDataAttrs(clickHandlerStr, storeId)} aria-label="Play ${utils.escapeHtml(song.name || song.title || 'track')} by ${utils.escapeHtml(song.artist || '')}">
-                            ${ui.createSongPillInner(song)}
-                        </button>
-                        ${timeBadge}
-                        <div class="flex items-center gap-0.5 ml-auto mr-1 flex-shrink-0">
-                            ${ui.renderTrackLikeButton(song, 'np-action-btn')}
-                            <button type="button" class="np-action-btn" title="Play Next" aria-label="Play Next" data-action="player.addNext" data-arg="${storeId}" data-stop="1">
-                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-                            </button>
-                            <button type="button" class="np-action-btn" title="Add to Queue" aria-label="Add to Queue" data-action="player.addToQueue" data-arg="${storeId}" data-stop="1">
-                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="M18 15v6m-3-3h6"/></svg>
-                            </button>
-                            <button type="button" class="np-action-btn" title="More Options" aria-label="More Options" data-action="ctxMenu.showSong" data-arg="${storeId}" data-stop="1">
-                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
-                            </button>
-                        </div>
-                    </div>
-                </div>`;
+                return ui.createTrackRow(song, { clickHandlerStr, context });
             },
             createListRow: (song, contextPlaylistName = null, collectionOpts = null) => {
-                const storeId = songStore.add(song);
-                const removeBtnHtml = contextPlaylistName ? `<button class="p-2 text-red-400 hover:text-red-500 rounded-full hover:bg-red-500/10 hidden md:block" title="Remove" data-action="ui.removeSongFromPlaylist" data-arg="${utils.escapeHtml(contextPlaylistName)}" data-arg2="${utils.escapeHtml(song.id)}" data-stop="1"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>` : '';
-                const playActionAttrs = (collectionOpts && collectionOpts.key !== undefined && Number.isInteger(Number(collectionOpts.index)))
-                    ? `data-action="player.playFromCollection" data-arg="${utils.escapeHtml(String(collectionOpts.key))}" data-arg2="${Number(collectionOpts.index)}"`
-                    : `data-action="playSongById" data-arg="${storeId}"`;
-                if (ui.isOfflineUnavailable(song)) {
-                    return `
-                    <div class="relative overflow-hidden rounded-2xl mb-2 flex-shrink-0 w-full" data-store-id="${storeId}">
-                        <div class="flex items-center gap-4 p-2 rounded-2xl glass-panel w-full bg-[#121212]/95 border border-white/10 opacity-45 grayscale select-none" aria-disabled="true" title="Not downloaded — unavailable offline">
-                            <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden cursor-not-allowed">
-                                <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" decoding="async">
-                            </div>
-                            <div class="flex-1 min-w-0 flex flex-col justify-center cursor-not-allowed">
-                                <div class="marquee-container w-full"><h4 class="text-gray-400 font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
-                                <div class="marquee-container w-full mt-0.5"><p class="text-gray-500 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
-                            </div>
-                            <div class="flex items-center gap-2 mr-2">
-                                ${ui.notDownloadedBadge()}
-                                ${removeBtnHtml}
-                            </div>
-                        </div>
-                    </div>`;
-                }
-                
-                return `
-                <div class="swipe-song relative overflow-hidden rounded-2xl mb-2 group select-none flex-shrink-0 w-full" data-store-id="${storeId}">
-                    <div class="swipe-reveal-left swipe-reveal-zero absolute inset-y-0 left-0 flex items-center overflow-hidden pointer-events-none rounded-2xl z-0 bg-emerald-600 text-white font-bold text-xs">
-                        <div class="swipe-reveal-content flex items-center gap-2 px-4 whitespace-nowrap min-w-max h-full">
-                            <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-                            <span class="swipe-reveal-text font-bold text-xs tracking-wide">Play Next</span>
-                        </div>
-                    </div>
-                    <div class="swipe-reveal-right swipe-reveal-zero absolute inset-y-0 right-0 flex items-center justify-end overflow-hidden pointer-events-none rounded-2xl z-0 bg-white/20 text-white font-bold text-xs">
-                        <div class="swipe-reveal-content flex items-center justify-end gap-2 px-4 whitespace-nowrap min-w-max h-full">
-                            <span class="swipe-reveal-text font-bold text-xs tracking-wide">Add to Queue</span>
-                            <svg class="swipe-reveal-icon w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
-                        </div>
-                    </div>
-                    <div class="swipe-song-card flex items-center gap-4 p-2 rounded-2xl glass-panel hover:bg-white/10 transition relative z-10 w-full bg-[#121212]/95 border border-white/10" data-dblclick-action="player.likeSong" data-dblclick-arg="${utils.escapeHtml(song.id)}">
-                        <button type="button" class="dt-row-trigger gap-4" ${playActionAttrs} aria-label="Play ${utils.escapeHtml(song.name || song.title || 'track')} by ${utils.escapeHtml(song.artist || '')}">
-                            <div class="relative w-12 h-12 flex-shrink-0 rounded-md overflow-hidden">
-                                <img src="${song.img}" class="w-full h-full object-cover" decoding="async" loading="lazy" alt="">
-                                <div class="absolute inset-0 bg-black/50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"><svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
-                            </div>
-                            <div class="flex-1 min-w-0 flex flex-col justify-center">
-                                <div class="flex items-center gap-1.5 min-w-0">
-                                    <div class="marquee-container flex-1 min-w-0"><h4 class="text-white font-medium text-sm marquee-text">${utils.escapeHtml(song.name)}</h4></div>
-                                    ${(ui.isOfflinePlatformSupported() && ui._isTrackDownloadedOffline(song)) ? '<span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-400 shrink-0" title="Downloaded for offline" aria-label="Downloaded for offline"><svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg></span>' : ''}
-                                </div>
-                                <div class="marquee-container w-full mt-0.5"><p class="text-gray-400 text-xs marquee-text">${utils.escapeHtml(song.artist)}</p></div>
-                            </div>
-                        </button>
-                        ${ui.renderTrackLikeButton(song, 'list-row-like-btn')}
-                        <div class="flex items-center gap-2 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 transition mr-2">
-                            <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Play Next" aria-label="Play Next" data-action="player.addNext" data-arg="${storeId}" data-stop="1"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg></button>
-                            <button type="button" class="p-2 text-gray-400 hover:text-white rounded-full hover:bg-white/10 hidden md:block" title="Add to Queue" aria-label="Add to Queue" data-action="player.addToQueue" data-arg="${storeId}" data-stop="1"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg></button>
-                            ${removeBtnHtml}
-                        </div>
-                    </div>
-                </div>`;
+                return ui.createTrackRow(song, { playlistName: contextPlaylistName, collectionOpts, context: 'list' });
             },
             createForYouCard: (song) => {
                 const storeId = songStore.add(song);
@@ -6016,9 +5990,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     const tabButtons = document.querySelectorAll('#reviews-filter-tabs .reviews-tab-btn');
                     tabButtons.forEach(btn => {
                         if (btn.dataset.category === category) {
-                            btn.className = 'reviews-tab-btn active px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/15 text-white';
+                            btn.className = 'reviews-tab-btn active px-4 py-2 rounded-full text-xs font-semibold transition bg-white text-black shadow-sm whitespace-nowrap shrink-0 cursor-pointer';
                         } else {
-                            btn.className = 'reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-gray-400 hover:text-white';
+                            btn.className = 'reviews-tab-btn px-4 py-2 rounded-full text-xs font-medium transition bg-white/5 border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer';
                         }
                     });
                 }
