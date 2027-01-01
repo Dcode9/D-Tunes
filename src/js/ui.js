@@ -2586,9 +2586,11 @@
                                 <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(name)}</h3></div>
                                 <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${count} ${count === 1 ? 'track' : 'tracks'}</p></div>
                             </div>
-                            <button type="button" class="scroll-card-menu-btn sc-menu-btn relative z-20" data-action="ctxMenu.showPlaylist" data-arg="${utils.escapeHtml(name)}" data-stop="1" title="Playlist options" aria-label="Playlist options">
-                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
-                            </button>
+                            <div class="sc-actions">
+                                <button type="button" class="scroll-card-menu-btn sc-menu-btn relative z-20" data-action="ctxMenu.showPlaylist" data-arg="${utils.escapeHtml(name)}" data-stop="1" title="Playlist options" aria-label="Playlist options">
+                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                                </button>
+                            </div>
                         </div>
                     </div>`;
                 });
@@ -3686,8 +3688,10 @@
                             <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(item.name)}</h3></div>
                             <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${utils.escapeHtml(item.artist)}</p></div>
                         </div>
-                        ${!isContext ? ui.renderTrackLikeButton(item, 'sc-like-btn') : ''}
-                        ${bottomMenuBtn}
+                        <div class="sc-actions">
+                            ${!isContext ? ui.renderTrackLikeButton(item, 'sc-like-btn') : ''}
+                            ${bottomMenuBtn}
+                        </div>
                     </div>
                 </div>`;
             },
