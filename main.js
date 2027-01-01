@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, globalShortcut, Menu, session, proto
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
-const url = require('url');
+const { fileURLToPath } = require('url');
 const crypto = require('crypto');
 const winVolume = require('./winVolume');
 
@@ -16,6 +16,11 @@ const TRUSTED_AUTH_ORIGINS = new Set([
   'https://tunes.d-verse.in',
   'https://d-verse.in'
 ]);
+
+function getSingleSearchParam(searchParams, key) {
+  const values = searchParams.getAll(key);
+  return values.length === 1 ? values[0] : '';
+}
 
 let mainWindow = null;
 let isQuitting = false;
@@ -479,7 +484,14 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
       return;
     }
 
-    const parsedUrl = url.parse(req.url, true);
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    } catch (_) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
 
     if (req.method === 'GET' && (parsedUrl.pathname === '/callback' || parsedUrl.pathname.startsWith('/callback/'))) {
       let pathNonce = '';
@@ -490,7 +502,7 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
           pathNonce = '';
         }
       }
-      const queryNonce = typeof parsedUrl.query?.nonce === 'string' ? parsedUrl.query.nonce : '';
+      const queryNonce = getSingleSearchParam(parsedUrl.searchParams, 'nonce');
       const requestNonce = queryNonce || pathNonce;
 
       if (!isValidAuthNonce(requestNonce)) {
@@ -499,14 +511,18 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
         return;
       }
 
-      const queryCode = parsedUrl.query?.code;
-      const queryAccessToken = parsedUrl.query?.access_token;
-      const queryRefreshToken = parsedUrl.query?.refresh_token;
-      const queryState = parsedUrl.query?.state;
+      const queryCode = getSingleSearchParam(parsedUrl.searchParams, 'code');
+      const queryAccessToken = getSingleSearchParam(parsedUrl.searchParams, 'access_token');
+      const queryRefreshToken = getSingleSearchParam(parsedUrl.searchParams, 'refresh_token');
+      const stateValues = parsedUrl.searchParams.getAll('state');
+      const hasDuplicateState = stateValues.length > 1;
+      const queryState = stateValues.length === 1 ? stateValues[0] : '';
       let handledDirectly = false;
 
       if ((queryAccessToken && queryRefreshToken) || queryCode) {
-        const verification = queryState ? verifyAndConsumeDesktopAuthState(queryState) : { ok: true };
+        const verification = hasDuplicateState
+          ? { ok: false, reason: 'mismatch' }
+          : (queryState ? verifyAndConsumeDesktopAuthState(queryState) : { ok: true });
         if (verification.ok) {
           if (!queryState) pendingDesktopAuth = null;
           if (queryAccessToken && queryRefreshToken) {
@@ -662,7 +678,7 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
         try {
           const data = JSON.parse(body || '{}');
           const bodyNonce = typeof data?.nonce === 'string' ? data.nonce : '';
-          const queryNonce = typeof parsedUrl.query?.nonce === 'string' ? parsedUrl.query.nonce : '';
+          const queryNonce = getSingleSearchParam(parsedUrl.searchParams, 'nonce');
           const requestNonce = bodyNonce || queryNonce;
 
           if (!isValidAuthNonce(requestNonce)) {
@@ -791,7 +807,7 @@ function isTrustedYouTubeMusicAuthSender(senderUrl) {
   if (parsed.protocol === 'file:') {
     if (parsed.username || parsed.password) return false;
     try {
-      const resolvedFilePath = path.resolve(url.fileURLToPath(parsed));
+      const resolvedFilePath = path.resolve(fileURLToPath(parsed));
       if (process.platform === 'win32') {
         return resolvedFilePath.toLowerCase() === LOCAL_INDEX_FILE_PATH.toLowerCase();
       }
@@ -1001,17 +1017,24 @@ function startYouTubeMusicAuth(options = {}) {
     activeYtmAuthSession = session;
 
     const server = http.createServer(async (req, res) => {
-      const parsed = url.parse(req.url || '/', true);
+      let parsed;
+      try {
+        parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      } catch (_) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Connection': 'close' });
+        res.end('Bad Request');
+        return;
+      }
       if (req.method !== 'GET' || parsed.pathname !== YTM_OAUTH_CALLBACK_PATH) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Connection': 'close' });
         res.end('Not Found');
         return;
       }
 
-      const receivedState = typeof parsed.query?.state === 'string' ? parsed.query.state : '';
-      const oauthError = typeof parsed.query?.error === 'string' ? parsed.query.error : '';
-      const oauthErrorDesc = typeof parsed.query?.error_description === 'string' ? parsed.query.error_description : '';
-      const authCode = typeof parsed.query?.code === 'string' ? parsed.query.code : '';
+      const receivedState = getSingleSearchParam(parsed.searchParams, 'state');
+      const oauthError = getSingleSearchParam(parsed.searchParams, 'error');
+      const oauthErrorDesc = getSingleSearchParam(parsed.searchParams, 'error_description');
+      const authCode = getSingleSearchParam(parsed.searchParams, 'code');
 
       const finishHttp = (statusCode, html, result, shouldFocus = false) => {
         res.writeHead(statusCode, {
@@ -1950,9 +1973,7 @@ function createOfflineManager(options = {}) {
     const streamUrl = data.url || data.streamUrl || '';
     if (!trackId) return { success: false, status: 0, reason: 'invalid-input', error: 'Missing track id' };
     if (!streamUrl) return { success: false, status: 0, reason: 'invalid-input', error: 'Missing stream URL' };
-    const controller = typeof AbortController === 'function'
-      ? new AbortController()
-      : { signal: { aborted: false }, abort() { this.signal.aborted = true; } };
+    const controller = new AbortController();
     activeDownloadControllers.set(trackId, controller);
     let writtenAudioFile = null;
     let writtenArtFile = null;

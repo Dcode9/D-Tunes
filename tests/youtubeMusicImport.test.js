@@ -941,3 +941,42 @@ test('ytMusicImporter renderer detects Electron desktop, uses IPC PKCE flow, rev
     global.document = originalDoc;
   }
 });
+
+test('YouTube Music OAuth loopback server returns HTTP 400 on malformed request URL and rejects duplicate state query param', async () => {
+  const { mainExports, openedExternalUrls, cleanup } = loadMainForYtmTests();
+  try {
+    const authPromise = mainExports.startYouTubeMusicAuth({
+      clientId: 'example-client.apps.googleusercontent.com',
+      scope: 'https://www.googleapis.com/auth/youtube.readonly',
+    });
+
+    for (let i = 0; i < 50 && openedExternalUrls.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.equal(openedExternalUrls.length, 1);
+
+    const openedUrl = new URL(openedExternalUrls[0]);
+    const state = openedUrl.searchParams.get('state');
+    const redirectUri = new URL(openedUrl.searchParams.get('redirect_uri'));
+    const port = Number(redirectUri.port);
+
+    // 1. Malformed request target returns HTTP 400 without crashing or settling the session
+    const malformedRes = await sendHttpGet(port, '//[/ytm-callback');
+    assert.equal(malformedRes.status, 400);
+    assert.equal(mainExports._getYouTubeAuthState().active, true);
+
+    // 2. Duplicate state query parameter is rejected with HTTP 400 and settles as failure
+    const dupStateRes = await sendHttpGet(
+      port,
+      `/ytm-callback?code=dup-code&state=${encodeURIComponent(state)}&state=evil`
+    );
+    assert.equal(dupStateRes.status, 400);
+
+    const result = await authPromise;
+    assert.equal(result.ok, false);
+    assert.match(result.error, /mismatched OAuth state/i);
+  } finally {
+    cleanup();
+  }
+});
+

@@ -48,9 +48,14 @@ const {
   DEFAULT_CURATION_BUDGET_MS,
   DEFAULT_MIXES_BUDGET_MS,
   createAbortError,
-  createLinkedAbortController,
   attachHttpRequestDeadline,
+  coalesceInflightRequest,
 } = require('./lib/requestDeadline');
+const {
+  PRIVATE_API_CACHE_CONTROL,
+  isRefreshRequested,
+  apiCacheControl,
+} = require('./lib/apiCachePolicy');
 
 const {
   PUBLIC_STATIC_FILES,
@@ -74,21 +79,6 @@ const ALLOWED_EVENT_TYPES = new Set([
   'search_play', 'playlist_add', 'repeat', 'queue_add',
 ]);
 
-const PUBLIC_CACHEABLE_API_PATHS = new Set([
-  '/api/music/lyrics',
-  '/api/music/similar',
-  '/api/music/artist-radio',
-  '/api/music/spotify-playlist',
-  '/api/catalog/search/songs',
-  '/api/catalog/search/albums',
-  '/api/catalog/search/artists',
-  '/api/catalog/albums',
-  '/api/catalog/artists',
-  '/api/catalog/playlists',
-  '/api/catalog/trending',
-]);
-
-const CATALOG_SONG_PATH_RE = /^\/api\/catalog\/songs\/[^/]+$/;
 const DEFAULT_REFRESH_RATE_LIMIT_MAX = 30;
 const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
@@ -135,16 +125,6 @@ const SPOTIFY_URL_RE = /^(?:https?:\/\/)?(?:open\.spotify\.com\/(?:intl-[a-z]{2}
 const spotifyRateLimitByIp = new Map();
 const spotifyPlaylistCache = new Map();
 const spotifyPlaylistInflight = new Map();
-
-function isRefreshableCatalogSongPath(pathname) {
-  return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
-}
-
-function isRefreshRequested(searchParams) {
-  if (!searchParams || typeof searchParams.get !== 'function') return false;
-  const val = searchParams.get('refresh');
-  return val === '1' || val === 'true';
-}
 
 function getMusicEventRateLimitConfig() {
   const rawMax = process.env.DTUNES_MUSIC_EVENT_RATE_LIMIT_MAX;
@@ -460,24 +440,17 @@ async function fetchSpotifyEmbedData(type, id, { signal = null, deadlineMs = nul
     effectiveTimeoutMs = Math.min(timeoutMs, remainingMs);
   }
 
-  let entry = spotifyPlaylistInflight.get(cacheKey);
-  if (!entry) {
-    const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
-    const linked = createLinkedAbortController(null, effectiveTimeoutMs);
-    entry = {
-      activeCallers: 0,
-      settled: false,
-      controller: linked.controller,
-      promise: null,
-    };
-
-    entry.promise = (async () => {
+  return coalesceInflightRequest(
+    spotifyPlaylistInflight,
+    cacheKey,
+    async (sharedSignal) => {
+      const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
       const fetchResponse = await fetch(embedUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         },
-        signal: linked.signal,
+        signal: sharedSignal,
         redirect: 'error',
       });
 
@@ -498,82 +471,16 @@ async function fetchSpotifyEmbedData(type, id, { signal = null, deadlineMs = nul
         setSpotifyCache(cacheKey, parsed);
       }
       return parsed;
-    })().finally(() => {
-      entry.settled = true;
-      linked.cleanup();
-      if (spotifyPlaylistInflight.get(cacheKey) === entry) {
-        spotifyPlaylistInflight.delete(cacheKey);
-      }
-    });
-    // Prevent unhandled rejections if all callers abort before the shared promise settles.
-    entry.promise.catch(() => {});
-    spotifyPlaylistInflight.set(cacheKey, entry);
-  }
-
-  entry.activeCallers += 1;
-
-  if (!signal) {
-    return entry.promise.finally(() => {
-      entry.activeCallers = Math.max(0, entry.activeCallers - 1);
-    });
-  }
-
-  return new Promise((resolve, reject) => {
-    let callerDone = false;
-
-    const detachCaller = () => {
-      if (callerDone) return;
-      callerDone = true;
-      signal.removeEventListener('abort', onCallerAbort);
-      entry.activeCallers = Math.max(0, entry.activeCallers - 1);
-    };
-
-    const onCallerAbort = () => {
-      detachCaller();
-      const abortErr = signal.reason || createAbortError('Client aborted Spotify playlist request');
-      if (entry.activeCallers === 0 && !entry.settled) {
-        if (spotifyPlaylistInflight.get(cacheKey) === entry) {
-          spotifyPlaylistInflight.delete(cacheKey);
-        }
-        entry.controller.abort(abortErr);
-      }
-      reject(abortErr);
-    };
-
-    if (signal.aborted) {
-      onCallerAbort();
-      return;
+    },
+    {
+      signal,
+      timeoutMs: effectiveTimeoutMs,
+      createCallerAbortError: (callerSignal) => (
+        callerSignal.reason || createAbortError('Client aborted Spotify playlist request')
+      ),
     }
-
-    signal.addEventListener('abort', onCallerAbort, { once: true });
-    entry.promise.then(
-      (value) => {
-        if (callerDone) return;
-        detachCaller();
-        resolve(value);
-      },
-      (err) => {
-        if (callerDone) return;
-        detachCaller();
-        reject(err);
-      }
-    );
-  });
+  );
 }
-
-function isPublicCacheableCatalogPath(pathname, searchParams) {
-  if (typeof pathname !== 'string' || !pathname.startsWith('/api/catalog/')) return false;
-  if (pathname === '/api/catalog/stream-proxy') return false;
-  if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return false;
-  if (PUBLIC_CACHEABLE_API_PATHS.has(pathname)) return true;
-  if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
-  if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
-  return false;
-}
-
-const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
-const STREAM_URL_PUBLIC_CACHE_CONTROL = 'public, s-maxage=300, stale-while-revalidate=600';
-const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
 
 const COMPRESSIBLE_EXTENSIONS = new Set([
   '.html', '.js', '.css', '.svg', '.json', '.xml', '.txt', '.map', '.webmanifest',
@@ -631,60 +538,6 @@ function getAuthorizationHeader(req) {
   if (!req || !req.headers) return null;
   const header = req.headers.authorization || req.headers.Authorization;
   return typeof header === 'string' && header.trim().length > 0 ? header : null;
-}
-
-function resolveSearchParams(req, urlOrSearchParams) {
-  if (urlOrSearchParams && typeof urlOrSearchParams.get === 'function') return urlOrSearchParams;
-  if (urlOrSearchParams && urlOrSearchParams.searchParams && typeof urlOrSearchParams.searchParams.get === 'function') {
-    return urlOrSearchParams.searchParams;
-  }
-  if (req && typeof req.url === 'string') {
-    try {
-      return new URL(req.url, 'http://localhost').searchParams;
-    } catch (_) {}
-  }
-  return null;
-}
-
-function isPersonalizedRequest(req, urlOrSearchParams) {
-  if (getAuthorizationHeader(req)) return true;
-  const searchParams = resolveSearchParams(req, urlOrSearchParams);
-  const rawUserId = searchParams && searchParams.get('userId');
-  if (typeof rawUserId === 'string') {
-    const trimmed = rawUserId.trim();
-    if (trimmed.length > 0 && trimmed.toLowerCase() !== 'anonymous') {
-      return true;
-    }
-  }
-  return false;
-}
-
-function apiCacheControl(req, pathname, status, urlOrSearchParams) {
-  const searchParams = resolveSearchParams(req, urlOrSearchParams);
-  if (
-    req &&
-    req.method === 'GET' &&
-    status >= 200 &&
-    status < 300 &&
-    (PUBLIC_CACHEABLE_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams))
-  ) {
-    if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
-    if ((pathname === '/api/music/similar' || pathname === '/api/music/artist-radio') && isPersonalizedRequest(req, urlOrSearchParams)) {
-      return PRIVATE_API_CACHE_CONTROL;
-    }
-    if (pathname === '/api/catalog/trending') {
-      return buildTrendingCacheControl();
-    }
-    if (
-      pathname === '/api/music/similar' ||
-      pathname === '/api/music/artist-radio' ||
-      isPublicCacheableCatalogPath(pathname, searchParams)
-    ) {
-      return STREAM_URL_PUBLIC_CACHE_CONTROL;
-    }
-    return PUBLIC_API_CACHE_CONTROL;
-  }
-  return PRIVATE_API_CACHE_CONTROL;
 }
 
 function aiResponseHeaders(payload) {
