@@ -1226,7 +1226,8 @@
                     return {
                         bg: '',
                         icon: '',
-                        customHtml: renderPlaylistCoverMarkup(custom, 'w-full h-full')
+                        customHtml: renderPlaylistCoverMarkup(custom, 'w-full h-full'),
+                        bleedColor: custom.color || '#0ea5e9'
                     };
                 }
                 const themes = ['bg-gradient-to-br from-zinc-800/80 to-zinc-950', 'bg-gradient-to-br from-zinc-800/60 to-black', 'bg-gradient-to-tr from-zinc-900 to-zinc-950', 'bg-gradient-to-bl from-zinc-800/70 to-zinc-950', 'bg-gradient-to-tr from-zinc-900/80 to-black'];
@@ -1538,8 +1539,14 @@
                 document.getElementById('playlist-view-count').textContent = `${songs.length} tracks • ${durationStr}`;
                 
                 const style = ui.getPlaylistStyle(name);
+                // The page's cover is the same 2x2 mosaic as the playlist card, so the
+                // card and the page it opens are the same object.
+                const heroImgs = songs.map(song => (song && (song.img || song.image)) || '').filter(Boolean).slice(0, 4);
+                const heroFallback = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
                 document.getElementById('pl-view-art').className = `pl-hero-art ${style.bg}`;
-                document.getElementById('pl-view-art').innerHTML = style.customHtml || style.icon;
+                document.getElementById('pl-view-art').innerHTML = heroImgs.length === 4
+                    ? `<div class="pl-hero-mosaic">${heroImgs.map(src => `<img src="${ui.safeArtAttr(src)}" alt="" loading="lazy" decoding="async" data-fallback-src="${heroFallback}">`).join('')}</div>`
+                    : (style.customHtml || style.icon);
 
                 const customActions = document.getElementById('playlist-custom-actions');
                 const plBtnEditEl = document.getElementById('playlist-btn-edit');
@@ -2043,7 +2050,8 @@
                                 : '<p class="text-gray-400 py-4">No songs found in this album.</p>';
                         }
                     } else if (listEl) {
-                        listEl.innerHTML = safeSongs.map((song, index) => ui.createListRow(song, null, { key: collectionKey, index })).join('');
+                        // Same body as the playlist page: the app's own song card.
+                        listEl.innerHTML = safeSongs.map((song, index) => ui.createCard(song, { key: collectionKey, index })).join('');
                     }
                     ui.updateAlbumDownloadUI();
 
@@ -2143,31 +2151,23 @@
                         albumsGridEl.innerHTML = '<p class="text-gray-400 py-4 col-span-full">No albums found for this artist.</p>';
                         return;
                     }
+                    // Album cards are the song card, so the artist page reads like the rest of the app.
                     albumsGridEl.innerHTML = albums.map(alb => {
                         const rawAlbImg = alb.image ? (Array.isArray(alb.image) ? alb.image[alb.image.length - 1]?.url || alb.image[0]?.url : alb.image) : (alb.img || alb.artwork_url || FALLBACK_ART);
                         const albImg = ui.safeArtUrl(rawAlbImg);
                         const albIdRaw = String(alb.id || alb.albumId || alb.album_id || '').trim();
                         const albTitle = utils.decodeHtml(alb.name || alb.title || 'Album');
                         const albYear = alb.year ? String(alb.year) : '';
-                        const saved = ui.isAlbumSaved(albIdRaw);
-                        return `
-                        <div class="album-card scroll-card bg-white/[0.04] hover:bg-white/[0.08] p-3 rounded-xl transition hover-pause group relative flex flex-col w-full">
-                            <button type="button" class="dt-card-stretched-btn" data-action="ui.openAlbum" data-arg="${utils.escapeHtml(albIdRaw)}" aria-label="Open album ${utils.escapeHtml(albTitle)}"></button>
-                            <div class="relative aspect-square rounded-lg overflow-hidden mb-3 bg-zinc-900 shadow-md">
-                                <img src="${ui.safeArtAttr(albImg)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" loading="lazy" decoding="async" alt="${utils.escapeHtml(albTitle)}">
-                                <button type="button" data-album-save-id="${utils.escapeHtml(albIdRaw)}" class="absolute top-2 right-2 z-20 w-7 h-7 rounded-full bg-black/65 backdrop-blur-md flex items-center justify-center ${saved ? 'text-white' : 'text-zinc-300 opacity-0 group-hover:opacity-100 focus:opacity-100'} hover:scale-105 transition" data-action="ui.toggleAlbumSave" data-stop="1" data-album="${utils.escapeHtml(JSON.stringify({ id: albIdRaw, title: albTitle, name: albTitle, artist: artistDisplayName, img: albImg, year: albYear, type: 'album' }))}" title="${saved ? 'Remove Saved Album' : 'Save Album'}" aria-label="${saved ? 'Remove Saved Album' : 'Save Album'}">
-                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="${saved ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-                                </button>
-                                <div class="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition pointer-events-none">
-                                    <span class="bg-white text-black font-bold p-3 rounded-full shadow-xl transform scale-75 group-hover:scale-100 transition"><svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
-                                </div>
-                            </div>
-                            <div class="w-full min-w-0 flex-1">
-                                <div class="marquee-container w-full"><h4 class="font-bold text-white text-xs marquee-text">${utils.escapeHtml(albTitle)}</h4></div>
-                                <p class="text-[11px] text-zinc-400 mt-1">${albYear ? utils.escapeHtml(albYear) : 'Album'}</p>
-                            </div>
-                        </div>`;
+                        return ui.createCard({
+                            id: albIdRaw,
+                            name: albTitle,
+                            artist: albYear || artistDisplayName,
+                            year: albYear,
+                            img: albImg,
+                            type: 'album'
+                        });
                     }).join('');
+                    if (typeof window !== 'undefined' && typeof window.setupShelfNavButtons === 'function') window.setupShelfNavButtons();
                 };
 
                 const renderOfflineArtistFallback = async () => {
@@ -2410,95 +2410,128 @@
                 const grid = document.getElementById('playlists-grid');
                 const fullGrid = document.getElementById('full-playlists-grid');
                 if (!grid && !fullGrid) return;
+                // His own playlists lead the shelf; the action cards are setup, so they follow.
                 let html = '';
+                let actions = '';
 
-                // Create Playlist Mezzotint Action Card
-                html += `
-                <button type="button" class="pl-card pl-action-card pl-action-card--create group text-left" data-action="ui.toggleModal" data-arg="true">
-                    <div class="pl-action-top w-full">
-                        <span class="pl-action-badge bg-white text-black shadow-lg">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>
-                        </span>
-                        <span class="pl-action-tag">New</span>
+                // Action cards use the same anatomy as a playlist card: an art zone, then the
+                // text on the surface below it, so the shelf reads as one row of the same card.
+                const actionCard = ({ cardClass, action, badgeClass, badge, tagClass, tag, titleClass, title, sub }) => `
+                <button type="button" class="${cardClass} group text-left" data-action="${action}" data-arg="true">
+                    <div class="pl-action-art w-full">
+                        <span class="pl-action-badge ${badgeClass}">${badge}</span>
+                        <span class="pl-action-tag ${tagClass || ''}">${tag}</span>
                     </div>
                     <div class="pl-action-meta w-full">
-                        <div class="marquee-container w-full"><h3 class="pl-action-title marquee-text">Create Playlist</h3></div>
-                        <p class="pl-action-sub">Start a fresh mix</p>
+                        <div class="marquee-container w-full"><h3 class="pl-action-title ${titleClass || ''} marquee-text">${title}</h3></div>
+                        <p class="pl-action-sub">${sub}</p>
                     </div>
                 </button>`;
 
-                // Vibe Mix Mezzotint Action Card
-                html += `
-                <button type="button" class="pl-card pl-action-card pl-action-card--vibe group text-left" data-action="ui.toggleVibeMixModal" data-arg="true">
-                    <div class="pl-action-top w-full">
-                        <span class="pl-action-badge bg-white/12 border border-white/20 text-white">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                        </span>
-                        <span class="pl-action-tag">AI</span>
-                    </div>
-                    <div class="pl-action-meta w-full">
-                        <div class="marquee-container w-full"><h3 class="pl-action-title marquee-text">Vibe Mix</h3></div>
-                        <p class="pl-action-sub">Curate any mood</p>
-                    </div>
-                </button>`;
+                actions += actionCard({
+                    cardClass: 'pl-card pl-action-card pl-action-card--create',
+                    action: 'ui.toggleModal',
+                    badgeClass: 'bg-white text-black shadow-lg',
+                    badge: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>',
+                    tag: 'New',
+                    title: 'Create Playlist',
+                    sub: 'Start a fresh mix'
+                });
 
-                // Spotify Import Mezzotint Action Card
-                html += `
-                <button type="button" class="pl-card pl-action-card pl-action-card--spotify group text-left" data-action="ui.toggleSpotifyModal" data-arg="true">
-                    <div class="pl-action-top w-full">
-                        <span class="pl-action-badge bg-[#1DB954]/18 border border-[#1DB954]/35 text-[#1DB954]">
-                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
-                        </span>
-                        <span class="pl-action-tag text-[#1DB954] border-[#1DB954]/25 bg-[#1DB954]/10">Import</span>
-                    </div>
-                    <div class="pl-action-meta w-full">
-                        <div class="marquee-container w-full"><h3 class="pl-action-title text-[#1DB954] marquee-text">Import Spotify</h3></div>
-                        <p class="pl-action-sub">Bring your playlists</p>
-                    </div>
-                </button>`;
+                actions += actionCard({
+                    cardClass: 'pl-card pl-action-card pl-action-card--vibe',
+                    action: 'ui.toggleVibeMixModal',
+                    badgeClass: 'bg-white/12 border border-white/20 text-white',
+                    badge: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>',
+                    tag: 'AI',
+                    title: 'Vibe Mix',
+                    sub: 'Curate any mood'
+                });
 
-                // YouTube Music Import Mezzotint Action Card
-                html += `
-                <button type="button" class="pl-card pl-action-card pl-action-card--ytmusic group text-left" data-action="ui.toggleYtMusicModal" data-arg="true">
-                    <div class="pl-action-top w-full">
-                        <span class="pl-action-badge bg-[#FF0033]/18 border border-[#FF0033]/35 text-[#FF4E6B]">
-                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
-                        </span>
-                        <span class="pl-action-tag text-[#FF4E6B] border-[#FF0033]/25 bg-[#FF0033]/10">Import</span>
-                    </div>
-                    <div class="pl-action-meta w-full">
-                        <div class="marquee-container w-full"><h3 class="pl-action-title text-[#FF4E6B] marquee-text">Import YT Music</h3></div>
-                        <p class="pl-action-sub">Playlists, likes & artists</p>
-                    </div>
-                </button>`;
+                actions += actionCard({
+                    cardClass: 'pl-card pl-action-card pl-action-card--spotify',
+                    action: 'ui.toggleSpotifyModal',
+                    badgeClass: 'bg-[#1DB954]/18 border border-[#1DB954]/35 text-[#1DB954]',
+                    badge: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>',
+                    tagClass: 'text-[#1DB954] border-[#1DB954]/25 bg-[#1DB954]/10',
+                    tag: 'Import',
+                    titleClass: 'text-[#1DB954]',
+                    title: 'Import Spotify',
+                    sub: 'Bring your playlists'
+                });
 
+                actions += actionCard({
+                    cardClass: 'pl-card pl-action-card pl-action-card--ytmusic',
+                    action: 'ui.toggleYtMusicModal',
+                    badgeClass: 'bg-[#FF0033]/18 border border-[#FF0033]/35 text-[#FF4E6B]',
+                    badge: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>',
+                    tagClass: 'text-[#FF4E6B] border-[#FF0033]/25 bg-[#FF0033]/10',
+                    tag: 'Import',
+                    titleClass: 'text-[#FF4E6B]',
+                    title: 'Import YT Music',
+                    sub: 'Playlists, likes & artists'
+                });
+
+                // User playlists: the song card, exactly — art that feathers into a blurred
+                // extension of itself, and the name sitting on that blur.
+                const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
                 Object.keys(state.playlists).forEach(name => {
                     const style = ui.getPlaylistStyle(name);
                     const count = state.playlists[name].length;
+                    const bleedAttr = style.bleedColor ? ` data-bleed-color="${utils.escapeHtml(style.bleedColor)}"` : '';
+                    const artImgs = (state.playlists[name] || [])
+                        .map(track => (track && (track.img || track.image)) || '')
+                        .filter(Boolean)
+                        .slice(0, 4);
+                    // Four covers make the 2x2 mosaic; fewer, and the card falls back to its own
+                    // colour field with initials, so a sparse playlist still looks finished.
+                    const mosaic = artImgs.length === 4;
+                    const bleed = mosaic
+                        ? `<img src="${ui.safeArtAttr(artImgs[0])}" class="sc-l0" alt="" loading="lazy" decoding="async" data-fallback-src="${fallbackArt}">`
+                        : `<div class="sc-l0 pl-sc-bleed ${style.bg || ''}"${bleedAttr}></div>`;
+                    // The fallback is a colour field with initials, lit by a tint so it reads as a
+                    // finished cover rather than an empty card.
+                    const tints = ['#7cc0ff', '#8b5cf6', '#22d3ee', '#f472b6'];
+                    const tint = style.bleedColor || tints[name.length % tints.length];
+                    const art = mosaic
+                        ? `<div class="pl-sc-mosaic" aria-hidden="true">${artImgs.map(src => `<img src="${ui.safeArtAttr(src)}" alt="" loading="lazy" decoding="async" data-fallback-src="${fallbackArt}">`).join('')}</div>`
+                        : `<div class="pl-sc-cover ${style.bg || ''}" data-cover-tint="${utils.escapeHtml(tint)}">${style.customHtml || style.icon}</div>`;
                     html += `
-                    <div class="pl-card group relative">
+                    <div class="scroll-card sc-card group relative flex flex-col overflow-hidden">
                         <button type="button" class="dt-card-stretched-btn" data-action="ui.openPlaylist" data-arg="${utils.escapeHtml(name)}" aria-label="Open playlist ${utils.escapeHtml(name)}"></button>
-                        <div class="pl-user-art ${style.bg}">
-                            ${style.customHtml || style.icon}
-                            <span class="pl-user-play" aria-hidden="true">
-                                <svg width="22" height="22" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-                            </span>
+                        <div class="sc-bg" aria-hidden="true">${bleed}</div>
+                        <div class="sc-art pl-sc-art cursor-pointer">
+                            ${art}
+                            <span class="sc-play" aria-hidden="true"></span>
                         </div>
-                        <div class="pl-user-meta">
+                        <div class="sc-meta">
                             <div class="min-w-0 flex-1">
                                 <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(name)}</h3></div>
-                                <p class="sc-artist mt-0.5">${count} ${count === 1 ? 'track' : 'tracks'}</p>
+                                <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${count} ${count === 1 ? 'track' : 'tracks'}</p></div>
                             </div>
-                            <button type="button" class="pl-user-menu-btn relative z-20" data-action="ctxMenu.showPlaylist" data-arg="${utils.escapeHtml(name)}" data-stop="1" title="Playlist options" aria-label="Playlist options">
+                            <button type="button" class="scroll-card-menu-btn sc-menu-btn relative z-20" data-action="ctxMenu.showPlaylist" data-arg="${utils.escapeHtml(name)}" data-stop="1" title="Playlist options" aria-label="Playlist options">
                                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
                             </button>
                         </div>
                     </div>`;
                 });
-                if (grid) grid.innerHTML = html;
-                if (fullGrid) fullGrid.innerHTML = html;
+                html += actions;
+                const applyPlaylistCoverTints = (container) => {
+                    if (!container || typeof container.querySelectorAll !== 'function') return;
+                    container.querySelectorAll('[data-bleed-color]').forEach((el) => {
+                        const c = el.getAttribute('data-bleed-color');
+                        if (c && el.style) el.style.background = c;
+                    });
+                    container.querySelectorAll('[data-cover-tint]').forEach((el) => {
+                        const tint = el.getAttribute('data-cover-tint');
+                        if (tint && el.style) el.style.backgroundImage = `radial-gradient(circle at 30% 22%, ${tint}40, transparent 64%)`;
+                    });
+                };
+                if (grid) { grid.innerHTML = html; applyPlaylistCoverTints(grid); }
+                if (fullGrid) { fullGrid.innerHTML = html; applyPlaylistCoverTints(fullGrid); }
                 if (typeof ui.updateLibraryStats === 'function') ui.updateLibraryStats();
                 updateMarquees();
+                if (typeof window !== 'undefined' && typeof window.setupShelfNavButtons === 'function') window.setupShelfNavButtons();
             },
             libraryEmptyState: ({ icon, title, message, actionLabel = '', action = '', actionArg = '', wrapClass = '' }) => {
                 const esc = (v) => (typeof utils !== 'undefined' && utils.escapeHtml ? utils.escapeHtml(v) : String(v));
@@ -3497,7 +3530,9 @@
                 </span>`,
 
             createCard: (item, collectionOpts = null) => {
-                const storeId = songStore.add(item);
+                const storeId = (typeof songStore !== 'undefined' && songStore && typeof songStore.add === 'function')
+                    ? songStore.add(item)
+                    : utils.escapeHtml(String(item && item.id !== undefined ? item.id : ''));
                 const isContext = item.type === 'album' || item.type === 'artist';
                 const offlineBlocked = !isContext && ui.isOfflineUnavailable(item);
                 const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';

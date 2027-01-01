@@ -354,5 +354,13 @@
       "destination": "https://tunes.d-verse.in/:path+?utm_source=qr&utm_medium=handdrawn",
       "permanent": false
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "main": true,
+      "feat/*": true,
+      "redesign/*": true,
+      "*": false
+    }
+  }
 }
