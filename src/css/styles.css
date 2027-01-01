@@ -478,16 +478,11 @@
             z-index: 1;
         }
 
-        /* Player Bar, User Menu, Navigation, Modals & Dropdown Rich Blurs */
+        /* Player Bar, User Menu, Navigation & Dropdown Rich Blurs */
         header.glass-panel,
         #mobile-nav,
         #player-card,
         #profile-dropdown,
-        #profile-modal .glass-panel,
-        #playlist-modal .glass-panel,
-        #playlist-selector-modal .glass-panel,
-        #equalizer-modal .glass-panel,
-        #spotify-modal .glass-panel,
         #ms-store-banner,
         #context-menu,
         .search-blur-bg {
@@ -4120,35 +4115,6 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     transform: translateX(-50%) translateY(0);
 }
 
-/* Changelog Modal Mezzotint Glass */
-#changelog-modal .changelog-glass-card {
-    background: rgba(12, 12, 16, 0.94);
-    backdrop-filter: var(--dtunes-optical-filter);
-    -webkit-backdrop-filter: var(--dtunes-optical-filter);
-    border: 1px solid var(--mezzotint-border);
-    box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.85);
-    border-radius: 1.5rem;
-    position: relative;
-    overflow: hidden;
-}
-#changelog-modal .changelog-glass-card::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background-image: var(--mezzotint-grain-overlay);
-    background-repeat: repeat;
-    background-size: 160px 160px;
-    opacity: 0.38;
-    mix-blend-mode: overlay;
-    z-index: 1;
-}
-#changelog-modal .changelog-glass-card > * {
-    position: relative;
-    z-index: 2;
-}
-
 /* --- Song Pill 3-Control Actions Deck --- */
 .np-actions {
     display: inline-flex;
@@ -5422,7 +5388,6 @@ html[data-ui-mode="mobile"] body.mobile-player-open #player-card {
 /* 5. Equalizer Modal Mobile Polish */
 html[data-ui-mode="mobile"] #equalizer-modal > div {
     padding: 1.15rem !important;
-    border-radius: 1.5rem !important;
     margin: 0 !important;
     max-height: 88dvh !important;
 }
@@ -5859,7 +5824,7 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
     transform: scale(0.98);
 }
 
-/* 2. Mezzotint Modal Card (Playlist Creator & Playlist Editor) */
+/* 2. Mezzotint Modal Card (All Modal Dialogs) */
 .mezzotint-modal-card {
     background: rgba(12, 12, 16, 0.94);
     backdrop-filter: var(--dtunes-optical-filter);

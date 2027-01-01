@@ -41,13 +41,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.be34ed7a.min.css" as="style">
+    <link rel="preload" href="dist/app.1a7844d6.min.css" as="style">
     <link rel="preload" href="dist/app.205f5f77.min.js" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.be34ed7a.min.css">
-    <link rel="stylesheet" href="dist/glass-ios.39d3d7b8.min.css">
+    <link rel="stylesheet" href="dist/app.1a7844d6.min.css">
+    <link rel="stylesheet" href="dist/glass-ios.9653adbc.min.css">
 
 </head>
 <body>
@@ -70,7 +70,7 @@
     <!-- MODALS -->
     <!-- Profile Edit Modal -->
     <div id="profile-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden">
-        <div class="glass-panel p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-transform flex flex-col">
+        <div class="mezzotint-modal-card p-6 w-full max-w-sm shadow-2xl transform transition-transform flex flex-col">
             <h3 class="text-xl font-medium text-white mb-4 flex-shrink-0">Edit Profile</h3>
             <input type="text" id="edit-username-input" placeholder="Your Name" class="dt-control w-full bg-white/10 rounded-lg px-4 py-3 text-white mb-6 transition flex-shrink-0" autocomplete="off" maxlength="20">
             <div class="flex justify-end gap-3 pt-2">
@@ -157,7 +157,7 @@
 
     <!-- VIBE MIX MODAL -->
     <div id="vibe-mix-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleVibeMixModal" data-arg="false" data-backdrop="1">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -236,7 +236,7 @@
 
     <!-- Playlist Selector Modal -->
     <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden" data-action="hide-self" data-backdrop="1">
-        <div class="glass-panel p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-white/10">
+        <div class="mezzotint-modal-card p-6 w-full max-w-sm shadow-2xl">
             <h3 class="text-xl font-medium text-white mb-4" id="pl-sel-title">Add to Playlist</h3>
             <div id="playlist-selector-list" class="flex flex-col gap-2 max-h-60 overflow-y-auto custom-scrollbar mb-4"></div>
             <button data-action="hide-target" data-arg="playlist-selector-modal" class="w-full px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
@@ -245,7 +245,7 @@
 
     <!-- EQUALIZER MODAL -->
     <div id="equalizer-modal" class="fixed inset-0 z-[310] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleEqualizerModal" data-arg="false" data-backdrop="1">
-        <div class="changelog-glass-card p-6 w-full max-w-2xl shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-6 w-full max-w-2xl shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <div class="w-9 h-9 md:w-10 md:h-10 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-white shadow-lg flex-shrink-0">
@@ -279,7 +279,7 @@
 
     <!-- SPOTIFY IMPORT MODAL -->
     <div id="spotify-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSpotifyModal" data-arg="false" data-backdrop="1">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-[#1DB954]/15 border border-[#1DB954]/30 flex items-center justify-center text-[#1DB954] shadow-lg shadow-[#1DB954]/20">
@@ -340,7 +340,7 @@
 
     <!-- YOUTUBE MUSIC IMPORT MODAL -->
     <div id="ytmusic-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleYtMusicModal" data-arg="false" data-backdrop="1">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-[#FF0033]/15 border border-[#FF0033]/30 flex items-center justify-center text-[#FF4E6B] shadow-lg shadow-[#FF0033]/20">
@@ -474,7 +474,7 @@
 
     <!-- SLEEP TIMER MODAL -->
     <div id="sleep-timer-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSleepTimerModal" data-arg="false" data-backdrop="1">
-        <div class="glass-panel p-6 rounded-3xl w-full max-w-sm shadow-2xl border border-white/10 transform transition-all flex flex-col mx-4">
+        <div class="mezzotint-modal-card p-6 w-full max-w-sm shadow-2xl transform transition-all flex flex-col mx-4">
             <div class="flex items-center justify-between gap-3 mb-4">
                 <div class="flex items-center gap-2.5">
                     <div class="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
@@ -575,7 +575,7 @@
 
     <!-- CHANGELOG MODAL -->
     <div id="changelog-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleChangelogModal" data-arg="false" data-backdrop="1">
-        <div class="changelog-glass-card p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 pb-4 border-b border-white/10 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -762,7 +762,7 @@
 
     <!-- Share Playlist / Mix Modal -->
     <div id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" data-action="shareManager.closeModal" data-backdrop="1" class="fixed inset-0 z-[220] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm hidden">
-        <div class="w-full max-w-md rounded-2xl border border-white/10 bg-[#141418]/90 p-6 shadow-2xl backdrop-blur-xl" data-action="stop">
+        <div class="mezzotint-modal-card w-full max-w-md p-6 shadow-2xl" data-action="stop">
             <div class="flex items-center justify-between">
                 <h2 id="share-modal-title" class="text-base font-semibold text-white">Share Playlist</h2>
                 <button id="share-modal-close-btn" type="button" data-action="shareManager.closeModal" aria-label="Close modal" class="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/10 hover:text-white cursor-pointer">
@@ -1202,7 +1202,7 @@
         <!-- ================= LIBRARY VIEW ================= -->
         <div id="view-library" class="hidden pb-16 px-4 md:px-8 max-w-7xl mx-auto">
             <!-- 1. Hero Command Center Header -->
-            <div class="library-hero glass-panel changelog-glass-card rounded-3xl p-6 md:p-8 mb-6 border border-white/10 relative overflow-hidden shadow-2xl">
+            <div class="library-hero glass-panel rounded-3xl p-6 md:p-8 mb-6 border border-white/10 relative overflow-hidden shadow-2xl">
                 <div class="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                     <div class="flex items-center gap-4 min-w-0">
                         <div class="w-14 h-14 md:w-16 md:h-16 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-white shadow-xl flex-shrink-0">
@@ -1794,7 +1794,7 @@
         <button id="btn-report-settings" data-action="aiReportManager.openReportModal" data-arg="Settings" class="hidden">Report Inappropriate AI Content</button>
         <div id="view-settings" class="hidden pb-12 px-4 md:px-8">
             <h1 id="settings-view-title" tabindex="-1" class="text-2xl md:text-3xl font-bold text-white mb-8 tracking-tight relative z-20">Settings</h1>
-            <div class="changelog-glass-card p-6 md:p-8 rounded-3xl max-w-2xl relative z-10 border border-white/10 flex flex-col gap-6">
+            <div class="p-6 md:p-8 rounded-3xl max-w-2xl relative z-10 border border-white/10 flex flex-col gap-6">
                 <!-- D'Verse Cloud Card -->
                 <div class="p-4 rounded-2xl bg-white/[0.04] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                     <div class="min-w-0">
@@ -2324,7 +2324,7 @@
 
     <!-- AI SAFETY REPORT MODAL (Microsoft Store Policy 11.16) -->
     <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" data-action="aiReportManager.closeReportModal" data-backdrop="1">
-        <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
+        <div class="mezzotint-modal-card p-6 md:p-8 w-full max-w-lg shadow-2xl border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -2406,7 +2406,7 @@
 
     <!-- SUBMIT REVIEW / FEEDBACK MODAL -->
     <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" data-action="reviewsManager.closeSubmitModal" data-backdrop="1">
-        <div class="glass-panel p-6 md:p-8 rounded-3xl w-full max-w-lg shadow-2xl border border-white/10 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4 relative">
+        <div class="mezzotint-modal-card p-6 md:p-8 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
