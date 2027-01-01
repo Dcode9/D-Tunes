@@ -13,6 +13,20 @@
             },
             escapeHtml: (text) => text ? text.toString().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;") : '',
             escapeJs: (text) => text ? text.toString().replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "\\n").replace(/\r/g, "\\r") : '',
+            createRequestGuard: () => {
+                let latestToken = 0;
+                return {
+                    next: () => {
+                        latestToken += 1;
+                        return latestToken;
+                    },
+                    isLatest: (token) => token === latestToken,
+                    invalidate: () => {
+                        latestToken += 1;
+                    },
+                    current: () => latestToken
+                };
+            },
             sanitizeHexColor: (color, fallback = '#0ea5e9') => {
                 if (typeof color === 'string') {
                     const trimmed = color.trim();

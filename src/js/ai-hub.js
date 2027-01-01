@@ -1492,8 +1492,14 @@
             return;
         }
         if (st.pinned) {
-            if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-                const ok = window.confirm(`Remove offline download for "${title}"? Tracks used by other downloaded collections will be kept.`);
+            if (typeof ui !== 'undefined' && typeof ui.confirmAction === 'function') {
+                const ok = await ui.confirmAction({
+                    title: 'Remove Offline Download?',
+                    message: `Remove offline download for "${title}"? Tracks used by other downloaded collections will be kept.`,
+                    confirmLabel: 'Remove Download',
+                    cancelLabel: 'Cancel',
+                    destructive: true
+                });
                 if (!ok) return;
             }
             const res = await col.unpin(key, { removeUnreferenced: true });
@@ -1956,6 +1962,19 @@ async function renderOfflineHome(container) {
         // 2. Render skeletons while loading
         renderSkeletons(container);
 
+        const renderMixesRetry = () => {
+            if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                ui.renderInlineRetryState(container, {
+                    title: 'Daily Mixes unavailable',
+                    message: "We couldn't load your personalized Daily Mixes right now.",
+                    buttonLabel: 'Retry Mixes',
+                    onRetry: () => renderAIHome(true)
+                });
+            } else {
+                container.innerHTML = '';
+            }
+        };
+
         try {
             let playlists = null;
             const supabase = window.dverse?.supabase;
@@ -1990,7 +2009,7 @@ async function renderOfflineHome(container) {
 
                     const generated = await window.ai.generateCustomPlaylists(history, liked, lib, disliked, forceRefresh);
                     if (!generated || generated.length === 0) {
-                        container.innerHTML = '';
+                        renderMixesRetry();
                         return;
                     }
 
@@ -2013,7 +2032,7 @@ async function renderOfflineHome(container) {
                 }
 
                 if (!playlists || playlists.length === 0) {
-                    container.innerHTML = '';
+                    renderMixesRetry();
                     return;
                 }
 
@@ -2034,7 +2053,7 @@ async function renderOfflineHome(container) {
             }
 
             if (!playlists || playlists.length === 0) {
-                container.innerHTML = '';
+                renderMixesRetry();
                 return;
             }
 
@@ -2054,7 +2073,7 @@ async function renderOfflineHome(container) {
             }
         } catch (err) {
             console.warn("[Daily Mixes] Render error:", err);
-            container.innerHTML = '';
+            renderMixesRetry();
         } finally {
             _isRenderingAIHome = false;
         }
@@ -2148,6 +2167,19 @@ async function renderOfflineHome(container) {
         }
         grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
 
+        const renderTrendingRetry = () => {
+            if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                ui.renderInlineRetryState(grid, {
+                    title: 'Trending Right Now unavailable',
+                    message: "We couldn't load trending songs right now. Check your connection and try again.",
+                    buttonLabel: 'Retry',
+                    onRetry: () => loadTrendingHits()
+                });
+            } else {
+                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+            }
+        };
+
         try {
             let songs = [];
             let isFallback = false;
@@ -2167,19 +2199,27 @@ async function renderOfflineHome(container) {
                 writeTrendingCache(songs, { source: isFallback ? 'fallback' : 'curated' });
                 paint(songs);
             } else if (!cached?.songs?.length) {
-                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+                renderTrendingRetry();
             }
         } catch (e) {
             console.warn("[Trending] Error loading trending hits:", e);
-            if (isOfflineMode()) return;
+            if (isOfflineMode()) {
+                grid.innerHTML = '';
+                return;
+            }
+            let recovered = false;
             if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                 try {
                     const fallback = await jiosaavnAPI.searchSongs('Top Hits', 16);
                     if (fallback && fallback.length) {
                         writeTrendingCache(fallback, { source: 'fallback' });
                         paint(fallback);
+                        recovered = true;
                     }
                 } catch (err) {}
+            }
+            if (!recovered && !cached?.songs?.length) {
+                renderTrendingRetry();
             }
         }
     }

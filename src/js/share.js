@@ -358,6 +358,16 @@
             revokePlaylistLink: async () => {
                 const s = shareManager._modalState;
                 if (!s.isOwner || !s.token || !s.playlistName) return;
+                if (typeof ui !== 'undefined' && typeof ui.confirmAction === 'function') {
+                    const confirmed = await ui.confirmAction({
+                        title: 'Revoke Share Link?',
+                        message: `Anyone with the current link for "${s.playlistName}" will immediately lose access to this shared playlist.`,
+                        confirmLabel: 'Revoke Link',
+                        cancelLabel: 'Cancel',
+                        destructive: true
+                    });
+                    if (!confirmed) return;
+                }
                 const meta = shareManager.getPlaylistShareMeta(s.playlistName);
                 try {
                     const resp = await fetch('/api/share/playlist/update', {

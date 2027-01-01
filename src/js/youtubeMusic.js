@@ -567,7 +567,7 @@
                         return;
                     }
                     ytMusicImporter.setView('connect');
-                    ytMusicImporter.setError(err?.message || 'Could not read your YouTube data. Make sure YouTube Data API v3 is enabled and you granted read access.');
+                    ytMusicImporter.setError(err?.message || 'Could not load your YouTube Music library. Please reconnect and allow read-only access.');
                 }
             },
 

@@ -160,16 +160,35 @@
                     dropWrapper.classList.add('active');
                     results.classList.add('is-updating');
                     const requestedQuery = query;
-                    state.searchDebounce = setTimeout(async () => {
-                        const songs = await jiosaavnAPI.searchSongs(requestedQuery, 5);
-                        if (input.value.trim() !== requestedQuery) return;
+                    if (!searchManager._quickSearchGuard) {
+                        searchManager._quickSearchGuard = (typeof utils !== 'undefined' && typeof utils.createRequestGuard === 'function')
+                            ? utils.createRequestGuard()
+                            : (() => { let n = 0; return { next: () => ++n, isLatest: (t) => t === n }; })();
+                    }
+                    const runQuickSearch = async (targetQuery) => {
+                        const token = searchManager._quickSearchGuard.next();
+                        results.classList.add('is-updating');
+                        const songs = await jiosaavnAPI.searchSongs(targetQuery, 5);
+                        if (!searchManager._quickSearchGuard.isLatest(token) || input.value.trim() !== targetQuery) return;
                         results.classList.remove('is-updating');
-                        if(songs.length === 0) {
+                        if (songs && songs._apiError) {
+                            if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                                ui.renderInlineRetryState(results, {
+                                    message: songs._apiError.offline ? 'You are offline. Connect to search songs.' : 'Could not reach search right now.',
+                                    buttonLabel: 'Retry',
+                                    compact: true,
+                                    onRetry: () => runQuickSearch(targetQuery)
+                                });
+                            } else {
+                                results.innerHTML = '<div class="p-4 text-center text-zinc-400 text-sm font-medium">Could not reach search right now.</div>';
+                            }
+                            return;
+                        }
+                        if(!songs || songs.length === 0) {
                             results.innerHTML = '<div class="p-4 text-center text-zinc-400 text-sm font-medium">No songs found</div>';
                             return;
                         }
-                        const safeQ = utils.escapeHtml(requestedQuery);
-                        const jsQ = utils.escapeJs(requestedQuery);
+                        const safeQ = utils.escapeHtml(targetQuery);
                         results.innerHTML = songs.map(song => {
                             const storeId = songStore.add(song);
                             return ui.createPlayerListPill(song, `ui.playFromQuickSearch('${storeId}')`, 'quicksearch');
@@ -180,6 +199,9 @@
                         </button>`;
                         stripTouchHoverClasses();
                         updateMarquees();
+                    };
+                    state.searchDebounce = setTimeout(() => {
+                        runQuickSearch(requestedQuery);
                     }, deviceMode.isMobileUI() ? 120 : 180);
                 });
                 
@@ -413,6 +435,12 @@
             },
 
             performFullSearch: async (query) => {
+                if (!searchManager._fullSearchGuard) {
+                    searchManager._fullSearchGuard = (typeof utils !== 'undefined' && typeof utils.createRequestGuard === 'function')
+                        ? utils.createRequestGuard()
+                        : (() => { let n = 0; return { next: () => ++n, isLatest: (t) => t === n }; })();
+                }
+                const searchToken = searchManager._fullSearchGuard.next();
                 ui.switchView('search');
                 const titleEl = document.getElementById('search-title');
                 if (titleEl) titleEl.textContent = `Results for "${query}"`;
@@ -454,13 +482,39 @@
                 };
 
                 const data = await jiosaavnAPI.searchAll(query);
+                if (!searchManager._fullSearchGuard.isLatest(searchToken)) return;
                 document.getElementById('search-loading')?.classList.add('hidden');
 
                 // The result containers live inside #search-content, so clearing
                 // that node would delete the very elements the next lines fill.
-                // The empty state is its own node, added and removed around it.
+                // The empty/error state is its own node, added and removed around it.
                 const clearEmptyState = () => {
                     document.getElementById('search-empty-msg')?.remove();
+                    document.getElementById('search-error-card')?.remove();
+                };
+                const showErrorState = (apiErr) => {
+                    const content = document.getElementById('search-content');
+                    if (!content) { showStaleBuild(); return; }
+                    clearEmptyState();
+                    ['search-top-result', 'search-songs-list', 'search-albums-grid', 'search-artists-grid']
+                        .forEach((id) => setHtml(id, ''));
+                    const host = document.createElement('div');
+                    host.id = 'search-error-card';
+                    host.className = 'px-4 md:px-8 py-4';
+                    content.prepend(host);
+                    if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                        ui.renderInlineRetryState(host, {
+                            title: apiErr?.offline ? 'You are offline' : 'Search unavailable',
+                            message: apiErr?.offline
+                                ? 'Connect to the internet to search the music catalog.'
+                                : 'We could not load search results right now. Please try again.',
+                            buttonLabel: 'Retry',
+                            onRetry: () => searchManager.performFullSearch(query)
+                        });
+                    } else {
+                        host.innerHTML = '<p class="text-zinc-300 text-sm">Could not load search results. Please try again.</p>';
+                    }
+                    content.classList.remove('hidden');
                 };
                 const showEmptyState = () => {
                     const content = document.getElementById('search-content');
@@ -482,7 +536,14 @@
                     || (Array.isArray(data.songs) && data.songs.length)
                     || (Array.isArray(data.albums) && data.albums.length)
                     || (Array.isArray(data.artists) && data.artists.length)));
-                if (!hasAny) { showEmptyState(); return; }
+                if (!hasAny) {
+                    if (data && data._apiError) {
+                        showErrorState(data._apiError);
+                        return;
+                    }
+                    showEmptyState();
+                    return;
+                }
                 clearEmptyState();
                 const searchContentEl = document.getElementById('search-content');
                 if (!searchContentEl) { showStaleBuild(); return; }

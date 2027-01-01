@@ -8,7 +8,11 @@
 
             login: () => {
                 if(!spotifyManager.clientId) {
-                    alert("Developer setup required: Please open the HTML file and add your Spotify Client ID to the 'spotifyManager.clientId' variable.");
+                    if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                        ui.showToast('Spotify sign-in is currently unavailable. Please try again later.', 'warning', 4000);
+                    } else {
+                        console.warn('[Spotify] Sign-in is currently unavailable.');
+                    }
                     return;
                 }
                 const scopes = 'playlist-read-private playlist-read-collaborative';
@@ -99,7 +103,11 @@
                     ui.openPlaylist(baseName);
                     
                 } catch (e) {
-                    alert("Error importing playlist.");
+                    if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                        ui.showToast('Could not import that Spotify playlist. Please try again.', 'error', 4000);
+                    } else {
+                        console.warn('[Spotify] Error importing playlist:', e);
+                    }
                     ui.setSpotifyState('list');
                 }
             }
@@ -240,87 +248,137 @@
                 matchSection.classList.remove('hidden');
                 matchSection.classList.add('flex');
                 actionsBar.classList.add('hidden');
+                actionsBar.classList.remove('flex');
                 listEl.innerHTML = '';
                 if (spinner) spinner.classList.remove('hidden');
 
-                const extracted = await spotifyImporterWeb.extractTracksFromInput(raw);
-                spotifyImporterWeb.playlistTitle = extracted.title || 'Imported Playlist';
-                if (titleEl) titleEl.textContent = spotifyImporterWeb.playlistTitle;
+                try {
+                    const extracted = await spotifyImporterWeb.extractTracksFromInput(raw);
+                    spotifyImporterWeb.playlistTitle = extracted.title || 'Imported Playlist';
+                    if (titleEl) titleEl.textContent = spotifyImporterWeb.playlistTitle;
 
-                const tracks = extracted.tracks;
-                if (tracks.length === 0) {
-                    const failMsg = extracted.isSpotifyUrl
-                        ? 'Could not extract tracks from this Spotify link. Please ensure the playlist is public and try again.'
-                        : 'No tracks could be found. Please enter song titles (e.g. "Song - Artist").';
-                    listEl.innerHTML = `<div class="text-xs text-red-400 py-4 text-center px-4 font-semibold">${failMsg}</div>`;
-                    if (btn) btn.disabled = false;
-                    if (spinner) spinner.classList.add('hidden');
-                    return;
-                }
+                    const tracks = extracted.tracks;
+                    if (tracks.length === 0) {
+                        const failMsg = extracted.isSpotifyUrl
+                            ? 'Could not extract tracks from this Spotify link. Please ensure the playlist is public and try again.'
+                            : 'No tracks could be found. Please enter song titles (e.g. "Song - Artist").';
+                        if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                            ui.renderInlineRetryState(listEl, {
+                                message: failMsg,
+                                buttonLabel: 'Try Again',
+                                compact: true,
+                                onRetry: () => spotifyImporterWeb.startImport()
+                            });
+                        } else {
+                            listEl.innerHTML = `<div class="text-xs text-red-400 py-4 text-center px-4 font-semibold">${failMsg}</div>`;
+                        }
+                        return;
+                    }
 
-                spotifyImporterWeb.matchedSongs = [];
-                listEl.innerHTML = tracks.map((t, idx) => `
-                    <div id="sp-item-${idx}" class="sp-track-item flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5 text-xs">
-                        <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="w-5 text-gray-500 font-mono text-[10px] text-center">${idx + 1}</span>
-                            <div class="min-w-0">
-                                <p class="font-bold text-white truncate">${utils.escapeHtml(t.title)}</p>
-                                <p class="text-[11px] text-gray-400 truncate">${utils.escapeHtml(t.artist || 'Searching...')}</p>
+                    spotifyImporterWeb.matchedSongs = [];
+                    listEl.innerHTML = tracks.map((t, idx) => `
+                        <div id="sp-item-${idx}" class="sp-track-item flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5 text-xs">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-5 text-gray-500 font-mono text-[10px] text-center">${idx + 1}</span>
+                                <div class="min-w-0">
+                                    <p class="font-bold text-white truncate">${utils.escapeHtml(t.title)}</p>
+                                    <p class="text-[11px] text-gray-400 truncate">${utils.escapeHtml(t.artist || 'Searching...')}</p>
+                                </div>
                             </div>
+                            <span id="sp-status-${idx}" class="sp-badge-searching px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0">Searching</span>
                         </div>
-                        <span id="sp-status-${idx}" class="sp-badge-searching px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0">Searching</span>
-                    </div>
-                `).join('');
+                    `).join('');
 
-                const matchedResults = new Array(tracks.length).fill(null);
-                let matchedCount = 0;
-                let processedCount = 0;
-                let nextIdx = 0;
-                const CONCURRENCY = 5;
+                    const matchedResults = new Array(tracks.length).fill(null);
+                    let matchedCount = 0;
+                    let processedCount = 0;
+                    let nextIdx = 0;
+                    const CONCURRENCY = 5;
 
-                const matchWorker = async () => {
-                    while (nextIdx < tracks.length) {
-                        const i = nextIdx++;
-                        const track = tracks[i];
-                        const statusEl = document.getElementById(`sp-status-${i}`);
-                        const query = track.artist ? `${track.title} ${track.artist}` : track.title;
+                    const matchWorker = async () => {
+                        while (nextIdx < tracks.length) {
+                            const i = nextIdx++;
+                            const track = tracks[i];
+                            const statusEl = document.getElementById(`sp-status-${i}`);
+                            const query = track.artist ? `${track.title} ${track.artist}` : track.title;
 
-                        try {
-                            const results = await jiosaavnAPI.searchSongs(query, 5);
-                            const best = results && results.length > 0 ? results[0] : null;
-                            if (best) {
-                                matchedResults[i] = best;
-                                songStore.add(best);
-                                matchedCount++;
-                                if (statusEl) {
-                                    statusEl.className = 'sp-badge-matched px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0 flex items-center gap-1';
-                                    statusEl.innerHTML = `✓ Matched`;
+                            try {
+                                const results = await jiosaavnAPI.searchSongs(query, 5);
+                                const best = results && results.length > 0 ? results[0] : null;
+                                if (best) {
+                                    matchedResults[i] = best;
+                                    songStore.add(best);
+                                    matchedCount++;
+                                    if (statusEl) {
+                                        statusEl.className = 'sp-badge-matched px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0 flex items-center gap-1';
+                                        statusEl.innerHTML = `✓ Matched`;
+                                    }
+                                } else {
+                                    if (statusEl) {
+                                        statusEl.className = 'sp-badge-error px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0';
+                                        statusEl.textContent = results?._apiError ? 'Error' : 'Not found';
+                                    }
                                 }
-                            } else {
+                            } catch (e) {
                                 if (statusEl) {
                                     statusEl.className = 'sp-badge-error px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0';
-                                    statusEl.textContent = 'Not found';
+                                    statusEl.textContent = 'Error';
                                 }
                             }
-                        } catch (e) {
-                            if (statusEl) {
-                                statusEl.className = 'sp-badge-error px-2 py-0.5 rounded-full text-[10px] font-bold flex-shrink-0';
-                                statusEl.textContent = 'Error';
-                            }
+                            processedCount++;
+                            if (counterEl) counterEl.textContent = `Matching ${processedCount} / ${tracks.length} tracks...`;
                         }
-                        processedCount++;
-                        if (counterEl) counterEl.textContent = `Matching ${processedCount} / ${tracks.length} tracks...`;
+                    };
+
+                    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => matchWorker()));
+                    spotifyImporterWeb.matchedSongs = matchedResults.filter(Boolean);
+
+                    if (counterEl) counterEl.textContent = `Matched ${matchedCount} of ${tracks.length} tracks`;
+                    if (spotifyImporterWeb.matchedSongs.length === 0) {
+                        actionsBar.classList.add('hidden');
+                        actionsBar.classList.remove('flex');
+                        const recoveryHost = document.createElement('div');
+                        recoveryHost.id = 'sp-zero-match-recovery';
+                        listEl.prepend(recoveryHost);
+                        if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                            ui.renderInlineRetryState(recoveryHost, {
+                                message: 'No matching tracks were found. Check your link or track names and try again.',
+                                buttonLabel: 'Try Again',
+                                compact: true,
+                                onRetry: () => {
+                                    if (inputEl) {
+                                        inputEl.focus();
+                                        inputEl.select();
+                                    }
+                                    spotifyImporterWeb.startImport();
+                                }
+                            });
+                        } else {
+                            recoveryHost.innerHTML = '<div class="text-xs text-zinc-300 py-3 text-center">No matching tracks were found. Please try again.</div>';
+                        }
+                    } else {
+                        actionsBar.classList.remove('hidden');
+                        actionsBar.classList.add('flex');
                     }
-                };
-
-                await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tracks.length) }, () => matchWorker()));
-                spotifyImporterWeb.matchedSongs = matchedResults.filter(Boolean);
-
-                if (counterEl) counterEl.textContent = `Matched ${matchedCount} of ${tracks.length} tracks`;
-                if (spinner) spinner.classList.add('hidden');
-                if (btn) btn.disabled = false;
-                actionsBar.classList.remove('hidden');
-                actionsBar.classList.add('flex');
+                } catch (err) {
+                    console.warn('[SpotifyImporter] Import failed:', err);
+                    spotifyImporterWeb.matchedSongs = [];
+                    actionsBar.classList.add('hidden');
+                    actionsBar.classList.remove('flex');
+                    if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                        ui.renderInlineRetryState(listEl, {
+                            message: 'Something went wrong while importing this playlist. Please try again.',
+                            buttonLabel: 'Retry',
+                            compact: true,
+                            onRetry: () => spotifyImporterWeb.startImport()
+                        });
+                    } else {
+                        listEl.innerHTML = '<div class="text-xs text-red-400 py-4 text-center px-4 font-semibold">Something went wrong while importing. Please try again.</div>';
+                    }
+                } finally {
+                    if (spinner) spinner.classList.add('hidden');
+                    if (btn) btn.disabled = false;
+                }
             },
             playImported: () => {
                 if (spotifyImporterWeb.matchedSongs.length === 0) return;
@@ -333,7 +391,15 @@
             },
             saveAsPlaylist: async () => {
                 if (spotifyImporterWeb.matchedSongs.length === 0) return;
-                const name = spotifyImporterWeb.playlistTitle || 'Spotify Import';
+                const baseName = (spotifyImporterWeb.playlistTitle || 'Spotify Import').trim() || 'Spotify Import';
+                let name = baseName;
+                if (state.playlists && state.playlists[name]) {
+                    let suffix = 2;
+                    while (state.playlists[`${baseName} (${suffix})`]) {
+                        suffix += 1;
+                    }
+                    name = `${baseName} (${suffix})`;
+                }
                 state.playlists[name] = [...spotifyImporterWeb.matchedSongs];
                 localStorage.setItem('playlists', JSON.stringify(state.playlists));
                 if (window.cloudLibrary && cloudLibrary.savePlaylist) {

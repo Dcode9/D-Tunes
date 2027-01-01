@@ -216,8 +216,20 @@
                 }
                 throw lastError || new Error('Catalog request failed');
             },
+            _attachApiError: (target, meta) => {
+                if (target && (typeof target === 'object' || Array.isArray(target))) {
+                    try {
+                        Object.defineProperty(target, '_apiError', {
+                            value: meta || { offline: false, message: 'Catalog request failed' },
+                            enumerable: false,
+                            configurable: true,
+                        });
+                    } catch (_) {}
+                }
+                return target;
+            },
             searchSongs: async (query, limit = 20) => {
-                if (isNetworkOffline()) return [];
+                if (isNetworkOffline()) return jiosaavnAPI._attachApiError([], { offline: true, message: 'You appear to be offline.' });
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return [];
                 const cacheKey = `searchSongs:${normalizedQ}:${limit}:${getQualityKey()}`;
@@ -228,14 +240,16 @@
                         const data = await jiosaavnAPI.fetchCatalog(`/search/songs?query=${encodeURIComponent(query)}&limit=${fetchCount}`);
                         const songs = (data.data?.results || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
                         return utils.deduplicateSongs(songs).slice(0, limit);
-                    } catch (e) { return []; }
+                    } catch (e) {
+                        return jiosaavnAPI._attachApiError([], { offline: isNetworkOffline(), message: 'Unable to reach the music catalog right now.' });
+                    }
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
-                    shouldCache: (res) => Array.isArray(res) && res.length > 0
+                    shouldCache: (res) => Array.isArray(res) && res.length > 0 && !res._apiError
                 });
             },
             searchAlbums: async (query) => {
-                if (isNetworkOffline()) return [];
+                if (isNetworkOffline()) return jiosaavnAPI._attachApiError([], { offline: true, message: 'You appear to be offline.' });
                 try {
                     const res = await jiosaavnAPI.fetchCatalog(`/search/albums?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
@@ -244,20 +258,26 @@
                         year: a.year ? String(a.year) : '',
                         type: 'album'
                     }));
-                } catch(e) { return []; }
+                } catch(e) {
+                    return jiosaavnAPI._attachApiError([], { offline: isNetworkOffline(), message: 'Unable to reach the music catalog right now.' });
+                }
             },
             searchArtists: async (query) => {
-                if (isNetworkOffline()) return [];
+                if (isNetworkOffline()) return jiosaavnAPI._attachApiError([], { offline: true, message: 'You appear to be offline.' });
                 try {
                     const res = await jiosaavnAPI.fetchCatalog(`/search/artists?query=${encodeURIComponent(query)}&limit=8`);
                     return (res.data?.results || []).map(a => ({
                         id: a.id, name: utils.decodeHtml(a.title || a.name || 'Unknown'), artist: utils.decodeHtml(a.description || a.role || 'Artist'),
                         img: sanitizeImageUrl(a.image?.[2]?.url || a.image?.[1]?.url || a.image?.[0]?.url || FALLBACK_ART), type: 'artist'
                     }));
-                } catch(e) { return []; }
+                } catch(e) {
+                    return jiosaavnAPI._attachApiError([], { offline: isNetworkOffline(), message: 'Unable to reach the music catalog right now.' });
+                }
             },
             searchAll: async (query) => {
-                if (isNetworkOffline()) return { top: null, songs: [], albums: [], artists: [] };
+                if (isNetworkOffline()) {
+                    return jiosaavnAPI._attachApiError({ top: null, songs: [], albums: [], artists: [] }, { offline: true, message: 'You appear to be offline.' });
+                }
                 const normalizedQ = (query || '').toLowerCase().trim();
                 if (!normalizedQ) return { top: null, songs: [], albums: [], artists: [] };
                 const cacheKey = `searchAll:${normalizedQ}:${getQualityKey()}`;
@@ -271,17 +291,28 @@
                         ]);
 
                         const dedupedSongs = utils.deduplicateSongs(songs || []);
-                        if (dedupedSongs.length === 0) return { top: null, songs: [], albums: albums || [], artists: artists || [] };
+                        const anyResults = dedupedSongs.length > 0 || (albums && albums.length > 0) || (artists && artists.length > 0);
+                        const firstError = songs?._apiError || albums?._apiError || artists?._apiError || null;
+                        if (dedupedSongs.length === 0) {
+                            const emptyRes = { top: null, songs: [], albums: albums || [], artists: artists || [] };
+                            if (!anyResults && firstError) {
+                                return jiosaavnAPI._attachApiError(emptyRes, firstError);
+                            }
+                            return emptyRes;
+                        }
                         const top = dedupedSongs[0];
                         const remainingSongs = dedupedSongs.slice(1).filter(s => !utils.areDuplicateTracks(s, top)).slice(0, 10);
                         return { top, songs: remainingSongs, albums: albums || [], artists: artists || [] };
                     } catch(e) {
                         console.warn('[JioSaavn SearchAll] Failed:', e);
-                        return { top: null, songs: [], albums: [], artists: [] };
+                        return jiosaavnAPI._attachApiError(
+                            { top: null, songs: [], albums: [], artists: [] },
+                            { offline: isNetworkOffline(), message: 'Unable to reach the music catalog right now.' }
+                        );
                     }
                 }, {
                     ttlMs: API_TTL_DEFAULT_MS,
-                    shouldCache: (res) => Boolean(res && (res.top || res.albums?.length || res.artists?.length))
+                    shouldCache: (res) => Boolean(res && !res._apiError && (res.top || res.albums?.length || res.artists?.length))
                 });
             },
             getTrending: async (limit = 25) => {

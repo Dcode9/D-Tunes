@@ -1352,24 +1352,55 @@
 
             // Playlist Staging Search Logic
             let plSearchDebounce;
-            document.getElementById('pl-song-search').addEventListener('input', (e) => {
-                clearTimeout(plSearchDebounce); const query = e.target.value.trim();
+            const plSearchGuard = (typeof utils !== 'undefined' && typeof utils.createRequestGuard === 'function')
+                ? utils.createRequestGuard()
+                : (() => { let n = 0; return { next: () => ++n, isLatest: (t) => t === n }; })();
+            const plSongSearchInput = document.getElementById('pl-song-search');
+            const runPlSongSearch = async (query) => {
                 const resultsBox = document.getElementById('pl-search-results');
-                if (query.length < 2) { resultsBox.innerHTML = ''; return; }
-                plSearchDebounce = setTimeout(async () => {
-                    resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-400">Searching...</div>';
-                    const songs = await jiosaavnAPI.searchSongs(query, 5);
-                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
-                    resultsBox.innerHTML = songs.map(song => {
-                        const id = songStore.add(song);
-                        return `<button type="button" class="w-full text-left flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" data-action="stageSongForPlaylist" data-arg="${id}">
-                            <img src="${song.img}" class="w-8 h-8 rounded object-cover" alt="">
-                            <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p><p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p></div>
-                            <svg class="w-4 h-4 text-[var(--accent-color)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                        </button>`;
-                    }).join('');
-                }, 400);
-            });
+                if (!resultsBox) return;
+                const token = plSearchGuard.next();
+                resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-400">Searching...</div>';
+                const songs = await jiosaavnAPI.searchSongs(query, 5);
+                if (!plSearchGuard.isLatest(token) || (plSongSearchInput && plSongSearchInput.value.trim() !== query)) return;
+                if (songs && songs._apiError) {
+                    if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                        ui.renderInlineRetryState(resultsBox, {
+                            message: songs._apiError.offline ? 'You are offline. Connect to search songs.' : 'Could not search songs right now.',
+                            buttonLabel: 'Retry',
+                            compact: true,
+                            onRetry: () => runPlSongSearch(query)
+                        });
+                    } else {
+                        resultsBox.innerHTML = '<div class="p-2 text-xs text-red-400">Could not search songs right now.</div>';
+                    }
+                    return;
+                }
+                if (!songs || songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
+                resultsBox.innerHTML = songs.map(song => {
+                    const id = songStore.add(song);
+                    return `<button type="button" class="w-full text-left flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" data-action="stageSongForPlaylist" data-arg="${id}">
+                        <img src="${song.img}" class="w-8 h-8 rounded object-cover" alt="">
+                        <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p><p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p></div>
+                        <svg class="w-4 h-4 text-[var(--accent-color)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                    </button>`;
+                }).join('');
+            };
+            if (plSongSearchInput) {
+                plSongSearchInput.addEventListener('input', (e) => {
+                    clearTimeout(plSearchDebounce);
+                    const query = e.target.value.trim();
+                    const resultsBox = document.getElementById('pl-search-results');
+                    if (query.length < 2) {
+                        plSearchGuard.invalidate?.();
+                        if (resultsBox) resultsBox.innerHTML = '';
+                        return;
+                    }
+                    plSearchDebounce = setTimeout(() => {
+                        runPlSongSearch(query);
+                    }, 400);
+                });
+            }
 
             window.stageSongForPlaylist = (storeId) => {
                 const song = songStore.get(storeId);
@@ -1633,6 +1664,22 @@
             deviceMode.apply();
             setupShelfNavButtons();
             if (window.msStoreManager && msStoreManager.init) msStoreManager.init();
+
+            if (typeof window.matchMedia === 'function') {
+                const narrowMq = window.matchMedia('(max-width: 767px)');
+                const onBreakpointChange = () => {
+                    deviceMode.apply();
+                    resizeCanvas();
+                    ui.updateMobileSearchPosition();
+                    updateMarquees();
+                    if (window.setupShelfNavButtons) setupShelfNavButtons();
+                };
+                if (typeof narrowMq.addEventListener === 'function') {
+                    narrowMq.addEventListener('change', onBreakpointChange);
+                } else if (typeof narrowMq.addListener === 'function') {
+                    narrowMq.addListener(onBreakpointChange);
+                }
+            }
 
             let resizeDebounceTimer = null;
             let resizeRafId = null;

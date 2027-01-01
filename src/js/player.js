@@ -987,13 +987,41 @@
                     }
                 }
 
+                const notifyMidStreamSkip = () => {
+                    const skippedName = (recoveryTrack && (recoveryTrack.name || recoveryTrack.title))
+                        || (state.currentTrack && (state.currentTrack.name || state.currentTrack.title))
+                        || 'Track';
+                    if (typeof ui !== 'undefined' && typeof ui.showPlaybackToast === 'function') {
+                        ui.showPlaybackToast({
+                            message: `Skipped "${skippedName}" — audio stream interrupted`,
+                            type: 'warning',
+                            duration: 4000
+                        });
+                    } else if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                        ui.showToast(`Skipped "${skippedName}" — audio stream interrupted`, 'warning', 4000);
+                    }
+                };
+
                 // Mid-stream Stage 4: Exhausted all recovery stages -> advance to next track
                 if (!isRecoveryAborted() && reason !== 'network-restored' && lastStatus !== 'not-allowed') {
+                    notifyMidStreamSkip();
                     player.next();
                 }
                 return false;
             } catch (_) {
                 if (!fromStartup && !isRecoveryAborted() && reason !== 'network-restored' && lastStatus !== 'not-allowed') {
+                    const skippedName = (recoveryTrack && (recoveryTrack.name || recoveryTrack.title))
+                        || (state.currentTrack && (state.currentTrack.name || state.currentTrack.title))
+                        || 'Track';
+                    if (typeof ui !== 'undefined' && typeof ui.showPlaybackToast === 'function') {
+                        ui.showPlaybackToast({
+                            message: `Skipped "${skippedName}" — audio stream interrupted`,
+                            type: 'warning',
+                            duration: 4000
+                        });
+                    } else if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                        ui.showToast(`Skipped "${skippedName}" — audio stream interrupted`, 'warning', 4000);
+                    }
                     player.next();
                 }
                 return false;
@@ -1718,6 +1746,45 @@
                                     ui.showToast(`Unable to play "${track.name || track.title || 'Track'}" — no audio stream available`, 'error', 3500);
                                 }
                             }
+                        } else if (isTerminalForCurrent && error?.name !== 'AbortError') {
+                            const failedTrack = state.currentTrack || track;
+                            const trackLabel = (failedTrack && (failedTrack.name || failedTrack.title)) || 'this track';
+                            const errName = error?.name || '';
+                            let toastConfig;
+                            if (errName === 'NotAllowedError') {
+                                toastConfig = {
+                                    message: `Browser blocked autoplay for "${trackLabel}". Press Play to listen.`,
+                                    type: 'warning',
+                                    duration: 6000,
+                                    actions: [
+                                        { label: 'Play', primary: true, onClick: () => player.playDirect(failedTrack) }
+                                    ]
+                                };
+                            } else if (errName === 'NotSupportedError') {
+                                toastConfig = {
+                                    message: `Audio format isn't supported for "${trackLabel}".`,
+                                    type: 'error',
+                                    duration: 6000,
+                                    actions: [
+                                        { label: 'Skip', primary: true, onClick: () => player.next() }
+                                    ]
+                                };
+                            } else {
+                                toastConfig = {
+                                    message: `Couldn't play "${trackLabel}" — audio stream failed.`,
+                                    type: 'error',
+                                    duration: 6000,
+                                    actions: [
+                                        { label: 'Retry', primary: true, onClick: () => player.playDirect(failedTrack) },
+                                        { label: 'Skip', primary: false, onClick: () => player.next() }
+                                    ]
+                                };
+                            }
+                            if (typeof ui !== 'undefined' && typeof ui.showPlaybackToast === 'function') {
+                                ui.showPlaybackToast(toastConfig);
+                            } else if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                                ui.showToast(toastConfig.message, toastConfig.type, toastConfig.duration);
+                            }
                         }
                     }
                 } finally {
@@ -2268,6 +2335,8 @@
             },
             clearQueue: () => {
                 if (!state.userQueue || state.userQueue.length === 0) return;
+                const previousQueue = [...state.userQueue];
+                const removedCount = previousQueue.length;
                 state.userQueue = [];
                 state.upNextTriggered = false;
                 document.getElementById('queue-wrapper')?.classList.remove('preview-expanded', 'track-swap-out');
@@ -2275,14 +2344,47 @@
                 primeNextTrack();
                 persist.save();
                 if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
-                if (typeof ui !== 'undefined' && ui.showToast) ui.showToast('Cleared queued tracks');
+                if (typeof ui !== 'undefined' && typeof ui.showUndoToast === 'function') {
+                    ui.showUndoToast({
+                        message: `Cleared ${removedCount} queued track${removedCount === 1 ? '' : 's'}`,
+                        duration: 6000,
+                        onUndo: () => {
+                            state.userQueue = [...previousQueue, ...(state.userQueue || [])];
+                            ui.renderQueue();
+                            primeNextTrack();
+                            persist.save();
+                            if (typeof desktop !== 'undefined' && desktop.sendMediaState) desktop.sendMediaState();
+                            if (typeof ui.showToast === 'function') ui.showToast('Restored queued tracks', 'success');
+                        }
+                    });
+                } else if (typeof ui !== 'undefined' && ui.showToast) {
+                    ui.showToast('Cleared queued tracks');
+                }
             },
             clearHistory: () => {
+                if (!state.playHistory || state.playHistory.length === 0) return;
+                const previousHistory = [...state.playHistory];
                 state.playHistory = [];
                 localStorage.setItem('playHistory', JSON.stringify([]));
                 ui.renderHistory();
                 if (ui.renderLibraryLists) ui.renderLibraryLists();
                 persist.save();
+                if (typeof ui !== 'undefined' && typeof ui.showUndoToast === 'function') {
+                    ui.showUndoToast({
+                        message: 'Cleared listening history',
+                        duration: 6000,
+                        onUndo: () => {
+                            state.playHistory = [...previousHistory];
+                            localStorage.setItem('playHistory', JSON.stringify(state.playHistory));
+                            ui.renderHistory();
+                            if (ui.renderLibraryLists) ui.renderLibraryLists();
+                            persist.save();
+                            if (typeof ui.showToast === 'function') ui.showToast('Restored listening history', 'success');
+                        }
+                    });
+                } else if (typeof ui !== 'undefined' && ui.showToast) {
+                    ui.showToast('Cleared listening history');
+                }
             },
             generateShuffledQueue,
             getUpcomingTrack,
@@ -2290,7 +2392,12 @@
             showSimilarSongs: async () => {
                 if (!state.currentTrack || !window.recommendationClient) return;
                 const songs = await window.recommendationClient.fetchPlaylist('similar', { songId: state.currentTrack.id, limit: 25 });
-                if (songs.length === 0) return alert('No similar songs found yet. Try again after the API warms up.');
+                if (songs.length === 0) {
+                    if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                        ui.showToast('No similar songs found yet. Please try again in a moment.', 'info', 3500);
+                    }
+                    return;
+                }
                 const tagged = songs.map(song => ({ ...song, source: 'recommendation', playlistType: 'similar' }));
                 state.queue = tagged; state.userQueue = []; state.idx = 0; state.queueContextName = 'Similar Songs';
                 if (state.shuffle) generateShuffledQueue();
@@ -2300,7 +2407,12 @@
                 if (!state.currentTrack || !window.recommendationClient) return;
                 const artist = (state.currentTrack.artist || '').split(',')[0].trim();
                 const songs = await window.recommendationClient.fetchPlaylist('artist-radio', { artist, limit: 25 });
-                if (songs.length === 0) return alert('No radio songs found yet.');
+                if (songs.length === 0) {
+                    if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                        ui.showToast('No radio songs found for this artist yet. Please try again in a moment.', 'info', 3500);
+                    }
+                    return;
+                }
                 const tagged = songs.map(song => ({ ...song, source: 'recommendation', playlistType: 'artist-radio' }));
                 state.queue = tagged; state.userQueue = []; state.idx = 0; state.queueContextName = `${artist} Radio`;
                 if (state.shuffle) generateShuffledQueue();

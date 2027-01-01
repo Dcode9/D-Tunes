@@ -236,20 +236,46 @@
                 return false;
             },
 
+            isNarrowViewport: () => {
+                if (typeof window.__dtunesIsNarrowViewport === 'function') {
+                    return window.__dtunesIsNarrowViewport();
+                }
+                try {
+                    if (typeof window.matchMedia === 'function') {
+                        return Boolean(window.matchMedia('(max-width: 767px)').matches);
+                    }
+                } catch (_) {}
+                return typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth <= 767;
+            },
+
+            isTouchDevice: () => {
+                if (typeof window.__dtunesIsTouchDevice === 'function') {
+                    return window.__dtunesIsTouchDevice();
+                }
+                if (deviceMode.detectMobileBrowser()) return true;
+                const hasTouch = (navigator.maxTouchPoints || 0) > 0;
+                const coarsePointer = !!(window.matchMedia && (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(any-pointer: coarse)').matches));
+                const noHover = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
+                return Boolean(hasTouch && (coarsePointer || noHover));
+            },
+
             resolveMode: () => {
-                return deviceMode.detectMobileBrowser() ? 'mobile' : 'desktop';
+                return (deviceMode.detectMobileBrowser() || deviceMode.isNarrowViewport()) ? 'mobile' : 'desktop';
             },
 
             isMobileUI: () => document.documentElement.getAttribute('data-ui-mode') === 'mobile',
 
             apply: () => {
+                const prevMode = document.documentElement.getAttribute('data-ui-mode');
                 const resolvedMode = deviceMode.resolveMode();
+                const inputMode = deviceMode.isTouchDevice() ? 'touch' : 'pointer';
 
                 document.documentElement.setAttribute('data-ui-mode', resolvedMode);
+                document.documentElement.setAttribute('data-input-mode', inputMode);
                 document.documentElement.setAttribute('data-ui-preference', 'browser');
                 document.documentElement.setAttribute('data-ui-detected-mobile', deviceMode.detectMobileBrowser() ? '1' : '0');
 
-                if (resolvedMode !== 'mobile') {
+                if (resolvedMode !== 'mobile' || (prevMode && prevMode !== resolvedMode)) {
                     document.body.classList.remove('mobile-player-open');
                     document.body.classList.remove('mobile-search-open');
                     document.documentElement.style.setProperty('--mobile-keyboard-offset', '0px');
@@ -266,7 +292,7 @@
 
 
         const stripTouchHoverClasses = () => {
-            if (!deviceMode.isMobileUI()) return;
+            if (!deviceMode.isTouchDevice()) return;
             document.querySelectorAll('[class*="hover:"], [class*="group-hover:"]').forEach((el) => {
                 const kept = String(el.className)
                     .split(/\s+/)
@@ -1875,7 +1901,17 @@
                     cloudLibrary.setStatus(error?.message || 'D\'Verse sign-in failed.');
                 }
             },
-            signOutAndPurgeAll: async () => {
+            signOutAndPurgeAll: async (options = {}) => {
+                if (!options?.skipConfirm && typeof ui !== 'undefined' && typeof ui.confirmAction === 'function') {
+                    const confirmed = await ui.confirmAction({
+                        title: 'Sign Out & Clear Local Data?',
+                        message: 'Signing out will clear your local queue, listening history, cached playlists, and any unsynced offline changes from this browser.',
+                        confirmLabel: 'Sign Out',
+                        cancelLabel: 'Cancel',
+                        destructive: true
+                    });
+                    if (!confirmed) return false;
+                }
                 const signingOutUid = cloudLibrary.session?.user?.id
                     || cloudLibrary._loadedUserId
                     || (typeof cloudLibrary._getOutboxUserId === 'function' ? cloudLibrary._getOutboxUserId() : null);
