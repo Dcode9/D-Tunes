@@ -24,6 +24,7 @@ const {
   sendWelcomeEmailForToken,
   sendNewYear2027Campaign,
   renderNewYearBroadcastControlPage,
+  renderNewYearBroadcastAuthLoader,
   authorizeNewYearBroadcast,
   unsubscribeByToken,
   renderUnsubscribePage,
