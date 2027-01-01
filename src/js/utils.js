@@ -253,17 +253,50 @@
             'assets/icon.png'
         ];
         const FALLBACK_ART = 'DTunes.svg';
+        const _UNSAFE_URL_CHARS = /["'<>()\\\s\x00-\x1f\x7f]/;
 
         const sanitizeImageUrl = (value) => {
-            let url = String(value || '').trim();
+            if (typeof value !== 'string') {
+                return FALLBACK_ART;
+            }
+            let url = value.trim();
             if (!url || url === 'undefined' || url === 'null') {
                 return FALLBACK_ART;
+            }
+            if (_UNSAFE_URL_CHARS.test(url)) {
+                return FALLBACK_ART;
+            }
+            if (FALLBACK_ART_CANDIDATES.includes(url)) {
+                return url;
             }
             if (url.startsWith('http://')) {
                 url = 'https://' + url.slice(7);
             }
-            return url;
+            try {
+                const parsed = new URL(url);
+                if (parsed.protocol === 'http:') {
+                    parsed.protocol = 'https:';
+                }
+                if (parsed.protocol !== 'https:' || !parsed.hostname) {
+                    return FALLBACK_ART;
+                }
+                if (_UNSAFE_URL_CHARS.test(parsed.href)) {
+                    return FALLBACK_ART;
+                }
+                return parsed.href;
+            } catch (_) {
+                return FALLBACK_ART;
+            }
         };
+
+        const safeCssUrl = (value) => {
+            const safe = sanitizeImageUrl(value);
+            const escaped = safe.replace(/[\\'"()]/g, (ch) => '%' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+            return `url('${escaped}')`;
+        };
+
+        utils.sanitizeImageUrl = sanitizeImageUrl;
+        utils.safeCssUrl = safeCssUrl;
 
         const installGlobalImageFallback = () => {
             document.addEventListener('error', (event) => {
