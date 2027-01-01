@@ -187,10 +187,10 @@ test('CHALLENGER M1: Adversarial Stress Test Suite', async (t) => {
         assert.ok(fetchCalls.some(c => c.url.includes('artist-radio?artist=' + encodeURIComponent('Pritam / KK / 🔥'))));
 
         // Test 2.5: fetchPlaylist with generic playlist types
-        const plRes = await recClient.fetchPlaylist('late-night', { language: 'hindi', limit: 10 });
+        const plRes = await recClient.fetchPlaylist('late-night', { limit: 10 });
         assert.equal(plRes.length, 1);
         assert.equal(plRes[0].id, 'pl_s1');
-        assert.ok(fetchCalls.some(c => c.url.includes('/api/music/playlist?') && c.url.includes('type=late-night') && c.url.includes('language=hindi')));
+        assert.ok(fetchCalls.some(c => c.url.includes('/api/music/playlist?') && c.url.includes('type=late-night') && !c.url.includes('language=')));
 
         // Test 2.6: fetchPlaylist error handling / offline fallback
         currentFetchImpl = async () => { throw new Error('Network Offline'); };

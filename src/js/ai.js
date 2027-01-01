@@ -531,7 +531,6 @@ Requirements:
             dislikedSongIds: toIdList(options.dislikedSongIds || options.disliked),
             negativeTitles: toIdList(options.negativeTitles)
         };
-        if (options.language) payload.language = options.language;
         if (options.type) payload.type = options.type;
         if (options.taste && typeof options.taste === 'object') payload.taste = options.taste;
         const data = await postMusicApi('/api/music/mixes', payload);
@@ -560,7 +559,6 @@ Requirements:
         };
         if (options.seedTitle) payload.seedTitle = options.seedTitle;
         if (options.seedArtist) payload.seedArtist = options.seedArtist;
-        if (options.language) payload.language = options.language;
         if (negativeTitles.length) payload.negativeTitles = negativeTitles;
         if (Array.isArray(options.sessionHistory) && options.sessionHistory.length) {
             payload.sessionHistory = options.sessionHistory;

@@ -58,19 +58,20 @@ test('rebuildTasteProfile aggregates taste dimensions from events', () => {
   assert.ok(profile.decade_scores_json['2010s'] > 0);
 });
 
-test('scoreCandidate matches ctx.language and profile language scores case-insensitively', () => {
+test('scoreCandidate matches profile language scores case-insensitively and ignores explicit ctx.language', () => {
   const emptyProfile = { artist_scores_json: {}, language_scores_json: {}, album_scores_json: {} };
-  const matching = scoreCandidate(
+  const songA = scoreCandidate(
     { id: 'lang-1', primary_artists: 'Artist A', language: 'Hindi', album: 'Album A', year: 2024 },
     { profile: emptyProfile, language: 'hindi', userSongScores: new Map(), recentSongIds: new Set() }
   );
-  const nonMatching = scoreCandidate(
+  const songB = scoreCandidate(
     { id: 'lang-1', primary_artists: 'Artist A', language: 'English', album: 'Album A', year: 2024 },
     { profile: emptyProfile, language: 'hindi', userSongScores: new Map(), recentSongIds: new Set() }
   );
-  assert.ok(
-    matching.recommendationScore > nonMatching.recommendationScore,
-    'Case-insensitive ctx.language match (Hindi vs hindi) must boost recommendationScore'
+  assert.equal(
+    songA.recommendationScore,
+    songB.recommendationScore,
+    'Explicit ctx.language must not skew recommendationScore'
   );
 
   const profileWithUpper = { artist_scores_json: {}, language_scores_json: { Tamil: 10 }, album_scores_json: {} };

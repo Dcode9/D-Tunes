@@ -156,7 +156,7 @@ test('validateRecommendationsBody allowlists playlist types and bounds lists', (
   assert.equal(result.value.userId, 'anon_1');
   assert.equal(result.value.limit, 25);
   assert.equal(result.value.type, 'for-you');
-  assert.equal(result.value.language, 'Hindi');
+  assert.equal(result.value.language, undefined);
   assert.deepEqual(result.value.dislikedSongIds, ['s1', 's2']);
   assert.equal(result.value.sessionHistory.length, 1);
   assert.equal(validateRecommendationsBody({ type: 'mood' }).value.type, 'mood');

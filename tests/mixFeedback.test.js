@@ -177,7 +177,7 @@ test('buildMixes includes disliked mix reasons in the AI prompt', async () => {
   assert.ok(prompt.includes('Curate exactly 1'));
 });
 
-test('buildAutoplay includes taste, language, capped sessionHistory, and mixFeedback in the AI prompt and defaults to 8 songs', async () => {
+test('buildAutoplay includes taste, capped sessionHistory, and mixFeedback in the AI prompt without language constraints and defaults to 8 songs', async () => {
   let prompt = '';
   const sessionHistory = Array.from({ length: 12 }, (_, index) => ({
     id: `h${index + 1}`,
@@ -214,10 +214,9 @@ test('buildAutoplay includes taste, language, capped sessionHistory, and mixFeed
 
   assert.equal(result.songs.length, 8);
   assert.ok(prompt.includes('The listener is currently enjoying "Seed Track" by "Seed Artist".'));
-  assert.ok(prompt.includes('Preferred language: Hindi'));
+  assert.ok(!prompt.includes('Preferred language:'));
   assert.ok(prompt.includes('Arijit Singh'));
   assert.ok(prompt.includes('Pritam'));
-  assert.ok(prompt.includes('Hindi'));
   assert.ok(prompt.includes('History 1'));
   assert.ok(prompt.includes('History 6'));
   assert.ok(!prompt.includes('History 12'), 'sessionHistory in prompt must be capped');
@@ -225,7 +224,7 @@ test('buildAutoplay includes taste, language, capped sessionHistory, and mixFeed
   assert.ok(prompt.includes('Recommend 8 real, popular, and stylistically similar songs'));
 });
 
-test('buildAutoplay backfills via getRecommendations with SIMILAR, language, avoidedKeywords, and dislikedMixKeys', async () => {
+test('buildAutoplay backfills via getRecommendations with SIMILAR, avoidedKeywords, and dislikedMixKeys without language scoping', async () => {
   let engineOptions = null;
   const rows = [{ mix_key: 'daily-mix-1', is_liked: false, reason: 'too much rap' }];
   const saavn = {
@@ -273,7 +272,7 @@ test('buildAutoplay backfills via getRecommendations with SIMILAR, language, avo
   assert.equal(result.songs[0].id, 's90');
   assert.equal(engineOptions.playlistType, 'similar');
   assert.equal(engineOptions.seedSongId, 'seed-1');
-  assert.equal(engineOptions.language, 'Hindi');
+  assert.equal(engineOptions.language, undefined);
   assert.deepEqual(engineOptions.avoidedKeywords, ['rap']);
   assert.deepEqual(engineOptions.dislikedMixKeys, ['daily-mix-1']);
   assert.ok(result.songs.every((song) => song.id !== 's91'));

@@ -588,3 +588,38 @@ commit;
 -- Apply migration 013 (restrict direct client INSERT on dtunes_tracks) and verify idempotency.
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
 \i db/migrations/013_restrict_dtunes_tracks_inserts.sql
+
+-- Apply migration 014 (email marketing subscriptions) and verify idempotency.
+\i db/migrations/014_dtunes_email_marketing.sql
+\i db/migrations/014_dtunes_email_marketing.sql
+
+-- Apply migration 015 (email campaign send log) and verify idempotency.
+\i db/migrations/015_dtunes_email_campaigns.sql
+\i db/migrations/015_dtunes_email_campaigns.sql
+
+-- Apply migration 016 (remove preferred language table & mix language column) and verify idempotency.
+\i db/migrations/016_remove_preferred_language.sql
+\i db/migrations/016_remove_preferred_language.sql
+
+do $$
+declare
+  lang_col_count integer;
+begin
+  if to_regclass('public.dtunes_user_preferences') is not null then
+    raise exception 'Expected public.dtunes_user_preferences to be dropped by migration 016';
+  end if;
+
+  if to_regclass('public.dtunes_daily_mixes') is null then
+    raise exception 'Expected public.dtunes_daily_mixes to remain present after migration 016';
+  end if;
+
+  select count(*) into lang_col_count
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'dtunes_daily_mixes'
+    and column_name = 'language';
+
+  if lang_col_count <> 0 then
+    raise exception 'Expected public.dtunes_daily_mixes.language column to be dropped by migration 016';
+  end if;
+end $$;
