@@ -549,6 +549,10 @@
         };
 
         const statsView = {
+            formatPlays: (count) => {
+                const n = Number(count) || 0;
+                return `${n} ${n === 1 ? 'play' : 'plays'}`;
+            },
             formatDuration: (ms) => {
                 const totalMinutes = Math.max(0, Math.round(Number(ms || 0) / 60000));
                 if (totalMinutes < 60) return `${totalMinutes} min`;
@@ -590,7 +594,7 @@
                                     <span class="w-5 text-zinc-500 font-mono">#${index + 1}</span>
                                     <span class="truncate">${utils.escapeHtml(name)}</span>
                                 </span>
-                                <span class="text-zinc-400 font-mono">${count} plays</span>
+                                <span class="text-zinc-400 font-mono">${statsView.formatPlays(count)}</span>
                             </div>
                             <div class="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
                                 <div class="bg-[var(--accent-color)] h-full rounded-full transition-all duration-500" data-width="${pct}%"></div>
@@ -640,7 +644,7 @@
                             </div>
                             <div class="text-right flex-shrink-0 flex flex-col items-end gap-1">
                                 ${blocked ? ui.notDownloadedBadge() : ''}
-                                <p class="text-xs font-bold text-[var(--accent-color)] font-mono">${song.plays || 1} plays</p>
+                                <p class="text-xs font-bold text-[var(--accent-color)] font-mono">${statsView.formatPlays(song.plays || 1)}</p>
                             </div>
                         </button>`;
                     }).join('')
@@ -664,14 +668,14 @@
                     ? dailyList.map(row => `
                         <div class="flex items-center justify-between py-2 border-b border-white/[0.06] text-xs">
                             <span class="text-white font-bold">${utils.escapeHtml(row.day)}</span>
-                            <span class="text-zinc-400 font-mono">${row.play_count || 0} plays · ${statsView.formatDuration(row.total_duration_ms || 0)}</span>
+                            <span class="text-zinc-400 font-mono">${statsView.formatPlays(row.play_count || 0)} · ${statsView.formatDuration(row.total_duration_ms || 0)}</span>
                         </div>
                     `).join('')
                     : '<p class="text-sm text-zinc-500 py-3">Listening activity will appear as you play songs.</p>';
 
                 container.innerHTML = `
                     <!-- 4 Metric Cards -->
-                    <div class="grid grid-cols-2 gap-4 lg:col-span-2">
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:col-span-2">
                         <div class="dui-surface rounded-2xl p-5 flex flex-col justify-between">
                             <span class="text-[11px] font-extrabold uppercase tracking-wider text-zinc-400">Total Listening Time</span>
                             <p class="text-2xl md:text-3xl font-bold font-display text-[var(--accent-color)] mt-2">${totalListeningTime}</p>

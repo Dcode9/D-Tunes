@@ -1126,7 +1126,7 @@
 
             <!-- 6-Tile Quick-Access Shortcut Grid -->
             <section id="section-quick-access" aria-label="Quick Access" class="px-4 md:px-8 mb-6 md:mb-8">
-                <div id="home-quick-access-grid" class="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3"></div>
+                <div id="home-quick-access-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3"></div>
             </section>
 
             <!-- Compact Dismissible First-Run Library Import Strip -->
@@ -1722,20 +1722,21 @@
                     <h1 id="artist-view-name" tabindex="-1" class="text-3xl md:text-5xl font-black text-white mb-2 truncate">Artist Name</h1>
                     <p id="artist-view-subtitle" class="text-xs md:text-sm text-zinc-300 mb-4">Top Artist</p>
                     
-                    <div class="flex flex-wrap items-center justify-center md:justify-start gap-2.5">
-                        <button id="artist-play-all" class="opt-btn opt-btn-solid">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play Top Songs
+                    <div class="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:flex sm:flex-wrap sm:items-center sm:justify-center md:justify-start sm:gap-3">
+                        <button id="artist-play-all" type="button" class="opt-btn opt-btn-solid whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                            <span>Play Top Songs</span>
                         </button>
-                        <button id="artist-add-queue" class="opt-btn opt-btn-subtle">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
+                        <button id="artist-add-queue" type="button" class="opt-btn opt-btn-subtle whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                             <span>Add to Queue</span>
                         </button>
-                        <button id="artist-follow-btn" class="opt-btn opt-btn-subtle">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                        <button id="artist-follow-btn" type="button" class="opt-btn opt-btn-subtle whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                             <span id="artist-follow-text">Follow</span>
                         </button>
-                        <button id="artist-share-btn" type="button" data-action="shareManager.shareActiveArtist" class="opt-btn opt-btn-subtle">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                        <button id="artist-share-btn" type="button" data-action="shareManager.shareActiveArtist" class="opt-btn opt-btn-subtle whitespace-nowrap">
+                            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                             <span>Share</span>
                         </button>
                     </div>
@@ -1934,66 +1935,66 @@
 
         <!-- ================= REVIEWS & FEEDBACK VIEW ================= -->
         <div id="view-reviews" class="hidden pb-12 px-4 md:px-8">
-            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 relative z-20">
-                <div>
-                    <h1 id="reviews-view-title" tabindex="-1" class="text-2xl md:text-3xl font-bold text-white tracking-tight flex items-center gap-3">
-                        <span>Community Reviews & Feedback</span>
-                        <span id="reviews-badge-count" class="text-xs px-2.5 py-1 rounded-full bg-white/10 text-zinc-300 font-semibold">...</span>
-                    </h1>
-                    <p class="text-sm text-zinc-400 mt-1">Real ratings, listener thoughts, and verified community impressions.</p>
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5 sm:mb-8 relative z-20">
+                <div class="min-w-0">
+                    <div class="flex items-start sm:items-center justify-between sm:justify-start gap-3">
+                        <h1 id="reviews-view-title" tabindex="-1" class="text-2xl md:text-3xl font-extrabold leading-tight text-white tracking-tight">Community Reviews & Feedback</h1>
+                        <span id="reviews-badge-count" class="shrink-0 mt-1 sm:mt-0 text-xs px-3 py-1 rounded-full bg-white/10 border border-white/10 text-zinc-200 font-semibold whitespace-nowrap">...</span>
+                    </div>
+                    <p class="text-[13px] sm:text-sm text-zinc-400 mt-1.5">Real ratings, listener thoughts, and verified community impressions.</p>
                 </div>
-                <div class="flex items-center gap-2.5 flex-wrap">
-                    <button data-action="reviewsManager.openSubmitModal" class="opt-btn opt-btn-solid">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                <div class="flex items-center gap-2 w-full md:w-auto shrink-0">
+                    <button type="button" data-action="reviewsManager.openSubmitModal" class="opt-btn opt-btn-solid flex-1 md:flex-initial whitespace-nowrap">
+                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
                         <span>Write a Review</span>
                     </button>
-                    <button data-action="aiReportManager.openReportModal" data-arg="Community Hub" class="opt-btn opt-btn-warn !min-h-[42px] px-4 py-2 text-xs font-semibold" title="Report inappropriate AI-generated content (Policy 11.16)">
-                        <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    <button type="button" data-action="aiReportManager.openReportModal" data-arg="Community Hub" class="opt-btn opt-btn-warn flex-1 md:flex-initial !min-h-[42px] px-3 sm:px-4 py-2 text-xs font-semibold whitespace-nowrap" title="Report inappropriate AI-generated content (Policy 11.16)">
+                        <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report AI Output</span>
                     </button>
-                    <button data-action="reviewsManager.fetchReviews" data-arg="true" class="opt-btn opt-icon" title="Refresh Reviews">
+                    <button type="button" data-action="reviewsManager.fetchReviews" data-arg="true" class="opt-btn opt-icon shrink-0" aria-label="Refresh Reviews" title="Refresh Reviews">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     </button>
                 </div>
             </div>
 
             <!-- Overview Metrics Banner -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-                <div class="dui-surface p-5 rounded-2xl flex items-center gap-4">
-                    <div class="w-12 h-12 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 mb-5 sm:mb-8">
+                <div class="dui-surface px-4 py-3 sm:p-5 rounded-2xl flex items-center gap-3.5 sm:gap-4">
+                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-amber-500/15 border border-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0">
+                        <svg class="w-5 h-5 sm:w-6 sm:h-6 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                     </div>
                     <div>
-                        <div class="text-2xl font-black text-white" id="reviews-avg-rating">4.9 / 5.0</div>
+                        <div class="text-xl sm:text-2xl font-bold sm:font-black text-white leading-tight" id="reviews-avg-rating">4.9 / 5.0</div>
                         <div class="text-xs text-zinc-400">Average Listener Rating</div>
                     </div>
                 </div>
-                <div class="dui-surface p-5 rounded-2xl flex items-center gap-4">
-                    <div class="w-12 h-12 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+                <div class="dui-surface px-4 py-3 sm:p-5 rounded-2xl flex items-center gap-3.5 sm:gap-4">
+                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-cyan-500/15 border border-cyan-500/20 text-cyan-400 flex items-center justify-center flex-shrink-0">
+                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
                     </div>
                     <div>
-                        <div class="text-2xl font-black text-white" id="reviews-total-count">0</div>
+                        <div class="text-xl sm:text-2xl font-bold sm:font-black text-white leading-tight" id="reviews-total-count">0</div>
                         <div class="text-xs text-zinc-400">Total Submissions</div>
                     </div>
                 </div>
-                <div class="dui-surface p-5 rounded-2xl flex items-center gap-4">
-                    <div class="w-12 h-12 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+                <div class="dui-surface px-4 py-3 sm:p-5 rounded-2xl flex items-center gap-3.5 sm:gap-4">
+                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0">
+                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
                     </div>
                     <div>
-                        <div class="text-2xl font-black text-white">Live Moderation</div>
+                        <div class="text-xl sm:text-2xl font-bold sm:font-black text-white leading-tight">Live Moderation</div>
                         <div class="text-xs text-zinc-400">Continuous AI & Review Audit</div>
                     </div>
                 </div>
             </div>
 
             <!-- Category Filter Tabs -->
-            <div class="flex items-center gap-2 mb-6 overflow-x-auto custom-scrollbar pb-2" id="reviews-filter-tabs">
-                <button data-action="reviewsManager.setCategoryFilter" data-arg="all" class="reviews-tab-btn active px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/15 text-white cursor-pointer" data-category="all">All Reviews</button>
-                <button data-action="reviewsManager.setCategoryFilter" data-arg="5star" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-zinc-400 hover:text-white cursor-pointer" data-category="5star">5-Star Favorites</button>
-                <button data-action="reviewsManager.setCategoryFilter" data-arg="ai" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-zinc-400 hover:text-white cursor-pointer" data-category="ai">AI & Features</button>
-                <button data-action="reviewsManager.setCategoryFilter" data-arg="general" class="reviews-tab-btn px-4 py-1.5 rounded-full text-xs font-bold transition bg-white/5 text-zinc-400 hover:text-white cursor-pointer" data-category="general">General</button>
+            <div class="flex items-center gap-2 mb-5 sm:mb-6 overflow-x-auto no-scrollbar pb-1" id="reviews-filter-tabs">
+                <button type="button" data-action="reviewsManager.setCategoryFilter" data-arg="all" class="reviews-tab-btn active px-4 py-2 rounded-full text-xs font-semibold transition bg-white text-black shadow-sm whitespace-nowrap shrink-0 cursor-pointer" data-category="all">All Reviews</button>
+                <button type="button" data-action="reviewsManager.setCategoryFilter" data-arg="5star" class="reviews-tab-btn px-4 py-2 rounded-full text-xs font-medium transition bg-white/5 border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer" data-category="5star">5-Star Favorites</button>
+                <button type="button" data-action="reviewsManager.setCategoryFilter" data-arg="ai" class="reviews-tab-btn px-4 py-2 rounded-full text-xs font-medium transition bg-white/5 border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer" data-category="ai">AI & Features</button>
+                <button type="button" data-action="reviewsManager.setCategoryFilter" data-arg="general" class="reviews-tab-btn px-4 py-2 rounded-full text-xs font-medium transition bg-white/5 border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer" data-category="general">General</button>
             </div>
 
             <!-- Reviews Stream / Cards List -->
