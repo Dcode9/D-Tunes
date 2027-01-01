@@ -22,6 +22,9 @@ const trackCatalogService = require('./lib/trackCatalogService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   sendWelcomeEmailForToken,
+  sendNewYear2027Campaign,
+  renderNewYearBroadcastControlPage,
+  authorizeNewYearBroadcast,
   unsubscribeByToken,
   renderUnsubscribePage,
 } = require('./lib/emailService');
@@ -523,6 +526,36 @@ async function handleApi(req, res, url) {
       alreadySent: Boolean(result.alreadySent),
       id: result.id || null,
     });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/email/broadcast/new-year-2027') {
+    // The control page is admin-only, the same way the send is: without a
+    // verified admin token it must not render at all.
+    const pageToken = bearerToken(req) || url.searchParams.get('access_token') || '';
+    const pageAuth = await authorizeNewYearBroadcast(pageToken);
+    if (!pageAuth.ok) {
+      return sendJson(res, pageAuth.status || 401, { ok: false, error: pageAuth.error || 'Unauthorized' });
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+    });
+    res.end(renderNewYearBroadcastControlPage(pageToken));
+    return;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/email/broadcast/new-year-2027') {
+    const token = bearerToken(req);
+    const dryRun = url.searchParams.get('dryRun') === '1' || url.searchParams.get('dryRun') === 'true';
+    const testOnly = url.searchParams.get('testOnly') === '1' || url.searchParams.get('testOnly') === 'true';
+    const sendNow = url.searchParams.get('now') === '1' || url.searchParams.get('now') === 'true';
+    const scheduledAt = sendNow ? '' : (url.searchParams.get('scheduledAt') || undefined);
+    const result = await sendNewYear2027Campaign(token, { dryRun, testOnly, scheduledAt });
+    if (!result.ok) {
+      return sendJson(res, result.status || 500, { ok: false, error: result.error });
+    }
+    return sendJson(res, 200, result);
   }
 
   if ((req.method === 'GET' || req.method === 'POST') && url.pathname === '/api/email/unsubscribe') {
