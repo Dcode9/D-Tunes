@@ -983,16 +983,118 @@
                 }
             });
 
+            // Unified Modal Lifecycle Registry (ordered top-to-bottom by stacking priority)
+            let _lastModalTriggerEl = null;
+            const MODAL_REGISTRY = [
+                { id: 'ai-report-modal', close: () => { if (window.aiReportManager && typeof aiReportManager.closeReportModal === 'function') aiReportManager.closeReportModal(); else document.getElementById('ai-report-modal')?.classList.add('hidden'); } },
+                { id: 'review-submit-modal', close: () => { if (window.reviewsManager && typeof reviewsManager.closeSubmitModal === 'function') reviewsManager.closeSubmitModal(); else document.getElementById('review-submit-modal')?.classList.add('hidden'); } },
+                { id: 'equalizer-modal', close: () => ui.toggleEqualizerModal(false) },
+                { id: 'share-modal', close: () => { if (window.shareManager && typeof shareManager.closeModal === 'function') shareManager.closeModal(); else document.getElementById('share-modal')?.classList.add('hidden'); } },
+                { id: 'changelog-modal', close: () => ui.toggleChangelogModal(false) },
+                { id: 'ytmusic-modal', close: () => { if (typeof ui.toggleYtMusicModal === 'function') ui.toggleYtMusicModal(false); else document.getElementById('ytmusic-modal')?.classList.add('hidden'); } },
+                { id: 'spotify-modal', close: () => ui.toggleSpotifyModal(false) },
+                { id: 'playlist-editor-modal', close: () => ui.togglePlaylistEditorModal(false) },
+                { id: 'playlist-selector-modal', close: () => document.getElementById('playlist-selector-modal')?.classList.add('hidden') },
+                { id: 'playlist-modal', close: () => ui.toggleModal(false) },
+                { id: 'vibe-mix-modal', close: () => ui.toggleVibeMixModal(false) },
+                { id: 'sleep-timer-modal', close: () => ui.toggleSleepTimerModal(false) },
+                { id: 'profile-modal', close: () => ui.toggleProfileModal(false) },
+                { id: 'lyrics-modal', close: () => ui.toggleLyricsModal(false) }
+            ];
+
+            const getTopOpenModal = () => {
+                for (let i = 0; i < MODAL_REGISTRY.length; i++) {
+                    const entry = MODAL_REGISTRY[i];
+                    const el = document.getElementById(entry.id);
+                    if (el && !el.classList.contains('hidden')) return { entry, el };
+                }
+                return null;
+            };
+            const isAnyModalOpen = () => Boolean(getTopOpenModal());
+            const closeTopModal = () => {
+                const top = getTopOpenModal();
+                if (!top) return false;
+                try { top.entry.close(); } catch (_) { top.el.classList.add('hidden'); }
+                if (!isAnyModalOpen() && _lastModalTriggerEl && _lastModalTriggerEl.isConnected && typeof _lastModalTriggerEl.focus === 'function') {
+                    const restoreEl = _lastModalTriggerEl;
+                    _lastModalTriggerEl = null;
+                    try { restoreEl.focus({ preventScroll: true }); } catch (_) { try { restoreEl.focus(); } catch (__) {} }
+                }
+                return true;
+            };
+            document.addEventListener('click', (e) => {
+                if (!isAnyModalOpen() && e.target && typeof e.target.closest === 'function') {
+                    const trigger = e.target.closest('button, a[href], [role="button"], [tabindex]');
+                    if (trigger) _lastModalTriggerEl = trigger;
+                }
+            }, true);
+            window.DTUNES_MODAL_REGISTRY = MODAL_REGISTRY;
+            window.DTUNES_IS_ANY_MODAL_OPEN = isAnyModalOpen;
+            window.DTUNES_CLOSE_TOP_MODAL = closeTopModal;
+
+            // Single-Source Keyboard Shortcut Map (drives tooltips, Settings reference, and keydown dispatch)
+            const SHORTCUT_MAP = [
+                { id: 'play-pause', group: 'playback', label: 'Play / Pause', keys: ['Space', 'K'], tooltips: [{ id: 'btn-play', text: 'Play / Pause (Space / K)' }, { id: 'fs-btn-play', text: 'Play / Pause (Space / K)' }] },
+                { id: 'shuffle', group: 'playback', label: 'Shuffle', keys: ['S'], tooltips: [] },
+                { id: 'repeat', group: 'playback', label: 'Repeat', keys: ['R'], tooltips: [] },
+                { id: 'prev', group: 'playback', label: 'Previous Track', keys: ['Shift+A', 'Shift+←'], tooltips: [{ id: 'btn-prev', text: 'Previous Track (Shift+A)' }, { id: 'fs-btn-prev', text: 'Previous Track (Shift+A)' }] },
+                { id: 'next', group: 'playback', label: 'Next Track', keys: ['Shift+D', 'Shift+→'], tooltips: [{ id: 'btn-next', text: 'Next Track (Shift+D)' }, { id: 'fs-btn-next', text: 'Next Track (Shift+D)' }] },
+                { id: 'mute', group: 'playback', label: 'Mute / Unmute', keys: ['M'], tooltips: [{ id: 'btn-mute', text: 'Mute / Unmute (M)' }] },
+                { id: 'seek-5', group: 'navigation', label: 'Seek -5s / +5s', keys: ['A', 'D'], tooltips: [] },
+                { id: 'seek-10', group: 'navigation', label: 'Seek -10s / +10s', keys: ['J', 'Shift+L'], tooltips: [] },
+                { id: 'volume', group: 'navigation', label: 'Volume Up / Down', keys: ['↑', '↓'], tooltips: [] },
+                { id: 'overlays', group: 'navigation', label: 'Lyrics / Queue / EQ', keys: ['L', 'Q', 'E'], tooltips: [{ id: 'btn-lyrics', text: 'Lyrics (L)' }, { id: 'fs-btn-lyrics', text: 'Lyrics (L)' }, { id: 'btn-queue-desktop', text: 'Queue (Q)' }, { id: 'btn-equalizer', text: 'Equalizer (E)' }] },
+                { id: 'fs-search', group: 'navigation', label: 'Fullscreen / Search', keys: ['F', '/'], tooltips: [{ id: 'btn-fullscreen', text: 'Fullscreen Player (F)' }] },
+                { id: 'close-modal', group: 'navigation', label: 'Close any modal', keys: ['Esc'], tooltips: [] }
+            ];
+            window.DTUNES_SHORTCUT_MAP = SHORTCUT_MAP;
+
+            const hydrateShortcutUI = () => {
+                SHORTCUT_MAP.forEach((item) => {
+                    (item.tooltips || []).forEach(({ id, text }) => {
+                        const el = document.getElementById(id);
+                        if (el) el.title = text;
+                    });
+                });
+                const refEl = document.getElementById('settings-shortcuts-reference');
+                if (!refEl) return;
+                const renderGroup = (heading, items) => `
+                    <div class="space-y-2.5">
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-500">${heading}</div>
+                        <div class="space-y-2">
+                            ${items.map((item) => `
+                                <div class="flex items-center justify-between gap-3 py-1">
+                                    <span class="text-xs text-zinc-300 font-medium">${utils.escapeHtml(item.label)}</span>
+                                    <span class="flex items-center gap-1.5 flex-shrink-0">
+                                        ${item.keys.map((k) => `<kbd class="dt-keycap">${utils.escapeHtml(k)}</kbd>`).join('<span class="text-[10px] text-zinc-500">/</span>')}
+                                    </span>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+                const playbackItems = SHORTCUT_MAP.filter((s) => s.group === 'playback');
+                const navItems = SHORTCUT_MAP.filter((s) => s.group === 'navigation');
+                refEl.innerHTML = renderGroup('Playback', playbackItems) + renderGroup('Navigation & Overlays', navItems);
+            };
+
             // Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)
             const SPACE_BYPASS_SELECTOR = 'button, a[href], select, summary, input, textarea, [contenteditable], [role="button"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"]';
             const ARROW_BYPASS_SELECTOR = 'select, input, textarea, [contenteditable], [role="slider"], [role="listbox"], [role="menu"], [role="radiogroup"], [role="tablist"], [role="combobox"]';
-            const SINGLE_CHAR_SHORTCUTS = new Set([' ', 'a', 'd', 'j', 'k', 'l', 'f', 'q', 'e', '/', 'm']);
+            const SINGLE_CHAR_SHORTCUTS = new Set([' ', 'a', 'd', 'j', 'k', 'l', 'f', 'q', 'e', '/', 'm', 's', 'r']);
+            const MEDIA_KEYS = new Set(['mediaplaypause', 'mediatracknext', 'mediatrackprevious', 'mediastop']);
 
             document.addEventListener('keydown', (e) => {
                 if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+                const key = String(e.key || '').toLowerCase();
+
+                // Block background single-key/arrow shortcuts while any modal dialog is open
+                if (key !== 'escape' && typeof isAnyModalOpen === 'function' && isAnyModalOpen() && !MEDIA_KEYS.has(key)) return;
+
                 const target = e.target;
                 const hasClosest = Boolean(target && typeof target.closest === 'function');
                 if (
+                    key !== 'escape' &&
                     target &&
                     (target.tagName === 'INPUT' ||
                         target.tagName === 'TEXTAREA' ||
@@ -1001,7 +1103,6 @@
                 ) {
                     return;
                 }
-                const key = String(e.key || '').toLowerCase();
                 if (key === ' ' && hasClosest && target.closest(SPACE_BYPASS_SELECTOR)) return;
                 if (
                     (key === 'arrowup' || key === 'arrowdown' || key === 'arrowleft' || key === 'arrowright') &&
@@ -1048,6 +1149,12 @@
                             ui.toggleSidebarLyrics();
                         }
                         break;
+                    case 's':
+                        player.toggleShuffle();
+                        break;
+                    case 'r':
+                        player.toggleRepeat();
+                        break;
                     case 'f':
                         ui.toggleFullscreenPlayer();
                         break;
@@ -1068,17 +1175,34 @@
                     case 'm':
                         player.toggleMute();
                         break;
-                    case 'escape':
+                    case 'escape': {
+                        const dd = typeof document !== 'undefined' && document.getElementById ? document.getElementById('profile-dropdown') : null;
+                        if (dd && dd.classList && !dd.classList.contains('hidden')) {
+                            if (typeof ui.closeProfileDropdown === 'function') ui.closeProfileDropdown();
+                            else dd.classList.add('hidden');
+                            const trigger = document.getElementById('btn-header-avatar');
+                            if (trigger && typeof trigger.focus === 'function') {
+                                try { trigger.focus({ preventScroll: true }); } catch (_) { try { trigger.focus(); } catch (__) {} }
+                            }
+                            return;
+                        }
+                        if (typeof closeTopModal === 'function' && closeTopModal()) return;
                         if (state.fullscreenMode) {
                             ui.toggleFullscreenPlayer(false);
                             return;
                         }
-                        ui.toggleLyricsModal(false);
-                        ui.toggleEqualizerModal(false);
-                        if (document.body.classList.contains('mobile-player-open')) ui.toggleMobilePlayer(false);
+                        if (typeof closeTopModal !== 'function') {
+                            ui.toggleLyricsModal(false);
+                            ui.toggleEqualizerModal(false);
+                        }
+                        if (typeof document !== 'undefined' && document.body && document.body.classList && document.body.classList.contains('mobile-player-open')) {
+                            ui.toggleMobilePlayer(false);
+                            return;
+                        }
                         if (state.songDetailsExpanded) { ui.toggleSongDetails(); return; }
                         if (state.queueExpanded && !deviceMode.isMobileUI()) ui.toggleQueue(false);
                         break;
+                    }
                     case 'mediaplaypause':
                         player.togglePlay();
                         break;
@@ -1097,16 +1221,7 @@
             // Android Hardware Back Button / Swipe-Back Navigation (popstate)
             // Coordinated below with deep-link router so modals dismiss before route navigation.
             const dismissOpenOverlayOnPopstate = () => {
-                const lyricsModal = document.getElementById('lyrics-modal');
-                if (lyricsModal && !lyricsModal.classList.contains('hidden')) {
-                    ui.toggleLyricsModal(false);
-                    return true;
-                }
-                const eqModal = document.getElementById('equalizer-modal');
-                if (eqModal && !eqModal.classList.contains('hidden')) {
-                    ui.toggleEqualizerModal(false);
-                    return true;
-                }
+                if (closeTopModal()) return true;
                 if (document.body.classList.contains('mobile-player-open')) {
                     ui.toggleMobilePlayer(false);
                     return true;
@@ -1328,6 +1443,7 @@
                 const iosBadge = document.getElementById('ios-quality-badge');
                 if (volWrap) volWrap.classList.add('hidden');
                 if (iosBadge) iosBadge.classList.remove('hidden');
+                if (typeof ui.syncQualityBadges === 'function') ui.syncQualityBadges(state.currentTrack);
             }
 
             const detachAudioUnlockListeners = () => {
@@ -1351,33 +1467,40 @@
             }
 
             // Playlist Staging Search Logic
-            let plSearchDebounce;
-            document.getElementById('pl-song-search').addEventListener('input', (e) => {
-                clearTimeout(plSearchDebounce); const query = e.target.value.trim();
-                const resultsBox = document.getElementById('pl-search-results');
-                if (query.length < 2) { resultsBox.innerHTML = ''; return; }
-                plSearchDebounce = setTimeout(async () => {
-                    resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-400">Searching...</div>';
-                    const songs = await jiosaavnAPI.searchSongs(query, 5);
-                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
-                    resultsBox.innerHTML = songs.map(song => {
-                        const id = songStore.add(song);
-                        return `<button type="button" class="w-full text-left flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" data-action="stageSongForPlaylist" data-arg="${id}">
-                            <img src="${song.img}" class="w-8 h-8 rounded object-cover" alt="">
-                            <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p><p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p></div>
-                            <svg class="w-4 h-4 text-[var(--accent-color)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                        </button>`;
-                    }).join('');
-                }, 400);
-            });
+            // Shared Playlist Song Search Controllers (Create Modal, Edit Modal, Playlist Detail View)
+            if (typeof ui.bindPlaylistSongSearch === 'function') {
+                ui.bindPlaylistSongSearch({
+                    inputId: 'pl-song-search',
+                    resultsId: 'pl-search-results',
+                    actionName: 'stageSongForPlaylist',
+                    getExistingIds: () => (stagedPlaylistSongs || []).map((s) => s.id),
+                    limit: 5
+                });
+                ui.bindPlaylistSongSearch({
+                    inputId: 'edit-pl-song-search',
+                    resultsId: 'edit-pl-search-results',
+                    actionName: 'ui.addEditorSearchSong',
+                    getExistingIds: () => (ui.editingPlaylistSongs || []).map((s) => s.id),
+                    limit: 5
+                });
+                ui.bindPlaylistSongSearch({
+                    inputId: 'playlist-inline-song-search',
+                    resultsId: 'playlist-inline-search-results',
+                    actionName: 'ui.addInlineSearchSong',
+                    getExistingIds: () => ((state.playlists && state.playlists[ui._activePlaylistName]) || []).map((s) => s.id),
+                    limit: 6
+                });
+            }
 
             window.stageSongForPlaylist = (storeId) => {
                 const song = songStore.get(storeId);
-                if(song && !stagedPlaylistSongs.find(s => s.id === song.id)) {
+                if (song && !stagedPlaylistSongs.find((s) => String(s.id) === String(song.id))) {
                     stagedPlaylistSongs.push(song);
                     ui.renderStagedSongs();
-                    document.getElementById('pl-song-search').value = '';
-                    document.getElementById('pl-search-results').innerHTML = '';
+                    const input = document.getElementById('pl-song-search');
+                    if (input && typeof input._refreshSongSearchResults === 'function') {
+                        input._refreshSongSearchResults();
+                    }
                 }
             };
 
@@ -1527,6 +1650,8 @@
             if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
             ui.updateRepeatBtn();
             ui.updateShuffleBtn();
+            hydrateShortcutUI();
+            if (typeof ui.syncQualityBadges === 'function') ui.syncQualityBadges(state.currentTrack);
 
             // Break startup await waterfall: start homeView.init() immediately while running
             // offlineStore.init() and cloudLibrary.init() concurrently.
@@ -1541,11 +1666,6 @@
                     console.warn('[DTunes] Home init warning:', e && e.message);
                 })
             ]);
-
-            // Developer Reviews Access: strictly restricted to 9dhairy@gmail.com
-            if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                document.getElementById('profile-dropdown-reviews')?.classList.remove('hidden');
-            }
 
             // Deep-link path & hash routing (/playlist/:token, /mix/:token, /song/:id, /album/:id, /artist/:id)
             const parseEntityRoute = (rawPathname) => {
@@ -1594,18 +1714,14 @@
             };
             window.dtunesRouter = { parseEntityRoute, navigateByPathname };
 
-            // Direct deep-link support (clean entity URLs, ?view=reviews, or #reviews)
+            // Direct deep-link support (clean entity URLs, ?view=..., or #...)
             try {
                 const handledEntity = await navigateByPathname(window.location.pathname, { fromPopstate: false });
                 if (!handledEntity) {
                     const urlParams = new URLSearchParams(window.location.search);
                     const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
                     const requestedView = (urlParams.get('view') || (rawHash && !rawHash.includes('=') ? rawHash : '')).toLowerCase();
-                    if (requestedView === 'reviews') {
-                        if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                            ui.switchView('reviews');
-                        }
-                    } else if (['settings', 'library', 'stats'].includes(requestedView)) {
+                    if (['settings', 'library', 'stats'].includes(requestedView)) {
                         ui.switchView(requestedView);
                     }
                 }
@@ -1618,11 +1734,7 @@
 
             window.addEventListener('hashchange', () => {
                 const h = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-                if (h === 'reviews') {
-                    if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews');
-                    }
-                } else if (['settings', 'library', 'stats', 'home'].includes(h)) {
+                if (['settings', 'library', 'stats', 'home'].includes(h)) {
                     ui.switchView(h);
                 }
             });

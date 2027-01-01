@@ -1648,6 +1648,8 @@
                                     if (!sameMetadata) {
                                         ui.updateMetadata(state.currentTrack);
                                         if (typeof lyricsManager !== 'undefined') lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                                    } else if (typeof ui !== 'undefined' && typeof ui.syncQualityBadges === 'function') {
+                                        ui.syncQualityBadges(state.currentTrack);
                                     }
                                 }
                             }).catch(() => {});

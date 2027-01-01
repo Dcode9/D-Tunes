@@ -127,6 +127,26 @@
       case 'ui.savePlaylistEditorChanges':
         ui.savePlaylistEditorChanges();
         return;
+      case 'ui.togglePlaylistInlineSearch':
+        if (typeof ui !== 'undefined' && typeof ui.togglePlaylistInlineSearch === 'function') {
+          ui.togglePlaylistInlineSearch(arg !== null ? parseBool(arg) : undefined);
+        }
+        return;
+      case 'ui.togglePlaylistCoverStudio':
+        if (typeof ui !== 'undefined' && typeof ui.togglePlaylistCoverStudio === 'function') {
+          ui.togglePlaylistCoverStudio(arg || 'create');
+        }
+        return;
+      case 'ui.addInlineSearchSong':
+        if (typeof ui !== 'undefined' && typeof ui.addInlineSearchSong === 'function') {
+          ui.addInlineSearchSong(arg);
+        }
+        return;
+      case 'ui.addEditorSearchSong':
+        if (typeof ui !== 'undefined' && typeof ui.addEditorSearchSong === 'function') {
+          ui.addEditorSearchSong(arg);
+        }
+        return;
       case 'ui.toggleVibeMixModal':
         ui.toggleVibeMixModal(parseBool(arg));
         return;
