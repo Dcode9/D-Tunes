@@ -257,3 +257,34 @@ test('Viewport scaling (WCAG 2.2 SC 1.4.4): no public HTML page locks zoom and m
         'styles.css must set a 16px mobile input font-size floor to prevent iOS Safari focus auto-zoom'
     );
 });
+
+test('Mobile mini-player play button CSS selectors target data-action="player.togglePlay"', () => {
+    const css = read('src/css/styles.css');
+    const glass = read('src/css/glass-ios.css');
+    const html = read('index.html');
+
+    assert.ok(
+        html.includes('data-action="player.togglePlay"'),
+        'index.html must wire the mobile mini-player play button with data-action="player.togglePlay"'
+    );
+    assert.ok(
+        !css.includes('button[onclick*="player.togglePlay"]'),
+        'styles.css must not contain stale button[onclick*="player.togglePlay"] selectors'
+    );
+    assert.ok(
+        !glass.includes('button[onclick*="player.togglePlay"]'),
+        'glass-ios.css must not contain stale button[onclick*="player.togglePlay"] selectors'
+    );
+
+    const styleMatches = css.match(/#info-island button\[data-action="player\.togglePlay"\]/g) || [];
+    assert.equal(styleMatches.length, 5, 'styles.css must contain all 5 updated mobile play button selectors');
+
+    const glassMatches = glass.match(/#info-island button\[data-action="player\.togglePlay"\]/g) || [];
+    assert.equal(glassMatches.length, 6, 'glass-ios.css must contain all 6 updated Android/iOS mobile play button selectors');
+
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#info-island\s+button\[data-action="player\.togglePlay"\]\s*\{\s*display:\s*none\s*!important;/,
+        'Expanded mobile player must hide the mini-player play button via data-action selector'
+    );
+});

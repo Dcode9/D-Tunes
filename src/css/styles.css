@@ -2047,7 +2047,7 @@
             border-radius: 10px;
         }
 
-        html[data-ui-mode="mobile"] #info-island button[onclick*="player.togglePlay"] {
+        html[data-ui-mode="mobile"] #info-island button[data-action="player.togglePlay"] {
             display: flex !important;
         }
 
@@ -2666,7 +2666,7 @@ html[data-ui-mode="mobile"] body.mobile-player-open #p-like-btn {
     padding: 8px !important;
 }
 
-html[data-ui-mode="mobile"] body.mobile-player-open #info-island button[onclick*="player.togglePlay"] {
+html[data-ui-mode="mobile"] body.mobile-player-open #info-island button[data-action="player.togglePlay"] {
     display: none !important;
 }
 
@@ -4819,7 +4819,7 @@ html[data-ui-mode="mobile"] body:not(.mobile-player-open) #p-like-btn {
     flex-shrink: 0 !important;
 }
 
-html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
+html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"] {
     width: 40px !important;
     height: 40px !important;
     margin-left: 4px !important;
@@ -4833,12 +4833,12 @@ html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[on
     transition: transform 0.16s ease, background-color 0.2s ease !important;
 }
 
-html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active {
+html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"]:active {
     transform: scale(0.9) !important;
     background: rgba(255, 255, 255, 0.2) !important;
 }
 
-html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg {
+html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"] svg {
     width: 20px !important;
     height: 20px !important;
 }
