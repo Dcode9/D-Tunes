@@ -165,15 +165,15 @@
     </div>
 
     <!-- VIBE MIX MODAL -->
-    <div id="vibe-mix-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleVibeMixModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+    <div id="vibe-mix-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleVibeMixModal" data-arg="false" data-backdrop="1">
+        <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
-            <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-cyan-500 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-black/40">
+            <div class="dt-modal-header mb-4">
+                <div class="dt-modal-header-main">
+                    <div class="dt-modal-icon rounded-2xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white shadow-lg shadow-black/40">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                     </div>
-                    <div>
+                    <div class="dt-modal-header-copy">
                         <h3 class="text-xl font-semibold text-white">Vibe Mix</h3>
                         <p class="text-xs text-gray-400">Tell us a feeling, mood, or moment. We'll craft the soundtrack.</p>
                     </div>
@@ -188,7 +188,7 @@
                 <!-- Prompt Input -->
                 <div>
                     <label for="vibe-input" class="text-xs font-bold text-gray-300 mb-1.5 block">What vibe are you feeling?</label>
-                    <textarea id="vibe-input" rows="2" placeholder="e.g. Rainy midnight drive through the neon city, 90s acoustic chill, high-energy gym cardio..." class="dt-control w-full bg-white/10 rounded-xl px-4 py-3 text-white placeholder-gray-500 transition resize-none text-sm"></textarea>
+                    <textarea id="vibe-input" rows="3" placeholder="e.g. Rainy midnight drive through the neon city, 90s acoustic chill, high-energy gym cardio..." class="dt-control w-full min-h-[96px] bg-white/10 rounded-xl px-4 py-3 text-white placeholder-gray-500 transition resize-none text-sm leading-relaxed"></textarea>
                 </div>
 
                 <!-- Quick Vibe Pills -->
@@ -224,18 +224,18 @@
                 </div>
             </div>
 
-            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
-                <div class="flex items-center gap-3">
-                    <span class="text-[11px] text-gray-400">8–10 tracks curated</span>
-                    <button type="button" data-action="ui.reportVibeMix" class="text-[11px] text-amber-400/90 hover:text-amber-300 underline flex items-center gap-1 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+            <div class="dt-modal-footer border-t border-white/10 pt-4 mt-3">
+                <div class="dt-modal-footer-meta">
+                    <span class="text-[11px] text-gray-400 whitespace-nowrap">8–10 tracks curated</span>
+                    <button type="button" data-action="ui.reportVibeMix" class="text-[11px] text-amber-400/90 hover:text-amber-300 underline inline-flex items-center gap-1 whitespace-nowrap flex-shrink-0 cursor-pointer" title="Report inappropriate AI-generated content (Policy 11.16)">
+                        <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                         <span>Report AI Output</span>
                     </button>
                 </div>
-                <div class="flex items-center gap-2">
-                    <button type="button" data-action="ui.toggleVibeMixModal" data-arg="false" class="px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition">Cancel</button>
-                    <button type="button" id="btn-create-vibe-mix" data-action="ui.submitVibeMix" class="px-6 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center gap-2 cursor-pointer">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                <div class="dt-modal-footer-actions">
+                    <button type="button" data-action="ui.toggleVibeMixModal" data-arg="false" class="dt-modal-btn px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition inline-flex items-center justify-center">Cancel</button>
+                    <button type="button" id="btn-create-vibe-mix" data-action="ui.submitVibeMix" class="dt-modal-btn px-6 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 inline-flex items-center justify-center gap-2 cursor-pointer">
+                        <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                         <span>Curate Vibe</span>
                     </button>
                 </div>
@@ -292,14 +292,14 @@
     </div>
 
     <!-- SPOTIFY IMPORT MODAL -->
-    <div id="spotify-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSpotifyModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
-            <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-[#1DB954]/15 border border-[#1DB954]/30 flex items-center justify-center text-[#1DB954] shadow-lg shadow-[#1DB954]/20">
+    <div id="spotify-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSpotifyModal" data-arg="false" data-backdrop="1">
+        <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+            <div class="dt-modal-header mb-4">
+                <div class="dt-modal-header-main">
+                    <div class="dt-modal-icon rounded-2xl bg-[#1DB954]/15 border border-[#1DB954]/30 text-[#1DB954] shadow-lg shadow-[#1DB954]/20">
                         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                     </div>
-                    <div>
+                    <div class="dt-modal-header-copy">
                         <h3 class="text-xl font-semibold text-white">Import from Spotify</h3>
                         <p class="text-xs text-gray-400">Paste any Spotify playlist, album, or track link</p>
                     </div>
@@ -314,14 +314,14 @@
                 <div class="relative">
                     <input type="text" id="sp-link-input" placeholder="https://open.spotify.com/playlist/... or Track - Artist" class="dt-control w-full bg-white/5 rounded-xl px-4 py-3 text-sm text-white transition placeholder-gray-500" autocomplete="off">
                 </div>
-                <div class="flex items-center justify-between gap-2">
-                    <button data-action="spotifyImporterWeb.pasteFromClipboard" class="text-xs text-gray-400 hover:text-white px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition flex items-center gap-1.5">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-                        Paste from clipboard
+                <div class="dt-modal-action-row">
+                    <button data-action="spotifyImporterWeb.pasteFromClipboard" class="dt-modal-btn text-xs text-gray-400 hover:text-white px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 transition inline-flex items-center justify-center gap-1.5">
+                        <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                        <span>Paste from clipboard</span>
                     </button>
-                    <button id="btn-start-spotify-import" data-action="spotifyImporterWeb.startImport" class="px-5 py-2 rounded-xl bg-[#1DB954] text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-[#1DB954]/25 flex items-center gap-1.5">
-                        <span>Import & Match</span>
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+                    <button id="btn-start-spotify-import" data-action="spotifyImporterWeb.startImport" class="dt-modal-btn px-5 py-2 rounded-xl bg-[#1DB954] text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-[#1DB954]/25 inline-flex items-center justify-center gap-1.5">
+                        <span>Import &amp; Match</span>
+                        <svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
                     </button>
                 </div>
             </div>
@@ -340,12 +340,12 @@
 
             <!-- Bottom Actions -->
             <div id="sp-actions-bar" class="hidden justify-between items-center gap-3 border-t border-white/5 pt-4 mt-3 flex-shrink-0">
-                <button data-action="spotifyImporterWeb.playImported" class="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-1.5">
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                <button data-action="spotifyImporterWeb.playImported" class="dt-modal-btn flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-black hover:scale-105 transition shadow-lg shadow-black/40 flex items-center justify-center gap-1.5">
+                    <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                     <span>Play Now</span>
                 </button>
-                <button data-action="spotifyImporterWeb.saveAsPlaylist" class="flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                <button data-action="spotifyImporterWeb.saveAsPlaylist" class="dt-modal-btn flex-1 py-2.5 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition flex items-center justify-center gap-1.5">
+                    <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
                     <span>Save Playlist</span>
                 </button>
             </div>
@@ -353,14 +353,14 @@
     </div>
 
     <!-- YOUTUBE MUSIC IMPORT MODAL -->
-    <div id="ytmusic-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleYtMusicModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
-            <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-[#FF0033]/15 border border-[#FF0033]/30 flex items-center justify-center text-[#FF4E6B] shadow-lg shadow-[#FF0033]/20">
+    <div id="ytmusic-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleYtMusicModal" data-arg="false" data-backdrop="1">
+        <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+            <div class="dt-modal-header mb-4">
+                <div class="dt-modal-header-main">
+                    <div class="dt-modal-icon rounded-2xl bg-[#FF0033]/15 border border-[#FF0033]/30 text-[#FF4E6B] shadow-lg shadow-[#FF0033]/20">
                         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
                     </div>
-                    <div>
+                    <div class="dt-modal-header-copy">
                         <h3 class="text-xl font-semibold text-white">Import from YouTube Music</h3>
                         <p class="text-xs text-gray-400">Connect your Google account (read-only YouTube access)</p>
                     </div>
@@ -450,9 +450,9 @@
 
                 <div id="ytm-playlists-list" class="overflow-y-auto custom-scrollbar flex flex-col gap-1.5 flex-1 min-h-[100px] max-h-[240px] pr-1"></div>
 
-                <div class="flex items-center justify-end gap-2 pt-3 border-t border-white/5 flex-shrink-0">
-                    <button type="button" data-action="ui.toggleYtMusicModal" data-arg="false" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer">Cancel</button>
-                    <button id="btn-ytm-start-import" type="button" data-action="ytMusicImporter.startImport" class="px-5 py-2.5 rounded-xl bg-[#FF0033] hover:bg-[#e0002d] text-white text-xs font-black transition shadow-lg shadow-[#FF0033]/25 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">Import Selected</button>
+                <div class="dt-modal-footer-actions pt-3 border-t border-white/5 flex-shrink-0">
+                    <button type="button" data-action="ui.toggleYtMusicModal" data-arg="false" class="dt-modal-btn px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition inline-flex items-center justify-center cursor-pointer">Cancel</button>
+                    <button id="btn-ytm-start-import" type="button" data-action="ytMusicImporter.startImport" class="dt-modal-btn px-5 py-2.5 rounded-xl bg-[#FF0033] hover:bg-[#e0002d] text-white text-xs font-black transition shadow-lg shadow-[#FF0033]/25 inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">Import Selected</button>
                 </div>
             </div>
 
@@ -588,14 +588,14 @@
     <div id="toast-container" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[300] flex flex-col items-center gap-2 pointer-events-none transition-all duration-300"></div>
 
     <!-- CHANGELOG MODAL -->
-    <div id="changelog-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleChangelogModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
+    <div id="changelog-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleChangelogModal" data-arg="false" data-backdrop="1">
+        <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
             <!-- Modal Header -->
-            <div class="flex items-center justify-between gap-3 pb-4 border-b border-white/10 flex-shrink-0">
-                <div class="flex items-center gap-3">
-                    <img src="DTunes.svg" alt="D'Tunes" class="w-8 h-8 object-contain">
-                    <div>
-                        <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2">
+            <div class="dt-modal-header pb-4 border-b border-white/10">
+                <div class="dt-modal-header-main">
+                    <img src="DTunes.svg" alt="D'Tunes" class="w-8 h-8 object-contain flex-shrink-0 mt-0.5">
+                    <div class="dt-modal-header-copy">
+                        <h3 class="dt-modal-title-row text-xl font-bold text-white tracking-tight">
                             <span>D'Tunes Updates</span>
                             <span class="beta-label">Beta 1.5</span>
                         </h3>
@@ -610,13 +610,13 @@
             <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 pr-1.5 py-4">
                 <!-- Version 0.1.5 (Beta 1.5) - 80%+ Performance Overhaul & Unified MZB -->
                 <div class="p-4 rounded-2xl bg-white/[0.05] border border-white/15 flex flex-col gap-3 shadow-lg">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-2">
-                            <span class="px-2.5 py-0.5 rounded-full bg-white text-black text-xs font-bold font-mono">0.1.5</span>
-                            <span class="text-sm font-bold text-white">Beta 1.5</span>
-                            <span class="px-2 py-0.5 rounded-full bg-white/10 text-white/90 text-[10px] font-mono border border-white/15">Latest • Performance & MZB</span>
+                    <div class="dt-modal-pill-row justify-between">
+                        <div class="dt-modal-pill-row">
+                            <span class="dt-modal-pill px-2.5 py-0.5 rounded-full bg-white text-black text-xs font-bold font-mono">0.1.5</span>
+                            <span class="text-sm font-bold text-white whitespace-nowrap">Beta 1.5</span>
+                            <span class="dt-modal-pill px-2 py-0.5 rounded-full bg-white/10 text-white/90 text-[10px] font-mono border border-white/15">Latest • Performance &amp; MZB</span>
                         </div>
-                        <span class="text-[11px] text-zinc-400 font-mono">Major Update</span>
+                        <span class="text-[11px] text-zinc-400 font-mono whitespace-nowrap flex-shrink-0">Major Update</span>
                     </div>
                     <div class="grid grid-cols-1 gap-2 text-xs text-zinc-300">
                         <div class="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/5 border border-white/5">
@@ -2335,20 +2335,20 @@
     </nav>
 
     <!-- AI SAFETY REPORT MODAL (Microsoft Store Policy 11.16) -->
-    <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="aiReportManager.closeReportModal" data-backdrop="1">
-        <div class="mezzotint-modal-card dt-modal-surface p-6 md:p-8 w-full max-w-lg shadow-2xl border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+    <div id="ai-report-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="aiReportManager.closeReportModal" data-backdrop="1">
+        <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 md:p-8 w-full max-w-lg shadow-2xl border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
-            <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center flex-shrink-0">
+            <div class="dt-modal-header mb-4">
+                <div class="dt-modal-header-main">
+                    <div class="dt-modal-icon rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                     </div>
-                    <div>
-                        <h3 class="text-xl font-bold text-white flex items-center gap-2">
+                    <div class="dt-modal-header-copy">
+                        <h3 class="dt-modal-title-row text-xl font-bold text-white">
                             <span>Report AI Content</span>
-                            <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Policy 11.16</span>
+                            <span class="dt-modal-pill text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Policy 11.16</span>
                         </h3>
-                        <p class="text-xs text-gray-400">Report inappropriate, harmful, or problematic AI output for review.</p>
+                        <p class="text-xs text-gray-400 mt-0.5">Report inappropriate, harmful, or problematic AI output for review.</p>
                     </div>
                 </div>
                 <button type="button" data-action="aiReportManager.closeReportModal" class="dt-modal-close" aria-label="Close Report Modal">
@@ -2393,7 +2393,7 @@
                 </div>
 
                 <!-- Optional Reporter Info -->
-                <div class="grid grid-cols-2 gap-3">
+                <div class="dt-modal-form-grid">
                     <div>
                         <label for="ai-report-name" class="text-[11px] font-semibold text-gray-400 mb-1 block">Your Name (Optional)</label>
                         <input type="text" id="ai-report-name" placeholder="Listener" class="dt-control w-full bg-white/10 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs">
@@ -2406,12 +2406,12 @@
             </div>
 
             <!-- Modal Footer -->
-            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
-                <span class="text-[10px] text-gray-400">Reports are reviewed promptly by safety engineers.</span>
-                <div class="flex items-center gap-2">
-                    <button type="button" data-action="aiReportManager.closeReportModal" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
-                    <button type="button" id="btn-submit-ai-report" data-action="aiReportManager.submitReport" class="px-5 py-2 rounded-xl bg-amber-500 text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-amber-500/25 flex items-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h2v-2h-2v2zm0-4h2V7h-2v6z"/></svg>
+            <div class="dt-modal-footer border-t border-white/10 pt-4 mt-3">
+                <span class="dt-modal-footer-meta text-[10px] text-gray-400">Reports are reviewed promptly by safety engineers.</span>
+                <div class="dt-modal-footer-actions">
+                    <button type="button" data-action="aiReportManager.closeReportModal" class="dt-modal-btn px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition inline-flex items-center justify-center cursor-pointer">Cancel</button>
+                    <button type="button" id="btn-submit-ai-report" data-action="aiReportManager.submitReport" class="dt-modal-btn px-5 py-2 rounded-xl bg-amber-500 text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-amber-500/25 inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 fill-current flex-shrink-0" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15h2v-2h-2v2zm0-4h2V7h-2v6z"/></svg>
                         <span>Submit Safety Report</span>
                     </button>
                 </div>
@@ -2420,15 +2420,15 @@
     </div>
 
     <!-- SUBMIT REVIEW / FEEDBACK MODAL -->
-    <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="reviewsManager.closeSubmitModal" data-backdrop="1">
-        <div class="mezzotint-modal-card dt-modal-surface p-6 md:p-8 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+    <div id="review-submit-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="reviewsManager.closeSubmitModal" data-backdrop="1">
+        <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 md:p-8 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
-            <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
-                <div class="flex items-center gap-3">
-                    <div class="w-10 h-10 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 flex items-center justify-center flex-shrink-0">
+            <div class="dt-modal-header mb-4">
+                <div class="dt-modal-header-main">
+                    <div class="dt-modal-icon rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
                         <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                     </div>
-                    <div>
+                    <div class="dt-modal-header-copy">
                         <h3 class="text-xl font-bold text-white">Write a Review</h3>
                         <p class="text-xs text-gray-400">Share your listening experience, feature thoughts, or ratings.</p>
                     </div>
@@ -2490,7 +2490,7 @@
                 </div>
 
                 <!-- Author details -->
-                <div class="grid grid-cols-2 gap-3">
+                <div class="dt-modal-form-grid">
                     <div>
                         <label for="review-author-name" class="text-[11px] font-semibold text-gray-400 mb-1 block">Display Name (Optional)</label>
                         <input type="text" id="review-author-name" placeholder="Listener Name" class="dt-control w-full bg-white/10 rounded-xl px-3 py-2 text-white placeholder-gray-500 text-xs">
@@ -2503,12 +2503,12 @@
             </div>
 
             <!-- Modal Footer -->
-            <div class="flex items-center justify-between border-t border-white/10 pt-4 mt-3 flex-shrink-0">
-                <span class="text-[10px] text-gray-400">Published to the verified community stream.</span>
-                <div class="flex items-center gap-2">
-                    <button type="button" data-action="reviewsManager.closeSubmitModal" class="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition cursor-pointer">Cancel</button>
-                    <button type="button" id="btn-submit-review" data-action="reviewsManager.submitReview" class="px-5 py-2 rounded-xl bg-white text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 flex items-center gap-1.5 cursor-pointer">
-                        <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+            <div class="dt-modal-footer border-t border-white/10 pt-4 mt-3">
+                <span class="dt-modal-footer-meta text-[10px] text-gray-400">Published to the verified community stream.</span>
+                <div class="dt-modal-footer-actions">
+                    <button type="button" data-action="reviewsManager.closeSubmitModal" class="dt-modal-btn px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-bold hover:bg-white/20 transition inline-flex items-center justify-center cursor-pointer">Cancel</button>
+                    <button type="button" id="btn-submit-review" data-action="reviewsManager.submitReview" class="dt-modal-btn px-5 py-2 rounded-xl bg-white text-black text-xs font-black hover:scale-105 active:scale-95 transition shadow-lg shadow-black/40 inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                        <svg class="w-3.5 h-3.5 fill-current flex-shrink-0" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                         <span>Publish Review</span>
                     </button>
                 </div>

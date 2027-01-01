@@ -260,6 +260,8 @@
             letter-spacing: 0.06em;
             text-transform: uppercase;
             line-height: 1;
+            white-space: nowrap;
+            flex-shrink: 0;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
             transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
         }
@@ -6901,4 +6903,282 @@ html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
 .pl-hero-mosaic img {
     width: 100%; height: 100%; object-fit: cover; display: block;
     border-radius: 0 !important; margin: 0; padding: 0;
+}
+
+/* ==========================================================================
+   RESPONSIVE MODAL LAYOUT PRIMITIVES & MOBILE BOTTOM SHEETS
+   Shared primitives for readable, thumb-friendly dialogs across mobile
+   (html[data-ui-mode="mobile"] and viewports < 640px) and desktop (>= 640px).
+   ========================================================================== */
+.dt-modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.dt-modal-header-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.dt-modal-header-copy {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.dt-modal-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.dt-modal-icon {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    aspect-ratio: 1 / 1;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.dt-modal-close {
+    flex-shrink: 0;
+}
+
+.dt-modal-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+    flex-shrink: 0;
+    line-height: 1.2;
+}
+
+.dt-modal-pill-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.dt-modal-form-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+    .dt-modal-form-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+html[data-ui-mode="mobile"] .dt-modal-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.dt-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-shrink: 0;
+}
+
+.dt-modal-footer-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.dt-modal-footer-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.dt-modal-action-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.dt-modal-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* Mobile bottom-sheet presentation (< 640px or mobile UI mode) */
+@media (max-width: 639px) {
+    .dt-modal-overlay {
+        align-items: flex-end !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        z-index: 320 !important;
+    }
+
+    .dt-modal-overlay > .dt-modal-sheet {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        border-radius: 28px 28px 0 0 !important;
+        border-left-width: 0 !important;
+        border-right-width: 0 !important;
+        border-bottom-width: 0 !important;
+        max-height: 90vh !important;
+        max-height: 90dvh !important;
+        padding: 1.75rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+        position: relative;
+        box-shadow: 0 -14px 44px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+        animation: mobile-sheet-slide-up 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .dt-modal-overlay > .dt-modal-sheet::after {
+        content: "";
+        position: absolute;
+        top: 10px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 40px;
+        height: 4px;
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.22);
+        z-index: 5;
+        pointer-events: none;
+    }
+
+    .dt-modal-footer {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.75rem;
+    }
+
+    .dt-modal-footer-meta {
+        width: 100%;
+        justify-content: space-between;
+        gap: 0.5rem;
+    }
+
+    .dt-modal-footer-actions {
+        width: 100%;
+        gap: 0.625rem;
+    }
+
+    .dt-modal-footer-actions > .dt-modal-btn {
+        flex: 1 1 auto;
+        min-height: 44px;
+        justify-content: center;
+    }
+
+    .dt-modal-action-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.625rem;
+    }
+
+    .dt-modal-action-row > .dt-modal-btn {
+        width: 100%;
+        min-height: 44px;
+        justify-content: center;
+    }
+}
+
+html[data-ui-mode="mobile"] .dt-modal-overlay,
+html[data-ui-mode="mobile"] #vibe-mix-modal.dt-modal-overlay,
+html[data-ui-mode="mobile"] #spotify-modal.dt-modal-overlay,
+html[data-ui-mode="mobile"] #ytmusic-modal.dt-modal-overlay,
+html[data-ui-mode="mobile"] #changelog-modal.dt-modal-overlay,
+html[data-ui-mode="mobile"] #ai-report-modal.dt-modal-overlay,
+html[data-ui-mode="mobile"] #review-submit-modal.dt-modal-overlay {
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    z-index: 320 !important;
+}
+
+html[data-ui-mode="mobile"] .dt-modal-overlay > .dt-modal-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border-radius: 28px 28px 0 0 !important;
+    border-left-width: 0 !important;
+    border-right-width: 0 !important;
+    border-bottom-width: 0 !important;
+    max-height: 90vh !important;
+    max-height: 90dvh !important;
+    padding: 1.75rem 1.25rem calc(1.5rem + env(safe-area-inset-bottom, 0px)) !important;
+    position: relative;
+    box-shadow: 0 -14px 44px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+    animation: mobile-sheet-slide-up 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-ui-mode="mobile"] .dt-modal-overlay > .dt-modal-sheet::after {
+    content: "";
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 40px;
+    height: 4px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.22);
+    z-index: 5;
+    pointer-events: none;
+}
+
+html[data-ui-mode="mobile"] .dt-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+}
+
+html[data-ui-mode="mobile"] .dt-modal-footer-meta {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+html[data-ui-mode="mobile"] .dt-modal-footer-actions {
+    width: 100%;
+    gap: 0.625rem;
+}
+
+html[data-ui-mode="mobile"] .dt-modal-footer-actions > .dt-modal-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    justify-content: center;
+}
+
+html[data-ui-mode="mobile"] .dt-modal-action-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.625rem;
+}
+
+html[data-ui-mode="mobile"] .dt-modal-action-row > .dt-modal-btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dt-modal-overlay > .dt-modal-sheet {
+        animation: none !important;
+    }
 }
