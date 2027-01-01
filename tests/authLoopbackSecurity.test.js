@@ -955,3 +955,56 @@ test('Cross-boundary contract: src/js/dverseClient.js passes live POST /token, s
     cleanup();
   }
 });
+
+test('OAuth loopback server returns HTTP 400 on malformed request URL and rejects duplicate nonce or state query params', async () => {
+  const { mainExports, executedScripts, cleanup } = loadMainWithMockElectron();
+  try {
+    const authState = mainExports.handleExternalGoogleAuth('https://tunes.d-verse.in/auth.html?start=1&desktop_auth=1');
+    const { authServer, activeAuthNonce } = mainExports._getAuthServerState();
+    await waitForListening(authServer);
+
+    // 1. Malformed request target that fails WHATWG URL parsing returns 400 without crashing
+    const malformedRes = await sendRequest({
+      method: 'GET',
+      reqPath: '//[/callback',
+      port: mainExports.AUTH_PORT
+    });
+    assert.equal(malformedRes.status, 400);
+
+    // 2. Duplicate nonce query parameter is rejected with 403
+    const dupNonceRes = await sendRequest({
+      method: 'GET',
+      reqPath: `/callback?nonce=${activeAuthNonce}&nonce=${activeAuthNonce}&code=dup_nonce_code`,
+      port: mainExports.AUTH_PORT
+    });
+    assert.equal(dupNonceRes.status, 403);
+
+    // 3. Duplicate nonce on POST /token query is rejected with 403
+    const dupTokenNonceRes = await sendRequest({
+      method: 'POST',
+      reqPath: `/token?nonce=${activeAuthNonce}&nonce=extra`,
+      headers: {
+        Origin: `http://127.0.0.1:${mainExports.AUTH_PORT}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ code: 'dup_post_code' }),
+      port: mainExports.AUTH_PORT
+    });
+    assert.equal(dupTokenNonceRes.status, 403);
+
+    // 4. Duplicate state query parameter on GET /callback does not apply code
+    const dupStateRes = await sendRequest({
+      method: 'GET',
+      reqPath: `/callback?nonce=${activeAuthNonce}&code=dup_state_code&state=${encodeURIComponent(authState)}&state=evil`,
+      port: mainExports.AUTH_PORT
+    });
+    assert.equal(dupStateRes.status, 200);
+    assert.equal(executedScripts.length, 0, 'Duplicate state parameter must never apply auth code');
+
+    // Server remains alive after malformed/rejected requests
+    assert.notEqual(mainExports._getAuthServerState().authServer, null);
+  } finally {
+    cleanup();
+  }
+});
+
