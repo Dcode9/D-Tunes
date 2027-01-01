@@ -235,7 +235,7 @@
             display: grid;
             grid-template-columns: repeat(10, minmax(46px, 1fr));
             gap: 0.5rem;
-            align-items: end;
+            align-items: start;
             overflow-x: auto;
             padding: 1.1rem 0.75rem 0.85rem;
             border-radius: 1.25rem;
@@ -358,6 +358,7 @@
             letter-spacing: 0.04em;
             margin-top: 0.2rem;
             line-height: 1;
+            white-space: nowrap;
         }
         .eq-preset-chip {
             display: inline-flex;
@@ -4119,8 +4120,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     transform: translateX(-50%) translateY(0);
 }
 
-/* Changelog Modal Mezzotint Glass */
-#changelog-modal .changelog-glass-card {
+/* Shared Mezzotint Glass Card (Changelog, Equalizer, Settings, Library Hero) */
+.changelog-glass-card {
     background: rgba(12, 12, 16, 0.94);
     backdrop-filter: var(--dtunes-optical-filter);
     -webkit-backdrop-filter: var(--dtunes-optical-filter);
@@ -4130,7 +4131,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     position: relative;
     overflow: hidden;
 }
-#changelog-modal .changelog-glass-card::before {
+.changelog-glass-card::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -4143,7 +4144,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     mix-blend-mode: overlay;
     z-index: 1;
 }
-#changelog-modal .changelog-glass-card > * {
+.changelog-glass-card > * {
     position: relative;
     z-index: 2;
 }
@@ -5425,10 +5426,35 @@ html[data-ui-mode="mobile"] #equalizer-modal > div {
     margin: 0 !important;
     max-height: 88dvh !important;
 }
-html[data-ui-mode="mobile"] #equalizer-modal .eq-bands {
-    padding: 1rem 0.9rem 0.85rem !important;
+html[data-ui-mode="mobile"] #equalizer-modal .eq-bands,
+html[data-ui-mode="mobile"] #view-settings .eq-bands {
+    padding: 1rem 1.35rem 0.75rem 0.9rem !important;
     gap: 0.45rem !important;
     -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 0.9rem;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.28) rgba(255, 255, 255, 0.06);
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), rgba(0, 0, 0, 0.28) 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 24px), rgba(0, 0, 0, 0.28) 100%);
+}
+html[data-ui-mode="mobile"] #equalizer-modal .eq-bands .eq-band,
+html[data-ui-mode="mobile"] #view-settings .eq-bands .eq-band {
+    scroll-snap-align: start;
+}
+html[data-ui-mode="mobile"] #equalizer-modal .eq-bands::-webkit-scrollbar,
+html[data-ui-mode="mobile"] #view-settings .eq-bands::-webkit-scrollbar {
+    height: 4px;
+}
+html[data-ui-mode="mobile"] #equalizer-modal .eq-bands::-webkit-scrollbar-track,
+html[data-ui-mode="mobile"] #view-settings .eq-bands::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 9999px;
+}
+html[data-ui-mode="mobile"] #equalizer-modal .eq-bands::-webkit-scrollbar-thumb,
+html[data-ui-mode="mobile"] #view-settings .eq-bands::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.28);
+    border-radius: 9999px;
 }
 
 /* 6. Redesigned Mezzotint Playlist Cards (Desktop & Mobile) */

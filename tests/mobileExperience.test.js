@@ -257,3 +257,48 @@ test('Viewport scaling (WCAG 2.2 SC 1.4.4): no public HTML page locks zoom and m
         'styles.css must set a 16px mobile input font-size floor to prevent iOS Safari focus auto-zoom'
     );
 });
+
+test('Shared Mezzotint glass card and equalizer band alignment & mobile scroll affordance', () => {
+    const css = read('src/css/styles.css');
+
+    // .changelog-glass-card rules must be unscoped so #equalizer-modal and #view-settings inherit the dark glass surface
+    assert.ok(
+        !css.includes('#changelog-modal .changelog-glass-card'),
+        '.changelog-glass-card must not be scoped exclusively to #changelog-modal'
+    );
+    assert.match(
+        css,
+        /(?:^|\n)\.changelog-glass-card\s*\{[^}]*background:\s*rgba\(12,\s*12,\s*16,\s*0\.94\)[^}]*border-radius:\s*1\.5rem;/s,
+        'Unscoped .changelog-glass-card must provide dark glass fill and 1.5rem border radius'
+    );
+    assert.match(
+        css,
+        /(?:^|\n)\.changelog-glass-card::before\s*\{[^}]*var\(--mezzotint-grain-overlay\)/s,
+        'Unscoped .changelog-glass-card::before must provide the Mezzotint grain overlay'
+    );
+    assert.match(
+        css,
+        /(?:^|\n)\.changelog-glass-card\s*>\s*\*\s*\{[^}]*z-index:\s*2;/s,
+        'Unscoped .changelog-glass-card > * must keep card content above the grain overlay'
+    );
+
+    // Equalizer bands must align from the top and prevent sublabel line wrapping (e.g. SUB-BASS)
+    assert.match(
+        css,
+        /\.eq-bands\s*\{[^}]*align-items:\s*start;/s,
+        '.eq-bands must use align-items: start so all 10 sliders stay level'
+    );
+    assert.match(
+        css,
+        /\.eq-sublabel\s*\{[^}]*white-space:\s*nowrap;/s,
+        '.eq-sublabel must set white-space: nowrap so SUB-BASS does not wrap'
+    );
+
+    // Mobile equalizer decks (modal and settings) must provide a horizontal scroll cue and snap behavior
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+#equalizer-modal\s+\.eq-bands,\s*html\[data-ui-mode="mobile"\]\s+#view-settings\s+\.eq-bands\s*\{[^}]*scroll-snap-type:\s*x\s+proximity;[^}]*mask-image:\s*linear-gradient/s,
+        'Mobile .eq-bands in #equalizer-modal and #view-settings must define horizontal scroll snapping and a scroll cue mask'
+    );
+});
+
