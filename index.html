@@ -41,12 +41,12 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.c36885fb.min.css" as="style">
-    <link rel="preload" href="dist/app.3f941c39.min.js" as="script">
+    <link rel="preload" href="dist/app.b298251d.min.css" as="style">
+    <link rel="preload" href="dist/app.19032e7f.min.js" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.c36885fb.min.css">
+    <link rel="stylesheet" href="dist/app.b298251d.min.css">
     <link rel="stylesheet" href="dist/glass-ios.7a1ce7bf.min.css">
 
 </head>
@@ -1333,7 +1333,11 @@
                         </div>
                         <button data-action="ui.switchLibraryTab" data-arg="playlists" class="text-xs font-semibold text-zinc-400 hover:text-white transition">View all</button>
                     </div>
-                    <div id="playlists-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"></div>
+                    <div class="relative group/track">
+                        <div class="row-blur-left"></div>
+                        <div id="playlists-grid" class="horizontal-scroll px-4 md:px-8 gap-4"></div>
+                        <div class="row-blur-right"></div>
+                    </div>
                 </section>
 
                 <!-- Saved Albums Preview -->
@@ -1677,7 +1681,7 @@
                     <div class="flex items-center justify-between mb-3 px-1">
                         <h3 class="text-xs font-bold uppercase tracking-widest text-zinc-400">Tracks</h3>
                     </div>
-                    <div id="album-songs-list" class="flex flex-col gap-2"></div>
+                    <div id="album-songs-list" class="pl-song-grid"></div>
                 </div>
             </div>
         </div>
@@ -1727,7 +1731,11 @@
             <!-- Discography / Albums Section -->
             <section class="mb-10">
                 <h3 class="text-xl font-medium text-white mb-4">Albums & Singles</h3>
-                <div id="artist-albums-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"></div>
+                <div class="relative group/track -mx-4 md:-mx-8">
+                    <div class="row-blur-left"></div>
+                    <div id="artist-albums-grid" class="horizontal-scroll gap-4"></div>
+                    <div class="row-blur-right"></div>
+                </div>
             </section>
         </div>
 
@@ -2487,7 +2495,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.3f941c39.min.js"></script>
+    <script defer src="dist/app.19032e7f.min.js"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

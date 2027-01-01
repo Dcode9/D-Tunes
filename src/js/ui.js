@@ -2416,8 +2416,8 @@
 
                 // Action cards use the same anatomy as a playlist card: an art zone, then the
                 // text on the surface below it, so the shelf reads as one row of the same card.
-                const actionCard = ({ cardClass, action, badgeClass, badge, tagClass, tag, titleClass, title, sub }) => `
-                <button type="button" class="${cardClass} group text-left" data-action="${action}" data-arg="true">
+                const actionCard = ({ mod, action, badgeClass, badge, tagClass, tag, titleClass, title, sub }) => `
+                <button type="button" class="pl-card pl-action-card pl-action-card--${mod} group text-left" data-action="${action}" data-arg="true">
                     <div class="pl-action-art w-full">
                         <span class="pl-action-badge ${badgeClass}">${badge}</span>
                         <span class="pl-action-tag ${tagClass || ''}">${tag}</span>
@@ -2429,7 +2429,7 @@
                 </button>`;
 
                 actions += actionCard({
-                    cardClass: 'pl-card pl-action-card pl-action-card--create',
+                    mod: 'create',
                     action: 'ui.toggleModal',
                     badgeClass: 'bg-white text-black shadow-lg',
                     badge: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/></svg>',
@@ -2439,7 +2439,7 @@
                 });
 
                 actions += actionCard({
-                    cardClass: 'pl-card pl-action-card pl-action-card--vibe',
+                    mod: 'vibe',
                     action: 'ui.toggleVibeMixModal',
                     badgeClass: 'bg-white/12 border border-white/20 text-white',
                     badge: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>',
@@ -2449,7 +2449,7 @@
                 });
 
                 actions += actionCard({
-                    cardClass: 'pl-card pl-action-card pl-action-card--spotify',
+                    mod: 'spotify',
                     action: 'ui.toggleSpotifyModal',
                     badgeClass: 'bg-[#1DB954]/18 border border-[#1DB954]/35 text-[#1DB954]',
                     badge: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>',
@@ -2461,7 +2461,7 @@
                 });
 
                 actions += actionCard({
-                    cardClass: 'pl-card pl-action-card pl-action-card--ytmusic',
+                    mod: 'ytmusic',
                     action: 'ui.toggleYtMusicModal',
                     badgeClass: 'bg-[#FF0033]/18 border border-[#FF0033]/35 text-[#FF4E6B]',
                     badge: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>',

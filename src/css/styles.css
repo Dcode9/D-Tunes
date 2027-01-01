@@ -6624,8 +6624,16 @@ html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
 .sc-card .sc-artist { -webkit-line-clamp: 1; line-clamp: 1; }
 
 /* The playlist page's cover: the same 2x2 mosaic the playlist card shows */
+/* The hero mosaic is the card mosaic, only larger: four covers edge to edge with
+   no gaps, and the one outer radius from .pl-hero-art. Absolutely positioned so the
+   flex parent cannot shrink it to the images' intrinsic size. */
+.pl-hero-art { position: relative; }
 .pl-hero-mosaic {
+    position: absolute; inset: 0;
     display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
-    width: 100%; height: 100%;
+    gap: 0;
 }
-.pl-hero-mosaic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pl-hero-mosaic img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+    border-radius: 0 !important; margin: 0; padding: 0;
+}

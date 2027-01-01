@@ -313,7 +313,8 @@ test('UI wiring includes YT Music modal, entry buttons, and build inclusion', ()
   assert.ok(indexHtml.includes('id="ytmusic-modal"'));
   assert.ok(indexHtml.includes('data-action="ui.toggleYtMusicModal"'));
   assert.ok(uiJs.includes('toggleYtMusicModal:'));
-  assert.ok(uiJs.includes('pl-action-card--ytmusic'));
+  assert.ok(uiJs.includes("mod: 'ytmusic'"));
+  assert.ok(uiJs.includes('pl-action-card--${mod}'));
   assert.ok(buildMjs.includes("'src/js/youtubeMusic.js'"));
   assert.ok(preloadJs.includes('startYouTubeMusicAuth:'));
   assert.ok(preloadJs.includes("'app-start-youtube-music-auth'"));

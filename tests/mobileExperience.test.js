@@ -92,7 +92,9 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     const html = read('index.html');
     const sw = read('sw.js');
 
-    assert.ok(ui.includes('pl-card pl-action-card pl-action-card--create'), 'ui.js must render redesigned Mezzotint playlist cards');
+    assert.ok(ui.includes('pl-card pl-action-card pl-action-card--${mod}'), 'ui.js must render the playlist action cards');
+    assert.ok(ui.includes('scroll-card sc-card group relative flex flex-col overflow-hidden'), 'user playlist cards must be the song card itself');
+    assert.ok(html.includes('id="playlists-grid" class="horizontal-scroll'), 'the playlist shelf must scroll like the songs rows');
     assert.ok(search.includes('recent-search-pill'), 'search.js must render Mezzotint pill rows for recent searches');
     assert.ok(ui.includes('syncMobilePlayerTabs:'), 'ui.js must expose syncMobilePlayerTabs');
     assert.ok(ui.includes("if (isMobile && !document.body.classList.contains('mobile-player-open'))"), 'toggleSongDetails must open expanded player on mobile mini-player tap');
