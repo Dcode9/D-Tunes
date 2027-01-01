@@ -1,12 +1,12 @@
 (function () {
     const COVER_STYLES = [
-        { bg: "from-purple-900 to-black", blend: "mix-blend-overlay", textPos: "justify-end items-start" },
-        { bg: "from-emerald-800 to-gray-900", blend: "mix-blend-luminosity", textPos: "justify-center items-center text-center" },
-        { bg: "from-orange-600 to-red-900", blend: "mix-blend-multiply", textPos: "justify-start items-start" },
-        { bg: "from-blue-700 to-cyan-900", blend: "mix-blend-color-burn", textPos: "justify-end items-end text-right" },
-        { bg: "from-pink-600 to-purple-900", blend: "mix-blend-hard-light", textPos: "justify-start items-center" },
-        { bg: "from-gray-800 to-black", blend: "mix-blend-exclusion", textPos: "justify-end items-center" },
-        { bg: "from-rose-800 to-indigo-900", blend: "mix-blend-color-dodge", textPos: "justify-center items-end text-center" }
+        { bg: "from-zinc-800/80 to-black", blend: "mix-blend-multiply", textPos: "justify-end items-start" },
+        { bg: "from-zinc-900/85 to-black", blend: "mix-blend-multiply", textPos: "justify-center items-center text-center" },
+        { bg: "from-neutral-800/80 to-black", blend: "mix-blend-multiply", textPos: "justify-start items-start" },
+        { bg: "from-slate-900/85 to-black", blend: "mix-blend-multiply", textPos: "justify-end items-end text-right" },
+        { bg: "from-stone-900/85 to-black", blend: "mix-blend-multiply", textPos: "justify-start items-center" },
+        { bg: "from-zinc-800/90 to-black", blend: "mix-blend-multiply", textPos: "justify-end items-center" },
+        { bg: "from-neutral-900/90 to-black", blend: "mix-blend-multiply", textPos: "justify-center items-end text-center" }
     ];
 
     const searchCache = new Map();
@@ -709,13 +709,13 @@
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
                             <!-- 1 Cover skeleton + 4 song skeletons -->
-                            <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
+                            <div class="scroll-card dui-skeleton p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
                                 <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
                                 <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
                                 <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
                             </div>
                             ${Array(4).fill(`
-                                <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
+                                <div class="scroll-card dui-skeleton p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
                                     <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
                                     <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
                                     <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
@@ -730,10 +730,10 @@
 
         container.innerHTML = `
             <div class="pt-2 animate-fade-in">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2">
                     <div>
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
-                        <p class="text-xs md:text-sm text-neutral-400 mt-1">Playlists personalized to your taste and favorites, updated daily.</p>
+                        <p class="text-xs md:text-sm text-zinc-400 mt-1">Playlists personalized to your taste and favorites, updated daily.</p>
                     </div>
                 </div>
                 ${skeletonShelves}
@@ -887,7 +887,7 @@
         cards.push(`
             <div class="qa-tile group relative flex items-center justify-between h-16 pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="liked" data-qa-value="Liked Songs">
                 <button type="button" data-action="qa-liked" class="flex items-center gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
-                    <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-indigo-600 via-purple-500 to-teal-300 flex items-center justify-center">
+                    <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-zinc-700/80 via-zinc-800 to-zinc-950 flex items-center justify-center">
                         <svg aria-hidden="true" class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                     </div>
                     <div class="min-w-0">
@@ -1024,7 +1024,7 @@
         tiles.push(`
             <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="liked" data-qa-value="Liked Songs">
                 <button type="button" data-action="qa-liked" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-indigo-600 via-purple-500 to-teal-300 flex items-center justify-center">
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-zinc-700/80 via-zinc-800 to-zinc-950 flex items-center justify-center">
                         <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
                     </div>
                     <div class="flex items-center gap-2 min-w-0">
@@ -1040,8 +1040,8 @@
         tiles.push(`
             <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full">
                 <button type="button" data-action="qa-vibe-mix" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 text-left cursor-pointer">
-                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-amber-500/30 to-lime-400/20 flex items-center justify-center">
-                        <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-lime-300" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-white/10 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
                     </div>
                     <div class="min-w-0">
                         <p class="text-xs sm:text-sm font-bold text-white truncate">Vibe Mix Curator</p>
@@ -1648,7 +1648,7 @@
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
                             <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 border border-white/10 hover:border-white/20 shadow-xl overflow-hidden">
+                            <div class="scroll-card dui-surface-card p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 overflow-hidden">
                                 <button type="button" class="dt-card-stretched-btn" data-action="aiHome.playEntirePlaylist" data-arg="${playlistId}" aria-label="Play ${utils.escapeHtml(playlist.title || 'Mix')}"></button>
                                 <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md pointer-events-none">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
@@ -1691,7 +1691,7 @@
 
         const emptyHtml = !sectionsHtml && emptyMessage
             ? `<div class="px-4 md:px-8 mb-10">
-                    <div class="glass-panel rounded-xl px-5 py-6 text-sm text-neutral-400 leading-relaxed">${utils.escapeHtml(emptyMessage)}</div>
+                    <div class="dui-surface rounded-2xl px-5 py-6 text-sm text-zinc-400 leading-relaxed">${utils.escapeHtml(emptyMessage)}</div>
                </div>`
             : '';
 
@@ -1700,10 +1700,10 @@
             ${(playlists && playlists.length > 0) ? `
             <div class="pt-2 animate-fade-in">
                 <!-- Clean Made For You header with inline top-right Refresh button -->
-                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2">
                     <div class="min-w-0">
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
-                        <p class="text-xs md:text-sm text-neutral-400 mt-1">${utils.escapeHtml(description)}</p>
+                        <p class="text-xs md:text-sm text-zinc-400 mt-1">${utils.escapeHtml(description)}</p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
                         ${offline ? '' : `<button data-action="aiHome.renderAIHome" data-arg="true" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
@@ -2146,7 +2146,7 @@ async function renderOfflineHome(container) {
             paint(cached.songs);
             return;
         }
-        grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
+        grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl dui-skeleton animate-pulse w-40 flex-shrink-0"></div>').join('');
 
         try {
             let songs = [];
