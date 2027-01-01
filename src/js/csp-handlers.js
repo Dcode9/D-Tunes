@@ -53,6 +53,9 @@
           ui.switchView('home');
         }
         return;
+      case 'window.reload':
+        window.location.reload();
+        return;
 
       // UI modals & views
       case 'ui.goHome':
