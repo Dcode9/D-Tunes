@@ -728,15 +728,13 @@ test('Shared offline capability gate: Windows Electron & iOS supported, Android/
     assert.equal(iosPwaRes.a2hsBanner.classList.contains('hidden'), true);
 });
 
-test('lyricsManager reads offline persisted lyrics with zero network calls, backfills downloaded tracks online, and sanitizes modal artwork', async () => {
+test('lyricsManager reads offline persisted lyrics with zero network calls and backfills downloaded tracks online', async () => {
     let fetchCalls = 0;
     const savedWebLyrics = new Map();
-    const artImg = { src: '' };
-    const desktopCont = { innerHTML: '', querySelectorAll: () => [] };
+    const sidebarCont = { innerHTML: '', querySelectorAll: () => [] };
     const mobileCont = { innerHTML: '', querySelectorAll: () => [] };
     const els = {
-        'lyrics-modal-art-img': artImg,
-        'lyrics-scroll-container': desktopCont,
+        'sidebar-lyrics-scroll': sidebarCont,
         'mobile-lyrics-scroll': mobileCont
     };
 
@@ -798,12 +796,13 @@ test('lyricsManager reads offline persisted lyrics with zero network calls, back
 
     vm.runInContext(`${read('src/js/lyrics.js')}\n;window.lyricsManager = lyricsManager;`, ctx, { filename: 'lyrics.js' });
 
-    // 1. Offline lookup reads persisted lyrics without touching fetch() and sanitizes modal artwork
+    // 1. Offline lookup reads persisted lyrics without touching fetch() and renders into active surfaces
     const res1 = await win.lyricsManager.fetchLyricsForTrack({ id: 'dl-1', name: 'Offline Song', artist: 'Artist A' });
     assert.equal(fetchCalls, 0, 'offline lyrics lookup must not make network calls');
     assert.equal(res1.syncedLyrics, '[00:02.00] Offline synced line');
     assert.equal(res1.parsedLines.length, 1);
-    assert.equal(artImg.src, 'DTunes.svg', 'lyrics modal artwork must be sanitized');
+    assert.ok(sidebarCont.innerHTML.includes('Offline synced line'), 'offline lyrics must render into #sidebar-lyrics-scroll');
+    assert.ok(mobileCont.innerHTML.includes('Offline synced line'), 'offline lyrics must render into #mobile-lyrics-scroll');
 
     // 2. Online fetch for an already-downloaded track without saved lyrics backfills offlineStore
     offlineFlag = false;
