@@ -72,8 +72,8 @@ test('Mobile Mezzotint CSS: floating optical chrome, playlist cards, recent sear
     );
     assert.match(
         css,
-        /html\[data-ui-mode="mobile"\]\s+#mobile-nav\s*\{[^}]*border-radius:\s*9999px\s*!important[^}]*background:\s*var\(--mezzotint-bg\)\s*!important/s,
-        'Mobile bottom nav must use floating Mezzotint pill dock'
+        /html\[data-ui-mode="mobile"\]\s+#mobile-nav\s*\{[^}]*border-radius:\s*24px;[^}]*background:\s*var\(--mezzotint-bg\)\s*!important/s,
+        'Mobile bottom nav must use floating Mezzotint dock with 24px radius'
     );
     assert.match(
         css,

@@ -459,7 +459,15 @@
             --mezzotint-bg-hover: rgba(18, 18, 24, 0.82);
             --mezzotint-border: rgba(255, 255, 255, 0.16);
             --mezzotint-ridge: rgba(255, 255, 255, 0.32);
-            --mezzotint-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
+            --mezzotint-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.8);
+
+            /* Unified D-UI Surface & Divider Tokens */
+            --dui-surface: rgba(18, 18, 22, 0.86);
+            --dui-surface-hover: rgba(26, 26, 32, 0.92);
+            --dui-surface-subtle: rgba(255, 255, 255, 0.04);
+            --dui-border: rgba(255, 255, 255, 0.09);
+            --dui-border-hover: rgba(255, 255, 255, 0.18);
+            --dui-divider: rgba(255, 255, 255, 0.07);
 
             /* High-density procedural ink grain texture (0.70 density, baseFrequency 0.875) */
             --mezzotint-grain-overlay: url("/assets/mezzotint-grain.png?v=1.8.1");
@@ -1800,16 +1808,25 @@
             width: 56px;
             margin: 0 auto;
             border-radius: 9999px;
-            background: rgba(18, 18, 18, 0.92);
-            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: transparent;
+            border: 0 solid transparent;
             overflow: hidden;
-            pointer-events: auto;
-            transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.2s ease;
+            pointer-events: none;
+            transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), background 0.2s ease, border-color 0.2s ease;
+        }
+
+        html[data-ui-mode="mobile"] body:not(.mobile-search-open) #search-shell {
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            pointer-events: none;
         }
 
         html[data-ui-mode="mobile"] body.mobile-search-open #search-shell {
             width: 100%;
             background: rgba(18, 18, 18, 0.97);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            pointer-events: auto;
         }
 
         html[data-ui-mode="mobile"] #search-shell .hidden.md\:flex {
@@ -3091,7 +3108,7 @@ button, input[type="range"], a, .scroll-card, .song-pill {
         }
 
         #info-island, #queue-preview-pill {
-            border-radius: 9999px !important;
+            border-radius: 9999px;
         }
 
         #album-art-wrapper {
@@ -3657,7 +3674,7 @@ html[data-ui-mode="desktop"] #info-island {
 html[data-ui-mode="desktop"] #info-island.details-expanded {
     border-radius: 1.5rem !important;
     background: rgba(18, 18, 22, 0.88);
-    box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.12);
+    box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.75);
 }
 
 #song-details-drawer {
@@ -4079,7 +4096,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border-radius: 9999px !important;
     background: rgba(255, 255, 255, 0.12) !important;
     border: 1px solid rgba(255, 255, 255, 0.25) !important;
-    box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.15) !important;
+    box-shadow: 0 16px 36px -6px rgba(0, 0, 0, 0.7) !important;
     backdrop-filter: blur(12px) !important;
     -webkit-backdrop-filter: blur(12px) !important;
     color: white !important;
@@ -4092,7 +4109,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 .fs-btn-mezzotint-play:hover {
     transform: scale(1.06) !important;
     background: rgba(255, 255, 255, 0.18) !important;
-    box-shadow: 0 20px 44px -4px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.3) !important;
+    box-shadow: 0 20px 44px -4px rgba(0, 0, 0, 0.8) !important;
 }
 .fs-btn-mezzotint-play:active {
     transform: scale(0.92) !important;
@@ -4101,14 +4118,13 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 #fs-seek-bar-container {
     border-radius: 9999px;
     background: rgba(255, 255, 255, 0.07);
-    border: 1px solid var(--dt-control-border, rgba(255, 255, 255, 0.45));
+    border: none;
     overflow: hidden;
     position: relative;
 }
 #fs-seek-bar-container:has(#fs-seek-bar:focus-visible) {
     outline: 2px solid var(--dt-control-focus, #7cc0ff);
     outline-offset: 2px;
-    border-color: var(--dt-control-focus, #7cc0ff);
 }
 #fs-seek-bar {
     position: absolute;
@@ -4358,12 +4374,34 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 }
 
 
+/* Unified D-UI Single-Border Surface Primitives */
+.dui-surface {
+    background: var(--dui-surface);
+    border: 1px solid var(--dui-border);
+    box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.65);
+}
+
+.dui-surface-card {
+    background: var(--dui-surface);
+    border: 1px solid var(--dui-border);
+    box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.6);
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dui-surface-card:hover {
+    background: var(--dui-surface-hover);
+    border-color: var(--dui-border-hover);
+}
+
+.dui-skeleton {
+    background: var(--dui-surface);
+    border: 1px solid var(--dui-border);
+}
+
 /* Redesigned Library Workspace */
 .library-hero {
-    background: var(--mezzotint-bg);
-    backdrop-filter: var(--dtunes-optical-filter);
-    -webkit-backdrop-filter: var(--dtunes-optical-filter);
-    border: 1px solid var(--mezzotint-border);
+    background: var(--dui-surface);
+    border: 1px solid var(--dui-border);
 }
 .library-filter-tab {
     display: inline-flex;
@@ -4423,15 +4461,14 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     transition: all 0.18s ease;
 }
 .library-featured-tile {
-    background: var(--mezzotint-bg);
-    backdrop-filter: var(--dtunes-optical-filter);
-    -webkit-backdrop-filter: var(--dtunes-optical-filter);
-    border: 1px solid var(--mezzotint-border);
-    transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    background: var(--dui-surface);
+    border: 1px solid var(--dui-border);
+    transition: background-color 0.22s ease, border-color 0.22s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s ease;
 }
 .library-featured-tile:hover {
     transform: translateY(-2px);
-    border-color: rgba(255, 255, 255, 0.22);
+    background: var(--dui-surface-hover);
+    border-color: var(--dui-border-hover);
     box-shadow: 0 16px 36px -10px rgba(0, 0, 0, 0.7);
 }
 
@@ -4661,6 +4698,12 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 .opt-btn-solid:hover { background: #e4e4e7; }
+.opt-btn-subtle {
+    min-height: 40px; padding: 0.55rem 1.05rem;
+    color: #e4e4e7; background: rgba(255, 255, 255, 0.08);
+    font-size: 0.78rem; font-weight: 600;
+}
+.opt-btn-subtle:hover { color: #fff; background: rgba(255, 255, 255, 0.16); }
 .opt-icon {
     min-width: 42px; min-height: 42px; width: 42px; height: 42px; padding: 0.625rem;
     color: #e4e4e7; background: rgba(255, 255, 255, 0.08);
@@ -4756,18 +4799,30 @@ html[data-ui-mode="mobile"] body.mobile-search-open header.glass-panel {
     pointer-events: none !important;
 }
 
-/* --- 3. Floating Mezzotint Bottom Navigation Dock --- */
+/* --- 3. Floating Mezzotint Bottom Navigation Dock & Bottom Scrim --- */
+html[data-ui-mode="mobile"] body:not(.mobile-player-open)::before {
+    content: "";
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: calc(156px + env(safe-area-inset-bottom));
+    background: linear-gradient(180deg, rgba(5, 5, 5, 0) 0%, rgba(5, 5, 5, 0.74) 48%, rgba(5, 5, 5, 0.96) 100%);
+    pointer-events: none;
+    z-index: 90;
+}
+
 html[data-ui-mode="mobile"] #mobile-nav {
     left: 12px !important;
     right: 12px !important;
     bottom: calc(10px + env(safe-area-inset-bottom)) !important;
     height: auto !important;
-    border-radius: 9999px !important;
+    border-radius: 24px;
     padding: 5px 6px !important;
     background: var(--mezzotint-bg) !important;
     backdrop-filter: var(--dtunes-optical-filter) !important;
     -webkit-backdrop-filter: var(--dtunes-optical-filter) !important;
-    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    border: 1px solid rgba(255, 255, 255, 0.09) !important;
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65) !important;
     overflow: hidden !important;
     transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease !important;
@@ -4790,7 +4845,7 @@ html[data-ui-mode="mobile"] #mobile-nav::before {
 html[data-ui-mode="mobile"] #mobile-nav > button {
     position: relative;
     z-index: 1;
-    border-radius: 9999px !important;
+    border-radius: 18px;
     padding: 7px 4px !important;
     gap: 3px !important;
     color: rgba(255, 255, 255, 0.56) !important;
@@ -4850,7 +4905,7 @@ html[data-ui-mode="mobile"] body.mobile-search-open:not(.mobile-player-open) #pl
 }
 
 html[data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
-    border-radius: 9999px !important;
+    border-radius: 24px;
     padding: 5px 8px 5px 6px !important;
     background: var(--mezzotint-bg) !important;
     backdrop-filter: var(--dtunes-optical-filter) !important;
@@ -5149,8 +5204,12 @@ html[data-ui-mode="mobile"] body.mobile-player-open #seek-bar-container {
     height: 46px !important;
     border-radius: 9999px !important;
     background: rgba(255, 255, 255, 0.06) !important;
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    border: none;
     margin: 0 !important;
+}
+html[data-ui-mode="mobile"] body.mobile-player-open #seek-bar-container:has(#seek-bar:focus-visible) {
+    outline: 2px solid var(--dt-control-focus, #7cc0ff);
+    outline-offset: 2px;
 }
 
 /* Row 2: Canonical 5-button Transport Deck: [Shuffle] [Prev] [PLAY] [Next] [Repeat] */
@@ -5839,7 +5898,7 @@ html[data-ui-mode="mobile"] #mobile-nav-indicator {
     bottom: 5px;
     left: 6px;
     width: calc((100% - 12px) / 4);
-    border-radius: 9999px;
+    border-radius: 18px;
     background: rgba(255, 255, 255, 0.12);
     border: none;
     box-shadow: none;

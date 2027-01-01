@@ -119,19 +119,19 @@ html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
     overflow: hidden !important;
 }
 
-/* ---- Bottom Nav Floating MZB Pill ---- */
+/* ---- Bottom Nav Floating MZB Dock ---- */
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
 html[data-os="ios"] #mobile-nav {
     left: 12px !important;
     right: 12px !important;
     width: auto !important;
     bottom: calc(10px + env(safe-area-inset-bottom)) !important;
-    border-radius: 9999px !important;
+    border-radius: 24px;
     padding: 5px 6px !important;
     background: var(--mzb-deep) !important;
     backdrop-filter: var(--mzb-fx) !important;
     -webkit-backdrop-filter: var(--mzb-fx) !important;
-    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    border: 1px solid rgba(255, 255, 255, 0.09) !important;
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65) !important;
     overflow: hidden !important;
     isolation: isolate;
@@ -182,7 +182,7 @@ html[data-os="ios"] #player-card {
 html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island,
 html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island {
     position: relative;
-    border-radius: 24px !important;
+    border-radius: 24px;
     padding: 6px 10px 6px 8px !important;
     background: var(--mzb-deep) !important;
     backdrop-filter: var(--mzb-fx) !important;
