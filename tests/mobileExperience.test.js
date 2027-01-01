@@ -390,3 +390,66 @@ test('Mobile mini-player play button CSS selectors target data-action="player.to
         'Expanded mobile player must hide the mini-player play button via data-action selector'
     );
 });
+test('Song and playlist cards place action buttons in an in-flow .sc-actions footer row with >=36px mobile touch targets', () => {
+    const css = read('src/css/styles.css');
+    const ui = read('src/js/ui.js');
+
+    // ui.js wraps both playlist card menu button and ui.createCard action buttons in .sc-actions
+    const scActionsMatches = ui.match(/<div class="sc-actions">/g) || [];
+    assert.ok(
+        scActionsMatches.length >= 2,
+        'ui.js must wrap card action buttons in .sc-actions for both playlist cards and ui.createCard'
+    );
+
+    // .sc-meta uses vertical flex layout so titles/artists span full card width above .sc-actions
+    assert.match(
+        css,
+        /\.sc-meta\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*gap:\s*0\.45rem;/s,
+        '.sc-meta must use vertical flex column layout with gap'
+    );
+    assert.match(
+        css,
+        /\.sc-actions\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*3;[^}]*display:\s*flex;[^}]*justify-content:\s*flex-end;/s,
+        '.sc-actions must be a right-aligned in-flow flex row above stretched card buttons'
+    );
+
+    // Desktop button sizes are 32x32px and not absolutely positioned
+    assert.match(
+        css,
+        /\.scroll-card-menu-btn\s*\{[^}]*width:\s*32px;[^}]*height:\s*32px;/s,
+        '.scroll-card-menu-btn must be 32x32px on desktop'
+    );
+    assert.match(
+        css,
+        /\.sc-menu-btn\s*\{[^}]*position:\s*relative;[^}]*width:\s*32px;[^}]*height:\s*32px;/s,
+        '.sc-menu-btn must be in-flow and 32x32px on desktop'
+    );
+    assert.match(
+        css,
+        /\.sc-like-btn\s*\{[^}]*position:\s*relative;[^}]*width:\s*32px;[^}]*height:\s*32px;/s,
+        '.sc-like-btn must be in-flow and 32x32px on desktop'
+    );
+
+    // Mobile/touch rules remove the 2.35rem right-padding workaround and enlarge buttons to 36x36px
+    assert.ok(
+        !css.includes('padding: 0.62rem 2.35rem 0.75rem 0.75rem'),
+        'Old 2.35rem right-padding workaround on mobile .sc-meta must be removed'
+    );
+    assert.match(
+        css,
+        /@media\s*\(hover:\s*none\)\s*\{[\s\S]*?\.sc-menu-btn,\s*\.sc-like-btn\s*\{[^}]*width:\s*36px;[^}]*height:\s*36px;/s,
+        '@media (hover: none) must size .sc-menu-btn and .sc-like-btn to 36x36px'
+    );
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+\.sc-menu-btn,\s*html\[data-ui-mode="mobile"\]\s+\.sc-like-btn\s*\{[^}]*width:\s*36px;[^}]*height:\s*36px;/s,
+        'html[data-ui-mode="mobile"] must size .sc-menu-btn and .sc-like-btn to 36x36px'
+    );
+
+    // Shelf alignment rule is preserved
+    assert.ok(
+        css.includes('.sc-card .sc-meta { margin-top: auto; }'),
+        '.sc-card .sc-meta { margin-top: auto; } must be preserved for uniform shelf heights'
+    );
+});
+

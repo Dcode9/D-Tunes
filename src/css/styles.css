@@ -1050,8 +1050,8 @@
             -webkit-backdrop-filter: var(--dtunes-optical-filter);
         }
         .scroll-card-menu-btn {
-            width: 28px;
-            height: 28px;
+            width: 32px;
+            height: 32px;
             border-radius: 9999px;
             display: flex;
             align-items: center;
@@ -4629,22 +4629,34 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 }
 .sc-card:hover .sc-play { display: block; }
 
-/* Details extend below the art, on the blur; three-dots bottom-right beside the song name */
-.sc-meta { position: relative; z-index: 2; display: flex; padding: 0.7rem 1rem 0.85rem 1rem; } /* text runs the full width */
+/* Details extend below the art, on the blur, with an in-flow footer row for card actions */
+.sc-meta { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 0.45rem; padding: 0.7rem 1rem 0.85rem 1rem; } /* text runs the full width */
 .sc-title { font-weight: 700; font-size: 0.875rem; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
 .sc-artist { font-size: 0.75rem; color: rgba(228, 228, 231, 0.8); }
-/* Three-dots: floats over the bottom-right of the text on hover. It is out of the flex flow,
-   so the text never shrinks to make room. Visibility/look come from .scroll-card-menu-btn. */
-.sc-menu-btn { position: absolute; right: 0.6rem; bottom: 0.6rem; z-index: 3; }
-.sc-like-btn {
-    position: absolute;
-    right: 2.6rem;
-    bottom: 0.6rem;
+/* Dedicated right-aligned footer row below artist text so action buttons never overlap metadata. */
+.sc-actions {
+    position: relative;
     z-index: 3;
-    width: 28px;
-    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.35rem;
+}
+.sc-menu-btn {
+    position: relative;
+    z-index: 3;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+}
+.sc-like-btn {
+    position: relative;
+    z-index: 3;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
     background: rgba(0, 0, 0, 0.45);
-    border: none;
+    border: 1px solid rgba(255, 255, 255, 0.08);
     opacity: 0;
     pointer-events: none;
 }
@@ -5440,52 +5452,29 @@ html[data-ui-mode="mobile"] #search-dropdown .search-results-content {
 
 @media (hover: none) {
     .sc-meta {
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: flex-end;
-        gap: 0.4rem 0.35rem;
-        padding: 0.6rem 0.65rem 0.65rem 0.75rem;
+        padding: 0.62rem 0.75rem 0.75rem 0.75rem;
     }
-    .sc-meta > .min-w-0 {
-        flex: 1 0 100%;
-    }
-    .sc-like-btn,
-    .sc-menu-btn {
-        position: relative;
-        right: auto;
-        bottom: auto;
-        flex-shrink: 0;
-        width: 30px;
-        height: 30px;
-        opacity: 0.9;
-        pointer-events: auto;
+    .sc-menu-btn,
+    .sc-like-btn {
+        width: 36px;
+        height: 36px;
         background: rgba(0, 0, 0, 0.52);
         border: 1px solid rgba(255, 255, 255, 0.12);
     }
 }
 
 html[data-ui-mode="mobile"] .sc-meta {
-    flex-wrap: wrap !important;
-    align-items: center !important;
-    justify-content: flex-end !important;
-    gap: 0.4rem 0.35rem !important;
-    padding: 0.6rem 0.65rem 0.65rem 0.75rem !important;
+    padding: 0.62rem 0.75rem 0.75rem 0.75rem !important;
 }
-html[data-ui-mode="mobile"] .sc-meta > .min-w-0 {
-    flex: 1 0 100% !important;
-}
-html[data-ui-mode="mobile"] .sc-like-btn,
-html[data-ui-mode="mobile"] .sc-menu-btn {
-    position: relative !important;
-    right: auto !important;
-    bottom: auto !important;
-    flex-shrink: 0 !important;
-    width: 30px !important;
-    height: 30px !important;
-    opacity: 0.9 !important;
-    pointer-events: auto !important;
+
+html[data-ui-mode="mobile"] .sc-menu-btn,
+html[data-ui-mode="mobile"] .sc-like-btn {
+    width: 36px;
+    height: 36px;
     background: rgba(0, 0, 0, 0.52);
     border: 1px solid rgba(255, 255, 255, 0.12);
+    opacity: 0.9;
+    pointer-events: auto;
 }
 
 html[data-ui-mode="mobile"] .sc-card:active {
