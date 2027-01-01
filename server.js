@@ -530,19 +530,8 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/email/broadcast/new-year-2027') {
     // The control page is admin-only, the same way the send is: without a
-    // verified admin token it must not render at all. Browser navigations
-    // receive a minimal session-check loader that submits the Bearer token.
+    // verified admin token it must not render at all.
     const pageToken = bearerToken(req) || url.searchParams.get('access_token') || '';
-    const acceptsHtml = String((req.headers && req.headers.accept) || '').includes('text/html');
-    if (!pageToken && acceptsHtml) {
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Referrer-Policy': 'no-referrer',
-      });
-      res.end(renderNewYearBroadcastAuthLoader());
-      return;
-    }
     const pageAuth = await authorizeNewYearBroadcast(pageToken);
     if (!pageAuth.ok) {
       return sendJson(res, pageAuth.status || 401, { ok: false, error: pageAuth.error || 'Unauthorized' });
@@ -1022,14 +1011,20 @@ async function handleApi(req, res, url) {
         // reflects whether search actually returns songs rather than only
         // whether requests got an HTTP response. A cached probe younger than
         // the freshness window is reused; otherwise one runs here.
-        const health = saavnClient.getCatalogHealth();
-        // Kick off a probe when the cached one is stale, without holding the
-        // response open: a health endpoint that blocks on two upstreams is its
-        // own outage. The next poll reads the result.
+        let health = saavnClient.getCatalogHealth();
+        // A probe that is fired and forgotten dies with the serverless function:
+        // its fetches were aborted mid-flight and recorded as upstream timeouts,
+        // so the status said every mirror was down while real searches answered in
+        // a few hundred milliseconds. Run the probe here, bounded, and report what
+        // it actually found.
         if (!health.searchProbe || !health.searchProbe.fresh) {
-          saavnClient.probeMirrors({ timeout: 3500 })
-            .then((report) => saavnClient.recordProbeReport(report))
-            .catch(() => {});
+          try {
+            saavnClient.recordProbeReport(await saavnClient.probeMirrors({ timeout: 3500 }));
+          } catch (probeError) {
+            // If the probe itself throws, keep the breaker-only view rather than
+            // inventing a result.
+          }
+          health = saavnClient.getCatalogHealth();
         }
         return sendJson(res, health.status === 'unhealthy' ? 503 : 200, health);
       }
