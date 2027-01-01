@@ -261,6 +261,9 @@
                 if (typeof ui !== 'undefined' && typeof ui.updateMobileSearchPosition === 'function') {
                     ui.updateMobileSearchPosition();
                 }
+                if (typeof ui !== 'undefined' && typeof ui.syncDesktopPlayerDock === 'function') {
+                    ui.syncDesktopPlayerDock();
+                }
             }
         };
 

@@ -1076,6 +1076,7 @@
                         ui.toggleLyricsModal(false);
                         ui.toggleEqualizerModal(false);
                         if (document.body.classList.contains('mobile-player-open')) ui.toggleMobilePlayer(false);
+                        if (typeof ui.closeQueueRowMenu === 'function' && ui._queueRowMenuState && ui._queueRowMenuState.open) { ui.closeQueueRowMenu(true); return; }
                         if (state.songDetailsExpanded) { ui.toggleSongDetails(); return; }
                         if (state.queueExpanded && !deviceMode.isMobileUI()) ui.toggleQueue(false);
                         break;

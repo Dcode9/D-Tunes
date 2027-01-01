@@ -3866,16 +3866,6 @@
                 const img = song.img || FALLBACK_ART;
                 const safeSection = utils.escapeJs(section);
                 const safeIndex = Number(index);
-                const manualCount = Array.isArray(state.userQueue) ? state.userQueue.length : 0;
-                const autoCount = state.shuffle && Array.isArray(state.shuffledOrder) && state.shuffledOrder.length > 0
-                    ? Math.max(0, state.shuffledOrder.length - ((Number.isInteger(state.shufflePointer) ? state.shufflePointer : 0) + 1))
-                    : (Array.isArray(state.queue) ? Math.max(0, state.queue.length - (state.idx + 1)) : 0);
-                const canMoveUp = section === 'manual'
-                    ? safeIndex > 0
-                    : (safeIndex > 0 || manualCount > 0);
-                const canMoveDown = section === 'manual'
-                    ? (safeIndex < manualCount - 1 || autoCount > 0)
-                    : (safeIndex < autoCount - 1);
 
                 return `
                 <div class="queue-reorder-row swipe-song np-row relative overflow-hidden group select-none flex-shrink-0 w-full" draggable="true" data-queue-section="${safeSection}" data-queue-index="${safeIndex}" data-store-id="${storeId}">
@@ -3901,22 +3891,14 @@
                             </div>
                         </button>
 
-                        <!-- Inline Move Up / Move Down controls (WCAG 2.2 SC 2.5.7) -->
-                        <div class="flex items-center gap-0.5 flex-shrink-0 ml-1">
-                            ${typeof ui.renderTrackLikeButton === 'function' ? ui.renderTrackLikeButton(song, 'np-action-btn') : ''}
-                            <button type="button" class="queue-move-btn" data-queue-move="up" data-action="ui.moveQueueItem" data-arg="${safeSection}" data-arg2="${safeIndex}" data-arg3="-1" data-stop="1" title="Move up" aria-label="Move ${title} up in queue"${canMoveUp ? '' : ' disabled'}>
-                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
-                            </button>
-                            <button type="button" class="queue-move-btn" data-queue-move="down" data-action="ui.moveQueueItem" data-arg="${safeSection}" data-arg2="${safeIndex}" data-arg3="1" data-stop="1" title="Move down" aria-label="Move ${title} down in queue"${canMoveDown ? '' : ' disabled'}>
-                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-                            </button>
-                            <!-- Cross button to remove from queue -->
-                            <button type="button" class="np-action-btn w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition active:scale-90 flex-shrink-0 mr-0.5" title="Remove from queue" aria-label="Remove ${title} from queue" data-action="player.removeFromQueue" data-arg="${safeSection}" data-arg2="${safeIndex}" data-stop="1">
-                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M18 6L6 18M6 6l12 12"/>
-                                </svg>
-                            </button>
-                        </div>
+                        <!-- Single Overflow Menu Trigger (Like, Move up, Move down, Remove) -->
+                        <button type="button" class="queue-more-btn np-action-btn flex-shrink-0" data-action="ui.openQueueRowMenu" data-arg="${safeSection}" data-arg2="${safeIndex}" data-arg3="${storeId}" data-stop="1" title="More actions" aria-label="More actions for ${title}" aria-haspopup="menu" aria-expanded="false" aria-controls="queue-row-menu">
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <circle cx="12" cy="5" r="1.75"/>
+                                <circle cx="12" cy="12" r="1.75"/>
+                                <circle cx="12" cy="19" r="1.75"/>
+                            </svg>
+                        </button>
                     </div>
                 </div>`;
             },
@@ -4572,11 +4554,34 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 };
                 return `${sub(0)} ${sub(36)}`;
             },
+            syncDesktopPlayerDock: () => {
+                if (typeof document === 'undefined') return;
+                const infoIsland = document.getElementById('info-island');
+                const dock = document.getElementById('player-now-playing-dock');
+                const activeArea = document.getElementById('player-active-area');
+                if (!infoIsland || !dock || !activeArea) return;
+                const isMobile = typeof deviceMode !== 'undefined' && typeof deviceMode.isMobileUI === 'function' && deviceMode.isMobileUI();
+                if (!isMobile) {
+                    if (infoIsland.parentElement !== dock) {
+                        dock.appendChild(infoIsland);
+                    }
+                    infoIsland.classList.add('is-docked');
+                } else {
+                    if (infoIsland.parentElement !== activeArea) {
+                        const beforeNode = document.getElementById('compact-swipe-prev') || activeArea.firstChild;
+                        activeArea.insertBefore(infoIsland, beforeNode);
+                    }
+                    infoIsland.classList.remove('is-docked');
+                }
+            },
             adjustQueueMaxHeight: (forceMeasure = false) => {
                 if (typeof window === 'undefined') return;
                 const queueWrap = document.getElementById('queue-wrapper');
                 const queueExpand = document.getElementById('queue-expandable-area');
                 if (!queueWrap || !queueExpand) return;
+
+                const isMobile = typeof deviceMode !== 'undefined' && typeof deviceMode.isMobileUI === 'function' && deviceMode.isMobileUI();
+                if (isMobile) return;
 
                 const isExpanded = queueWrap.classList.contains('queue-expanded');
                 const vh = window.innerHeight;
@@ -4594,17 +4599,15 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 const header = document.querySelector('header');
                 const playerCard = document.getElementById('player-card');
-                const infoIsland = document.getElementById('info-island');
                 const headerBottom = (header && header.offsetHeight > 0) ? header.getBoundingClientRect().bottom : 82;
                 let playerCardTop = (playerCard && playerCard.offsetHeight > 0) ? playerCard.getBoundingClientRect().top : (vh - 82);
                 if (playerCardTop > vh - 40 || playerCardTop < 200) {
                     playerCardTop = vh - 82;
                 }
-                const infoIslandHeight = (infoIsland && infoIsland.offsetHeight > 0) ? infoIsland.offsetHeight : 58;
 
-                // Full sidebar height from 16px below top header down to 8px above player card:
-                const wrapFullH = Math.max(260, Math.floor((playerCardTop - 8) - (headerBottom + 12)));
-                const maxQueueH = Math.max(140, Math.floor(wrapFullH - infoIslandHeight - 8));
+                // Full right inspector rail height between top header and docked player bar:
+                const wrapFullH = Math.max(260, Math.floor((playerCardTop - 12) - (headerBottom + 12)));
+                const maxQueueH = wrapFullH;
                 ui._cachedQueueDims = { vh, wrapFullH, maxQueueH };
 
                 queueWrap.style.setProperty('--queue-full-height', wrapFullH + 'px');
@@ -4654,15 +4657,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (!willExpand) {
                     state.queueExpanded = false;
                     state.sidebarMode = null;
+                    if (typeof ui.closeQueueRowMenu === 'function') ui.closeQueueRowMenu(false);
                     wrap.classList.remove('queue-expanded', 'sidebar-show-lyrics');
                     wrap.style.height = '';
                     const queueExpand = document.getElementById('queue-expandable-area');
                     if (queueExpand) queueExpand.style.maxHeight = '0px';
                     document.getElementById('btn-queue-desktop')?.classList.remove('active-state', 'is-active');
                     document.getElementById('btn-lyrics')?.classList.remove('is-active');
-                    if (!state.songDetailsExpanded) {
-                        document.body.classList.remove('queue-sidebar-active');
-                    }
+                    document.body.classList.remove('queue-sidebar-active');
                     document.querySelector('.mobile-queue-btn')?.classList.remove('queue-open');
                     return;
                 }
@@ -4697,15 +4699,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (!willOpen) {
                     state.sidebarMode = null;
                     state.queueExpanded = false;
+                    if (typeof ui.closeQueueRowMenu === 'function') ui.closeQueueRowMenu(false);
                     wrap.classList.remove('queue-expanded', 'sidebar-show-lyrics');
                     wrap.style.height = '';
                     const queueExpand = document.getElementById('queue-expandable-area');
                     if (queueExpand) queueExpand.style.maxHeight = '0px';
                     document.getElementById('btn-lyrics')?.classList.remove('is-active');
                     document.getElementById('btn-queue-desktop')?.classList.remove('active-state', 'is-active');
-                    if (!state.songDetailsExpanded) {
-                        document.body.classList.remove('queue-sidebar-active');
-                    }
+                    document.body.classList.remove('queue-sidebar-active');
                     return;
                 }
 
@@ -4766,19 +4767,12 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (!willOpen) {
                     infoIsland.classList.remove('details-expanded');
                     queueWrap?.classList.remove('has-song-details');
-                    if (!isMobile) {
-                        ui.adjustQueueMaxHeight();
-                        if (!state.queueExpanded) {
-                            document.body.classList.remove('queue-sidebar-active');
-                        }
-                    }
                     return;
                 }
 
                 infoIsland.classList.add('details-expanded');
                 if (!isMobile) {
                     queueWrap?.classList.add('has-song-details');
-                    document.body.classList.add('queue-sidebar-active');
                 }
                 await ui.loadSongDetails(state.currentTrack);
             },
@@ -5096,10 +5090,11 @@ const mPlayBtn = document.getElementById('m-icon-play');
                             const fallbackDir = dir < 0 ? 'down' : 'up';
                             const primaryBtn = movedRow.querySelector(`[data-queue-move="${primaryDir}"]`);
                             const fallbackBtn = movedRow.querySelector(`[data-queue-move="${fallbackDir}"]`);
+                            const moreBtn = movedRow.querySelector('.queue-more-btn');
                             const triggerBtn = movedRow.querySelector('.dt-row-trigger');
                             const focusTarget = (primaryBtn && !primaryBtn.disabled)
                                 ? primaryBtn
-                                : ((fallbackBtn && !fallbackBtn.disabled) ? fallbackBtn : triggerBtn);
+                                : ((fallbackBtn && !fallbackBtn.disabled) ? fallbackBtn : (moreBtn || triggerBtn));
                             if (focusTarget && typeof focusTarget.focus === 'function') {
                                 try { focusTarget.focus({ preventScroll: true }); } catch (_) { try { focusTarget.focus(); } catch (__) {} }
                             }
@@ -5120,11 +5115,183 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 return true;
             },
+            _queueRowMenuState: { open: false, section: null, index: -1, storeId: null, songId: null, triggerEl: null },
+            _bindQueueRowMenuEvents: () => {
+                if (typeof document === 'undefined' || ui._queueRowMenuBound) return;
+                ui._queueRowMenuBound = true;
+                document.addEventListener('click', (e) => {
+                    if (!ui._queueRowMenuState.open) return;
+                    const menu = document.getElementById('queue-row-menu');
+                    const target = e.target;
+                    if (menu && target && (menu.contains(target) || (target.closest && target.closest('.queue-more-btn')))) {
+                        return;
+                    }
+                    ui.closeQueueRowMenu(false);
+                });
+                document.addEventListener('keydown', (e) => {
+                    if (!ui._queueRowMenuState.open) return;
+                    const menu = document.getElementById('queue-row-menu');
+                    if (!menu || menu.classList.contains('hidden')) return;
+                    const items = Array.from(menu.querySelectorAll('[role="menuitem"]:not(:disabled)'));
+                    if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        ui.closeQueueRowMenu(true);
+                        return;
+                    }
+                    if (e.key === 'Tab') {
+                        ui.closeQueueRowMenu(false);
+                        return;
+                    }
+                    if (!items.length) return;
+                    const currentIdx = items.indexOf(document.activeElement);
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        items[(currentIdx + 1 + items.length) % items.length].focus();
+                    } else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        items[(currentIdx - 1 + items.length) % items.length].focus();
+                    } else if (e.key === 'Home') {
+                        e.preventDefault();
+                        items[0].focus();
+                    } else if (e.key === 'End') {
+                        e.preventDefault();
+                        items[items.length - 1].focus();
+                    }
+                });
+            },
+            closeQueueRowMenu: (restoreFocus = false) => {
+                if (typeof document === 'undefined') return;
+                const menu = document.getElementById('queue-row-menu');
+                const prevTrigger = ui._queueRowMenuState.triggerEl;
+                if (menu) {
+                    menu.classList.add('hidden');
+                    menu.style.left = '';
+                    menu.style.top = '';
+                }
+                if (prevTrigger && typeof prevTrigger.setAttribute === 'function') {
+                    prevTrigger.setAttribute('aria-expanded', 'false');
+                }
+                if (document.body && document.body.classList) {
+                    document.body.classList.remove('queue-row-menu-open');
+                }
+                ui._queueRowMenuState = { open: false, section: null, index: -1, storeId: null, songId: null, triggerEl: null };
+                if (restoreFocus && prevTrigger && typeof prevTrigger.focus === 'function') {
+                    try { prevTrigger.focus({ preventScroll: true }); } catch (_) { try { prevTrigger.focus(); } catch (__) {} }
+                }
+            },
+            openQueueRowMenu: (section, index, storeId, triggerEl, event) => {
+                if (typeof document === 'undefined') return;
+                ui._bindQueueRowMenuEvents();
+                const menu = document.getElementById('queue-row-menu');
+                if (!menu) return;
+
+                const safeIndex = Number(index);
+                if (ui._queueRowMenuState.open && ui._queueRowMenuState.triggerEl === triggerEl) {
+                    ui.closeQueueRowMenu(true);
+                    return;
+                }
+                ui.closeQueueRowMenu(false);
+
+                const song = (typeof songStore !== 'undefined' && storeId) ? songStore.get(storeId) : null;
+                const songId = song ? String(song.id || '') : '';
+                const isLiked = Boolean(songId && typeof player !== 'undefined' && typeof player.isLiked === 'function' && player.isLiked(songId));
+
+                const manualCount = Array.isArray(state.userQueue) ? state.userQueue.length : 0;
+                const autoCount = state.shuffle && Array.isArray(state.shuffledOrder) && state.shuffledOrder.length > 0
+                    ? Math.max(0, state.shuffledOrder.length - ((Number.isInteger(state.shufflePointer) ? state.shufflePointer : 0) + 1))
+                    : (Array.isArray(state.queue) ? Math.max(0, state.queue.length - (state.idx + 1)) : 0);
+                const canMoveUp = section === 'manual'
+                    ? safeIndex > 0
+                    : (safeIndex > 0 || manualCount > 0);
+                const canMoveDown = section === 'manual'
+                    ? (safeIndex < manualCount - 1 || autoCount > 0)
+                    : (safeIndex < autoCount - 1);
+
+                const likeBtn = document.getElementById('qrm-like-btn');
+                const likeLabel = document.getElementById('qrm-like-label');
+                const moveUpBtn = document.getElementById('qrm-move-up-btn');
+                const moveDownBtn = document.getElementById('qrm-move-down-btn');
+
+                if (likeBtn) {
+                    likeBtn.setAttribute('aria-pressed', isLiked ? 'true' : 'false');
+                    likeBtn.classList.toggle('is-liked', isLiked);
+                    if (songId) likeBtn.setAttribute('data-like-song-id', songId);
+                    else likeBtn.removeAttribute('data-like-song-id');
+                    likeBtn.disabled = !songId;
+                }
+                if (likeLabel) likeLabel.textContent = isLiked ? 'Unlike song' : 'Like song';
+                if (moveUpBtn) moveUpBtn.disabled = !canMoveUp;
+                if (moveDownBtn) moveDownBtn.disabled = !canMoveDown;
+
+                ui._queueRowMenuState = { open: true, section, index: safeIndex, storeId, songId, triggerEl };
+                if (triggerEl && typeof triggerEl.setAttribute === 'function') {
+                    triggerEl.setAttribute('aria-expanded', 'true');
+                }
+
+                menu.classList.remove('hidden');
+                const isMobile = typeof deviceMode !== 'undefined' && typeof deviceMode.isMobileUI === 'function' && deviceMode.isMobileUI();
+                if (isMobile) {
+                    menu.style.left = '';
+                    menu.style.top = '';
+                    document.body.classList.add('queue-row-menu-open');
+                } else {
+                    const rect = triggerEl && typeof triggerEl.getBoundingClientRect === 'function'
+                        ? triggerEl.getBoundingClientRect()
+                        : { right: (event && event.clientX) || 240, bottom: (event && event.clientY) || 200, top: (event && event.clientY) || 200 };
+                    const mw = menu.offsetWidth || 208;
+                    const mh = menu.offsetHeight || 200;
+                    const vw = window.innerWidth || 1280;
+                    const vh = window.innerHeight || 800;
+                    const left = Math.max(12, Math.min(rect.right - mw, vw - mw - 12));
+                    const preferBelow = rect.bottom + 6 + mh <= vh - 12;
+                    const top = preferBelow ? (rect.bottom + 6) : Math.max(12, rect.top - mh - 6);
+                    menu.style.left = `${Math.round(left)}px`;
+                    menu.style.top = `${Math.round(top)}px`;
+                }
+
+                const firstEnabled = menu.querySelector('[role="menuitem"]:not(:disabled)');
+                if (firstEnabled && typeof firstEnabled.focus === 'function') {
+                    try { firstEnabled.focus({ preventScroll: true }); } catch (_) { try { firstEnabled.focus(); } catch (__) {} }
+                }
+            },
+            runQueueMenuAction: (actionType) => {
+                const { section, index, songId } = ui._queueRowMenuState || {};
+                if (!section || !Number.isInteger(index) || index < 0) {
+                    ui.closeQueueRowMenu(false);
+                    return false;
+                }
+                if (actionType === 'like') {
+                    ui.closeQueueRowMenu(true);
+                    if (songId && typeof player !== 'undefined' && typeof player.likeSong === 'function') {
+                        player.likeSong(songId);
+                    }
+                    return true;
+                }
+                if (actionType === 'move-up') {
+                    ui.closeQueueRowMenu(false);
+                    return ui.moveQueueItem(section, index, -1);
+                }
+                if (actionType === 'move-down') {
+                    ui.closeQueueRowMenu(false);
+                    return ui.moveQueueItem(section, index, 1);
+                }
+                if (actionType === 'remove') {
+                    ui.closeQueueRowMenu(false);
+                    if (typeof player !== 'undefined' && typeof player.removeFromQueue === 'function') {
+                        player.removeFromQueue(section, index);
+                    }
+                    return true;
+                }
+                ui.closeQueueRowMenu(false);
+                return false;
+            },
             showMoreQueue: () => {
                 state.queueVisibleLimit = (Number(state.queueVisibleLimit) || 50) + 50;
                 ui.renderQueue();
             },
             renderQueue: () => {
+                if (typeof ui.closeQueueRowMenu === 'function') ui.closeQueueRowMenu(false);
                 const listEl = document.getElementById('queue-list');
                 if (!listEl) return;
                 const clearBtn = document.getElementById('btn-clear-queue');

@@ -407,6 +407,12 @@
       case 'ui.moveQueueItem':
         if (ui.moveQueueItem) ui.moveQueueItem(arg, parseInt(arg2, 10), parseInt(arg3, 10));
         return;
+      case 'ui.openQueueRowMenu':
+        if (ui.openQueueRowMenu) ui.openQueueRowMenu(arg, parseInt(arg2, 10), arg3, el, event);
+        return;
+      case 'ui.runQueueMenuAction':
+        if (ui.runQueueMenuAction) ui.runQueueMenuAction(arg);
+        return;
       case 'player.seek':
         player.seek(parseFloat(arg));
         return;
