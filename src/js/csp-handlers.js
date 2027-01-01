@@ -50,9 +50,7 @@
       case 'history-back-or-home':
         if (typeof ui !== 'undefined' && typeof ui.goBack === 'function') {
           ui.goBack();
-        } else if (window.history && window.history.length > 1) {
-          window.history.back();
-        } else if (window.ui) {
+        } else if (typeof ui !== 'undefined' && typeof ui.switchView === 'function') {
           ui.switchView('home');
         }
         return;

@@ -121,7 +121,7 @@
             goHome: (options = {}) => {
                 const searchInput = document.getElementById('search-input');
                 if (searchInput) searchInput.value = '';
-                ui.closeMobileSearch({ clearQuickState: true, restoreOrigin: true });
+                ui.closeMobileSearch({ clearQuickState: true, restoreOrigin: false });
                 document.getElementById('search-dropdown')?.classList.remove('active');
                 ui.switchView('home', options);
                 if (typeof homeView !== 'undefined' && homeView.init) {
@@ -416,6 +416,10 @@
             },
 
             openMobileSearch: () => {
+                const currentView = typeof ui.getCurrentView === 'function' ? ui.getCurrentView() : null;
+                if (currentView && currentView !== 'search') {
+                    state.mobileSearchOriginView = currentView;
+                }
                 ui.switchView('search');
                 if (!deviceMode.isMobileUI()) {
                     document.getElementById('search-input')?.focus({ preventScroll: true });
@@ -482,12 +486,22 @@
 
                 if (restoreOrigin && state.mobileSearchOriginView) {
                     const origin = state.mobileSearchOriginView;
+                    state.mobileSearchOriginView = null;
                     if (origin !== 'search' && ui.getCurrentView() !== origin) {
-                        ui.switchView(origin);
+                        const lastNav = Array.isArray(ui._navHistory) && ui._navHistory.length > 0
+                            ? ui._navHistory[ui._navHistory.length - 1]
+                            : null;
+                        if (lastNav && lastNav.view === origin) {
+                            ui._currentNavEntry = ui._navHistory.pop();
+                            ui.switchView(origin, { deferNavRecord: true, fromBack: true });
+                        } else {
+                            ui.switchView(origin, { fromBack: true });
+                        }
                     }
+                } else {
+                    state.mobileSearchOriginView = null;
                 }
 
-                state.mobileSearchOriginView = null;
                 ui.setMobileNavActive(ui.getCurrentView());
             },
 
@@ -1575,6 +1589,14 @@
             openPlaylist: async (name, options = {}) => {
                 ui._recordNavEntry({ view: 'playlist', playlistName: name }, options);
                 ui.switchView('playlist', { ...options, deferNavRecord: true });
+                if (!options.skipHistory) {
+                    try {
+                        const curPath = window.location && window.location.pathname;
+                        if (curPath && /^\/(?:playlist|mix|song|album|artist)\//i.test(curPath)) {
+                            ui.syncRoutePath('/', options);
+                        }
+                    } catch (_) {}
+                }
                 ui._activePlaylistName = name;
                 ui._activeSharedCollection = null;
                 document.getElementById('playlist-unavailable-state')?.classList.add('hidden');
@@ -4190,6 +4212,14 @@
                     generatedOptions: options
                 }, options);
                 ui.switchView('playlist', { ...options, deferNavRecord: true });
+                if (!options.skipHistory) {
+                    try {
+                        const curPath = window.location && window.location.pathname;
+                        if (curPath && /^\/(?:playlist|mix|song|album|artist)\//i.test(curPath)) {
+                            ui.syncRoutePath('/', options);
+                        }
+                    } catch (_) {}
+                }
                 ui._activePlaylistName = null;
                 ui._activePlaylistCollectionKey = explicitKey || null;
                 ui._activePlaylistCollectionType = explicitKey ? explicitType : 'playlist';

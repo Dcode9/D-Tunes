@@ -1570,24 +1570,36 @@
                     }
                     return false;
                 }
+                const navOpts = { skipHistory: true, skipNavHistory: true };
+                if (options.fromPopstate && typeof ui !== 'undefined' && Array.isArray(ui._navHistory) && ui._navHistory.length > 0) {
+                    const top = ui._navHistory[ui._navHistory.length - 1];
+                    const matchesTop = top && (
+                        (route.type === 'playlist' && top.view === 'playlist' && top.sharedToken === route.id) ||
+                        (route.type === 'mix' && top.view === 'playlist' && top.sharedToken === route.id) ||
+                        (route.type === 'song' && top.view === 'song' && top.songId === route.id) ||
+                        (route.type === 'album' && top.view === 'album' && top.albumId === route.id) ||
+                        (route.type === 'artist' && top.view === 'artist' && top.artistId === route.id)
+                    );
+                    if (matchesTop) ui._navHistory.pop();
+                }
                 if (route.type === 'playlist' && typeof ui.openSharedPlaylist === 'function') {
-                    await ui.openSharedPlaylist(route.id, { skipHistory: true });
+                    await ui.openSharedPlaylist(route.id, navOpts);
                     return true;
                 }
                 if (route.type === 'mix' && typeof ui.openSharedMix === 'function') {
-                    await ui.openSharedMix(route.id, { skipHistory: true });
+                    await ui.openSharedMix(route.id, navOpts);
                     return true;
                 }
                 if (route.type === 'song' && typeof ui.openSharedSong === 'function') {
-                    await ui.openSharedSong(route.id, { skipHistory: true });
+                    await ui.openSharedSong(route.id, navOpts);
                     return true;
                 }
                 if (route.type === 'album' && typeof ui.openAlbum === 'function') {
-                    await ui.openAlbum(route.id, { skipHistory: true });
+                    await ui.openAlbum(route.id, navOpts);
                     return true;
                 }
                 if (route.type === 'artist' && typeof ui.openArtist === 'function') {
-                    await ui.openArtist(route.id, '', { skipHistory: true });
+                    await ui.openArtist(route.id, '', navOpts);
                     return true;
                 }
                 return false;
