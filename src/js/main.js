@@ -1381,8 +1381,6 @@
                 }
             };
 
-            spotifyManager.checkToken();
-
             window.player = player;
             window.ui = ui;
             window.lyricsManager = lyricsManager;
@@ -1632,7 +1630,6 @@
             }
             deviceMode.apply();
             setupShelfNavButtons();
-            if (window.msStoreManager && msStoreManager.init) msStoreManager.init();
 
             let resizeDebounceTimer = null;
             let resizeRafId = null;

@@ -13,7 +13,7 @@ Open <http://localhost:3000>. The Node server serves the static app and exposes 
 ## Project structure
 
 - `index.html` — app markup and modal/player containers.
-- `src/css/` — stylesheets (`styles.css`, `brand.css`, `glass-ios.css`, `wrapped.css`, `tailwind.input.css`).
+- `src/css/` — stylesheets (`styles.css`, `brand.css`, `glass-ios.css`, `wrapped.css`).
 - `src/js/preload.js` — early mobile/desktop UI-mode detection.
 - `src/js/` — modular player, search, playlist, queue, profile, lyrics, theme, visualizer, wrapped, and frontend integration scripts (built to `dist/app.min.js` via `npm run build:web`).
 - `src/js/recommendationClient.js` — anonymous user/session ID, event debounce, localStorage fallback, and API calls.

@@ -39,7 +39,9 @@
       try {
         var norm = String(dverseSession).replace(/-/g, '+').replace(/_/g, '/');
         var pad = norm.padEnd(norm.length + ((4 - (norm.length % 4)) % 4), '=');
-        var dec = JSON.parse(decodeURIComponent(escape(atob(pad))));
+        var binary = atob(pad);
+        var bytes = Uint8Array.from(binary, function (c) { return c.charCodeAt(0); });
+        var dec = JSON.parse(new TextDecoder().decode(bytes));
         if (dec && dec.access_token) {
           accessToken = dec.access_token;
           refreshToken = dec.refresh_token || refreshToken;
