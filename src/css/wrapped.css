@@ -1187,3 +1187,49 @@ html, body {
 }
 
 .hidden { display: none !important; }
+
+/* === Strict CSP-safe classes for Wrapped === */
+.wrapped-noise-svg { position: absolute; pointer-events: none; }
+.w-mt-neg-12 { margin-top: -12px; }
+.w-text-right { text-align: right; }
+.w-text-center { text-align: center; }
+.w-tag-peak { font-size: 9px; opacity: 0.75; }
+.w-peak-val { font-size: 14px; font-weight: 700; margin-top: 2px; }
+.w-title-song { font-size: clamp(1.8rem, 7.5vw, 2.4rem); }
+.w-sub-center { margin: 6px auto 0; }
+.w-gap-14 { gap: 14px; }
+.w-gap-16 { gap: 16px; }
+.w-artist-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.w-opacity-75 { opacity: 0.75; }
+.w-row-between { display: flex; align-items: center; justify-content: space-between; }
+.w-tag-10 { font-size: 10px; }
+.w-title-persona { font-size: clamp(1.9rem, 8vw, 2.5rem); }
+.w-mt-8 { margin-top: 8px; }
+.w-persona-footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 12px;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+.w-poster-idx-song { color: #d4ff00; font-family: var(--font-mono); font-size: 10px; margin-right: 4px; }
+.w-poster-idx-artist { color: #00e5ff; font-family: var(--font-mono); font-size: 10px; margin-right: 4px; }
+.w-poster-layout { justify-content: space-between; gap: 14px; }
+.w-poster-title { font-size: clamp(1.75rem, 7vw, 2.2rem); margin-top: 6px; }
+.w-poster-year-tag { font-size: 9px; color: rgba(255, 255, 255, 0.6); }
+.w-mt-4 { margin-top: 4px; }
+.w-poster-min-unit { font-size: 13px; color: #fff; font-weight: 600; }
+.w-poster-pill { background: #d4ff00; color: #070709; border: none; }
+.w-mx-auto { margin: 0 auto; }
+.w-mt-10 { margin-top: 10px; }
+.w-return-app-btn {
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+}
+

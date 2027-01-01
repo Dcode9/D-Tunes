@@ -105,9 +105,10 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
 
     assert.ok(cm.includes("document.body.classList.add('mobile-context-open')"), 'context-menu.js must activate mobile bottom sheet backdrop');
 
+    const css = read('src/css/styles.css');
     assert.ok(html.includes('aria-label="Back to Library"'), 'Playlist view must expose a mobile-visible Back button');
     assert.ok(html.includes('aria-label="Go back"'), 'Album view must expose a mobile-visible Back button');
-    assert.ok(html.includes('style="--seg-count:3;"'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
+    assert.ok(css.includes('--seg-count: 3;'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
     // The shell version is stamped from index.html's release version by
     // scripts/build-web.mjs, so the test checks they agree instead of matching a
     // hardcoded list that has to be edited by hand on every release.
@@ -151,11 +152,13 @@ test('Mobile Quick Search, Mezzotint Album View & Playlist Creator Redesign', ()
 
 test('Android mobile browsers receive the liquid glass mobile redesign', () => {
     const html = read('index.html');
+    const boot = read('src/js/boot.js');
     const glass = read('src/css/glass-ios.css');
     const sw = read('sw.js');
 
-    assert.ok(html.includes("var isAndroid = /Android/i.test(ua);"), 'index.html must detect Android user agents');
-    assert.ok(html.includes("document.documentElement.setAttribute('data-os', 'android')"), 'index.html must set data-os=android for Android browsers');
+    assert.ok(html.includes('src="src/js/boot.js'), 'index.html must load external boot.js');
+    assert.ok(boot.includes("var isAndroid = /Android/i.test(ua);"), 'boot.js must detect Android user agents');
+    assert.ok(boot.includes("document.documentElement.setAttribute('data-os', 'android')"), 'boot.js must set data-os=android for Android browsers');
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] header.glass-panel'), 'glass-ios.css must style floating header for Android mobile browsers');
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #mobile-nav'), 'glass-ios.css must style floating bottom dock for Android mobile browsers');
     assert.ok(glass.includes('html[data-os="android"][data-ui-mode="mobile"] #player-card'), 'glass-ios.css must style floating mini-player card for Android mobile browsers');

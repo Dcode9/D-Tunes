@@ -85,6 +85,7 @@ const jsOrder = [
   'src/js/newYear.js',
   'src/js/main.js',
   'src/js/desktop.js',
+  'src/js/csp-handlers.js',
   'haptics.js',
 ];
 

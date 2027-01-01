@@ -581,7 +581,7 @@
                             <p class="text-sm font-semibold text-white truncate">${esc(p.title)}</p>
                             <p class="text-[11px] text-gray-400 truncate">${esc(subMeta)}</p>
                         </div>
-                        <button type="button" onclick="ytMusicImporter.disconnect(false)" class="text-[11px] text-gray-400 hover:text-white px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 transition flex-shrink-0 cursor-pointer">
+                        <button type="button" data-action="ytMusicImporter.disconnect" data-arg="false" class="text-[11px] text-gray-400 hover:text-white px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 transition flex-shrink-0 cursor-pointer">
                             Disconnect
                         </button>
                     `;
@@ -630,7 +630,7 @@
                             const privacyLabel = pl.privacy === 'private' ? ' • Private' : (pl.privacy === 'unlisted' ? ' • Unlisted' : '');
                             return `
                                 <label class="flex items-center gap-3 p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition cursor-pointer">
-                                    <input type="checkbox" class="ytm-playlist-checkbox accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" data-playlist-id="${esc(pl.id)}" ${checked} onchange="ytMusicImporter.togglePlaylist(this.dataset.playlistId, this.checked)">
+                                    <input type="checkbox" class="ytm-playlist-checkbox accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" data-playlist-id="${esc(pl.id)}" ${checked} data-change-action="ytMusicImporter.togglePlaylist">
                                     ${thumb}
                                     <div class="min-w-0 flex-1">
                                         <p class="text-xs font-semibold text-white truncate">${esc(pl.title)}</p>

@@ -56,6 +56,7 @@ const MIN_COMPRESS_BYTES = 1024;
 const PUBLIC_STATIC_FILES = new Set([
   'index.html',
   'auth.html',
+  'new-year.html',
   'manifest.json',
   'robots.txt',
   'sitemap.xml',

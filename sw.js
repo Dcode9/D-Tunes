@@ -24,6 +24,7 @@ const SHELL = [
   '/dist/app.min.css',
   '/dist/glass-ios.min.css',
   '/dist/app.min.js',
+  '/src/js/boot.js',
   '/wrapped/index.html',
   '/dist/wrapped.min.css',
   '/src/js/wrappedEngine.js',

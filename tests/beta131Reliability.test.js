@@ -60,7 +60,7 @@ test('Beta 1.3.1: Vibe Mix modal and Library entry point', (t) => {
     assert.ok(indexContent.includes('Late Night'), 'Quick chips must include Late Night');
 
     // Library header and playlist modal links
-    assert.ok(indexContent.includes('ui.toggleVibeMixModal(true)'), 'Must have button to open Vibe Mix modal');
+    assert.ok(indexContent.includes('data-action="ui.toggleVibeMixModal" data-arg="true"'), 'Must have button to open Vibe Mix modal');
 });
 
 test('Beta 1.3.1: Vibe Mix generator logic in ai.js and ui.js', (t) => {
