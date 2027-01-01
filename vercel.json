@@ -30,6 +30,14 @@
       "destination": "/wrapped/index.html"
     },
     {
+      "source": "/new-year",
+      "destination": "/new-year.html"
+    },
+    {
+      "source": "/new-year/",
+      "destination": "/new-year.html"
+    },
+    {
       "source": "/playlist/:token",
       "destination": "/index.html"
     },
@@ -162,6 +170,24 @@
     },
     {
       "source": "/wrapped/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/new-year",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/new-year/",
       "headers": [
         {
           "key": "Cache-Control",

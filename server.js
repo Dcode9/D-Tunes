@@ -1841,6 +1841,8 @@ async function serveStatic(req, res, url) {
     '/downloads': '/downloads/index.html',
     '/wrapped': '/wrapped/index.html',
     '/wrapped/': '/wrapped/index.html',
+    '/new-year': '/new-year.html',
+    '/new-year/': '/new-year.html',
   };
 
   if (typeof url.pathname !== 'string' || url.pathname.includes('\0')) {

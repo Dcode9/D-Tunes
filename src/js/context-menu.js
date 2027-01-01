@@ -5,27 +5,63 @@
             activeStoreId: null, activePlaylistName: null,
             init: () => {
                 const menu = document.getElementById('context-menu');
-                const closeMenu = () => {
-                    menu.classList.add('hidden');
-                    document.body.classList.remove('mobile-context-open');
+                const closeMenu = (opts = {}) => {
+                    if (menu) menu.classList.add('hidden');
+                    if (document.body && document.body.classList) {
+                        document.body.classList.remove('mobile-context-open');
+                    }
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('context-menu', { skipCallback: true });
+                    }
                 };
                 ctxMenu.close = closeMenu;
+                ctxMenu.closePlaylistSelector = (opts = {}) => {
+                    const modal = document.getElementById('playlist-selector-modal');
+                    if (modal) modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('playlist-selector-modal', { skipCallback: true });
+                    }
+                };
                 document.addEventListener('click', (e) => {
                     closeMenu();
                     if (!e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[data-action="ui.toggleProfileDropdown"]')) {
                         document.getElementById('profile-dropdown')?.classList.add('hidden');
                     }
                 });
-                document.getElementById('cm-play-next').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addNext(s); };
-                document.getElementById('cm-add-queue').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToQueue(s); };
-                document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
-                document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); menu.classList.add('hidden'); };
-                document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); menu.classList.add('hidden'); };
+                const handleScrollDismiss = (e) => {
+                    if (!menu || menu.classList.contains('hidden')) return;
+                    const target = e && e.target;
+                    if (target && (target === menu || (typeof menu.contains === 'function' && menu.contains(target)))) {
+                        return;
+                    }
+                    closeMenu();
+                };
+                if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                    window.addEventListener('scroll', handleScrollDismiss, { capture: true, passive: true });
+                }
+                const mainContainer = document.getElementById('main-container');
+                if (mainContainer && typeof mainContainer.addEventListener === 'function') {
+                    mainContainer.addEventListener('scroll', handleScrollDismiss, { passive: true });
+                }
+                if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+                    document.addEventListener('keydown', (e) => {
+                        if (String(e && e.key || '').toLowerCase() !== 'escape') return;
+                        if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.dismissTop === 'function') return;
+                        if (menu && !menu.classList.contains('hidden')) {
+                            closeMenu();
+                        }
+                    });
+                }
+                document.getElementById('cm-play-next').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); closeMenu(); if(s) player.addNext(s); };
+                document.getElementById('cm-add-queue').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); closeMenu(); if(s) player.addToQueue(s); };
+                document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); closeMenu(); ctxMenu.showPlaylistSelector(); };
+                document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); closeMenu(); if(s) player.likeSong(s.id); };
+                document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); closeMenu(); if(s) player.addToLibrary(s.id); };
                 const cmSaveAlbum = document.getElementById('cm-save-album');
                 if (cmSaveAlbum) {
                     cmSaveAlbum.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
-                        menu.classList.add('hidden');
+                        closeMenu();
                         if (!s) return;
                         const albumId = String(s.albumId || s.album_id || '').trim();
                         if (!albumId || typeof ui === 'undefined' || typeof ui.toggleAlbumSave !== 'function') return;
@@ -54,7 +90,7 @@
                 if (cmDownload) {
                     cmDownload.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
-                        menu.classList.add('hidden');
+                        closeMenu();
                         if (!s) return;
                         const isDesktop = Boolean((window.electronAPI && window.electronAPI.isDesktopApp) || window.isDTunesDesktop);
                         const facade = (typeof offlineMedia !== 'undefined' && offlineMedia) || window.offlineMedia || null;
@@ -95,15 +131,15 @@
                 if (cmDislike) {
                     cmDislike.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
+                        closeMenu();
                         if (s && player.dislikeSong) player.dislikeSong(s.id);
-                        menu.classList.add('hidden');
                     };
                 }
                 const cmReportAi = document.getElementById('cm-report-ai');
                 if (cmReportAi) {
                     cmReportAi.onclick = () => {
                         const s = songStore.get(ctxMenu.activeStoreId);
-                        menu.classList.add('hidden');
+                        closeMenu();
                         if (window.aiReportManager) {
                             window.aiReportManager.openReportModal({
                                 feature: 'Song Recommendation / Track Output',
@@ -113,11 +149,11 @@
                         }
                     };
                 }
-                document.getElementById('cm-pl-play').onclick = () => { ui.playPlaylist(ctxMenu.activePlaylistName); };
+                document.getElementById('cm-pl-play').onclick = () => { const plName = ctxMenu.activePlaylistName; closeMenu(); ui.playPlaylist(plName); };
                 const cmPlNext = document.getElementById('cm-pl-play-next');
-                if (cmPlNext) cmPlNext.onclick = () => { player.addPlaylistNext(ctxMenu.activePlaylistName); };
+                if (cmPlNext) cmPlNext.onclick = () => { const plName = ctxMenu.activePlaylistName; closeMenu(); player.addPlaylistNext(plName); };
                 const cmPlQueue = document.getElementById('cm-pl-add-queue');
-                if (cmPlQueue) cmPlQueue.onclick = () => { player.addPlaylistToQueue(ctxMenu.activePlaylistName); };
+                if (cmPlQueue) cmPlQueue.onclick = () => { const plName = ctxMenu.activePlaylistName; closeMenu(); player.addPlaylistToQueue(plName); };
                 const cmPlDownload = document.getElementById('cm-pl-download');
                 if (cmPlDownload) {
                     cmPlDownload.onclick = () => {
@@ -143,8 +179,8 @@
                     };
                 }
                 const cmPlEdit = document.getElementById('cm-pl-edit');
-                if (cmPlEdit) cmPlEdit.onclick = () => { ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
-                document.getElementById('cm-pl-delete').onclick = () => { ui.deletePlaylist(ctxMenu.activePlaylistName); };
+                if (cmPlEdit) cmPlEdit.onclick = () => { const plName = ctxMenu.activePlaylistName; closeMenu(); ui.openPlaylistEditor(plName); };
+                document.getElementById('cm-pl-delete').onclick = () => { const plName = ctxMenu.activePlaylistName; closeMenu(); ui.deletePlaylist(plName); };
             },
             showSong: (event, storeId) => {
                 ctxMenu.activeStoreId = storeId; const menu = document.getElementById('context-menu');
@@ -218,6 +254,21 @@
                     menu.style.left = `${x}px`;
                     menu.style.top = `${y}px`;
                 }
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'context-menu',
+                        historyBacked: false,
+                        bodyClasses: ['mobile-context-open'],
+                        isOpen: () => Boolean(menu && !menu.classList.contains('hidden')),
+                        close: () => {
+                            if (typeof ctxMenu.close === 'function') ctxMenu.close({ fromStack: true });
+                            else {
+                                menu.classList.add('hidden');
+                                document.body.classList.remove('mobile-context-open');
+                            }
+                        },
+                    });
+                }
             },
             showPlaylist: (event, playlistName) => {
                 ctxMenu.activePlaylistName = playlistName; const menu = document.getElementById('context-menu');
@@ -261,6 +312,21 @@
                     menu.style.left = `${x}px`;
                     menu.style.top = `${y}px`;
                 }
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'context-menu',
+                        historyBacked: false,
+                        bodyClasses: ['mobile-context-open'],
+                        isOpen: () => Boolean(menu && !menu.classList.contains('hidden')),
+                        close: () => {
+                            if (typeof ctxMenu.close === 'function') ctxMenu.close({ fromStack: true });
+                            else {
+                                menu.classList.add('hidden');
+                                document.body.classList.remove('mobile-context-open');
+                            }
+                        },
+                    });
+                }
             },
             showPlaylistSelector: () => {
                 const song = songStore.get(ctxMenu.activeStoreId); if(!song) return;
@@ -271,6 +337,17 @@
                 });
                 if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet.</p>';
                 list.innerHTML = html; modal.classList.remove('hidden');
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'playlist-selector-modal',
+                        historyBacked: true,
+                        isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                        close: () => {
+                            if (typeof ctxMenu.closePlaylistSelector === 'function') ctxMenu.closePlaylistSelector({ fromStack: true });
+                            else modal.classList.add('hidden');
+                        },
+                    });
+                }
             }
         };
 
