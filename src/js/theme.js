@@ -90,7 +90,7 @@
                 const imgUrl = imgEl.currentSrc || imgEl.src || '';
                 if (imgUrl && imgUrl === _lastAppliedThemeSrc) return;
 
-                let color = [34, 211, 238]; // default cyan
+                let color = [124, 192, 255]; // default icy blue (#7cc0ff)
                 let extracted = imgUrl ? _themeColorCache.get(imgUrl) : null;
 
                 if (extracted) {

@@ -20,6 +20,7 @@ const SHELL = [
   '/favicon.ico',
   '/assets/favicon.png',
   '/assets/apple-touch-icon.png',
+  '/assets/jakarta.woff2',
   '/assets/mezzotint-grain.png',
   '/assets/mezzotint-grain.png?v=1.5.2',
   '/assets/mezzotint-grain.png?v=1.8.1',

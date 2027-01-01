@@ -43,14 +43,17 @@ function contrastRatio(rgbA, rgbB) {
 }
 
 test('WCAG 2.2 SC 1.4.3: shared muted text tokens meet >= 4.5:1 contrast and auth hints use var(--faint)', () => {
+  const tokensCss = read('src/css/tokens.css');
   const brandCss = read('src/css/brand.css');
   const srcAuthCss = read('src/css/auth.css');
   const pageAuthCss = read('auth/auth.css');
   const wrappedCss = read('src/css/wrapped.css');
 
-  const faintMatch = brandCss.match(/--faint:\s*(#[0-9a-fA-F]{3,6})\s*;/);
-  assert.ok(faintMatch, 'src/css/brand.css must define --faint');
+  const faintMatch = tokensCss.match(/--dt-text-faint:\s*(#[0-9a-fA-F]{3,6})\s*;/);
+  assert.ok(faintMatch, 'src/css/tokens.css must define --dt-text-faint');
   assert.equal(faintMatch[1].toLowerCase(), '#858994');
+  assert.match(brandCss, /@import\s+url\(['"]\.\/tokens\.css['"]\);/, 'src/css/brand.css must import ./tokens.css');
+  assert.match(brandCss, /--faint:\s*var\(--dt-text-faint\);/, 'src/css/brand.css must alias --faint to var(--dt-text-faint)');
 
   const faintRgb = hexToRgb(faintMatch[1]);
   for (const bgHex of ['#000000', '#0a0a0a', '#0e0e11', '#0e0e12', '#0c0c10', '#04241b']) {
