@@ -438,29 +438,19 @@
 
     // 2. Post to loopback server on port 49200 (only when a desktop nonce is present)
     if (!isAndroid && desktopNonce && (code || (accessToken && refreshToken))) {
-      try {
-        const payload = code
-          ? { code, nonce: desktopNonce }
-          : {
-              access_token: accessToken,
-              refresh_token: refreshToken,
-              expires_in: expiresIn,
-              token_type: tokenType,
-              nonce: desktopNonce
-            };
-        if (desktopState) {
-          payload.state = desktopState;
-        }
-        fetch('http://127.0.0.1:49200/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        }).then((res) => {
-          if (res && res.status === 403) {
-            showDesktopHandoffRetryUI("Your desktop sign-in attempt expired or was rejected. Return to D'Tunes and try signing in again.");
-          }
-        }).catch(() => {});
-      } catch (_) {}
+      const payload = code
+        ? { code, nonce: desktopNonce }
+        : {
+            access_token: accessToken,
+            refresh_token: refreshToken,
+            expires_in: expiresIn,
+            token_type: tokenType,
+            nonce: desktopNonce
+          };
+      if (desktopState) {
+        payload.state = desktopState;
+      }
+      postDesktopLoopbackToken(payload);
     }
 
     // 3. Render desktop/Android handoff UI in browser as fallback
@@ -826,22 +816,8 @@
   }
 
   
-  function notifyDesktopAppIfRunning(session, desktopNonce, desktopState) {
-    if (!session || typeof window === 'undefined' || window.electronAPI) return;
-    if (!desktopNonce) return;
-    const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
-    if (isAndroid) return;
+  function postDesktopLoopbackToken(payload) {
     try {
-      const payload = {
-        access_token: session.access_token,
-        refresh_token: session.refresh_token,
-        expires_in: session.expires_in,
-        token_type: session.token_type,
-        nonce: desktopNonce
-      };
-      if (desktopState) {
-        payload.state = desktopState;
-      }
       fetch('http://127.0.0.1:49200/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -852,6 +828,24 @@
         }
       }).catch(() => {});
     } catch (_) {}
+  }
+
+  function notifyDesktopAppIfRunning(session, desktopNonce, desktopState) {
+    if (!session || typeof window === 'undefined' || window.electronAPI) return;
+    if (!desktopNonce) return;
+    const isAndroid = /Android/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '');
+    if (isAndroid) return;
+    const payload = {
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
+      expires_in: session.expires_in,
+      token_type: session.token_type,
+      nonce: desktopNonce
+    };
+    if (desktopState) {
+      payload.state = desktopState;
+    }
+    postDesktopLoopbackToken(payload);
   }
 
   function handleDesktopHandoffIfRequested(session) {
@@ -1764,200 +1758,126 @@
     }
   }
 
-  async function setLiked(song, liked) {
+  async function setTrackCollectionItem(table, label, song, include) {
     if (!client || !song) return false;
     const session = currentSession || await getSession();
     if (!session?.user?.id) return false;
-    const track = liked ? await upsertTrack(song) : normalizeTrack(song);
+    const track = include ? await upsertTrack(song) : normalizeTrack(song);
     const trackId = track?.id || String(song.id || song);
-    const query = client.from('dtunes_likes');
-    const { error } = liked
+    const query = client.from(table);
+    const { error } = include
       ? await query.upsert({ user_id: session.user.id, track_id: trackId })
       : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
     if (error) {
-      console.warn('[DVerse] setLiked error:', error.message);
+      console.warn(`[DVerse] ${label} error:`, error.message);
       return false;
     }
     return true;
+  }
+
+  async function setTrackCollectionBatch(table, label, songs = []) {
+    if (!client || !Array.isArray(songs) || songs.length === 0) return true;
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return false;
+    const dedupedIds = [];
+    const seen = new Set();
+    for (const song of songs) {
+      if (!song) continue;
+      const track = normalizeTrack(song);
+      const trackId = track?.id || stripTrackPrefix(typeof song === 'object' ? (song?.id || song?.track_id || '') : song);
+      if (!trackId || seen.has(trackId)) continue;
+      seen.add(trackId);
+      dedupedIds.push(trackId);
+    }
+    if (!dedupedIds.length) return true;
+    const validCatalogIds = dedupedIds.filter(isValidCatalogTrackId);
+    if (validCatalogIds.length) {
+      await registerCatalogTracks(validCatalogIds, { throwOnError: true });
+    }
+    const rows = dedupedIds.map((trackId) => ({
+      user_id: session.user.id,
+      track_id: trackId
+    }));
+    const { error } = await client
+      .from(table)
+      .upsert(rows, { onConflict: 'user_id,track_id' });
+    if (error) {
+      console.warn(`[DVerse] ${label} error:`, error.message);
+      return false;
+    }
+    return true;
+  }
+
+  async function listTrackCollection(table, label, options = null) {
+    if (!client) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    try {
+      let query = client
+        .from(table)
+        .select(`created_at, track_id, ${SLIM_TRACK_SELECT}`)
+        .eq('user_id', session.user.id);
+      if (options && typeof options === 'object') {
+        const trackId = options.trackId ? stripTrackPrefix(options.trackId) : '';
+        const trackIds = Array.isArray(options.trackIds)
+          ? Array.from(new Set(options.trackIds.map((id) => stripTrackPrefix(id)).filter(Boolean)))
+          : [];
+        if (trackId && typeof query.eq === 'function') {
+          query = query.eq('track_id', trackId);
+        } else if (trackIds.length === 1 && typeof query.eq === 'function') {
+          query = query.eq('track_id', trackIds[0]);
+        } else if (trackIds.length > 1 && typeof query.in === 'function') {
+          query = query.in('track_id', trackIds);
+        }
+      }
+      query = query.order('created_at', { ascending: false });
+      if (options && typeof options === 'object') {
+        const safeLimit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : null;
+        const offset = Number.isInteger(options.offset) && options.offset >= 0 ? options.offset : null;
+        if (safeLimit !== null && offset !== null && typeof query.range === 'function') {
+          query = query.range(offset, offset + safeLimit - 1);
+        } else if (safeLimit !== null && typeof query.limit === 'function') {
+          query = query.limit(safeLimit);
+        }
+      }
+      const { data, error } = await query;
+      if (error) {
+        console.warn(`[DVerse] ${label} select error:`, error.message);
+        return [];
+      }
+      return (data || []).map((row) => {
+        const song = songFromTrack(row.dtunes_tracks, row.track_id);
+        if (song) seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
+        return song;
+      }).filter(Boolean);
+    } catch (err) {
+      console.warn(`[DVerse] ${label} exception:`, err);
+      return [];
+    }
+  }
+
+  async function setLiked(song, liked) {
+    return setTrackCollectionItem('dtunes_likes', 'setLiked', song, liked);
   }
 
   async function setLikedBatch(songs = []) {
-    if (!client || !Array.isArray(songs) || songs.length === 0) return true;
-    const session = currentSession || await getSession();
-    if (!session?.user?.id) return false;
-    const dedupedIds = [];
-    const seen = new Set();
-    for (const song of songs) {
-      if (!song) continue;
-      const track = normalizeTrack(song);
-      const trackId = track?.id || stripTrackPrefix(typeof song === 'object' ? (song?.id || song?.track_id || '') : song);
-      if (!trackId || seen.has(trackId)) continue;
-      seen.add(trackId);
-      dedupedIds.push(trackId);
-    }
-    if (!dedupedIds.length) return true;
-    const validCatalogIds = dedupedIds.filter(isValidCatalogTrackId);
-    if (validCatalogIds.length) {
-      await registerCatalogTracks(validCatalogIds, { throwOnError: true });
-    }
-    const rows = dedupedIds.map((trackId) => ({
-      user_id: session.user.id,
-      track_id: trackId
-    }));
-    const { error } = await client
-      .from('dtunes_likes')
-      .upsert(rows, { onConflict: 'user_id,track_id' });
-    if (error) {
-      console.warn('[DVerse] setLikedBatch error:', error.message);
-      return false;
-    }
-    return true;
+    return setTrackCollectionBatch('dtunes_likes', 'setLikedBatch', songs);
   }
 
   async function listLikes(options = null) {
-    if (!client) return [];
-    const session = currentSession || await getSession();
-    if (!session?.user?.id) return [];
-    try {
-      let query = client
-        .from('dtunes_likes')
-        .select(`created_at, track_id, ${SLIM_TRACK_SELECT}`)
-        .eq('user_id', session.user.id);
-      if (options && typeof options === 'object') {
-        const trackId = options.trackId ? stripTrackPrefix(options.trackId) : '';
-        const trackIds = Array.isArray(options.trackIds)
-          ? Array.from(new Set(options.trackIds.map((id) => stripTrackPrefix(id)).filter(Boolean)))
-          : [];
-        if (trackId && typeof query.eq === 'function') {
-          query = query.eq('track_id', trackId);
-        } else if (trackIds.length === 1 && typeof query.eq === 'function') {
-          query = query.eq('track_id', trackIds[0]);
-        } else if (trackIds.length > 1 && typeof query.in === 'function') {
-          query = query.in('track_id', trackIds);
-        }
-      }
-      query = query.order('created_at', { ascending: false });
-      if (options && typeof options === 'object') {
-        const safeLimit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : null;
-        const offset = Number.isInteger(options.offset) && options.offset >= 0 ? options.offset : null;
-        if (safeLimit !== null && offset !== null && typeof query.range === 'function') {
-          query = query.range(offset, offset + safeLimit - 1);
-        } else if (safeLimit !== null && typeof query.limit === 'function') {
-          query = query.limit(safeLimit);
-        }
-      }
-      const { data, error } = await query;
-      if (error) {
-        console.warn('[DVerse] listLikes select error:', error.message);
-        return [];
-      }
-      return (data || []).map((row) => {
-        const song = songFromTrack(row.dtunes_tracks, row.track_id);
-        if (song) seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
-        return song;
-      }).filter(Boolean);
-    } catch (err) {
-      console.warn('[DVerse] listLikes exception:', err);
-      return [];
-    }
+    return listTrackCollection('dtunes_likes', 'listLikes', options);
   }
 
   async function setLibrary(song, inLibrary) {
-    if (!client || !song) return false;
-    const session = currentSession || await getSession();
-    if (!session?.user?.id) return false;
-    const track = inLibrary ? await upsertTrack(song) : normalizeTrack(song);
-    const trackId = track?.id || String(song.id || song);
-    const query = client.from('dtunes_library');
-    const { error } = inLibrary
-      ? await query.upsert({ user_id: session.user.id, track_id: trackId })
-      : await query.delete().eq('user_id', session.user.id).eq('track_id', trackId);
-    if (error) {
-      console.warn('[DVerse] setLibrary error:', error.message);
-      return false;
-    }
-    return true;
+    return setTrackCollectionItem('dtunes_library', 'setLibrary', song, inLibrary);
   }
 
   async function setLibraryBatch(songs = []) {
-    if (!client || !Array.isArray(songs) || songs.length === 0) return true;
-    const session = currentSession || await getSession();
-    if (!session?.user?.id) return false;
-    const dedupedIds = [];
-    const seen = new Set();
-    for (const song of songs) {
-      if (!song) continue;
-      const track = normalizeTrack(song);
-      const trackId = track?.id || stripTrackPrefix(typeof song === 'object' ? (song?.id || song?.track_id || '') : song);
-      if (!trackId || seen.has(trackId)) continue;
-      seen.add(trackId);
-      dedupedIds.push(trackId);
-    }
-    if (!dedupedIds.length) return true;
-    const validCatalogIds = dedupedIds.filter(isValidCatalogTrackId);
-    if (validCatalogIds.length) {
-      await registerCatalogTracks(validCatalogIds, { throwOnError: true });
-    }
-    const rows = dedupedIds.map((trackId) => ({
-      user_id: session.user.id,
-      track_id: trackId
-    }));
-    const { error } = await client
-      .from('dtunes_library')
-      .upsert(rows, { onConflict: 'user_id,track_id' });
-    if (error) {
-      console.warn('[DVerse] setLibraryBatch error:', error.message);
-      return false;
-    }
-    return true;
+    return setTrackCollectionBatch('dtunes_library', 'setLibraryBatch', songs);
   }
 
   async function listLibrary(options = null) {
-    if (!client) return [];
-    const session = currentSession || await getSession();
-    if (!session?.user?.id) return [];
-    try {
-      let query = client
-        .from('dtunes_library')
-        .select(`created_at, track_id, ${SLIM_TRACK_SELECT}`)
-        .eq('user_id', session.user.id);
-      if (options && typeof options === 'object') {
-        const trackId = options.trackId ? stripTrackPrefix(options.trackId) : '';
-        const trackIds = Array.isArray(options.trackIds)
-          ? Array.from(new Set(options.trackIds.map((id) => stripTrackPrefix(id)).filter(Boolean)))
-          : [];
-        if (trackId && typeof query.eq === 'function') {
-          query = query.eq('track_id', trackId);
-        } else if (trackIds.length === 1 && typeof query.eq === 'function') {
-          query = query.eq('track_id', trackIds[0]);
-        } else if (trackIds.length > 1 && typeof query.in === 'function') {
-          query = query.in('track_id', trackIds);
-        }
-      }
-      query = query.order('created_at', { ascending: false });
-      if (options && typeof options === 'object') {
-        const safeLimit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : null;
-        const offset = Number.isInteger(options.offset) && options.offset >= 0 ? options.offset : null;
-        if (safeLimit !== null && offset !== null && typeof query.range === 'function') {
-          query = query.range(offset, offset + safeLimit - 1);
-        } else if (safeLimit !== null && typeof query.limit === 'function') {
-          query = query.limit(safeLimit);
-        }
-      }
-      const { data, error } = await query;
-      if (error) {
-        console.warn('[DVerse] listLibrary select error:', error.message);
-        return [];
-      }
-      return (data || []).map((row) => {
-        const song = songFromTrack(row.dtunes_tracks, row.track_id);
-        if (song) seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
-        return song;
-      }).filter(Boolean);
-    } catch (err) {
-      console.warn('[DVerse] listLibrary exception:', err);
-      return [];
-    }
+    return listTrackCollection('dtunes_library', 'listLibrary', options);
   }
 
   function savedAlbumFromRow(row) {
@@ -2185,6 +2105,64 @@
     return `${cleanTitle}|${primaryArtist}`;
   }
 
+  async function deleteExistingSearchHistoryTrack(userId, trackId) {
+    if (!trackId) return;
+    try {
+      await client
+        .from('dtunes_search_history')
+        .delete()
+        .eq('user_id', userId)
+        .eq('track_id', trackId);
+    } catch (_) {}
+  }
+
+  async function queryDedupedSearchHistory({
+    selectColumns,
+    errorPrefix,
+    exceptionPrefix,
+    limit,
+    requireSong,
+    mapRow
+  }) {
+    if (!client) return [];
+    const session = currentSession || await getSession();
+    if (!session?.user?.id) return [];
+    try {
+      const fetchLimit = Math.max(limit * 3, 60);
+      const { data, error } = await client
+        .from('dtunes_search_history')
+        .select(selectColumns)
+        .eq('user_id', session.user.id)
+        .order('searched_at', { ascending: false })
+        .limit(fetchLimit);
+      if (error) {
+        console.warn(errorPrefix, error.message);
+        return [];
+      }
+      const seenIds = new Set();
+      const seenMeta = new Set();
+      const deduped = [];
+      for (const row of (data || [])) {
+        const song = songFromTrack(row.dtunes_tracks, row.track_id);
+        if (requireSong && !song) continue;
+        if (song) seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
+        const idKey = String(row.track_id || song?.id || '').trim().toLowerCase();
+        const metaKey = song
+          ? normalizeSearchMetaKey(song.title || song.name || '', song.artist || '')
+          : normalizeSearchMetaKey(row.query || '', '');
+        if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
+        if (idKey) seenIds.add(idKey);
+        if (metaKey) seenMeta.add(metaKey);
+        deduped.push(mapRow(row, song));
+        if (deduped.length >= limit) break;
+      }
+      return deduped;
+    } catch (err) {
+      console.warn(exceptionPrefix, err);
+      return [];
+    }
+  }
+
   async function recordSearchHistory(song, query = '') {
     if (!client || !song) return;
     const session = currentSession || await getSession();
@@ -2192,15 +2170,7 @@
     try {
       const track = await upsertTrack(song);
       const trackId = track?.id || String(song.id || song);
-      if (trackId) {
-        try {
-          await client
-            .from('dtunes_search_history')
-            .delete()
-            .eq('user_id', session.user.id)
-            .eq('track_id', trackId);
-        } catch (_) {}
-      }
+      await deleteExistingSearchHistoryTrack(session.user.id, trackId);
       const { error } = await client.from('dtunes_search_history').insert({
         user_id: session.user.id,
         track_id: trackId,
@@ -2214,42 +2184,17 @@
   }
 
   async function listSearchHistory(limit = 20) {
-    if (!client) return [];
-    const session = currentSession || await getSession();
-    if (!session?.user?.id) return [];
-    try {
-      const fetchLimit = Math.max(limit * 3, 60);
-      const { data, error } = await client
-        .from('dtunes_search_history')
-        .select(`id, query, searched_at, track_id, ${SLIM_TRACK_SELECT}`)
-        .eq('user_id', session.user.id)
-        .order('searched_at', { ascending: false })
-        .limit(fetchLimit);
-      if (error) {
-        console.warn('[DVerse] listSearchHistory error:', error.message);
-        return [];
-      }
-      const seenIds = new Set();
-      const seenMeta = new Set();
-      const deduped = [];
-      for (const row of (data || [])) {
-        const song = songFromTrack(row.dtunes_tracks, row.track_id);
-        if (!song) continue;
-        seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
+    return queryDedupedSearchHistory({
+      selectColumns: `id, query, searched_at, track_id, ${SLIM_TRACK_SELECT}`,
+      errorPrefix: '[DVerse] listSearchHistory error:',
+      exceptionPrefix: '[DVerse] listSearchHistory exception:',
+      limit,
+      requireSong: true,
+      mapRow: (row, song) => {
         if (row.query) song.searchQuery = row.query;
-        const idKey = String(row.track_id || song.id || '').trim().toLowerCase();
-        const metaKey = normalizeSearchMetaKey(song.title || song.name || '', song.artist || '');
-        if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
-        if (idKey) seenIds.add(idKey);
-        if (metaKey) seenMeta.add(metaKey);
-        deduped.push(song);
-        if (deduped.length >= limit) break;
+        return song;
       }
-      return deduped;
-    } catch (err) {
-      console.warn('[DVerse] listSearchHistory exception:', err);
-      return [];
-    }
+    });
   }
 
   async function clearSearchHistoryRemote() {
@@ -2285,15 +2230,7 @@
       || { iso: new Date().toISOString(), ms: Date.now() };
     const now = ts.iso;
     try {
-      if (trackId) {
-        try {
-          await client
-            .from('dtunes_search_history')
-            .delete()
-            .eq('user_id', session.user.id)
-            .eq('track_id', trackId);
-        } catch (_) {}
-      }
+      await deleteExistingSearchHistoryTrack(session.user.id, trackId);
       const { error } = await client.from('dtunes_search_history').insert({
         user_id: session.user.id,
         track_id: trackId,
@@ -2308,36 +2245,15 @@
   }
 
   async function listRecentSearches(limit = 25) {
-    if (!client) return [];
-    const session = currentSession || await getSession();
-    if (!session?.user?.id) return [];
-    try {
-      const fetchLimit = Math.max(limit * 3, 60);
-      const { data, error } = await client
-        .from('dtunes_search_history')
-        .select(`id, searched_at, query, track_id, ${SLIM_TRACK_SELECT}`)
-        .eq('user_id', session.user.id)
-        .order('searched_at', { ascending: false })
-        .limit(fetchLimit);
-      if (error) {
-        console.warn('[DVerse] listRecentSearches select error:', error.message);
-        return [];
-      }
-      const seenIds = new Set();
-      const seenMeta = new Set();
-      const deduped = [];
-      for (const row of (data || [])) {
-        const song = songFromTrack(row.dtunes_tracks, row.track_id);
-        if (song) seedRegisteredTrackFromHydratedRow(row.dtunes_tracks, song);
-        const idKey = String(row.track_id || song?.id || '').trim().toLowerCase();
-        const metaKey = song
-          ? normalizeSearchMetaKey(song.title || song.name || '', song.artist || '')
-          : normalizeSearchMetaKey(row.query || '', '');
-        if ((idKey && seenIds.has(idKey)) || (metaKey && seenMeta.has(metaKey))) continue;
-        if (idKey) seenIds.add(idKey);
-        if (metaKey) seenMeta.add(metaKey);
+    return queryDedupedSearchHistory({
+      selectColumns: `id, searched_at, query, track_id, ${SLIM_TRACK_SELECT}`,
+      errorPrefix: '[DVerse] listRecentSearches select error:',
+      exceptionPrefix: '[DVerse] listRecentSearches exception:',
+      limit,
+      requireSong: false,
+      mapRow: (row, song) => {
         const ts = normalizeTimestamp(row.searched_at || row.created_at);
-        deduped.push({
+        return {
           id: row.id,
           cloudId: row.id,
           query: row.query || '',
@@ -2345,14 +2261,9 @@
           searched_at: ts ? ts.iso : (row.searched_at || null),
           searchedAt: ts ? ts.ms : null,
           song
-        });
-        if (deduped.length >= limit) break;
+        };
       }
-      return deduped;
-    } catch (err) {
-      console.warn('[DVerse] listRecentSearches exception:', err);
-      return [];
-    }
+    });
   }
 
   async function deleteRecentSearch(idOrTarget) {
