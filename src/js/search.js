@@ -441,16 +441,34 @@
                 const data = await jiosaavnAPI.searchAll(query);
                 document.getElementById('search-loading')?.classList.add('hidden');
 
+                // The result containers live inside #search-content, so clearing
+                // that node would delete the very elements the next lines fill.
+                // The empty state is its own node, added and removed around it.
+                const clearEmptyState = () => {
+                    document.getElementById('search-empty-msg')?.remove();
+                };
+                const showEmptyState = () => {
+                    const content = document.getElementById('search-content');
+                    if (!content) { showStaleBuild(); return; }
+                    clearEmptyState();
+                    // Blank the result blocks so a previous query's rows do not
+                    // sit under "No results found."
+                    ['search-top-result', 'search-songs-list', 'search-albums-grid', 'search-artists-grid']
+                        .forEach((id) => setHtml(id, ''));
+                    const msg = document.createElement('p');
+                    msg.id = 'search-empty-msg';
+                    msg.className = 'text-gray-400 pl-8';
+                    msg.textContent = 'No results found.';
+                    content.prepend(msg);
+                    content.classList.remove('hidden');
+                };
+
                 const hasAny = Boolean(data && (data.top
                     || (Array.isArray(data.songs) && data.songs.length)
                     || (Array.isArray(data.albums) && data.albums.length)
                     || (Array.isArray(data.artists) && data.artists.length)));
-                if (!hasAny) {
-                    if (!setHtml('search-content', '<p class="text-gray-400 pl-8">No results found.</p>')) showStaleBuild();
-                    document.getElementById('search-content')?.classList.remove('hidden');
-                    return;
-                }
-                if (!setHtml('search-content', '')) { showStaleBuild(); return; }
+                if (!hasAny) { showEmptyState(); return; }
+                clearEmptyState();
                 document.getElementById('search-content')?.classList.remove('hidden');
                 if (!data.top) {
                     setHtml('search-top-result', '');
