@@ -461,6 +461,8 @@
             padding-bottom: 0;
         }
 
+        /* Narrow windows: the header is a full-width bar at top:0 below md, so the
+           floating search pill cannot sit on top of the logo. */
         @media (max-width: 767px) {
             html[data-ui-mode="desktop"] #search-positioner {
                 top: 3.75rem;
@@ -5743,48 +5745,76 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     border-radius: 10px !important;
 }
 
-/* 3. Flowing Album Art Marquee CSS for Sign-In Banner */
-.signin-art-marquee {
-    overflow: hidden;
+/* 3. Flowing Album Art Band for Sign-In Banner */
+.signin-art-band {
     position: relative;
     width: 100%;
-    mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 12%, #000 88%, transparent 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    perspective: 1200px;
+    perspective-origin: 50% 50%;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%);
+}
+
+.signin-art-band::before {
+    content: '';
+    position: absolute;
+    inset: -30% -6%;
+    background: radial-gradient(55% 75% at 50% 50%, rgba(124, 192, 255, 0.16), transparent 72%);
+    pointer-events: none;
+}
+
+.signin-art-row {
+    position: relative;
+    display: flex;
+    overflow: hidden;
+    width: 100%;
 }
 
 .signin-art-track {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.85rem;
     width: max-content;
-    animation: signin-art-scroll 26s linear infinite;
+    transform-style: preserve-3d;
     will-change: transform;
+    animation: signin-art-scroll 48s linear infinite;
 }
 
-.signin-art-marquee:hover .signin-art-track {
+.signin-art-row--b .signin-art-track {
+    animation-duration: 64s;
+    animation-direction: reverse;
+}
+
+.signin-art-band:hover .signin-art-track {
     animation-play-state: paused;
 }
 
 @keyframes signin-art-scroll {
-    0% {
-        transform: translate3d(0, 0, 0);
-    }
-    100% {
-        transform: translate3d(-50%, 0, 0);
-    }
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-50%, 0, 0); }
 }
 
 .signin-art-tile {
-    width: 4rem;
-    height: 4rem;
-    border-radius: 0.75rem;
+    width: 4.25rem;
+    height: 4.25rem;
+    border-radius: 1rem;
     overflow: hidden;
     flex-shrink: 0;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(124, 192, 255, 0.18);
+    box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     background: rgba(255, 255, 255, 0.04);
-    object-fit: cover;
+    transform: rotateY(var(--ry, 0deg)) translateZ(var(--tz, 0px)) translateY(var(--ty, 0px)) scale(var(--sc, 1));
+    transform-style: preserve-3d;
 }
+
+.signin-art-tile:nth-child(4n + 1) { --ry: 10deg; --tz: -8px; --ty: 2px; --sc: 0.94; }
+.signin-art-tile:nth-child(4n + 2) { --ry: -8deg; --tz: 16px; --ty: -3px; --sc: 1.05; }
+.signin-art-tile:nth-child(4n + 3) { --ry: 6deg; --tz: -16px; --ty: 1px; --sc: 0.9; }
+.signin-art-tile:nth-child(4n + 4) { --ry: -11deg; --tz: 10px; --ty: 0px; --sc: 1; }
 
 .signin-art-tile img {
     width: 100%;
@@ -5794,9 +5824,11 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
 }
 
 @media (min-width: 768px) {
+    .signin-art-band { gap: 0.9rem; }
     .signin-art-tile {
-        width: 5rem;
-        height: 5rem;
+        width: 5.75rem;
+        height: 5.75rem;
+        border-radius: 1.25rem;
     }
 }
 
@@ -5805,6 +5837,7 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
         animation: none !important;
         transform: none !important;
     }
+    .signin-art-tile { transform: none; }
 }
 
 /* === Strict CSP-safe component defaults (no inline style attributes) === */
@@ -5993,6 +6026,17 @@ html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
     margin-top: 6px;
     max-width: 46ch;
 }
+#new-year-2027-layer .ny-countdown {
+    margin-top: 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #7cc0ff;
+    font-variant-numeric: tabular-nums;
+}
+#new-year-2027-layer .ny-countdown[data-phase="after"] {
+    color: #ffffff;
+}
 #new-year-2027-layer .ny-shelf {
     display: flex;
     gap: 12px;
@@ -6049,4 +6093,3 @@ html.dtunes-handoff-active body > *:not(#dtunes-app-handoff-screen) {
 #new-year-2027-layer .ny-count {
     color: #7cc0ff;
 }
-

@@ -626,24 +626,58 @@
     }
 
     const SIGNIN_MARQUEE_COVERS = [
-        { src: 'https://c.saavncdn.com/077/After-Hours-English-2020-20260804045014-150x150.jpg', alt: 'After Hours' },
-        { src: 'https://c.saavncdn.com/087/Random-Access-Memories-English-2013-20221004051235-150x150.jpg', alt: 'Random Access Memories' },
-        { src: 'https://c.saavncdn.com/871/Brahmastra-Original-Motion-Picture-Soundtrack-Hindi-2022-20221006155213-150x150.jpg', alt: 'Kesariya' },
-        { src: 'https://c.saavncdn.com/795/AM-English-2013-20240402165515-150x150.jpg', alt: 'AM' },
-        { src: 'https://c.saavncdn.com/739/Midnights-3am-Edition-English-2022-20221021123048-150x150.jpg', alt: 'Midnights' },
-        { src: 'https://c.saavncdn.com/430/Aashiqui-2-Hindi-2013-150x150.jpg', alt: 'Tum Hi Ho' },
-        { src: 'https://c.saavncdn.com/254/Parachutes-English-2000-20240529104717-150x150.jpg', alt: 'Parachutes' },
-        { src: 'https://c.saavncdn.com/396/The-Highlights-English-2021-20240207045714-150x150.jpg', alt: 'Blinding Lights' }
+        { src: 'https://c.saavncdn.com/058/Hanuman-Ansh-Original-Motion-Picture-Soundtrack-Hindi-2026-20260710211303-150x150.jpg', alt: 'Hanuman Ansh Original Motion Picture Soundtrack' },
+        { src: 'https://c.saavncdn.com/105/KING-Hindi-2026-20261223091003-150x150.jpg', alt: 'KING' },
+        { src: 'https://c.saavncdn.com/178/Eetha-Hindi-2026-20261201003237-150x150.jpg', alt: 'Eetha' },
+        { src: 'https://c.saavncdn.com/256/Shree-Hanuman-Chalisa-Hanuman-Ashtak-Hindi-1992-20260324161030-150x150.jpg', alt: 'Shree Hanuman Chalisa Hanuman Ashtak' },
+        { src: 'https://c.saavncdn.com/317/Zeher-Hindi-2026-20261105193409-150x150.jpg', alt: 'Zeher' },
+        { src: 'https://c.saavncdn.com/346/Dilfek-Hindi-2026-20261005193449-150x150.jpg', alt: 'Dilfek' },
+        { src: 'https://c.saavncdn.com/430/Aashiqui-2-Hindi-2013-150x150.jpg', alt: 'Aashiqui 2' },
+        { src: 'https://c.saavncdn.com/450/Alfaaz-Acoustic-Hindi-2026-20261022145942-150x150.jpg', alt: 'Alfaaz Acoustic' },
+        { src: 'https://c.saavncdn.com/470/I-Met-Her-Again-Hindi-2026-20260916181511-150x150.jpg', alt: 'I Met Her Again' },
+        { src: 'https://c.saavncdn.com/475/Dhurandhar-Hindi-2025-20260203083204-150x150.jpg', alt: 'Dhurandhar' },
+        { src: 'https://c.saavncdn.com/581/Dhurandhar-The-Revenge-Hindi-2026-20260409161002-150x150.jpg', alt: 'Dhurandhar The Revenge' },
+        { src: 'https://c.saavncdn.com/598/OR_198588182598-Arabic-2024-20240524121505-150x150.jpg', alt: 'OR 198588182598' },
+        { src: 'https://c.saavncdn.com/598/Saiyaara-Hindi-2025-20250703061754-150x150.jpg', alt: 'Saiyaara' },
+        { src: 'https://c.saavncdn.com/652/Wo-Ladki-KING-Version-From-KING-Hindi-2026-20261227101003-150x150.jpg', alt: 'Wo Ladki KING Version From KING' },
+        { src: 'https://c.saavncdn.com/694/Between-Distances-Hindi-2026-20261219191012-150x150.jpg', alt: 'Between Distances' },
+        { src: 'https://c.saavncdn.com/738/Mirzapur-The-Movie-Hindi-2026-20260830233548-150x150.jpg', alt: 'Mirzapur The Movie' },
+        { src: 'https://c.saavncdn.com/751/Nazar-Lagi-Hindi-2026-20260813170511-150x150.jpg', alt: 'Nazar Lagi' },
+        { src: 'https://c.saavncdn.com/786/Casa-Tupka-Anthemo-Hindi-2026-20260917173352-150x150.jpg', alt: 'Casa Tupka Anthemo' },
+        { src: 'https://c.saavncdn.com/820/Awarapan-2-Hindi-2026-20260929184517-150x150.jpg', alt: 'Awarapan 2' },
+        { src: 'https://c.saavncdn.com/editorial/BadshahPartySongsHindi_20240307110923_150x150.jpg', alt: 'BadshahPartySongsHindi' },
+        { src: 'https://c.saavncdn.com/editorial/BestOfDanceHindi_20261021051947_150x150.jpg', alt: 'BestOfDanceHindi' },
+        { src: 'https://c.saavncdn.com/editorial/Hindi-IndiaSuperhitsTop50_20261218042841_150x150.jpg', alt: 'Hindi IndiaSuperhitsTop50' },
+        { src: 'https://c.saavncdn.com/editorial/MostSearchedSongsHindi_20261123111206_150x150.jpg', alt: 'MostSearchedSongsHindi' },
+        { src: 'https://c.saavncdn.com/editorial/NewHitsHindi_20260522115402_150x150.jpg', alt: 'NewHitsHindi' },
+        { src: 'https://c.saavncdn.com/editorial/NonStopParty_20261226044112_150x150.jpg', alt: 'NonStopParty' },
+        { src: 'https://c.saavncdn.com/editorial/charts_Hindi1970s_199259_20240408061946_150x150.jpg', alt: 'charts Hindi1970s 199259' },
+        { src: 'https://c.saavncdn.com/editorial/charts_Hindi1990s_136920_20240408061858_150x150.jpg', alt: 'charts Hindi1990s 136920' },
+        { src: 'https://c.saavncdn.com/editorial/charts_TrendingToday_130861_20250303070317_150x150.jpg', alt: 'charts TrendingToday 130861' },
     ];
 
     // Render clean prompt when user is not signed in
     function renderSignedOutState(container) {
         const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
-        const marqueeTilesHtml = [...SIGNIN_MARQUEE_COVERS, ...SIGNIN_MARQUEE_COVERS].map((cover, idx) => `
-            <div class="signin-art-tile w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden flex-shrink-0 border border-white/10 shadow-md bg-white/5" ${idx >= SIGNIN_MARQUEE_COVERS.length ? 'aria-hidden="true"' : ''}>
-                <img src="${cover.src}" alt="${utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" data-fallback-src="${fallbackArt}" class="w-full h-full object-cover" />
-            </div>
-        `).join('');
+        const signinCovers = SIGNIN_MARQUEE_COVERS.length ? SIGNIN_MARQUEE_COVERS : [];
+        const signinRowA = signinCovers.filter((_, i) => i % 2 === 0);
+        const signinRowB = signinCovers.filter((_, i) => i % 2 === 1);
+        const buildSigninRow = (covers, rowClass, hiddenRow) => {
+            if (!covers.length) return '';
+            const tiles = [...covers, ...covers].map((cover, idx) => `
+                <div class="signin-art-tile" ${idx >= covers.length || hiddenRow ? 'aria-hidden="true"' : ''}>
+                    <img src="${cover.src}" alt="${idx >= covers.length ? '' : utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" data-fallback-src="${fallbackArt}" />
+                </div>`).join('');
+            return `
+                <div class="signin-art-row ${rowClass}" aria-hidden="${hiddenRow ? 'true' : 'false'}">
+                    <div class="signin-art-track">${tiles}</div>
+                </div>`;
+        };
+        const signinBandHtml = `
+            <div class="signin-art-band" aria-label="Featured album artwork">
+                ${buildSigninRow(signinRowA, 'signin-art-row--a', false)}
+                ${buildSigninRow(signinRowB, 'signin-art-row--b', true)}
+            </div>`;
 
         renderPlaylistView(container, [], {
             prependHtml: `
@@ -662,11 +696,7 @@
                                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/></svg>
                             </button>
                         </div>
-                        <div class="signin-art-marquee relative z-10 w-full overflow-hidden rounded-2xl" aria-label="Featured album artwork">
-                            <div class="signin-art-track flex items-center gap-3 w-max">
-                                ${marqueeTilesHtml}
-                            </div>
-                        </div>
+                        ${signinBandHtml}
                     </div>
                 </div>
             `,
