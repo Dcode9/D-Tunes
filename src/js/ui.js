@@ -5822,17 +5822,17 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 const overlay = document.createElement('div');
                 overlay.id = this.MODAL_ID;
-                overlay.className = 'fixed inset-0 z-[120] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4';
+                overlay.className = 'fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-md p-4';
                 overlay.innerHTML = `
-                    <div class="w-full max-w-md rounded-2xl glass-panel border border-white/10 shadow-2xl overflow-hidden animate-fade-in">
+                    <div class="dt-modal-surface w-full max-w-md shadow-2xl animate-fade-in">
                         <div class="px-5 pt-5 pb-4 border-b border-white/10">
                             <div class="flex items-start justify-between gap-3">
                                 <div class="min-w-0">
                                     <h3 class="text-lg font-bold text-white tracking-tight">Help us improve this mix</h3>
                                     <p class="text-xs text-neutral-400 mt-1">Tell us what didn't work for <span class="text-white/80">${this.escapeHtml(options.mixTitle || 'this mix')}</span>.</p>
                                 </div>
-                                <button type="button" data-mix-feedback-close class="p-1 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition flex-shrink-0" aria-label="Close feedback">
-                                    <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
+                                <button type="button" data-mix-feedback-close class="dt-modal-close" aria-label="Close feedback">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                                 </button>
                             </div>
                         </div>
