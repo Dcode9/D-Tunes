@@ -77,27 +77,114 @@ function invokeServer(pathnameAndQuery) {
   });
 }
 
-function loadClientLyricsManager(fetchImpl) {
+function createMockClassList(initial = []) {
+  const set = new Set(initial);
+  let mutationCount = 0;
+  return {
+    add: (...cls) => {
+      mutationCount += 1;
+      cls.forEach((c) => set.add(c));
+    },
+    remove: (...cls) => {
+      mutationCount += 1;
+      cls.forEach((c) => set.delete(c));
+    },
+    toggle: (cls, force) => {
+      mutationCount += 1;
+      if (force === undefined) {
+        if (set.has(cls)) { set.delete(cls); return false; }
+        set.add(cls); return true;
+      }
+      if (force) { set.add(cls); return true; }
+      set.delete(cls); return false;
+    },
+    contains: (cls) => set.has(cls),
+    get mutationCount() { return mutationCount; },
+    resetMutationCount() { mutationCount = 0; },
+  };
+}
+
+function createMockLyricsElement(id, initialClasses = []) {
+  const listeners = new Map();
+  const attrs = new Map();
+  const scrollCalls = [];
+  let children = [];
+  const el = {
+    id,
+    dataset: {},
+    style: {},
+    classList: createMockClassList(initialClasses),
+    isConnected: true,
+    offsetParent: {},
+    scrollTop: 0,
+    scrollHeight: 2000,
+    clientHeight: 400,
+    _innerHTML: '',
+    set innerHTML(val) {
+      this._innerHTML = String(val);
+      const matches = [...this._innerHTML.matchAll(/data-index="(\d+)"/g)];
+      children = matches.map((m) => {
+        const idx = Number(m[1]);
+        return {
+          dataset: { index: String(idx) },
+          classList: createMockClassList(['lyric-line']),
+          getBoundingClientRect: () => ({
+            top: 60 + idx * 80 - el.scrollTop,
+            height: 44,
+          }),
+          scrollIntoView: () => {},
+        };
+      });
+    },
+    get innerHTML() { return this._innerHTML; },
+    querySelectorAll: (sel) => (sel === '.lyric-line' ? children : []),
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    addEventListener: (ev, fn) => {
+      if (!listeners.has(ev)) listeners.set(ev, []);
+      listeners.get(ev).push(fn);
+    },
+    getBoundingClientRect: () => ({ top: 0, height: el.clientHeight }),
+    scrollTo: (opts) => {
+      scrollCalls.push(opts);
+      if (opts && typeof opts.top === 'number') el.scrollTop = opts.top;
+    },
+    scrollBy: (opts) => {
+      scrollCalls.push(opts);
+      if (opts && typeof opts.top === 'number') el.scrollTop += opts.top;
+    },
+    _scrollCalls: scrollCalls,
+  };
+  return el;
+}
+
+function loadClientLyricsManager(fetchImpl, options = {}) {
   const lyricsPath = path.join(__dirname, '..', 'src', 'js', 'lyrics.js');
   const source = fs.readFileSync(lyricsPath, 'utf8');
+  const byId = options.elements || {};
+  const body = options.body || createMockLyricsElement('body');
   const sandbox = {
-    fetch: fetchImpl,
+    fetch: fetchImpl || (async () => makeResponse(404, {})),
     URLSearchParams: global.URLSearchParams,
+    encodeURIComponent: global.encodeURIComponent,
     console: { warn() {}, log() {}, error() {} },
+    navigator: { onLine: true },
+    window: {},
     document: {
-      getElementById: () => null,
-      body: { dataset: {} },
-      visibilityState: 'hidden',
+      getElementById: (id) => byId[id] || null,
+      body,
+      visibilityState: options.visibilityState || 'visible',
     },
-    state: { currentTrack: null },
-    audio: { currentTime: 0 },
+    state: options.state || { currentTrack: null },
+    audio: options.audio || { currentTime: 0 },
     utils: { escapeHtml: (s) => String(s || '') },
-    ui: { syncMobilePlayerTabs() {}, switchMobilePlayerTab() {} },
-    requestAnimationFrame: (fn) => setTimeout(fn, 0),
-    cancelAnimationFrame: (id) => clearTimeout(id),
+    ui: options.ui || { syncMobilePlayerTabs() {}, switchMobilePlayerTab() {} },
+    requestAnimationFrame: options.syncRaf ? ((fn) => { fn(); return 1; }) : ((fn) => setTimeout(fn, 0)),
+    cancelAnimationFrame: options.syncRaf ? (() => {}) : ((id) => clearTimeout(id)),
     setTimeout,
     clearTimeout,
   };
+  sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(`${source}\n;globalThis.__lyricsManager = lyricsManager;`, sandbox, { filename: lyricsPath });
   return sandbox.__lyricsManager;
@@ -424,6 +511,243 @@ test('GET /api/music/lyrics returns 503 with no-store on upstream failure and 20
     assert.match(res.headers['cache-control'], /public,\s*s-maxage=86400/);
   });
 });
+
+test('lyricsManager renders loading, synced, plain, instrumental, and empty states in desktop sidebar/fullscreen and toggles #sidebar-lyrics-sync-badge', () => {
+  const sidebarScroll = createMockLyricsElement('sidebar-lyrics-scroll');
+  const fullscreenScroll = createMockLyricsElement('fullscreen-lyrics-scroll');
+  const sidebarBadge = createMockLyricsElement('sidebar-lyrics-sync-badge');
+  const queueWrapper = createMockLyricsElement('queue-wrapper', ['queue-expanded', 'sidebar-show-lyrics']);
+  const fullscreenPlayer = createMockLyricsElement('fullscreen-player', ['is-active']);
+  const fullscreenBody = createMockLyricsElement('fullscreen-body');
+  fullscreenBody.setAttribute('data-view', 'split');
+
+  const lm = loadClientLyricsManager(null, {
+    syncRaf: true,
+    elements: {
+      'sidebar-lyrics-scroll': sidebarScroll,
+      'fullscreen-lyrics-scroll': fullscreenScroll,
+      'sidebar-lyrics-sync-badge': sidebarBadge,
+      'queue-wrapper': queueWrapper,
+      'fullscreen-player': fullscreenPlayer,
+      'fullscreen-body': fullscreenBody,
+    },
+  });
+
+  // Loading state
+  sidebarScroll.scrollTop = 120;
+  fullscreenScroll.scrollTop = 80;
+  lm.renderLoading();
+  assert.match(sidebarScroll.innerHTML, /Searching synchronized lyrics/);
+  assert.match(fullscreenScroll.innerHTML, /Searching synchronized lyrics/);
+  assert.equal(sidebarScroll.scrollTop, 0);
+  assert.equal(fullscreenScroll.scrollTop, 0);
+
+  // Synced state
+  const lrc = '[00:01.00] First synced line\n[00:05.00] Second synced line';
+  lm.currentLyrics = { syncedLyrics: lrc, parsedLines: lm.parseLrc(lrc), plainLyrics: null, instrumental: false };
+  lm.setIndicator(true);
+  lm.updateUI();
+  assert.equal(sidebarBadge.classList.contains('hidden'), false, '#sidebar-lyrics-sync-badge must be visible for synced lyrics');
+  assert.equal(sidebarScroll.querySelectorAll('.lyric-line').length, 2);
+  assert.equal(fullscreenScroll.querySelectorAll('.lyric-line').length, 2);
+  assert.ok(sidebarScroll.innerHTML.includes('First synced line'));
+  assert.ok(fullscreenScroll.innerHTML.includes('Second synced line'));
+
+  // Plain state
+  lm.currentLyrics = { syncedLyrics: null, parsedLines: null, plainLyrics: 'Plain verse line one', instrumental: false };
+  lm.setIndicator(true);
+  lm.updateUI();
+  assert.equal(sidebarBadge.classList.contains('hidden'), true, '#sidebar-lyrics-sync-badge must hide for plain lyrics');
+  assert.ok(sidebarScroll.innerHTML.includes('Plain verse line one'));
+  assert.ok(fullscreenScroll.innerHTML.includes('Plain verse line one'));
+
+  // Instrumental state
+  lm.currentLyrics = { syncedLyrics: null, parsedLines: null, plainLyrics: null, instrumental: true };
+  lm.setIndicator(false);
+  lm.updateUI();
+  assert.equal(sidebarBadge.classList.contains('hidden'), true, '#sidebar-lyrics-sync-badge must hide for instrumental tracks');
+  assert.match(sidebarScroll.innerHTML, /Instrumental Piece/);
+  assert.match(fullscreenScroll.innerHTML, /Instrumental Piece/);
+
+  // Empty / no lyrics state
+  lm.currentLyrics = null;
+  lm.setIndicator(false);
+  lm.updateUI();
+  assert.equal(sidebarBadge.classList.contains('hidden'), true, '#sidebar-lyrics-sync-badge must hide when no lyrics are loaded');
+  assert.match(sidebarScroll.innerHTML, /No lyrics available for this track/);
+  assert.match(fullscreenScroll.innerHTML, /No lyrics available for this track/);
+});
+
+test('lyricsManager renders mobile lyrics into #mobile-lyrics-scroll and scrolls #mobile-lyrics-container on playback and seek', () => {
+  const mobileContainer = createMockLyricsElement('mobile-lyrics-container');
+  const mobileContent = createMockLyricsElement('mobile-lyrics-scroll');
+  const body = createMockLyricsElement('body', ['mobile-player-open']);
+  body.dataset.mobileTab = 'lyrics';
+
+  const lm = loadClientLyricsManager(null, {
+    syncRaf: true,
+    body,
+    elements: {
+      'mobile-lyrics-container': mobileContainer,
+      'mobile-lyrics-scroll': mobileContent,
+    },
+  });
+
+  const lrc = [
+    '[00:00.00] Line 0',
+    '[00:04.00] Line 1',
+    '[00:08.00] Line 2',
+    '[00:12.00] Line 3',
+    '[00:16.00] Line 4',
+    '[00:20.00] Line 5',
+  ].join('\n');
+
+  lm.currentLyrics = { syncedLyrics: lrc, parsedLines: lm.parseLrc(lrc) };
+  lm.updateUI();
+
+  assert.equal(mobileContent.querySelectorAll('.lyric-line').length, 6, 'Mobile lines must render into #mobile-lyrics-scroll');
+  assert.equal(mobileContainer.innerHTML, '', '#mobile-lyrics-container innerHTML must not be overwritten');
+
+  // Playback advance
+  lm.syncTime(17, false);
+  assert.equal(lm.activeLineIndex, 4);
+  assert.ok(mobileContainer.scrollTop > 0, '#mobile-lyrics-container must scroll on mobile playback updates');
+  assert.ok(mobileContainer._scrollCalls.length > 0, '#mobile-lyrics-container must receive scrollTo calls');
+  assert.equal(mobileContent._scrollCalls.length, 0, '#mobile-lyrics-scroll must never be scrolled');
+
+  // Seek update (forceScroll = true)
+  const callsBeforeSeek = mobileContainer._scrollCalls.length;
+  lm.syncTime(21, true);
+  assert.equal(lm.activeLineIndex, 5);
+  assert.ok(mobileContainer._scrollCalls.length > callsBeforeSeek, '#mobile-lyrics-container must scroll on seek updates');
+  assert.equal(mobileContent._scrollCalls.length, 0, '#mobile-lyrics-scroll must remain un-scrolled after seek');
+});
+
+test('fetchLyricsForTrack ignores stale out-of-order resolutions and preserves current track lyrics', async () => {
+  const sidebarScroll = createMockLyricsElement('sidebar-lyrics-scroll');
+  const fullscreenScroll = createMockLyricsElement('fullscreen-lyrics-scroll');
+  const sidebarBadge = createMockLyricsElement('sidebar-lyrics-sync-badge', ['hidden']);
+
+  let resolveTrackA;
+  let resolveTrackB;
+  const trackAPromise = new Promise((r) => { resolveTrackA = r; });
+  const trackBPromise = new Promise((r) => { resolveTrackB = r; });
+
+  const lm = loadClientLyricsManager(async (url) => {
+    const s = String(url);
+    if (s.includes('track=Track+A')) {
+      return trackAPromise;
+    }
+    if (s.includes('track=Track+B')) {
+      return trackBPromise;
+    }
+    return makeResponse(404, {});
+  }, {
+    syncRaf: true,
+    elements: {
+      'sidebar-lyrics-scroll': sidebarScroll,
+      'fullscreen-lyrics-scroll': fullscreenScroll,
+      'sidebar-lyrics-sync-badge': sidebarBadge,
+    },
+  });
+
+  const pendingA = lm.fetchLyricsForTrack({ id: 'a1', title: 'Track A', artist: 'Artist A' });
+  const pendingB = lm.fetchLyricsForTrack({ id: 'b1', title: 'Track B', artist: 'Artist B' });
+
+  // Track B resolves first with plain lyrics
+  resolveTrackB(makeResponse(200, {
+    success: true,
+    lyrics: {
+      track: 'Track B',
+      artist: 'Artist B',
+      syncedLyrics: null,
+      plainLyrics: 'Track B plain lyrics',
+      instrumental: false,
+    },
+  }));
+  const resB = await pendingB;
+  assert.equal(resB.plainLyrics, 'Track B plain lyrics');
+  assert.equal(lm.currentLyrics.plainLyrics, 'Track B plain lyrics');
+  assert.ok(sidebarScroll.innerHTML.includes('Track B plain lyrics'));
+  assert.equal(sidebarBadge.classList.contains('hidden'), true);
+
+  // Stale Track A resolves later with synced lyrics -> must be ignored
+  resolveTrackA(makeResponse(200, {
+    success: true,
+    lyrics: {
+      track: 'Track A',
+      artist: 'Artist A',
+      syncedLyrics: '[00:01.00] Stale Track A line',
+      plainLyrics: 'Stale Track A line',
+      instrumental: false,
+    },
+  }));
+  const resA = await pendingA;
+  assert.equal(resA, null, 'Stale fetch must return null');
+  assert.equal(lm.currentLyrics.plainLyrics, 'Track B plain lyrics', 'Stale response must not overwrite currentLyrics');
+  assert.ok(sidebarScroll.innerHTML.includes('Track B plain lyrics'), 'Stale response must not overwrite sidebar DOM');
+  assert.ok(!sidebarScroll.innerHTML.includes('Stale Track A line'));
+  assert.equal(sidebarBadge.classList.contains('hidden'), true, 'Stale response must not flip sync badge');
+});
+
+test('syncTime(currentTime, true) reconciles .past and .active across all lines while sequential ticks remain O(1)', () => {
+  const sidebarScroll = createMockLyricsElement('sidebar-lyrics-scroll');
+  const queueWrapper = createMockLyricsElement('queue-wrapper', ['queue-expanded', 'sidebar-show-lyrics']);
+
+  const lm = loadClientLyricsManager(null, {
+    syncRaf: true,
+    elements: {
+      'sidebar-lyrics-scroll': sidebarScroll,
+      'queue-wrapper': queueWrapper,
+    },
+  });
+
+  const lrc = [
+    '[00:00.00] Line 0',
+    '[00:05.00] Line 1',
+    '[00:10.00] Line 2',
+    '[00:15.00] Line 3',
+    '[00:20.00] Line 4',
+    '[00:25.00] Line 5',
+  ].join('\n');
+
+  lm.currentLyrics = { syncedLyrics: lrc, parsedLines: lm.parseLrc(lrc) };
+  lm.updateUI();
+
+  const lines = sidebarScroll.querySelectorAll('.lyric-line');
+  assert.equal(lines.length, 6);
+
+  // Simulate stale classes on a newly revealed panel
+  lines[0].classList.remove('past', 'active');
+  lines[1].classList.remove('past', 'active');
+  lines[2].classList.add('active');
+  lines[4].classList.add('past', 'active');
+  lines[5].classList.add('past');
+
+  // Force sync to line 3 (16s) -> full pass must reconcile all 6 lines
+  lm.syncTime(16, true);
+  assert.equal(lm.activeLineIndex, 3);
+  for (let i = 0; i < lines.length; i++) {
+    assert.equal(lines[i].classList.contains('past'), i < 3, `Line ${i} .past state after forceScroll`);
+    assert.equal(lines[i].classList.contains('active'), i === 3, `Line ${i} .active state after forceScroll`);
+  }
+
+  // Sequential tick from line 3 -> line 4 (21s) with forceScroll = false must be O(1)
+  lines.forEach((line) => line.classList.resetMutationCount());
+  lm.syncTime(21, false);
+  assert.equal(lm.activeLineIndex, 4);
+  assert.equal(lines[0].classList.mutationCount, 0, 'Line 0 must not be touched on O(1) tick');
+  assert.equal(lines[1].classList.mutationCount, 0, 'Line 1 must not be touched on O(1) tick');
+  assert.equal(lines[2].classList.mutationCount, 0, 'Line 2 must not be touched on O(1) tick');
+  assert.ok(lines[3].classList.mutationCount > 0, 'Previous active line 3 must be updated');
+  assert.ok(lines[4].classList.mutationCount > 0, 'New active line 4 must be updated');
+  assert.equal(lines[5].classList.mutationCount, 0, 'Line 5 must not be touched on O(1) tick');
+  assert.equal(lines[3].classList.contains('past'), true);
+  assert.equal(lines[3].classList.contains('active'), false);
+  assert.equal(lines[4].classList.contains('active'), true);
+  assert.equal(lines[4].classList.contains('past'), false);
+});
+
 
 
 
