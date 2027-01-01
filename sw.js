@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.8.0';
+const VERSION = 'dtunes-shell-v1.8.1';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -133,7 +133,10 @@ async function networkFirst(request, fallbackKey) {
       || (await cache.match('/'));
     if (cached) return cached;
   }
-  const network = fetch(request).then((response) => {
+  // Navigation must not trust the browser's HTTP cache: after a deploy the
+  // cached document is what pins a returning visitor to the previous shell for
+  // a load. 'reload' forces a network revalidation and refreshes the entry.
+  const network = fetch(request, { cache: 'reload' }).then((response) => {
     if (response && response.ok) cache.put(fallbackKey, response.clone());
     return response;
   });
