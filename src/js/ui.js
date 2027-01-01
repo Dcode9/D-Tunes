@@ -5010,7 +5010,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 }
 
                 if (state.currentTrack && window.lyricsManager) {
-                    await lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                    if (!lyricsManager.currentLyrics && !lyricsManager.isLoading && typeof lyricsManager.fetchLyricsForTrack === 'function') {
+                        await lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                    }
                     if (typeof lyricsManager.syncTime === 'function') {
                         const resync = () => lyricsManager.syncTime((typeof audio !== 'undefined' && audio ? audio.currentTime : 0) || 0, true);
                         if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resync);

@@ -14,45 +14,29 @@
             _programmaticScrollUntil: new WeakMap(),
             _scrollRafId: 0,
 
+            _surfaceDefinitions: [
+                { key: 'sidebar', contentId: 'sidebar-lyrics-scroll', scrollId: 'sidebar-lyrics-scroll' },
+                { key: 'fullscreen', contentId: 'fullscreen-lyrics-scroll', scrollId: 'fullscreen-lyrics-scroll' },
+                { key: 'mobile', contentId: 'mobile-lyrics-scroll', scrollId: 'mobile-lyrics-container' }
+            ],
+
             _getSurfaceConfigs: () => {
                 if (typeof document === 'undefined') return [];
                 const configs = [];
 
-                const sidebarScroll = document.getElementById('sidebar-lyrics-scroll');
-                if (sidebarScroll) {
-                    configs.push({
-                        key: 'sidebar',
-                        contentEl: sidebarScroll,
-                        scrollEl: sidebarScroll
-                    });
-                }
-
-                const fullscreenScroll = document.getElementById('fullscreen-lyrics-scroll');
-                if (fullscreenScroll) {
-                    configs.push({
-                        key: 'fullscreen',
-                        contentEl: fullscreenScroll,
-                        scrollEl: fullscreenScroll
-                    });
-                }
-
-                const mobileContent = document.getElementById('mobile-lyrics-scroll');
-                const mobileScroll = document.getElementById('mobile-lyrics-container') || mobileContent;
-                if (mobileContent || mobileScroll) {
-                    configs.push({
-                        key: 'mobile',
-                        contentEl: mobileContent || mobileScroll,
-                        scrollEl: mobileScroll || mobileContent
-                    });
-                }
-
-                const legacyScroll = document.getElementById('lyrics-scroll-container');
-                if (legacyScroll) {
-                    configs.push({
-                        key: 'legacy',
-                        contentEl: legacyScroll,
-                        scrollEl: legacyScroll
-                    });
+                for (let i = 0; i < lyricsManager._surfaceDefinitions.length; i++) {
+                    const def = lyricsManager._surfaceDefinitions[i];
+                    const contentEl = document.getElementById(def.contentId);
+                    const scrollEl = def.scrollId === def.contentId
+                        ? contentEl
+                        : (document.getElementById(def.scrollId) || contentEl);
+                    if (contentEl || scrollEl) {
+                        configs.push({
+                            key: def.key,
+                            contentEl: contentEl || scrollEl,
+                            scrollEl: scrollEl || contentEl
+                        });
+                    }
                 }
 
                 return configs;
@@ -141,7 +125,11 @@
                     const lineRect = activeEl.getBoundingClientRect();
                     const containerHeight = containerRect.height || scrollEl.clientHeight || 0;
                     if (containerHeight > 0) {
-                        const delta = (lineRect.top + lineRect.height / 2) - (containerRect.top + containerHeight / 2);
+                        const scaleY = (scrollEl.clientHeight > 0 && containerRect.height > 0)
+                            ? (containerRect.height / scrollEl.clientHeight)
+                            : 1;
+                        const safeScaleY = scaleY > 0.01 ? scaleY : 1;
+                        const delta = ((lineRect.top + lineRect.height / 2) - (containerRect.top + containerHeight / 2)) / safeScaleY;
                         if (!forceScroll && Math.abs(delta) <= 4) return;
 
                         const currentTop = typeof scrollEl.scrollTop === 'number' ? scrollEl.scrollTop : 0;
@@ -336,6 +324,21 @@
                 if (!track || (!track.title && !track.name)) return null;
                 const cacheKey = lyricsManager._cacheKeyFor(track);
                 const token = ++lyricsManager._fetchToken;
+                const requestedTrackId = lyricsManager._trackId(track);
+                const getCurrentTrackId = () => (typeof state !== 'undefined' && state && state.currentTrack)
+                    ? lyricsManager._trackId(state.currentTrack)
+                    : '';
+                const initialCurrentTrackId = getCurrentTrackId();
+                const isStale = () => {
+                    if (token !== lyricsManager._fetchToken) return true;
+                    const currentTrackId = getCurrentTrackId();
+                    if (requestedTrackId && currentTrackId && currentTrackId !== requestedTrackId) {
+                        if (initialCurrentTrackId === requestedTrackId || currentTrackId !== initialCurrentTrackId) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
                 lyricsManager.resetUserScrollPause();
 
                 if (lyricsManager.cache.has(cacheKey)) {
@@ -355,7 +358,7 @@
 
                 try {
                     const offlineData = await lyricsManager._readOfflineLyrics(track);
-                    if (token !== lyricsManager._fetchToken) return null;
+                    if (isStale()) return null;
                     if (offlineData) {
                         lyricsManager.currentLyrics = offlineData;
                         lyricsManager.cache.set(cacheKey, offlineData);
@@ -367,6 +370,7 @@
                     const isOffline = (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline())
                         || (typeof navigator !== 'undefined' && navigator.onLine === false);
                     if (isOffline) {
+                        if (isStale()) return null;
                         lyricsManager.currentLyrics = null;
                         lyricsManager.setIndicator(false);
                         lyricsManager.updateUI();
@@ -374,7 +378,7 @@
                     }
 
                     const data = await lyricsManager.fetchLyricsData(track);
-                    if (token !== lyricsManager._fetchToken) return null;
+                    if (isStale()) return null;
 
                     lyricsManager.currentLyrics = data;
                     if (data) {
@@ -387,7 +391,7 @@
                     lyricsManager.updateUI();
                     return data;
                 } catch (e) {
-                    if (token !== lyricsManager._fetchToken) return null;
+                    if (isStale()) return null;
                     console.warn('[DTunes] Lyrics fetch warning:', e);
                     lyricsManager.currentLyrics = null;
                     lyricsManager.setIndicator(false);
@@ -402,15 +406,7 @@
 
             setIndicator: (hasLyrics) => {
                 const available = Boolean(hasLyrics);
-                const dot = document.getElementById('lyrics-indicator-dot');
-                if (dot) {
-                    dot.style.opacity = available ? '1' : '0';
-                }
-                const isSynced = Boolean(lyricsManager.currentLyrics?.syncedLyrics);
-                const badge = document.getElementById('lyrics-sync-badge');
-                if (badge) {
-                    badge.classList.toggle('hidden', !isSynced);
-                }
+                const isSynced = available && Boolean(lyricsManager.currentLyrics && lyricsManager.currentLyrics.syncedLyrics);
                 const sidebarBadge = document.getElementById('sidebar-lyrics-sync-badge');
                 if (sidebarBadge) {
                     sidebarBadge.classList.toggle('hidden', !isSynced);
@@ -433,7 +429,7 @@
                 lyricsManager._surfaces = configs.map((cfg) => {
                     cfg.contentEl.innerHTML = placeholder;
                     if (cfg.scrollEl && typeof cfg.scrollEl.scrollTop === 'number') cfg.scrollEl.scrollTop = 0;
-                    return { ...cfg, lines: [] };
+                    return { ...cfg, lines: [], lastSyncedIndex: -1 };
                 });
             },
 
@@ -442,28 +438,24 @@
                 const configs = lyricsManager._getSurfaceConfigs();
                 lyricsManager._surfaces = configs.map((cfg) => {
                     lyricsManager._bindUserScrollListeners(cfg.scrollEl);
-                    return { ...cfg, lines: [] };
+                    return { ...cfg, lines: [], lastSyncedIndex: -1 };
                 });
-
-                const titleEl = document.getElementById('lyrics-modal-title');
-                const artistEl = document.getElementById('lyrics-modal-artist');
-                const artImg = document.getElementById('lyrics-modal-art-img');
-                if (titleEl && state.currentTrack) titleEl.textContent = state.currentTrack.name || state.currentTrack.title || 'Unknown';
-                if (artistEl && state.currentTrack) artistEl.textContent = state.currentTrack.artist || 'Unknown';
-                if (artImg && state.currentTrack) {
-                    const rawArt = state.currentTrack.img || 'DTunes.svg';
-                    artImg.src = typeof sanitizeImageUrl === 'function' ? sanitizeImageUrl(rawArt) : rawArt;
-                }
 
                 if (!lyrics) {
                     const emptyHtml = '<div class="text-gray-400 my-auto text-sm py-16 flex flex-col items-center gap-3"><svg class="w-10 h-10 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span class="font-semibold text-gray-300">No lyrics available for this track</span><span class="text-xs text-gray-500">Lyrics match based on track title and artist name</span></div>';
-                    lyricsManager._surfaces.forEach((s) => { s.contentEl.innerHTML = emptyHtml; });
+                    lyricsManager._surfaces.forEach((s) => {
+                        s.contentEl.innerHTML = emptyHtml;
+                        if (s.scrollEl && typeof s.scrollEl.scrollTop === 'number') s.scrollEl.scrollTop = 0;
+                    });
                     return;
                 }
 
                 if (lyrics.instrumental) {
                     const instHtml = '<div class="text-gray-400 my-auto text-sm py-16 flex flex-col items-center gap-3"><svg class="w-8 h-8 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19V6l12-2v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg><span class="font-bold text-white text-base">Instrumental Piece</span><span class="text-xs text-gray-400">This track has no vocal lyrics. Enjoy the music!</span></div>';
-                    lyricsManager._surfaces.forEach((s) => { s.contentEl.innerHTML = instHtml; });
+                    lyricsManager._surfaces.forEach((s) => {
+                        s.contentEl.innerHTML = instHtml;
+                        if (s.scrollEl && typeof s.scrollEl.scrollTop === 'number') s.scrollEl.scrollTop = 0;
+                    });
                     return;
                 }
 
@@ -478,6 +470,7 @@
                         s.lines = typeof s.contentEl.querySelectorAll === 'function'
                             ? Array.from(s.contentEl.querySelectorAll('.lyric-line'))
                             : [];
+                        s.lastSyncedIndex = -1;
                     });
                     lyricsManager.activeLineIndex = -1;
                     const curTime = (typeof audio !== 'undefined' && audio && typeof audio.currentTime === 'number') ? audio.currentTime : 0;
@@ -487,7 +480,10 @@
 
                 if (lyrics.plainLyrics) {
                     const plainHtml = `<div class="plain-lyrics-text">${utils.escapeHtml(lyrics.plainLyrics)}</div>`;
-                    lyricsManager._surfaces.forEach((s) => { s.contentEl.innerHTML = plainHtml; });
+                    lyricsManager._surfaces.forEach((s) => {
+                        s.contentEl.innerHTML = plainHtml;
+                        if (s.scrollEl && typeof s.scrollEl.scrollTop === 'number') s.scrollEl.scrollTop = 0;
+                    });
                 }
             },
 
@@ -501,7 +497,7 @@
                         const lines = typeof cfg.contentEl.querySelectorAll === 'function'
                             ? Array.from(cfg.contentEl.querySelectorAll('.lyric-line'))
                             : [];
-                        return { ...cfg, lines };
+                        return { ...cfg, lines, lastSyncedIndex: -1 };
                     });
                 }
 
@@ -525,18 +521,22 @@
                     }
                 }
 
-                const prevIndex = lyricsManager.activeLineIndex;
-                if (newIndex === prevIndex && !forceScroll) return;
                 lyricsManager.activeLineIndex = newIndex;
 
                 const scrollTargets = [];
+                const docVisible = typeof document === 'undefined' || !document.visibilityState || document.visibilityState === 'visible';
+
                 const applyClasses = (surface, isVisible) => {
                     const lineElements = surface.lines;
                     if (!lineElements || lineElements.length === 0) return;
+                    if (!isVisible && !forceScroll) return;
 
-                    if (!forceScroll && prevIndex >= 0 && newIndex === prevIndex + 1) {
+                    const surfacePrev = typeof surface.lastSyncedIndex === 'number' ? surface.lastSyncedIndex : -1;
+                    if (!forceScroll && surfacePrev === newIndex) return;
+
+                    if (!forceScroll && surfacePrev >= 0 && newIndex === surfacePrev + 1) {
                         // O(1) sequential playback tick
-                        const prevEl = lineElements[prevIndex];
+                        const prevEl = lineElements[surfacePrev];
                         if (prevEl) {
                             prevEl.classList.remove('active');
                             prevEl.classList.add('past');
@@ -546,24 +546,25 @@
                             currEl.classList.remove('past');
                             currEl.classList.add('active');
                         }
-                    } else if (forceScroll || prevIndex === -1) {
+                    } else if (forceScroll || surfacePrev === -1) {
                         // Initial paint or forced resync (e.g. toggling view open mid-song)
                         for (let i = 0; i < lineElements.length; i++) {
                             lineElements[i].classList.toggle('past', newIndex >= 0 && i < newIndex);
                             lineElements[i].classList.toggle('active', i === newIndex);
                         }
                     } else {
-                        // Seek jump: update only the affected range
-                        const start = Math.max(0, Math.min(prevIndex, newIndex));
-                        const end = Math.min(lineElements.length - 1, Math.max(prevIndex, newIndex));
+                        // Seek jump or previously hidden panel catching up from surfacePrev to newIndex
+                        const start = Math.max(0, Math.min(surfacePrev, newIndex));
+                        const end = Math.min(lineElements.length - 1, Math.max(surfacePrev, newIndex));
                         for (let i = start; i <= end; i++) {
                             lineElements[i].classList.toggle('active', i === newIndex);
                             lineElements[i].classList.toggle('past', newIndex >= 0 && i < newIndex);
                         }
                     }
 
+                    surface.lastSyncedIndex = newIndex;
+
                     const activeEl = newIndex >= 0 ? lineElements[newIndex] : null;
-                    const docVisible = typeof document === 'undefined' || !document.visibilityState || document.visibilityState === 'visible';
                     if (activeEl && isVisible && (forceScroll || docVisible)) {
                         scrollTargets.push({ scrollEl: surface.scrollEl, activeEl });
                     }
