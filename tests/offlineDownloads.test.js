@@ -979,3 +979,93 @@ test('Offline desktop & batched unpin: single IPC refresh, 0 online listTracks, 
     assert.equal(onChangeCount, 1, `Batched unpin must emit exactly 1 offlineMedia onChange event, got ${onChangeCount}`);
 });
 
+test('Offline downloads: csp-handlers dispatches delegated clicks for Liked Songs and AI Daily Mix offline controls', () => {
+    const cspCode = read(path.join(ROOT, 'src', 'js', 'csp-handlers.js'));
+
+    function loadCspHandlers(globals = {}) {
+        const docListeners = new Map();
+        const sandbox = {
+            console,
+            setTimeout,
+            clearTimeout,
+            URLSearchParams,
+            document: {
+                readyState: 'complete',
+                body: null,
+                getElementById: () => null,
+                addEventListener: (type, fn) => {
+                    if (!docListeners.has(type)) docListeners.set(type, []);
+                    docListeners.get(type).push(fn);
+                }
+            },
+            ...globals
+        };
+        sandbox.window = sandbox;
+        vm.runInNewContext(cspCode, sandbox, { filename: 'src/js/csp-handlers.js' });
+
+        function dispatchClick(attrs = {}) {
+            const button = {
+                getAttribute: (name) => (Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null),
+                closest: (selector) => (selector === '[data-action]' && attrs['data-action'] ? button : null)
+            };
+            // Simulate clicking an inner icon/span inside the button
+            const childTarget = {
+                closest: (selector) => button.closest(selector)
+            };
+            const event = {
+                target: childTarget,
+                stopPropagation: () => {}
+            };
+            for (const fn of docListeners.get('click') || []) {
+                fn(event);
+            }
+        }
+
+        return { dispatchClick };
+    }
+
+    // 1. All six Liked Songs and AI Daily Mix offline buttons dispatch to their handlers with expected args
+    const calls = [];
+    const { dispatchClick } = loadCspHandlers({
+        ui: {
+            toggleLikedSongsDownload: () => calls.push(['ui.toggleLikedSongsDownload']),
+            cancelLikedSongsDownload: () => calls.push(['ui.cancelLikedSongsDownload']),
+            retryLikedSongsDownload: () => calls.push(['ui.retryLikedSongsDownload'])
+        },
+        aiHome: {
+            toggleMixDownload: (playlistId) => calls.push(['aiHome.toggleMixDownload', playlistId]),
+            cancelMixDownload: (playlistId) => calls.push(['aiHome.cancelMixDownload', playlistId]),
+            retryMixDownload: (playlistId) => calls.push(['aiHome.retryMixDownload', playlistId])
+        }
+    });
+
+    dispatchClick({ 'data-action': 'ui.toggleLikedSongsDownload' });
+    dispatchClick({ 'data-action': 'ui.cancelLikedSongsDownload' });
+    dispatchClick({ 'data-action': 'ui.retryLikedSongsDownload' });
+    dispatchClick({ 'data-action': 'aiHome.toggleMixDownload', 'data-arg': 'mix-daily-1' });
+    dispatchClick({ 'data-action': 'aiHome.cancelMixDownload', 'data-arg': 'mix-daily-1' });
+    dispatchClick({ 'data-action': 'aiHome.retryMixDownload', 'data-arg': 'mix-daily-1' });
+
+    assert.deepEqual(calls, [
+        ['ui.toggleLikedSongsDownload'],
+        ['ui.cancelLikedSongsDownload'],
+        ['ui.retryLikedSongsDownload'],
+        ['aiHome.toggleMixDownload', 'mix-daily-1'],
+        ['aiHome.cancelMixDownload', 'mix-daily-1'],
+        ['aiHome.retryMixDownload', 'mix-daily-1']
+    ]);
+
+    // 2. Uninitialized ui / window.aiHome safely no-op without throwing
+    const uninitialized = loadCspHandlers();
+    assert.doesNotThrow(() => {
+        uninitialized.dispatchClick({ 'data-action': 'ui.toggleLikedSongsDownload' });
+        uninitialized.dispatchClick({ 'data-action': 'ui.cancelLikedSongsDownload' });
+        uninitialized.dispatchClick({ 'data-action': 'ui.retryLikedSongsDownload' });
+        uninitialized.dispatchClick({ 'data-action': 'aiHome.toggleMixDownload', 'data-arg': 'mix-daily-1' });
+        uninitialized.dispatchClick({ 'data-action': 'aiHome.cancelMixDownload', 'data-arg': 'mix-daily-1' });
+        uninitialized.dispatchClick({ 'data-action': 'aiHome.retryMixDownload', 'data-arg': 'mix-daily-1' });
+        uninitialized.dispatchClick({ 'data-action': 'aiHome.toggleMixDownload' });
+    });
+});
+
+

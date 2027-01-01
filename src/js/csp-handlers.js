@@ -279,13 +279,13 @@
         if (typeof ui.retryActiveAlbumDownload === 'function') ui.retryActiveAlbumDownload();
         return;
       case 'ui.toggleLikedSongsDownload':
-        if (typeof ui.toggleLikedSongsDownload === 'function') ui.toggleLikedSongsDownload();
+        if (typeof ui !== 'undefined' && ui && typeof ui.toggleLikedSongsDownload === 'function') ui.toggleLikedSongsDownload();
         return;
       case 'ui.cancelLikedSongsDownload':
-        if (typeof ui.cancelLikedSongsDownload === 'function') ui.cancelLikedSongsDownload();
+        if (typeof ui !== 'undefined' && ui && typeof ui.cancelLikedSongsDownload === 'function') ui.cancelLikedSongsDownload();
         return;
       case 'ui.retryLikedSongsDownload':
-        if (typeof ui.retryLikedSongsDownload === 'function') ui.retryLikedSongsDownload();
+        if (typeof ui !== 'undefined' && ui && typeof ui.retryLikedSongsDownload === 'function') ui.retryLikedSongsDownload();
         return;
       case 'ui.saveSharedCollectionToLibrary':
         if (typeof ui.saveSharedCollectionToLibrary === 'function') ui.saveSharedCollectionToLibrary();
