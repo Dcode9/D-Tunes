@@ -21,12 +21,33 @@
                 return false;
             };
 
+            window.__dtunesIsNarrowViewport = function() {
+                try {
+                    if (typeof window.matchMedia === 'function') {
+                        return Boolean(window.matchMedia('(max-width: 767px)').matches);
+                    }
+                } catch (_) {}
+                return typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth <= 767;
+            };
+
+            window.__dtunesIsTouchDevice = function() {
+                if (window.__dtunesDetectMobileBrowser()) return true;
+                const hasTouch = (navigator.maxTouchPoints || 0) > 0;
+                const coarsePointer = !!(window.matchMedia && (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(any-pointer: coarse)').matches));
+                const noHover = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
+                return Boolean(hasTouch && (coarsePointer || noHover));
+            };
+
             window.__dtunesResolveUiMode = function() {
                 const detectedMobile = window.__dtunesDetectMobileBrowser();
+                const narrowViewport = window.__dtunesIsNarrowViewport();
+                const isTouch = window.__dtunesIsTouchDevice();
                 return {
-                    mode: detectedMobile ? 'mobile' : 'desktop',
+                    mode: (detectedMobile || narrowViewport) ? 'mobile' : 'desktop',
+                    inputMode: isTouch ? 'touch' : 'pointer',
                     preference: 'browser',
-                    detectedMobile
+                    detectedMobile,
+                    narrowViewport
                 };
             };
 
@@ -48,6 +69,7 @@
 
             const initialUiMode = window.__dtunesResolveUiMode();
             document.documentElement.setAttribute('data-ui-mode', initialUiMode.mode);
+            document.documentElement.setAttribute('data-input-mode', initialUiMode.inputMode);
             document.documentElement.setAttribute('data-ui-preference', initialUiMode.preference);
             document.documentElement.setAttribute('data-ui-detected-mobile', initialUiMode.detectedMobile ? '1' : '0');
         })();

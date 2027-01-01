@@ -286,7 +286,9 @@
                     const isDev = typeof window.isAuthorizedDev === 'function' ? window.isAuthorizedDev() : false;
                     const isTestEnv = typeof process !== 'undefined' && process.env && process.env.NODE_ENV === 'test';
                     if (!isDev && !isTestEnv && typeof window !== 'undefined' && window.location) {
-                        if (window.toastManager) window.toastManager.show({ message: 'Access restricted to authorized developer (9dhairy@gmail.com)', type: 'warning' });
+                        if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                            ui.showToast('This view is not available.', 'warning');
+                        }
                         return;
                     }
                 }
@@ -598,8 +600,9 @@
             toggleModal: (show, opts = {}) => {
                 const modal = document.getElementById('playlist-modal');
                 if (!modal) return;
+                ui.clearFieldError('new-playlist-name', 'new-playlist-name-error');
                 const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
-                if (willOpen) { 
+                if (willOpen) {
                     modal.classList.remove('hidden'); 
                     document.getElementById('new-playlist-name').value = '';
                     document.getElementById('pl-song-search').value = '';
@@ -1258,20 +1261,31 @@
                     }
                 }
             },
-            clearAllData: () => {
-                const confirmed = window.confirm("Clear all D'Tunes data saved in this browser? This cannot be undone.");
-                if (!confirmed) return;
+            clearAllData: async () => {
                 const store = (typeof offlineStore !== 'undefined' && offlineStore)
                     || (typeof window !== 'undefined' && window.offlineStore)
                     || null;
+                let hasOfflineDownloads = false;
                 if (store && typeof store.clear === 'function') {
                     const usage = typeof store.usage === 'function' ? store.usage() : { count: 0 };
-                    if (usage.count > 0) {
-                        const clearDownloads = window.confirm('Also remove all saved offline downloads from this device?');
-                        if (clearDownloads) {
-                            store.clear().catch(() => {});
-                        }
-                    }
+                    hasOfflineDownloads = Boolean(usage && usage.count > 0);
+                }
+                let shouldClearDownloads = false;
+                if (typeof ui.showConfirmDialog === 'function') {
+                    const res = await ui.showConfirmDialog({
+                        title: 'Reset Browser Data?',
+                        message: 'This will erase your local playlists, liked songs, library, listening history, username, and equalizer settings from this browser. This cannot be undone.',
+                        confirmLabel: 'Reset All Data',
+                        cancelLabel: 'Cancel',
+                        destructive: true,
+                        checkboxLabel: hasOfflineDownloads ? 'Also remove all saved offline downloads from this device' : '',
+                        checkboxChecked: false
+                    });
+                    if (!res || !res.confirmed) return;
+                    shouldClearDownloads = Boolean(hasOfflineDownloads && res.checked);
+                }
+                if (shouldClearDownloads && store && typeof store.clear === 'function') {
+                    store.clear().catch(() => {});
                 }
                 audio.pause();
                 audio.removeAttribute('src');
@@ -1333,33 +1347,76 @@
                 ui.renderQueue();
                 ui.renderHistory();
                 ui.updatePlayBtn();
-                alert("D'Tunes data has been cleared.");
+                if (typeof ui.showToast === 'function') {
+                    ui.showToast("D'Tunes browser data has been reset.", 'success', 4000);
+                }
+            },
+            setFieldError: (inputId, errorId, message) => {
+                const input = document.getElementById(inputId);
+                const errEl = document.getElementById(errorId);
+                if (input) {
+                    input.setAttribute('aria-invalid', 'true');
+                    if (errorId) input.setAttribute('aria-describedby', errorId);
+                    input.classList.add('border-red-500/70', 'ring-1', 'ring-red-500/40');
+                    if (!input.dataset.errClearBound) {
+                        input.dataset.errClearBound = '1';
+                        input.addEventListener('input', () => ui.clearFieldError(inputId, errorId));
+                    }
+                    if (typeof input.focus === 'function') input.focus();
+                }
+                if (errEl) {
+                    errEl.textContent = message;
+                    errEl.classList.remove('hidden');
+                }
+            },
+            clearFieldError: (inputId, errorId) => {
+                const input = document.getElementById(inputId);
+                const errEl = document.getElementById(errorId);
+                if (input) {
+                    input.removeAttribute('aria-invalid');
+                    input.classList.remove('border-red-500/70', 'ring-1', 'ring-red-500/40');
+                }
+                if (errEl) {
+                    errEl.textContent = '';
+                    errEl.classList.add('hidden');
+                }
             },
             createPlaylist: () => {
-                const name = document.getElementById('new-playlist-name').value.trim();
-                if(name && !state.playlists[name]) { 
-                    if (ui._pendingPlaylistDeletes && ui._pendingPlaylistDeletes.has(name)) {
-                        clearTimeout(ui._pendingPlaylistDeletes.get(name).timer);
-                        ui._pendingPlaylistDeletes.delete(name);
-                    }
-                    state.playlists[name] = [...stagedPlaylistSongs];
-                    state.playlistStyles[name] = {
-                        color: playlistCoverDraft.color,
-                        icon: playlistCoverDraft.icon,
-                        shape: playlistCoverDraft.shape,
-                        cornerRadius: playlistCoverDraft.cornerRadius,
-                        smoothness: 100,
-                        starSides: playlistCoverDraft.starSides,
-                        starCurve: 0.15,
-                        starRotation: 0,
-                        starScale: 1
-                    };
-                    localStorage.setItem('playlists', JSON.stringify(state.playlists));
-                    localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
-                    cloudLibrary.savePlaylist(name);
-                    ui.renderPlaylists(); 
-                    ui.toggleModal(false); 
+                const input = document.getElementById('new-playlist-name');
+                const name = input ? input.value.trim() : '';
+                if (!name) {
+                    ui.setFieldError('new-playlist-name', 'new-playlist-name-error', 'Please enter a playlist name.');
+                    return;
                 }
+                if (ui._pendingPlaylistDeletes && ui._pendingPlaylistDeletes.has(name)) {
+                    clearTimeout(ui._pendingPlaylistDeletes.get(name).timer);
+                    ui._pendingPlaylistDeletes.delete(name);
+                }
+                if (ui._pendingPlaylistDeletions && ui._pendingPlaylistDeletions.has(name)) {
+                    ui._flushPendingPlaylistDeletion(name);
+                }
+                if (state.playlists[name]) {
+                    ui.setFieldError('new-playlist-name', 'new-playlist-name-error', 'A playlist with this name already exists.');
+                    return;
+                }
+                ui.clearFieldError('new-playlist-name', 'new-playlist-name-error');
+                state.playlists[name] = [...stagedPlaylistSongs];
+                state.playlistStyles[name] = {
+                    color: playlistCoverDraft.color,
+                    icon: playlistCoverDraft.icon,
+                    shape: playlistCoverDraft.shape,
+                    cornerRadius: playlistCoverDraft.cornerRadius,
+                    smoothness: 100,
+                    starSides: playlistCoverDraft.starSides,
+                    starCurve: 0.15,
+                    starRotation: 0,
+                    starScale: 1
+                };
+                localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
+                cloudLibrary.savePlaylist(name);
+                ui.renderPlaylists();
+                ui.toggleModal(false);
             },
             renderStagedSongs: () => {
                 const area = document.getElementById('pl-staged-area');
@@ -1591,18 +1648,83 @@
                     });
                 }
             },
-            deletePlaylist: (name) => {
-                if(name === 'Liked Songs') return;
-                delete state.playlists[name];
-                delete state.playlistStyles[name];
-                localStorage.setItem('playlists', JSON.stringify(state.playlists));
-                localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles));
-                cloudLibrary.deletePlaylist(name);
-                const col = ui._getCollectionOffline();
-                if (col && typeof col.handlePlaylistDeleted === 'function') {
-                    col.handlePlaylistDeleted(name).catch(() => {});
+            _pendingPlaylistDeletions: new Map(),
+            _pagehideFlushBound: false,
+            _flushPendingPlaylistDeletion: (name) => {
+                const pending = ui._pendingPlaylistDeletions.get(name);
+                if (!pending) return;
+                ui._pendingPlaylistDeletions.delete(name);
+                if (pending.handle && typeof pending.handle.flush === 'function') {
+                    pending.handle.flush();
+                } else if (typeof pending.commit === 'function') {
+                    pending.commit();
                 }
-                ui.renderPlaylists(); ui.switchView('home');
+            },
+            _flushAllPendingPlaylistDeletions: () => {
+                Array.from(ui._pendingPlaylistDeletions.keys()).forEach((plName) => {
+                    ui._flushPendingPlaylistDeletion(plName);
+                });
+            },
+            deletePlaylist: (name) => {
+                if (name === 'Liked Songs' || !name) return;
+                if (!state.playlists || !Object.prototype.hasOwnProperty.call(state.playlists, name)) return;
+                if (ui._pendingPlaylistDeletions.has(name)) {
+                    ui._flushPendingPlaylistDeletion(name);
+                }
+                const snapshotTracks = [...(state.playlists[name] || [])];
+                const snapshotStyle = state.playlistStyles && state.playlistStyles[name]
+                    ? { ...state.playlistStyles[name] }
+                    : null;
+
+                delete state.playlists[name];
+                if (state.playlistStyles) delete state.playlistStyles[name];
+                localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles || {}));
+                ui.renderPlaylists();
+                ui.switchView('home');
+
+                let committed = false;
+                const commitDeletion = () => {
+                    if (committed) return;
+                    committed = true;
+                    ui._pendingPlaylistDeletions.delete(name);
+                    cloudLibrary.deletePlaylist(name);
+                    const col = ui._getCollectionOffline();
+                    if (col && typeof col.handlePlaylistDeleted === 'function') {
+                        col.handlePlaylistDeleted(name).catch(() => {});
+                    }
+                };
+
+                if (!ui._pagehideFlushBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+                    ui._pagehideFlushBound = true;
+                    window.addEventListener('pagehide', () => ui._flushAllPendingPlaylistDeletions());
+                }
+
+                if (typeof ui.showUndoToast === 'function' && typeof document !== 'undefined' && document.getElementById('toast-container')) {
+                    const handle = ui.showUndoToast({
+                        message: `Deleted playlist "${name}"`,
+                        duration: 6000,
+                        onUndo: () => {
+                            if (committed) return;
+                            committed = true;
+                            ui._pendingPlaylistDeletions.delete(name);
+                            state.playlists[name] = snapshotTracks;
+                            if (snapshotStyle && state.playlistStyles) {
+                                state.playlistStyles[name] = snapshotStyle;
+                            }
+                            localStorage.setItem('playlists', JSON.stringify(state.playlists));
+                            localStorage.setItem('playlistStyles', JSON.stringify(state.playlistStyles || {}));
+                            ui.renderPlaylists();
+                            if (typeof ui.showToast === 'function') {
+                                ui.showToast(`Restored "${name}"`, 'success');
+                            }
+                        },
+                        onCommit: commitDeletion
+                    });
+                    ui._pendingPlaylistDeletions.set(name, { handle, commit: commitDeletion });
+                } else {
+                    commitDeletion();
+                }
             },
             playPlaylist: async (name, options = {}) => {
                 let songs = [];
@@ -1645,18 +1767,28 @@
                 const container = document.getElementById('toast-container');
                 if (!container) return;
                 const toast = document.createElement('div');
-                const borderClass = type === 'error' ? 'border-red-500/40 bg-red-950/90 text-red-200' : (type === 'success' ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200' : 'border-white/15 bg-zinc-900/90 text-white');
+                const borderClass = type === 'error'
+                    ? 'border-red-500/40 bg-red-950/90 text-red-200'
+                    : (type === 'warning'
+                        ? 'border-amber-500/40 bg-amber-950/90 text-amber-100'
+                        : (type === 'success'
+                            ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
+                            : 'border-white/15 bg-zinc-900/90 text-white'));
                 const iconHtml = type === 'error'
                     ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>'
-                    : (type === 'success'
-                        ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'
-                        : '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>');
+                    : (type === 'warning'
+                        ? '<svg class="w-3.5 h-3.5 flex-shrink-0 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.3" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>'
+                        : (type === 'success'
+                            ? '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>'
+                            : '<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>'));
 
                 const hasAction = Boolean(options && options.actionLabel && typeof options.onAction === 'function');
                 const actionHtml = hasAction
                     ? `<button type="button" data-toast-action="1" class="ml-1.5 px-2.5 py-1 rounded-full bg-white text-black text-[11px] font-bold hover:bg-zinc-200 transition cursor-pointer">${utils.escapeHtml(options.actionLabel)}</button>`
                     : '';
 
+                toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+                toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
                 toast.className = `flex items-center gap-2 px-4 py-2.5 rounded-2xl glass-panel shadow-2xl border text-xs font-bold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0 ${borderClass}`;
                 toast.innerHTML = `<span>${iconHtml}</span><span>${utils.escapeHtml(message)}</span>${actionHtml}`;
                 container.appendChild(toast);
@@ -1691,6 +1823,352 @@
                     toast.classList.remove('translate-y-4', 'opacity-0');
                     toast.classList.add('translate-y-0', 'opacity-100');
                 }
+            },
+            _playbackToastTimer: null,
+            hidePlaybackToast: () => {
+                if (ui._playbackToastTimer) {
+                    clearTimeout(ui._playbackToastTimer);
+                    ui._playbackToastTimer = null;
+                }
+                const existing = document.getElementById('playback-feedback-toast');
+                if (!existing) return;
+                existing.classList.remove('translate-y-0', 'opacity-100');
+                existing.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => {
+                    if (existing.parentNode) existing.remove();
+                }, 250);
+            },
+            showPlaybackToast: ({ message, type = 'error', duration = 6000, actions = [], onDismiss } = {}) => {
+                const container = document.getElementById('toast-container');
+                if (!container || !message) return;
+                if (ui._playbackToastTimer) {
+                    clearTimeout(ui._playbackToastTimer);
+                    ui._playbackToastTimer = null;
+                }
+                const existing = document.getElementById('playback-feedback-toast');
+                if (existing) existing.remove();
+
+                const isActionableError = type === 'error' || (Array.isArray(actions) && actions.length > 0 && type !== 'warning');
+                const borderClass = type === 'error'
+                    ? 'border-red-500/40 bg-red-950/95 text-red-100'
+                    : (type === 'warning'
+                        ? 'border-amber-500/40 bg-zinc-900/95 text-amber-100'
+                        : 'border-white/15 bg-zinc-900/95 text-white');
+                const iconHtml = type === 'error'
+                    ? '<svg class="w-4 h-4 flex-shrink-0 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
+                    : '<svg class="w-4 h-4 flex-shrink-0 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>';
+
+                const toast = document.createElement('div');
+                toast.id = 'playback-feedback-toast';
+                toast.setAttribute('role', isActionableError ? 'alert' : 'status');
+                toast.setAttribute('aria-live', isActionableError ? 'assertive' : 'polite');
+                toast.className = `flex items-center gap-2.5 px-4 py-2.5 rounded-2xl glass-panel shadow-2xl border text-xs font-semibold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0 max-w-[92vw] ${borderClass}`;
+
+                const msgWrap = document.createElement('span');
+                msgWrap.className = 'flex items-center gap-2 min-w-0';
+                msgWrap.innerHTML = `${iconHtml}<span class="truncate">${utils.escapeHtml(message)}</span>`;
+                toast.appendChild(msgWrap);
+
+                const dismissNow = (triggerCallback = false) => {
+                    ui.hidePlaybackToast();
+                    if (triggerCallback && typeof onDismiss === 'function') onDismiss();
+                };
+
+                if (Array.isArray(actions)) {
+                    actions.forEach((act) => {
+                        if (!act || !act.label) return;
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.textContent = act.label;
+                        btn.className = act.primary
+                            ? 'px-3 py-1 rounded-full bg-white text-black text-[11px] font-bold hover:bg-zinc-200 transition cursor-pointer flex-shrink-0'
+                            : 'px-3 py-1 rounded-full bg-white/12 text-white border border-white/15 text-[11px] font-bold hover:bg-white/20 transition cursor-pointer flex-shrink-0';
+                        btn.addEventListener('click', () => {
+                            dismissNow(false);
+                            if (typeof act.onClick === 'function') act.onClick();
+                        });
+                        toast.appendChild(btn);
+                    });
+                }
+
+                const closeBtn = document.createElement('button');
+                closeBtn.type = 'button';
+                closeBtn.setAttribute('aria-label', 'Dismiss notification');
+                closeBtn.className = 'p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition cursor-pointer flex-shrink-0';
+                closeBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>';
+                closeBtn.addEventListener('click', () => dismissNow(true));
+                toast.appendChild(closeBtn);
+
+                let remainingMs = Number(duration) > 0 ? Number(duration) : 6000;
+                let startedAt = Date.now();
+                const startTimer = () => {
+                    if (ui._playbackToastTimer) clearTimeout(ui._playbackToastTimer);
+                    startedAt = Date.now();
+                    ui._playbackToastTimer = setTimeout(() => {
+                        dismissNow(true);
+                    }, remainingMs);
+                };
+                const pauseTimer = () => {
+                    if (!ui._playbackToastTimer) return;
+                    clearTimeout(ui._playbackToastTimer);
+                    ui._playbackToastTimer = null;
+                    remainingMs = Math.max(800, remainingMs - (Date.now() - startedAt));
+                };
+                toast.addEventListener('mouseenter', pauseTimer);
+                toast.addEventListener('mouseleave', startTimer);
+                toast.addEventListener('focusin', pauseTimer);
+                toast.addEventListener('focusout', startTimer);
+
+                container.appendChild(toast);
+                requestAnimationFrame(() => {
+                    toast.classList.remove('translate-y-4', 'opacity-0');
+                    toast.classList.add('translate-y-0', 'opacity-100');
+                });
+                startTimer();
+            },
+            showUndoToast: ({ message, undoLabel = 'Undo', duration = 6000, onUndo, onCommit } = {}) => {
+                const container = document.getElementById('toast-container');
+                if (!container || !message) {
+                    if (typeof onCommit === 'function') onCommit();
+                    return { cancel: () => {}, flush: () => {} };
+                }
+
+                const toast = document.createElement('div');
+                toast.setAttribute('role', 'status');
+                toast.setAttribute('aria-live', 'polite');
+                toast.className = 'dt-undo-toast relative overflow-hidden flex items-center gap-2.5 px-4 py-2.5 rounded-2xl glass-panel shadow-2xl border border-white/15 bg-zinc-900/95 text-white text-xs font-semibold pointer-events-auto transform transition-all duration-300 translate-y-4 opacity-0 max-w-[92vw]';
+
+                const textSpan = document.createElement('span');
+                textSpan.className = 'truncate';
+                textSpan.textContent = message;
+                toast.appendChild(textSpan);
+
+                let settled = false;
+                let timerId = null;
+
+                const removeToast = () => {
+                    if (timerId) {
+                        clearTimeout(timerId);
+                        timerId = null;
+                    }
+                    toast.classList.remove('translate-y-0', 'opacity-100');
+                    toast.classList.add('translate-y-2', 'opacity-0');
+                    setTimeout(() => {
+                        if (toast.parentNode) toast.remove();
+                    }, 250);
+                };
+
+                const commitOnce = () => {
+                    if (settled) return;
+                    settled = true;
+                    removeToast();
+                    if (typeof onCommit === 'function') onCommit();
+                };
+
+                const undoOnce = () => {
+                    if (settled) return;
+                    settled = true;
+                    removeToast();
+                    if (typeof onUndo === 'function') onUndo();
+                };
+
+                const undoBtn = document.createElement('button');
+                undoBtn.type = 'button';
+                undoBtn.className = 'px-3 py-1 rounded-full bg-white text-black text-[11px] font-bold hover:bg-zinc-200 transition cursor-pointer flex-shrink-0';
+                undoBtn.textContent = undoLabel;
+                undoBtn.addEventListener('click', undoOnce);
+                toast.appendChild(undoBtn);
+
+                const dismissBtn = document.createElement('button');
+                dismissBtn.type = 'button';
+                dismissBtn.setAttribute('aria-label', 'Dismiss');
+                dismissBtn.className = 'p-1 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 transition cursor-pointer flex-shrink-0';
+                dismissBtn.innerHTML = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>';
+                dismissBtn.addEventListener('click', commitOnce);
+                toast.appendChild(dismissBtn);
+
+                container.appendChild(toast);
+                requestAnimationFrame(() => {
+                    toast.classList.remove('translate-y-4', 'opacity-0');
+                    toast.classList.add('translate-y-0', 'opacity-100');
+                });
+
+                const ms = Number(duration) > 0 ? Number(duration) : 6000;
+                timerId = setTimeout(commitOnce, ms);
+
+                return {
+                    cancel: undoOnce,
+                    flush: commitOnce
+                };
+            },
+            _activeConfirmResolve: null,
+            showConfirmDialog: (options = {}) => {
+                const {
+                    title = 'Are you sure?',
+                    message = '',
+                    body = '',
+                    confirmLabel = options.confirmText || 'Confirm',
+                    cancelLabel = options.cancelText || 'Cancel',
+                    destructive = true,
+                    checkboxLabel = '',
+                    checkboxChecked = false
+                } = options;
+                const modal = document.getElementById('confirm-action-modal');
+                const titleEl = document.getElementById('confirm-action-title');
+                const bodyEl = document.getElementById('confirm-action-body');
+                const checkboxRow = document.getElementById('confirm-action-checkbox-row');
+                const checkboxEl = document.getElementById('confirm-action-checkbox');
+                const checkboxLabelEl = document.getElementById('confirm-action-checkbox-label');
+                const cancelBtn = document.getElementById('confirm-action-cancel');
+                const confirmBtn = document.getElementById('confirm-action-confirm');
+                const iconEl = document.getElementById('confirm-action-icon');
+
+                if (!modal || !cancelBtn || !confirmBtn) {
+                    return Promise.resolve({ confirmed: false, checked: false });
+                }
+
+                // Single-instance guard: cancel any previous open confirmation cleanly
+                if (typeof ui._activeConfirmResolve === 'function') {
+                    const prevResolve = ui._activeConfirmResolve;
+                    ui._activeConfirmResolve = null;
+                    prevResolve({ confirmed: false, checked: false });
+                }
+
+                const previouslyFocused = (typeof document !== 'undefined' && document.activeElement) ? document.activeElement : null;
+
+                if (titleEl) titleEl.textContent = title;
+                if (bodyEl) bodyEl.textContent = message || body || '';
+                cancelBtn.textContent = cancelLabel;
+                confirmBtn.textContent = confirmLabel;
+
+                confirmBtn.className = destructive
+                    ? 'px-5 py-2.5 rounded-full bg-red-500/85 hover:bg-red-500 text-white text-xs font-bold transition active:scale-95 shadow-lg shadow-black/40 cursor-pointer'
+                    : 'px-5 py-2.5 rounded-full bg-white hover:bg-zinc-200 text-black text-xs font-bold transition active:scale-95 shadow-lg shadow-black/40 cursor-pointer';
+                if (iconEl) {
+                    iconEl.className = destructive
+                        ? 'w-10 h-10 rounded-2xl bg-red-500/15 text-red-400 border border-red-500/30 flex items-center justify-center flex-shrink-0'
+                        : 'w-10 h-10 rounded-2xl bg-white/10 text-white border border-white/20 flex items-center justify-center flex-shrink-0';
+                }
+
+                if (checkboxRow && checkboxEl && checkboxLabelEl) {
+                    if (checkboxLabel) {
+                        checkboxLabelEl.textContent = checkboxLabel;
+                        checkboxEl.checked = Boolean(checkboxChecked);
+                        checkboxRow.classList.remove('hidden');
+                        checkboxRow.classList.add('flex');
+                    } else {
+                        checkboxEl.checked = false;
+                        checkboxRow.classList.add('hidden');
+                        checkboxRow.classList.remove('flex');
+                    }
+                }
+
+                modal.classList.remove('hidden');
+
+                return new Promise((resolve) => {
+                    let done = false;
+                    const cleanup = () => {
+                        modal.classList.add('hidden');
+                        cancelBtn.removeEventListener('click', onCancel);
+                        confirmBtn.removeEventListener('click', onConfirm);
+                        modal.removeEventListener('click', onBackdrop);
+                        document.removeEventListener('keydown', onKeyDown, true);
+                        if (ui._activeConfirmResolve === finish) ui._activeConfirmResolve = null;
+                        if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+                            try { previouslyFocused.focus(); } catch (_) {}
+                        }
+                    };
+                    const finish = (result) => {
+                        if (done) return;
+                        done = true;
+                        cleanup();
+                        resolve(result);
+                    };
+                    const onCancel = () => finish({ confirmed: false, checked: false });
+                    const onConfirm = () => finish({
+                        confirmed: true,
+                        checked: Boolean(checkboxLabel && checkboxEl && checkboxEl.checked)
+                    });
+                    const onBackdrop = (e) => {
+                        if (e.target === modal) onCancel();
+                    };
+                    const onKeyDown = (e) => {
+                        if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onCancel();
+                            return;
+                        }
+                        if (e.key === 'Tab') {
+                            const focusables = [cancelBtn, confirmBtn];
+                            if (checkboxLabel && checkboxEl) focusables.unshift(checkboxEl);
+                            const idx = focusables.indexOf(document.activeElement);
+                            if (e.shiftKey) {
+                                if (idx <= 0) {
+                                    e.preventDefault();
+                                    focusables[focusables.length - 1].focus();
+                                }
+                            } else if (idx === focusables.length - 1 || idx === -1) {
+                                e.preventDefault();
+                                focusables[0].focus();
+                            }
+                        }
+                    };
+
+                    ui._activeConfirmResolve = finish;
+                    cancelBtn.addEventListener('click', onCancel);
+                    confirmBtn.addEventListener('click', onConfirm);
+                    modal.addEventListener('click', onBackdrop);
+                    document.addEventListener('keydown', onKeyDown, true);
+
+                    if (typeof cancelBtn.focus === 'function') {
+                        requestAnimationFrame(() => {
+                            try { cancelBtn.focus(); } catch (_) {}
+                        });
+                    }
+                });
+            },
+            confirmAction: async (options = {}) => {
+                const res = await ui.showConfirmDialog(options);
+                return Boolean(res && res.confirmed);
+            },
+            renderInlineRetryState: (container, { title = '', message = 'Something went wrong. Please try again.', buttonLabel = 'Retry', onRetry, compact = false, id = '' } = {}) => {
+                if (!container) return null;
+                container.innerHTML = '';
+                const card = document.createElement('div');
+                if (id) card.id = id;
+                card.setAttribute('role', 'status');
+                card.setAttribute('aria-live', 'polite');
+                card.className = compact
+                    ? 'dt-inline-retry glass-panel rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 flex items-center justify-between gap-3 w-full'
+                    : 'dt-inline-retry glass-panel rounded-2xl border border-white/10 bg-white/[0.04] p-5 md:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 w-full col-span-full';
+
+                const copyWrap = document.createElement('div');
+                copyWrap.className = 'flex items-start gap-3 min-w-0';
+                copyWrap.innerHTML = `
+                    <div class="w-8 h-8 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center text-zinc-200 flex-shrink-0">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        ${title ? `<p class="text-sm font-bold text-white leading-snug">${utils.escapeHtml(title)}</p>` : ''}
+                        <p class="${compact ? 'text-xs' : 'text-xs md:text-sm'} text-zinc-300 leading-relaxed ${title ? 'mt-0.5' : ''}">${utils.escapeHtml(message)}</p>
+                    </div>
+                `;
+                card.appendChild(copyWrap);
+
+                if (typeof onRetry === 'function') {
+                    const retryBtn = document.createElement('button');
+                    retryBtn.type = 'button';
+                    retryBtn.className = compact
+                        ? 'px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:bg-zinc-200 active:scale-95 transition cursor-pointer flex-shrink-0'
+                        : 'px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-zinc-200 active:scale-95 transition shadow-lg shadow-black/30 cursor-pointer flex-shrink-0 self-start sm:self-center';
+                    retryBtn.textContent = buttonLabel || 'Retry';
+                    retryBtn.addEventListener('click', () => onRetry());
+                    card.appendChild(retryBtn);
+                }
+
+                container.appendChild(card);
+                return card;
             },
             hideUpdatePrompt: () => {
                 const existing = document.getElementById('sw-update-toast');
@@ -1768,6 +2246,7 @@
             },
             togglePlaylistEditorModal: (show, opts = {}) => {
                 const modal = document.getElementById('playlist-editor-modal');
+                ui.clearFieldError('edit-pl-name-input', 'edit-pl-name-error');
                 if (!modal) return;
                 const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
                 if (willOpen) {
@@ -1905,12 +2384,23 @@
             },
             savePlaylistEditorChanges: () => {
                 const oldName = ui.currentEditingPlaylistName;
-                const newName = document.getElementById('edit-pl-name-input').value.trim() || oldName;
+                const nameInput = document.getElementById('edit-pl-name-input');
+                const newName = nameInput ? nameInput.value.trim() : '';
 
-                if (oldName !== newName && state.playlists[newName]) {
-                    alert('A playlist with this name already exists.');
+                if (!newName) {
+                    ui.setFieldError('edit-pl-name-input', 'edit-pl-name-error', 'Please enter a playlist name.');
                     return;
                 }
+
+                if (oldName !== newName && ui._pendingPlaylistDeletions && ui._pendingPlaylistDeletions.has(newName)) {
+                    ui._flushPendingPlaylistDeletion(newName);
+                }
+
+                if (oldName !== newName && state.playlists[newName]) {
+                    ui.setFieldError('edit-pl-name-input', 'edit-pl-name-error', 'A playlist with this name already exists.');
+                    return;
+                }
+                ui.clearFieldError('edit-pl-name-input', 'edit-pl-name-error');
 
                 if (oldName !== newName) {
                     delete state.playlists[oldName];
@@ -2446,6 +2936,12 @@
                 if (typeof document !== 'undefined' && document.body && document.body.classList && document.body.classList.contains('mobile-player-open') && typeof ui.toggleMobilePlayer === 'function') {
                     ui.toggleMobilePlayer(false);
                 }
+                if (!ui._albumRequestGuard) {
+                    ui._albumRequestGuard = (typeof utils !== 'undefined' && typeof utils.createRequestGuard === 'function')
+                        ? utils.createRequestGuard()
+                        : (() => { let n = 0; return { next: () => ++n, isLatest: (t) => t === n }; })();
+                }
+                const albumToken = ui._albumRequestGuard.next();
                 const cleanAlbumId = String(albumId || '').trim();
                 ui._recordNavEntry({ view: 'album', albumId: cleanAlbumId }, options);
                 ui.switchView('album', { ...options, skipHistory: true, deferNavRecord: true });
@@ -2571,6 +3067,7 @@
 
                 if (isOffline) {
                     const handled = await tryOfflineAlbumFallback().catch(() => false);
+                    if (!ui._albumRequestGuard.isLatest(albumToken)) return;
                     if (handled) return;
                 }
 
@@ -2578,6 +3075,7 @@
                     const data = typeof jiosaavnAPI.fetchCatalog === 'function'
                         ? await jiosaavnAPI.fetchCatalog(`/albums?id=${encodeURIComponent(albumId)}`)
                         : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/albums?id=${encodeURIComponent(albumId)}`);
+                    if (!ui._albumRequestGuard.isLatest(albumToken)) return;
                     const albumData = data.data || {};
                     const title = utils.decodeHtml(albumData.name || albumData.title || 'Album');
                     const artist = utils.decodeHtml(albumData.artist || albumData.primaryArtists || 'Artist');
@@ -2597,12 +3095,21 @@
                         isOfflineResolved: false
                     });
                 } catch (e) {
+                    if (!ui._albumRequestGuard.isLatest(albumToken)) return;
                     const handled = await tryOfflineAlbumFallback().catch(() => false);
+                    if (!ui._albumRequestGuard.isLatest(albumToken)) return;
                     if (handled) return;
                     ui._activeAlbumSongs = [];
                     ui.updateAlbumDownloadUI();
                     if (titleEl) titleEl.textContent = 'Failed to load album';
-                    if (listEl) listEl.innerHTML = '<p class="text-red-400 py-4">Error loading album details. Please try again.</p>';
+                    if (listEl) {
+                        ui.renderInlineRetryState(listEl, {
+                            title: 'Album unavailable',
+                            message: "We couldn't load this album right now. Check your connection and try again.",
+                            buttonLabel: 'Retry',
+                            onRetry: () => ui.openAlbum(albumId, { ...options, skipHistory: true, deferNavRecord: true })
+                        });
+                    }
                 }
             },
             _artistViewState: {
@@ -2990,6 +3497,12 @@
                 if (typeof document !== 'undefined' && document.body && document.body.classList && document.body.classList.contains('mobile-player-open') && typeof ui.toggleMobilePlayer === 'function') {
                     ui.toggleMobilePlayer(false);
                 }
+                if (!ui._artistRequestGuard) {
+                    ui._artistRequestGuard = (typeof utils !== 'undefined' && typeof utils.createRequestGuard === 'function')
+                        ? utils.createRequestGuard()
+                        : (() => { let n = 0; return { next: () => ++n, isLatest: (t) => t === n }; })();
+                }
+                const artistToken = ui._artistRequestGuard.next();
                 const cleanArtistId = String(artistId || '').trim();
                 ui._recordNavEntry({ view: 'artist', artistId: cleanArtistId, artistName: fallbackName || 'Artist' }, options);
                 ui.switchView('artist', { ...options, skipHistory: true, deferNavRecord: true });
@@ -3175,6 +3688,7 @@
 
                 if (isOffline) {
                     const handled = await renderOfflineArtistFallback().catch(() => false);
+                    if (!ui._artistRequestGuard.isLatest(artistToken)) return;
                     if (handled) return;
                 }
 
@@ -3185,22 +3699,26 @@
                         const data = typeof jiosaavnAPI.fetchCatalog === 'function'
                             ? await jiosaavnAPI.fetchCatalog(`/artists?id=${encodeURIComponent(resolvedArtistId)}&songCount=25`)
                             : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${encodeURIComponent(resolvedArtistId)}&songCount=25`);
+                        if (!ui._artistRequestGuard.isLatest(artistToken)) return;
                         artistData = data.data || {};
                     } else {
                         const data = typeof jiosaavnAPI.fetchCatalog === 'function'
                             ? await jiosaavnAPI.fetchCatalog(`/search/artists?query=${encodeURIComponent(fallbackName)}`)
                             : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/search/artists?query=${encodeURIComponent(fallbackName)}`);
+                        if (!ui._artistRequestGuard.isLatest(artistToken)) return;
                         const first = data.data?.results?.[0];
                         if (first?.id) {
                             resolvedArtistId = String(first.id).trim();
                             const full = typeof jiosaavnAPI.fetchCatalog === 'function'
                                 ? await jiosaavnAPI.fetchCatalog(`/artists?id=${encodeURIComponent(first.id)}&songCount=25`)
                                 : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${encodeURIComponent(first.id)}&songCount=25`);
+                            if (!ui._artistRequestGuard.isLatest(artistToken)) return;
                             artistData = full.data || {};
                         }
                     }
 
                     if (reqToken !== ui._artistLoadToken) return;
+                    if (!ui._artistRequestGuard.isLatest(artistToken)) return;
 
                     if (artistData?.id) resolvedArtistId = String(artistData.id).trim();
                     const name = utils.decodeHtml(artistData?.name || fallbackName);
@@ -3283,7 +3801,9 @@
                     ui._renderArtistAbout();
                     updateMarquees();
                 } catch (e) {
+                    if (!ui._artistRequestGuard.isLatest(artistToken)) return;
                     const handled = await renderOfflineArtistFallback().catch(() => false);
+                    if (!ui._artistRequestGuard.isLatest(artistToken)) return;
                     if (handled) return;
                     if (reqToken !== ui._artistLoadToken) return;
                     setVerifiedVisible(false);
@@ -3291,7 +3811,14 @@
                     if (relatedSectionEl) relatedSectionEl.classList.add('hidden');
                     if (aboutSectionEl) aboutSectionEl.classList.add('hidden');
                     if (subtitleEl) subtitleEl.textContent = 'Error loading artist details.';
-                    if (topSongsEl) topSongsEl.innerHTML = '<p class="text-gray-400 py-4">Unable to load songs for this artist right now.</p>';
+                    if (topSongsEl) {
+                        ui.renderInlineRetryState(topSongsEl, {
+                            title: 'Artist unavailable',
+                            message: "We couldn't load songs for this artist right now. Please try again.",
+                            buttonLabel: 'Retry',
+                            onRetry: () => ui.openArtist(artistId, fallbackName, { ...options, skipHistory: true, deferNavRecord: true })
+                        });
+                    }
                 }
             },
             activeLibraryTab: 'all',
@@ -3827,10 +4354,14 @@
                     return;
                 }
                 if (st.pinned) {
-                    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-                        const ok = window.confirm(`Remove offline download for "${name}"? Tracks used by other downloaded collections will be kept.`);
-                        if (!ok) return;
-                    }
+                    const ok = await ui.confirmAction({
+                        title: 'Remove Offline Download?',
+                        message: `Remove offline download for "${name}"? Tracks used by other downloaded collections will be kept.`,
+                        confirmLabel: 'Remove Download',
+                        cancelLabel: 'Cancel',
+                        destructive: true
+                    });
+                    if (!ok) return;
                     const res = await col.unpin(key, { removeUnreferenced: true });
                     ui.showToast(`Removed offline download for "${name}" (${res.removedCount} track${res.removedCount === 1 ? '' : 's'} freed)`);
                     ui.updatePlaylistDownloadUI();
@@ -3870,10 +4401,13 @@
                     return;
                 }
                 if (st.pinned) {
-                    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-                        const ok = window.confirm(`Remove offline download for "${title}"? Tracks used by other downloaded collections will be kept.`);
-                        if (!ok) return;
-                    }
+                    const ok = await ui.confirmAction({
+                        title: `Remove "${title}" offline download?`,
+                        message: 'Tracks used by other downloaded collections will be kept.',
+                        confirmText: 'Remove',
+                        destructive: true
+                    });
+                    if (!ok) return;
                     const res = await col.unpin(key, { removeUnreferenced: true });
                     ui.showToast(`Removed offline download for "${title}" (${res.removedCount} track${res.removedCount === 1 ? '' : 's'} freed)`);
                     ui.updatePlaylistDownloadUI();
@@ -3934,10 +4468,13 @@
                     return;
                 }
                 if (st.pinned) {
-                    if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-                        const ok = window.confirm(`Remove offline download for "${title}"? Tracks used by other downloaded collections will be kept.`);
-                        if (!ok) return;
-                    }
+                    const ok = await ui.confirmAction({
+                        title: `Remove "${title}" offline download?`,
+                        message: 'Tracks used by other downloaded collections will be kept.',
+                        confirmText: 'Remove',
+                        destructive: true
+                    });
+                    if (!ok) return;
                     const res = await col.unpin(key, { removeUnreferenced: true });
                     ui.showToast(`Removed offline download for "${title}" (${res.removedCount} track${res.removedCount === 1 ? '' : 's'} freed)`);
                     ui.updateAlbumDownloadUI();
@@ -4047,10 +4584,14 @@
                 return false;
             },
             clearOfflineDownloads: async () => {
-                if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
-                    const ok = window.confirm('Remove all offline downloads from this device? This frees storage and cannot be undone.');
-                    if (!ok) return false;
-                }
+                const ok = await ui.confirmAction({
+                    title: 'Clear All Offline Downloads?',
+                    message: 'Remove all offline downloads from this device? This frees storage and cannot be undone.',
+                    confirmLabel: 'Clear Downloads',
+                    cancelLabel: 'Cancel',
+                    destructive: true
+                });
+                if (!ok) return false;
                 const store = (typeof offlineStore !== 'undefined' && offlineStore)
                     || (typeof window !== 'undefined' && window.offlineStore)
                     || null;

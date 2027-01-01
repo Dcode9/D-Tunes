@@ -39,7 +39,7 @@ test('Policy 11.16: Live Generative AI Content Report Modal and UI Entry Points'
 
     // 1. ai-report-modal structure in index.html
     assert.ok(indexContent.includes('id="ai-report-modal"'), 'index.html must include #ai-report-modal');
-    assert.ok(indexContent.includes('Policy 11.16'), 'Modal must prominently cite Policy 11.16');
+    assert.ok(indexContent.includes('Report AI Content'), 'Modal must display Report AI Content heading');
     assert.ok(indexContent.includes('id="ai-report-feature-badge"'), 'Modal must have feature badge');
     assert.ok(indexContent.includes('id="ai-report-issue-type"'), 'Modal must have issue category selector');
     assert.ok(indexContent.includes('id="ai-report-details"'), 'Modal must have details textarea');
