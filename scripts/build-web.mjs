@@ -58,13 +58,13 @@ fs.writeFileSync(twUtilIn, '@tailwind components;\n@tailwind utilities;\n', 'utf
 execFileSync(twBin, ['-c', path.join(ROOT, 'tailwind.config.js'), '-i', twBaseIn, '-o', twBaseOut, '--minify'], { cwd: ROOT, stdio: 'inherit' });
 execFileSync(twBin, ['-c', path.join(ROOT, 'tailwind.config.js'), '-i', twUtilIn, '-o', twUtilOut, '--minify'], { cwd: ROOT, stdio: 'inherit' });
 
-// 2. Combine base -> control-tokens.css -> styles.css -> components/utilities -> motion-tokens.css and minify via esbuild
+// 2. Combine tokens.css -> base -> styles.css -> components/utilities -> motion-tokens.css and minify via esbuild
+const tokensCss = fs.readFileSync(path.join(ROOT, 'src/css/tokens.css'), 'utf8');
 const twBaseCss = fs.readFileSync(twBaseOut, 'utf8');
-const controlTokensCss = fs.readFileSync(path.join(ROOT, 'src/css/control-tokens.css'), 'utf8');
 const stylesCss = fs.readFileSync(path.join(ROOT, 'src/css/styles.css'), 'utf8');
 const motionTokensCss = fs.readFileSync(path.join(ROOT, 'src/css/motion-tokens.css'), 'utf8');
 const twUtilCss = fs.readFileSync(twUtilOut, 'utf8');
-const appCssRes = esbuild.transformSync(`${twBaseCss}\n${controlTokensCss}\n${stylesCss}\n${twUtilCss}\n${motionTokensCss}`, {
+const appCssRes = esbuild.transformSync(`${tokensCss}\n${twBaseCss}\n${stylesCss}\n${twUtilCss}\n${motionTokensCss}`, {
   loader: 'css',
   minify: true,
   target: ['chrome100', 'safari15', 'firefox100'],

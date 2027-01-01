@@ -38,8 +38,8 @@ test('Mobile Mezzotint CSS: expanded player fixes Beta 1.4.5 DOM drift and order
     // Expanded album art must be a rounded square (not a circle inside a square)
     assert.match(
         css,
-        /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#album-art-wrapper\s+img[\s\S]*?border-radius:\s*26px\s*!important/,
-        'Expanded mobile album art image must use 26px rounded-square corners'
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#album-art-wrapper\s+img[\s\S]*?border-radius:\s*(?:26px|var\(--dt-radius-xl\))\s*!important/,
+        'Expanded mobile album art image must use rounded-square corners (26px or var(--dt-radius-xl))'
     );
 
     // #player-card must use CSS Grid with order: 10 so controls stay pinned at the bottom on all tabs (including Lyrics)
@@ -72,7 +72,7 @@ test('Mobile Mezzotint CSS: floating optical chrome, playlist cards, recent sear
     );
     assert.match(
         css,
-        /html\[data-ui-mode="mobile"\]\s+#mobile-nav\s*\{[^}]*border-radius:\s*9999px\s*!important[^}]*background:\s*var\(--mezzotint-bg\)\s*!important/s,
+        /html\[data-ui-mode="mobile"\]\s+#mobile-nav\s*\{[^}]*border-radius:\s*(?:9999px|var\(--dt-radius-pill\))\s*!important[^}]*background:\s*var\(--mezzotint-bg\)\s*!important/s,
         'Mobile bottom nav must use floating Mezzotint pill dock'
     );
     assert.match(
