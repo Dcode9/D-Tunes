@@ -1792,9 +1792,9 @@
 
         <!-- ================= SETTINGS VIEW ================= -->
         <button id="btn-report-settings" data-action="aiReportManager.openReportModal" data-arg="Settings" class="hidden">Report Inappropriate AI Content</button>
-        <div id="view-settings" class="hidden pb-12 px-4 md:px-8">
+        <div id="view-settings" class="hidden pb-12 px-4 md:px-8 max-w-2xl mx-auto">
             <h1 id="settings-view-title" tabindex="-1" class="text-2xl md:text-3xl font-bold text-white mb-8 tracking-tight relative z-20">Settings</h1>
-            <div class="dui-surface p-6 md:p-8 rounded-3xl max-w-2xl relative z-10 flex flex-col gap-6">
+            <div class="dui-surface p-6 md:p-8 rounded-3xl w-full relative z-10 flex flex-col gap-6">
                 <!-- D'Verse Cloud Card -->
                 <div class="p-4 rounded-2xl bg-white/[0.04] flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                     <div class="min-w-0">
@@ -1822,8 +1822,9 @@
                     </select>
                 </div>
 
-                <!-- Playback Autoplay -->
-                <div class="border-t border-white/[0.07] pt-6">
+                <!-- Playback & Controls Preferences -->
+                <div class="flex flex-col gap-3">
+                    <!-- Playback Autoplay -->
                     <div class="p-4 rounded-2xl bg-white/[0.04] flex items-center justify-between gap-4">
                         <div class="min-w-0">
                             <h3 class="text-sm font-semibold text-white">Autoplay</h3>
@@ -1833,10 +1834,8 @@
                             <span class="dtunes-switch-thumb" aria-hidden="true"></span>
                         </button>
                     </div>
-                </div>
 
-                <!-- Reduce Motion -->
-                <div class="border-t border-white/[0.07] pt-6">
+                    <!-- Reduce Motion -->
                     <div class="p-4 rounded-2xl bg-white/[0.04] flex items-center justify-between gap-4">
                         <div class="min-w-0">
                             <h3 class="text-sm font-semibold text-white">Reduce Motion</h3>
@@ -1846,10 +1845,8 @@
                             <span class="dtunes-switch-thumb" aria-hidden="true"></span>
                         </button>
                     </div>
-                </div>
 
-                <!-- Keyboard Shortcuts -->
-                <div class="border-t border-white/[0.07] pt-6">
+                    <!-- Keyboard Shortcuts -->
                     <div class="p-4 rounded-2xl bg-white/[0.04] flex items-center justify-between gap-4">
                         <div class="min-w-0">
                             <h3 class="text-sm font-semibold text-white">Keyboard Shortcuts</h3>
@@ -1862,7 +1859,7 @@
                 </div>
 
                 <!-- Equalizer Section -->
-                <div class="border-t border-white/[0.07] pt-6">
+                <div>
                     <div class="flex items-center justify-between gap-3 mb-4">
                         <div>
                             <h3 class="text-sm font-semibold text-white">Equalizer Console</h3>
@@ -1881,7 +1878,7 @@
                 </div>
 
                 <!-- Offline Storage Card -->
-                <div id="settings-offline-storage-card" data-offline-feature="true" class="border-t border-white/[0.07] pt-6">
+                <div id="settings-offline-storage-card" data-offline-feature="true">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl bg-white/[0.04] p-4">
                         <div>
                             <h3 class="text-sm font-semibold text-white mb-0.5">Offline Downloads Storage</h3>
@@ -1892,18 +1889,16 @@
                 </div>
 
                 <!-- Reset Data Card -->
-                <div class="border-t border-white/[0.07] pt-6">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl bg-red-500/[0.08] p-4">
-                        <div>
-                            <h3 class="text-sm font-semibold text-red-400 mb-0.5">Reset D'Tunes Cache</h3>
-                            <p class="text-xs text-zinc-400">Clear cached playlists, playback history, queue, and preferences from this browser.</p>
-                        </div>
-                        <button data-action="ui.clearAllData" class="opt-btn opt-btn-danger flex-shrink-0 !min-h-[36px] !py-2 !px-4 !text-xs font-bold">Reset</button>
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl bg-red-500/[0.08] p-4">
+                    <div>
+                        <h3 class="text-sm font-semibold text-red-400 mb-0.5">Reset D'Tunes Cache</h3>
+                        <p class="text-xs text-zinc-400">Clear cached playlists, playback history, queue, and preferences from this browser.</p>
                     </div>
+                    <button data-action="ui.clearAllData" class="opt-btn opt-btn-danger flex-shrink-0 !min-h-[36px] !py-2 !px-4 !text-xs font-bold">Reset</button>
                 </div>
 
                 <!-- Safety & Community -->
-                <div class="border-t border-white/[0.07] pt-6">
+                <div>
                     <h3 class="text-sm font-semibold text-white mb-1">Feedback & Compliance</h3>
                     <p class="text-xs text-zinc-400 mb-4">Report inappropriate AI-generated content or submit listener impressions.</p>
                     <div class="flex flex-wrap gap-3">
