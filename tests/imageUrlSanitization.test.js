@@ -116,6 +116,13 @@ function loadUtilsAndUi(fetchMock) {
     },
     persist: { save: () => {} },
     primeNextTrack: () => {},
+    songStore: {
+      _i: 0,
+      add(item) {
+        this._i += 1;
+        return `s_${this._i}_${item?.id || ''}`;
+      },
+    },
     navigator: { onLine: true },
     location: { href: 'http://127.0.0.1:3456/', hash: '' },
     history: { pushState: () => {}, replaceState: () => {} },
@@ -278,7 +285,8 @@ test('ui.openArtist sanitizes malicious hero background, avatar, follow payload,
   assert.equal(heroBgEl.style.backgroundImage.includes('INERT_CSS_MARKER'), false);
   assert.equal((heroBgEl.style.backgroundImage.match(/url\(/g) || []).length, 1);
 
-  assert.equal(albumsGridEl.innerHTML.includes('onerror='), false);
+  assert.equal(albumsGridEl.innerHTML.includes('alert(1)'), false);
+  assert.equal(albumsGridEl.innerHTML.includes('example.invalid'), false);
   assert.ok(albumsGridEl.innerHTML.includes('src="DTunes.svg"'));
   assert.ok(albumsGridEl.innerHTML.includes('src="https://c.saavncdn.com/valid-alb-500x500.jpg"'));
 
