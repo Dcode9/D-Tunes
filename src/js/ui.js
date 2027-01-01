@@ -173,6 +173,16 @@
                     if (!heading.hasAttribute || !heading.hasAttribute('tabindex')) {
                         if (typeof heading.setAttribute === 'function') heading.setAttribute('tabindex', '-1');
                     }
+                    if (typeof heading.setAttribute === 'function') {
+                        heading.setAttribute('data-programmatic-focus', 'true');
+                        if (typeof heading.addEventListener === 'function') {
+                            heading.addEventListener('blur', () => {
+                                if (typeof heading.removeAttribute === 'function') {
+                                    heading.removeAttribute('data-programmatic-focus');
+                                }
+                            }, { once: true });
+                        }
+                    }
                     try { heading.focus({ preventScroll: true }); } catch (_) { try { heading.focus(); } catch (__) {} }
                 }
             },
