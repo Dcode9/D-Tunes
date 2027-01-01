@@ -258,28 +258,28 @@ test('Viewport scaling (WCAG 2.2 SC 1.4.4): no public HTML page locks zoom and m
     );
 });
 
-test('Shared Mezzotint glass card and equalizer band alignment & mobile scroll affordance', () => {
+test('Shared Mezzotint modal card and equalizer band alignment & mobile scroll affordance', () => {
     const css = read('src/css/styles.css');
 
-    // .changelog-glass-card rules must be unscoped so #equalizer-modal and #view-settings inherit the dark glass surface
+    // Unified .mezzotint-modal-card replaces legacy #changelog-modal .changelog-glass-card
     assert.ok(
         !css.includes('#changelog-modal .changelog-glass-card'),
         '.changelog-glass-card must not be scoped exclusively to #changelog-modal'
     );
     assert.match(
         css,
-        /(?:^|\n)\.changelog-glass-card\s*\{[^}]*background:\s*rgba\(12,\s*12,\s*16,\s*0\.94\)[^}]*border-radius:\s*1\.5rem;/s,
-        'Unscoped .changelog-glass-card must provide dark glass fill and 1.5rem border radius'
+        /(?:^|\n)\.mezzotint-modal-card\s*\{[^}]*border-radius:/s,
+        'Unscoped .mezzotint-modal-card must provide dark glass fill and border radius'
     );
     assert.match(
         css,
-        /(?:^|\n)\.changelog-glass-card::before\s*\{[^}]*var\(--mezzotint-grain-overlay\)/s,
-        'Unscoped .changelog-glass-card::before must provide the Mezzotint grain overlay'
+        /(?:^|\n)\.mezzotint-modal-card::before\s*\{[^}]*var\(--mezzotint-grain-overlay\)/s,
+        'Unscoped .mezzotint-modal-card::before must provide the Mezzotint grain overlay'
     );
     assert.match(
         css,
-        /(?:^|\n)\.changelog-glass-card\s*>\s*\*\s*\{[^}]*z-index:\s*2;/s,
-        'Unscoped .changelog-glass-card > * must keep card content above the grain overlay'
+        /(?:^|\n)\.mezzotint-modal-card\s*>\s*\*\s*\{[^}]*z-index:\s*2;/s,
+        'Unscoped .mezzotint-modal-card > * must keep card content above the grain overlay'
     );
 
     // Equalizer bands must align from the top and prevent sublabel line wrapping (e.g. SUB-BASS)

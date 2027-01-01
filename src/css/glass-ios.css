@@ -323,16 +323,8 @@ html[data-os="ios"] #context-menu {
     box-shadow: var(--mzb-hi), 0 18px 44px rgba(0, 0, 0, 0.58);
 }
 
-html[data-os="android"][data-ui-mode="mobile"] #profile-modal .glass-panel,
-html[data-os="ios"] #profile-modal .glass-panel,
-html[data-os="android"][data-ui-mode="mobile"] #playlist-modal .glass-panel,
-html[data-os="ios"] #playlist-modal .glass-panel,
-html[data-os="android"][data-ui-mode="mobile"] #playlist-selector-modal .glass-panel,
-html[data-os="ios"] #playlist-selector-modal .glass-panel,
-html[data-os="android"][data-ui-mode="mobile"] #equalizer-modal .glass-panel,
-html[data-os="ios"] #equalizer-modal .glass-panel,
-html[data-os="android"][data-ui-mode="mobile"] #spotify-modal .glass-panel,
-html[data-os="ios"] #spotify-modal .glass-panel {
+html[data-os="android"][data-ui-mode="mobile"] .mezzotint-modal-card,
+html[data-os="ios"] .mezzotint-modal-card {
     background: rgba(14, 14, 18, 0.84);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);
