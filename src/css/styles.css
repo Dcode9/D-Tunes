@@ -670,12 +670,14 @@
            The app's other song rows truncate with an ellipsis, so this view
            does the same below the md breakpoint and keeps the marquee above it. */
         @media (max-width: 767px) {
-            #view-playlist .marquee-container {
+            #view-playlist .marquee-container,
+            #view-album .marquee-container {
                 mask-image: none !important;
                 -webkit-mask-image: none !important;
                 contain: none;
             }
-            #view-playlist .marquee-text {
+            #view-playlist .marquee-text,
+            #view-album .marquee-text {
                 display: block;
                 max-width: 100%;
                 overflow: hidden;
@@ -5840,3 +5842,95 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     .signin-art-tile { transform: none; }
 }
 
+
+/* ==========================================================================
+   PLAYLIST CARDS — the song card, app-wide  (ui.renderPlaylists)
+   User playlists use the song card itself (.scroll-card.sc-card with .sc-bg /
+   .sc-art / .sc-meta / .sc-play): the cover fills the card and feathers into a
+   blurred extension of itself, where the name sits. The shelf is a
+   .horizontal-scroll row, so it scrolls, drags and melts at the edges exactly
+   like the songs rows do. Action cards keep their surface and take the same
+   art zone and text position, so the shelf reads as one set of cards.
+   ========================================================================== */
+.pl-sc-art { display: flex; align-items: center; justify-content: center; }
+.pl-sc-cover {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+}
+.pl-sc-bleed { background: #101014; }
+/* A playlist with four covers shows them as a 2x2 mosaic, filling the art zone exactly
+   the way a song card's album art does; the feather and the blur come from .sc-art/.sc-bg. */
+.pl-sc-mosaic {
+    position: absolute; inset: 0;
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+}
+.pl-sc-mosaic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Fallback covers: the initials are a mark, not a caption */
+.pl-sc-cover > span { font-size: 2rem; font-weight: 800; letter-spacing: 0.02em; }
+
+/* Action cards: art zone on top, text under it — the same rhythm as .sc-card */
+.pl-card.pl-action-card { aspect-ratio: auto; padding: 0; justify-content: flex-start; }
+.pl-action-art {
+    position: relative; z-index: 1;
+    flex: 0 0 auto; width: 100%; aspect-ratio: 1 / 1;
+    display: flex; align-items: center; justify-content: center;
+}
+.pl-action-tag { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 4; }
+.pl-action-meta { position: relative; z-index: 3; margin-top: auto; padding: 0.7rem 1rem 0.85rem; }
+/* Same text sizes and padding as .sc-title / .sc-artist, so an action card and a
+   playlist card are exactly the same height wherever they sit together. */
+.pl-action-title { font-size: 0.875rem; line-height: 1.5; }
+.pl-action-sub { font-size: 0.75rem; margin-top: 2px; }
+@media (max-width: 767px) { .pl-action-meta { padding: 0.62rem 1rem 0.75rem 0.75rem; } }
+
+/* In a shelf row a playlist card is exactly as wide as a song card, at every breakpoint */
+.horizontal-scroll > .pl-card { flex-shrink: 0; min-width: 0; flex-basis: calc((100% - (2 * 1rem)) / 2.5); }
+@media (min-width: 768px) { .horizontal-scroll > .pl-card { flex-basis: calc((100% - (4 * 1rem)) / 4.5); } }
+@media (min-width: 1024px) { .horizontal-scroll > .pl-card { flex-basis: calc((100% - (6 * 1rem)) / 6.5); } }
+@media (max-width: 767px) { .horizontal-scroll > .pl-card { flex-basis: calc((100% - 1.5rem) / 2.25); } }
+
+/* ==========================================================================
+   CARD TITLES — two lines, then an ellipsis
+   Song cards, playlist cards and album cards. A marquee slides one line under a
+   fade, which on a card reads as text cut in half mid-word; cards wrap to two
+   lines and truncate instead, so both surfaces behave the same way.
+   ========================================================================== */
+.sc-card .marquee-container {
+    display: block;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+    contain: none;
+    overflow: visible;
+}
+.sc-card .sc-title,
+.sc-card .sc-artist {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    white-space: normal;
+    max-width: 100%;
+    animation: none !important;
+    transform: none !important;
+    text-overflow: ellipsis;
+}
+.sc-card .sc-title { -webkit-line-clamp: 2; line-clamp: 2; }
+/* Cards in a row share one height, so the text sits on the bottom edge of every
+   card whether its title took one line or two. */
+.sc-card .sc-meta { margin-top: auto; }
+.sc-card .sc-artist { -webkit-line-clamp: 1; line-clamp: 1; }
+
+/* The playlist page's cover: the same 2x2 mosaic the playlist card shows */
+/* The hero mosaic is the card mosaic, only larger: four covers edge to edge with
+   no gaps, and the one outer radius from .pl-hero-art. Absolutely positioned so the
+   flex parent cannot shrink it to the images' intrinsic size. */
+.pl-hero-art { position: relative; }
+.pl-hero-mosaic {
+    position: absolute; inset: 0;
+    display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;
+    gap: 0;
+}
+.pl-hero-mosaic img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+    border-radius: 0 !important; margin: 0; padding: 0;
+}
