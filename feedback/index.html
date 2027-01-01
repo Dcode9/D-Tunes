@@ -7,7 +7,6 @@
   <link rel="canonical" href="https://tunes.d-verse.in/feedback/">
   <meta name="description" content="Help us make D'Tunes better. Send your feedback, feature requests, or report bugs directly to our engineering team.">
   <link rel="stylesheet" href="../src/css/brand.css">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     body {
       min-height: 100vh;
@@ -351,11 +350,11 @@
           <div class="form-group" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
             <div>
               <label for="userName">Name <span class="sublabel">(Optional)</span></label>
-              <input type="text" id="userName" placeholder="John Doe">
+              <input type="text" id="userName" placeholder="John Doe" maxlength="120">
             </div>
             <div>
               <label for="userEmail">Email <span class="sublabel">(Optional)</span></label>
-              <input type="email" id="userEmail" placeholder="john@example.com">
+              <input type="email" id="userEmail" placeholder="john@example.com" maxlength="254">
             </div>
           </div>
 
@@ -385,11 +384,6 @@
   </div>
 
   <script>
-    // Initialize Supabase client
-    const SUPABASE_URL = 'https://gmwieijbrrztukqpfwkg.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_KX3MYtV84QJJdy9bPDuMEA_V99sLKSE';
-    const supabaseClient = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
-
     let selectedRating = 5;
     const ratingTexts = { 1: 'Poor (1/5)', 2: 'Fair (2/5)', 3: 'Good (3/5)', 4: 'Very Good (4/5)', 5: 'Excellent (5/5)' };
 
@@ -458,25 +452,30 @@
       btnText.textContent = 'Submitting...';
 
       try {
-        if (!supabaseClient) {
-          throw new Error('Supabase client failed to initialize.');
+        const response = await fetch('/api/feedback', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            name: name,
+            email: email,
+            category: category,
+            rating: selectedRating,
+            message: message,
+            user_agent: navigator.userAgent,
+            app_version: 'web'
+          })
+        });
+
+        if (!response.ok) {
+          let errMsg = `HTTP ${response.status}`;
+          try {
+            const errData = await response.json();
+            if (errData && errData.error) errMsg = errData.error;
+          } catch (_) {}
+          throw new Error(errMsg);
         }
-
-        const { data, error } = await supabaseClient
-          .from('dtunes_feedback')
-          .insert([
-            {
-              name: name,
-              email: email,
-              category: category,
-              rating: selectedRating,
-              message: message,
-              user_agent: navigator.userAgent,
-              app_version: 'web'
-            }
-          ]);
-
-        if (error) throw error;
 
         // Show Success Card
         formCard.style.display = 'none';
