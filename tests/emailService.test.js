@@ -130,7 +130,8 @@ test('renderNewYear2027Email renders escaped dark-mode HTML and plain text', () 
   });
   assert.match(out.subject, /Happy 2027/);
   assert.ok(out.html.includes('Happy 2027, Dhairya &lt;Admin&gt;.'));
-  assert.ok(out.html.includes('dist/new-year-2027/new-year-2027.webp'));
+  assert.ok(!out.html.includes('<img'));
+  assert.ok(out.html.includes('content="light dark"'));
   assert.ok(out.html.includes('https://tunes.d-verse.in/api/email/unsubscribe?token=ny2027'));
   assert.ok(out.text.includes('Happy 2027, Dhairya <Admin>.'));
 });
