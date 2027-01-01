@@ -530,8 +530,19 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/email/broadcast/new-year-2027') {
     // The control page is admin-only, the same way the send is: without a
-    // verified admin token it must not render at all.
+    // verified admin token it must not render at all. Browser navigations
+    // receive a minimal session-check loader that submits the Bearer token.
     const pageToken = bearerToken(req) || url.searchParams.get('access_token') || '';
+    const acceptsHtml = String((req.headers && req.headers.accept) || '').includes('text/html');
+    if (!pageToken && acceptsHtml) {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+      });
+      res.end(renderNewYearBroadcastAuthLoader());
+      return;
+    }
     const pageAuth = await authorizeNewYearBroadcast(pageToken);
     if (!pageAuth.ok) {
       return sendJson(res, pageAuth.status || 401, { ok: false, error: pageAuth.error || 'Unauthorized' });
