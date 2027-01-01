@@ -1775,30 +1775,29 @@
                     headerAuthButton.classList.toggle('hidden', signedIn);
                     headerAuthButton.style.display = signedIn ? 'none' : '';
                 }
-                // In the profile dropdown, provide a clear Sign Out action when signed in
+                // In the profile dropdown, provide a clear Sign In (white) / Sign Out (red) action
                 if (authButton) {
                     authButton.textContent = signedIn ? 'Sign out' : 'Sign in';
                     if (signedIn) {
-                        authButton.classList.remove('bg-[var(--accent-color)]', 'text-black');
+                        authButton.classList.remove('bg-[var(--accent-color)]', 'bg-white', 'text-black', 'hover:bg-white/90');
                         authButton.classList.add('bg-red-500/20', 'text-red-400', 'hover:bg-red-500/30', 'border', 'border-red-500/30');
                     } else {
-                        authButton.classList.add('bg-[var(--accent-color)]', 'text-black');
-                        authButton.classList.remove('bg-red-500/20', 'text-red-400', 'hover:bg-red-500/30', 'border', 'border-red-500/30');
+                        authButton.classList.add('bg-white', 'text-black', 'hover:bg-white/90');
+                        authButton.classList.remove('bg-[var(--accent-color)]', 'bg-red-500/20', 'text-red-400', 'hover:bg-red-500/30', 'border', 'border-red-500/30');
                     }
+                }
+                const ddCloudDot = document.getElementById('dd-cloud-dot');
+                if (ddCloudDot) {
+                    ddCloudDot.classList.toggle('bg-emerald-400', signedIn);
+                    ddCloudDot.classList.toggle('bg-white/30', !signedIn);
+                }
+                const setCloudDot = document.getElementById('set-cloud-dot');
+                if (setCloudDot) {
+                    setCloudDot.classList.toggle('bg-emerald-400', signedIn);
+                    setCloudDot.classList.toggle('bg-white/30', !signedIn);
                 }
                 if (settingsButton) {
                     settingsButton.textContent = signedIn ? 'Sign out' : 'Sign in';
-                }
-
-                // Developer Reviews Access: strictly restricted to 9dhairy@gmail.com
-                const isDev = isAuthorizedDev();
-                const devReviewsBtn = document.getElementById('profile-dropdown-reviews');
-                if (devReviewsBtn) {
-                    devReviewsBtn.classList.toggle('hidden', !isDev);
-                }
-                const vReviews = document.getElementById('view-reviews');
-                if (!isDev && vReviews && !vReviews.classList.contains('hidden')) {
-                    ui.switchView('home');
                 }
 
                 if (signedIn) {
@@ -1811,6 +1810,8 @@
 
                     const username = document.getElementById('dd-username');
                     if (username) username.textContent = displayName;
+                    const ddAvatarLetter = document.getElementById('dd-avatar-letter');
+                    if (ddAvatarLetter) ddAvatarLetter.textContent = (displayName || 'U').charAt(0).toUpperCase();
 
                     const headerAvatar = document.getElementById('header-avatar');
                     const mobileAvatar = document.getElementById('mobile-nav-avatar');

@@ -25,7 +25,8 @@
                 document.addEventListener('click', (e) => {
                     closeMenu();
                     if (!e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[data-action="ui.toggleProfileDropdown"]')) {
-                        document.getElementById('profile-dropdown')?.classList.add('hidden');
+                        if (typeof ui !== 'undefined' && typeof ui.closeProfileDropdown === 'function') ui.closeProfileDropdown();
+                        else document.getElementById('profile-dropdown')?.classList.add('hidden');
                     }
                 });
                 const handleScrollDismiss = (e) => {

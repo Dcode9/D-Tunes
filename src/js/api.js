@@ -467,16 +467,18 @@
                 if (!songId) return null;
 
                 let bestUrl = null;
+                let selectedEntry = null;
+                const requestedQuality = getQualityKey();
                 const dUrls = Array.isArray(song.downloadUrl) ? song.downloadUrl : [];
                 if (dUrls.length > 0) {
-                    const quality = getQualityKey();
-                    const preferredIdx = quality === 'low'
+                    const preferredIdx = requestedQuality === 'low'
                         ? 0
-                        : (quality === 'medium' ? Math.floor(dUrls.length / 2) : dUrls.length - 1);
+                        : (requestedQuality === 'medium' ? Math.floor(dUrls.length / 2) : dUrls.length - 1);
                     const preferredEntry = dUrls[preferredIdx];
                     const preferredCandidate = preferredEntry?.url || preferredEntry?.link || (typeof preferredEntry === 'string' ? preferredEntry : null);
                     if (jiosaavnAPI.isStreamingUrl(preferredCandidate)) {
                         bestUrl = preferredCandidate;
+                        selectedEntry = preferredEntry;
                     } else {
                         for (let i = dUrls.length - 1; i >= 0; i--) {
                             if (i === preferredIdx) continue;
@@ -484,6 +486,7 @@
                             const candidate = entry?.url || entry?.link || (typeof entry === 'string' ? entry : null);
                             if (jiosaavnAPI.isStreamingUrl(candidate)) {
                                 bestUrl = candidate;
+                                selectedEntry = entry;
                                 break;
                             }
                         }
@@ -496,6 +499,12 @@
                     }
                 }
                 if (!bestUrl) return null;
+
+                const rawQualityStr = String(selectedEntry?.quality || song.bitrate || song.quality || '').trim();
+                const parsedBitrateMatch = rawQualityStr.match(/(\d{2,4})/);
+                const fallbackBitrate = requestedQuality === 'low' ? 96 : (requestedQuality === 'medium' ? 160 : 320);
+                const resolvedBitrate = parsedBitrateMatch ? parseInt(parsedBitrateMatch[1], 10) : fallbackBitrate;
+                const resolvedQuality = resolvedBitrate <= 112 ? 'low' : (resolvedBitrate <= 192 ? 'medium' : 'high');
 
                 const rawName = song.name || song.title || 'Unknown';
                 const rawArtist = song.artists?.primary?.map(a => a.name).join(', ') || song.primaryArtists || song.primary_artists || song.artist || 'Unknown Artist';
@@ -536,6 +545,8 @@
                     year: song.year ? String(song.year) : '',
                     img: sanitizeImageUrl(imgCandidate || FALLBACK_ART),
                     url: bestUrl,
+                    bitrate: resolvedBitrate,
+                    quality: resolvedQuality,
                     duration: song.duration || song.duration_seconds || 0,
                     source: 'jiosaavn'
                 };

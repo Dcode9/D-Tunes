@@ -90,12 +90,12 @@
     </div>
 
     <!-- Playlist Creator Modal (D'UI Mezzotint Redesign) -->
-    <div id="playlist-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleModal" data-arg="false" data-backdrop="1">
+    <div id="playlist-modal" role="dialog" aria-modal="true" aria-labelledby="playlist-modal-title" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleModal" data-arg="false" data-backdrop="1">
         <div class="dt-modal-surface mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[90dvh] overflow-hidden mx-3 md:mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="min-w-0">
-                    <h3 class="text-lg md:text-xl font-bold text-white tracking-tight">Create Playlist</h3>
-                    <p class="text-[11px] text-zinc-400 mt-0.5">Design your cover and add tracks</p>
+                    <h3 id="playlist-modal-title" class="text-lg md:text-xl font-bold text-white tracking-tight">Create Playlist</h3>
+                    <p class="text-[11px] text-zinc-400 mt-0.5">Name your mix, add songs, and customize cover</p>
                 </div>
                 <div class="flex items-center gap-1.5 flex-shrink-0">
                     <button type="button" data-action="ui.switchCreateToVibeMix" class="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs text-white font-semibold flex items-center gap-1.5 transition active:scale-95 cursor-pointer whitespace-nowrap">
@@ -108,7 +108,7 @@
                 </div>
             </div>
 
-            <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 min-h-0 pr-0.5">
+            <div class="overflow-y-auto custom-scrollbar flex flex-col gap-3.5 flex-1 min-h-0 pr-0.5">
                 <!-- Live Cover Preview + Playlist Title -->
                 <div class="flex items-center gap-3.5 p-3 rounded-2xl bg-white/[0.03] border border-white/10">
                     <div id="pl-cover-preview" class="w-16 h-16 rounded-2xl flex items-center justify-center text-white shadow-xl border border-white/15 overflow-hidden flex-shrink-0"></div>
@@ -119,42 +119,49 @@
                     </div>
                 </div>
 
-                <!-- Cover Studio -->
-                <div class="p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-                    <div>
-                        <p class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2">Cover Accent</p>
-                        <div id="pl-color-picker" class="flex flex-wrap gap-2"></div>
-                    </div>
-                    <div>
-                        <p class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2">Icon</p>
-                        <div id="pl-icon-picker" class="flex flex-wrap gap-2"></div>
-                    </div>
-                    <div>
-                        <p class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2">Shape Style</p>
-                        <div id="pl-shape-picker" class="flex flex-wrap gap-2"></div>
-                    </div>
-                    <div id="pl-shape-params" class="hidden space-y-2 pt-1 border-t border-white/10">
-                        <label id="pl-corner-label" class="hidden text-[11px] text-zinc-300 block">Corner radius <span id="pl-corner-value" class="font-mono text-white">20</span>
-                            <input id="pl-corner-radius" type="range" min="0" max="50" value="20" class="w-full accent-white mt-1">
-                        </label>
-                        <label id="pl-sides-label" class="hidden text-[11px] text-zinc-300 block">Sides <span id="pl-sides-value" class="font-mono text-white">5</span>
-                            <input id="pl-star-sides" type="range" min="3" max="20" value="5" class="w-full accent-white mt-1">
-                        </label>
-                    </div>
-                </div>
-
-                <!-- Add Songs Quick Search -->
+                <!-- Add Songs Quick Search (Above the Fold) -->
                 <div class="relative">
+                    <label for="pl-song-search" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 block mb-1.5">Add Songs</label>
                     <div class="relative flex items-center">
                         <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         <input type="text" id="pl-song-search" placeholder="Search songs to add..." class="dt-control w-full bg-white/[0.06] rounded-full pl-10 pr-4 py-2.5 text-sm text-white placeholder-zinc-500 transition" autocomplete="off">
                     </div>
-                    <div id="pl-search-results" class="max-h-40 overflow-y-auto mt-2 flex flex-col gap-1.5 custom-scrollbar"></div>
+                    <div id="pl-search-results" class="max-h-44 overflow-y-auto mt-2 flex flex-col gap-1.5 custom-scrollbar"></div>
                 </div>
 
                 <div id="pl-staged-area" class="hidden flex flex-col">
                     <p class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2 flex-shrink-0">Added Songs</p>
                     <div id="pl-staged-songs" class="overflow-y-auto custom-scrollbar flex flex-col gap-1.5 border border-white/10 rounded-2xl p-2 bg-black/30 max-h-40"></div>
+                </div>
+
+                <!-- Collapsible Cover Studio -->
+                <div class="rounded-2xl bg-white/[0.03] border border-white/10 overflow-hidden">
+                    <button type="button" id="pl-cover-toggle-btn" data-action="ui.togglePlaylistCoverStudio" data-arg="create" aria-expanded="false" aria-controls="pl-cover-studio-panel" class="w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-zinc-200 hover:text-white hover:bg-white/[0.04] transition cursor-pointer">
+                        <span>Customize Cover</span>
+                        <svg id="pl-cover-toggle-chevron" class="w-4 h-4 text-zinc-400 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div id="pl-cover-studio-panel" class="hidden p-3.5 pt-2 border-t border-white/10 space-y-3">
+                        <div>
+                            <p class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2">Cover Accent</p>
+                            <div id="pl-color-picker" class="flex flex-wrap gap-2"></div>
+                        </div>
+                        <div>
+                            <p class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2">Icon</p>
+                            <div id="pl-icon-picker" class="flex flex-wrap gap-2"></div>
+                        </div>
+                        <div>
+                            <p class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2">Shape Style</p>
+                            <div id="pl-shape-picker" class="flex flex-wrap gap-2"></div>
+                        </div>
+                        <div id="pl-shape-params" class="hidden space-y-2 pt-1 border-t border-white/10">
+                            <label id="pl-corner-label" class="hidden text-[11px] text-zinc-300 block">Corner radius <span id="pl-corner-value" class="font-mono text-white">20</span>
+                                <input id="pl-corner-radius" type="range" min="0" max="50" value="20" class="w-full accent-white mt-1">
+                            </label>
+                            <label id="pl-sides-label" class="hidden text-[11px] text-zinc-300 block">Sides <span id="pl-sides-value" class="font-mono text-white">5</span>
+                                <input id="pl-star-sides" type="range" min="3" max="20" value="5" class="w-full accent-white mt-1">
+                            </label>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -166,7 +173,7 @@
     </div>
 
     <!-- VIBE MIX MODAL -->
-    <div id="vibe-mix-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleVibeMixModal" data-arg="false" data-backdrop="1">
+    <div id="vibe-mix-modal" role="dialog" aria-modal="true" aria-labelledby="vibe-mix-modal-title" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleVibeMixModal" data-arg="false" data-backdrop="1">
         <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="dt-modal-header mb-4">
@@ -175,7 +182,7 @@
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                     </div>
                     <div class="dt-modal-header-copy">
-                        <h3 class="text-xl font-semibold text-white">Vibe Mix</h3>
+                        <h3 id="vibe-mix-modal-title" class="text-xl font-semibold text-white">Vibe Mix</h3>
                         <p class="text-xs text-gray-400">Tell us a feeling, mood, or moment. We'll craft the soundtrack.</p>
                     </div>
                 </div>
@@ -245,7 +252,7 @@
     </div>
 
     <!-- Playlist Selector Modal -->
-    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="hide-self" data-backdrop="1">
+    <div id="playlist-selector-modal" role="dialog" aria-modal="true" aria-labelledby="pl-sel-title" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="hide-self" data-backdrop="1">
         <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-sm shadow-2xl mx-4">
             <div class="flex items-center justify-between gap-3 mb-4">
                 <h3 class="text-xl font-semibold text-white tracking-tight" id="pl-sel-title">Add to Playlist</h3>
@@ -278,7 +285,7 @@
     </div>
 
     <!-- EQUALIZER MODAL -->
-    <div id="equalizer-modal" class="fixed inset-0 z-[310] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleEqualizerModal" data-arg="false" data-backdrop="1">
+    <div id="equalizer-modal" role="dialog" aria-modal="true" aria-labelledby="equalizer-modal-title" class="fixed inset-0 z-[310] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleEqualizerModal" data-arg="false" data-backdrop="1">
         <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-2xl shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -286,7 +293,7 @@
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
                     </div>
                     <div class="min-w-0">
-                        <h3 class="text-base md:text-xl font-bold text-white tracking-tight truncate">Master Equalizer</h3>
+                        <h3 id="equalizer-modal-title" class="text-base md:text-xl font-bold text-white tracking-tight truncate">Master Equalizer</h3>
                         <p class="text-[11px] md:text-xs text-zinc-400 truncate">10-Band Acoustic Tone Engine</p>
                     </div>
                 </div>
@@ -306,13 +313,19 @@
                 </div>
 
                 <!-- Sliders Deck -->
-                <div id="eq-modal-bands" class="eq-bands" aria-label="Equalizer sliders"></div>
+                <div class="eq-bands-shell">
+                    <div id="eq-modal-bands" class="eq-bands" aria-label="Equalizer sliders"></div>
+                    <div class="eq-mobile-scroll-cue" aria-hidden="true">
+                        <span>Swipe for 1kHz – 16kHz</span>
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 
     <!-- SPOTIFY IMPORT MODAL -->
-    <div id="spotify-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSpotifyModal" data-arg="false" data-backdrop="1">
+    <div id="spotify-modal" role="dialog" aria-modal="true" aria-labelledby="spotify-modal-title" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSpotifyModal" data-arg="false" data-backdrop="1">
         <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="dt-modal-header mb-4">
                 <div class="dt-modal-header-main">
@@ -320,7 +333,7 @@
                         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
                     </div>
                     <div class="dt-modal-header-copy">
-                        <h3 class="text-xl font-semibold text-white">Import from Spotify</h3>
+                        <h3 id="spotify-modal-title" class="text-xl font-semibold text-white">Import from Spotify</h3>
                         <p class="text-xs text-gray-400">Paste any Spotify playlist, album, or track link</p>
                     </div>
                 </div>
@@ -373,7 +386,7 @@
     </div>
 
     <!-- YOUTUBE MUSIC IMPORT MODAL -->
-    <div id="ytmusic-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleYtMusicModal" data-arg="false" data-backdrop="1">
+    <div id="ytmusic-modal" role="dialog" aria-modal="true" aria-labelledby="ytmusic-modal-title" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleYtMusicModal" data-arg="false" data-backdrop="1">
         <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="dt-modal-header mb-4">
                 <div class="dt-modal-header-main">
@@ -381,7 +394,7 @@
                         <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
                     </div>
                     <div class="dt-modal-header-copy">
-                        <h3 class="text-xl font-semibold text-white">Import from YouTube Music</h3>
+                        <h3 id="ytmusic-modal-title" class="text-xl font-semibold text-white">Import from YouTube Music</h3>
                         <p class="text-xs text-gray-400">Connect your Google account (read-only YouTube access)</p>
                     </div>
                 </div>
@@ -502,7 +515,7 @@
     </div>
 
     <!-- SLEEP TIMER MODAL -->
-    <div id="sleep-timer-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSleepTimerModal" data-arg="false" data-backdrop="1">
+    <div id="sleep-timer-modal" role="dialog" aria-modal="true" aria-labelledby="sleep-timer-modal-title" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSleepTimerModal" data-arg="false" data-backdrop="1">
         <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-sm shadow-2xl transform transition-all flex flex-col mx-4">
             <div class="flex items-center justify-between gap-3 mb-4">
                 <div class="flex items-center gap-2.5">
@@ -510,7 +523,7 @@
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                     </div>
                     <div>
-                        <h3 class="text-lg font-semibold text-white">Sleep Timer</h3>
+                        <h3 id="sleep-timer-modal-title" class="text-lg font-semibold text-white">Sleep Timer</h3>
                         <p class="text-xs text-gray-400">Fade out and pause playback</p>
                     </div>
                 </div>
@@ -545,7 +558,7 @@
     </div>
 
     <!-- PLAYLIST EDITOR MODAL -->
-    <div id="playlist-editor-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.togglePlaylistEditorModal" data-arg="false" data-backdrop="1">
+    <div id="playlist-editor-modal" role="dialog" aria-modal="true" aria-labelledby="playlist-editor-modal-title" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.togglePlaylistEditorModal" data-arg="false" data-backdrop="1">
         <div class="dt-modal-surface mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -553,7 +566,7 @@
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
                     </div>
                     <div>
-                        <h3 class="text-xl font-semibold text-white">Edit Playlist</h3>
+                        <h3 id="playlist-editor-modal-title" class="text-xl font-semibold text-white">Edit Playlist</h3>
                         <p class="text-xs text-gray-400">Customize title, cover, and songs</p>
                     </div>
                 </div>
@@ -562,26 +575,47 @@
                 </button>
             </div>
 
-            <div class="overflow-y-auto custom-scrollbar flex flex-col gap-4 flex-1 pr-1">
-                <div>
-                    <label for="edit-pl-name-input" class="text-xs font-bold text-gray-300 mb-1.5 block">Playlist Name</label>
-                    <input type="text" id="edit-pl-name-input" aria-describedby="edit-pl-name-error" class="dt-control w-full bg-white/5 rounded-full px-4 py-2.5 text-sm text-white">
-                    <p id="edit-pl-name-error" role="alert" class="hidden text-[11px] font-medium text-red-400 mt-1.5 pl-2"></p>
+            <div class="overflow-y-auto custom-scrollbar flex flex-col gap-3.5 flex-1 pr-1">
+                <!-- Live Cover Preview + Playlist Name -->
+                <div class="flex items-center gap-3.5 p-3 rounded-2xl bg-white/[0.03] border border-white/10">
+                    <div id="edit-pl-cover-preview" class="w-16 h-16 rounded-2xl flex items-center justify-center text-white shadow-xl border border-white/15 overflow-hidden flex-shrink-0"></div>
+                    <div class="flex-1 min-w-0">
+                        <label for="edit-pl-name-input" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 block mb-1.5">Playlist Name</label>
+                        <input type="text" id="edit-pl-name-input" aria-describedby="edit-pl-name-error" class="dt-control w-full bg-white/[0.06] rounded-full px-4 py-2.5 text-sm text-white">
+                        <p id="edit-pl-name-error" role="alert" class="hidden text-[11px] font-medium text-red-400 mt-1.5 pl-2"></p>
+                    </div>
                 </div>
 
-                <div>
-                    <label class="text-xs font-bold text-gray-300 mb-1.5 block">Cover Color</label>
-                    <div id="edit-pl-color-picker" class="flex flex-wrap gap-2"></div>
+                <!-- Add Songs Search inside Editor -->
+                <div class="relative">
+                    <label for="edit-pl-song-search" class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 block mb-1.5">Add Songs</label>
+                    <div class="relative flex items-center">
+                        <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                        <input type="text" id="edit-pl-song-search" placeholder="Search songs to add..." class="dt-control w-full bg-white/[0.06] rounded-full pl-10 pr-4 py-2.5 text-sm text-white placeholder-zinc-500 transition" autocomplete="off">
+                    </div>
+                    <div id="edit-pl-search-results" class="max-h-40 overflow-y-auto mt-2 flex flex-col gap-1.5 custom-scrollbar"></div>
                 </div>
 
-                <div>
-                    <label class="text-xs font-bold text-gray-300 mb-1.5 block">Cover Icon</label>
-                    <div id="edit-pl-icon-picker" class="flex flex-wrap gap-2"></div>
-                </div>
-
-                <div>
-                    <label class="text-xs font-bold text-gray-300 mb-1.5 block">Cover Shape</label>
-                    <div id="edit-pl-shape-picker" class="flex flex-wrap gap-2"></div>
+                <!-- Collapsible Cover Controls -->
+                <div class="rounded-2xl bg-white/[0.03] border border-white/10 overflow-hidden">
+                    <button type="button" id="edit-pl-cover-toggle-btn" data-action="ui.togglePlaylistCoverStudio" data-arg="edit" aria-expanded="false" aria-controls="edit-pl-cover-studio-panel" class="w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-zinc-200 hover:text-white hover:bg-white/[0.04] transition cursor-pointer">
+                        <span>Customize Cover</span>
+                        <svg id="edit-pl-cover-toggle-chevron" class="w-4 h-4 text-zinc-400 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                    </button>
+                    <div id="edit-pl-cover-studio-panel" class="hidden p-3.5 pt-2 border-t border-white/10 space-y-3">
+                        <div>
+                            <label class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2 block">Cover Color</label>
+                            <div id="edit-pl-color-picker" class="flex flex-wrap gap-2"></div>
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2 block">Cover Icon</label>
+                            <div id="edit-pl-icon-picker" class="flex flex-wrap gap-2"></div>
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold uppercase tracking-widest text-zinc-400 mb-2 block">Cover Shape</label>
+                            <div id="edit-pl-shape-picker" class="flex flex-wrap gap-2"></div>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="border-t border-white/10 pt-3">
@@ -627,14 +661,14 @@
     <div id="toast-container" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-[300] flex flex-col items-center gap-2 pointer-events-none transition-all duration-300"></div>
 
     <!-- CHANGELOG MODAL -->
-    <div id="changelog-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleChangelogModal" data-arg="false" data-backdrop="1">
+    <div id="changelog-modal" role="dialog" aria-modal="true" aria-labelledby="changelog-modal-title" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleChangelogModal" data-arg="false" data-backdrop="1">
         <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="dt-modal-header pb-4 border-b border-white/10">
                 <div class="dt-modal-header-main">
                     <img src="DTunes.svg" alt="D'Tunes" class="w-8 h-8 object-contain flex-shrink-0 mt-0.5">
                     <div class="dt-modal-header-copy">
-                        <h3 class="dt-modal-title-row text-xl font-bold text-white tracking-tight">
+                        <h3 id="changelog-modal-title" class="dt-modal-title-row text-xl font-bold text-white tracking-tight">
                             <span>D'Tunes Updates</span>
                             <span class="beta-label">Beta 1.5</span>
                         </h3>
@@ -987,20 +1021,23 @@
             </button>
 
             <button id="dverse-header-auth-button" class="desktop-auth-button hidden rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-black shadow-md hover:bg-white/90 active:scale-95 transition" data-action="cloudLibrary.toggleAuth">Sign in</button>
-            <button id="btn-header-avatar" class="header-avatar-btn overflow-hidden active:scale-95 transition cursor-pointer flex-shrink-0 flex items-center justify-center" data-action="ui.toggleProfileDropdown" aria-label="Open profile menu">
+            <button id="btn-header-avatar" class="header-avatar-btn overflow-hidden active:scale-95 transition cursor-pointer flex-shrink-0 flex items-center justify-center" data-action="ui.toggleProfileDropdown" aria-label="Open profile menu" aria-expanded="false" aria-haspopup="menu" aria-controls="profile-dropdown">
                 <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23172329%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2236%22%20r%3D%2216%22%20fill%3D%22%23a5c8cd%22%2F%3E%3Cpath%20d%3D%22M20%2088c0-23%2013-34%2030-34s30%2011%2030%2034%22%20fill%3D%22%23a5c8cd%22%2F%3E%3C%2Fsvg%3E" id="header-avatar" class="w-full h-full object-cover rounded-full" referrerpolicy="no-referrer" data-avatar-fallback="1">
             </button>
             
-            <div id="profile-dropdown" class="hidden">
-                <!-- User Identity Card -->
-                <button type="button" class="w-full text-left p-3 mb-1.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between group cursor-pointer hover:bg-white/[0.08] transition" data-action="ui.toggleProfileModal" data-arg="true" data-close-profile="1" title="Edit Profile">
+            <div id="profile-dropdown" class="hidden" role="menu" aria-label="Account menu">
+                <!-- Compact Merged User Identity + Cloud Status Header -->
+                <button type="button" class="w-full text-left p-3 mb-1.5 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2 group cursor-pointer hover:bg-white/[0.08] transition" data-action="ui.toggleProfileModal" data-arg="true" data-close-profile="1" title="Edit Profile">
                     <div class="flex items-center gap-2.5 min-w-0">
                         <div class="w-9 h-9 rounded-full bg-white/10 border border-white/15 overflow-hidden flex-shrink-0 flex items-center justify-center text-xs font-bold text-white">
                             <span id="dd-avatar-letter">G</span>
                         </div>
                         <div class="min-w-0 flex flex-col">
                             <span class="text-xs font-bold text-white truncate" id="dd-username">Guest User</span>
-                            <span class="text-[10px] text-zinc-400">Listener Profile</span>
+                            <div class="flex items-center gap-1.5 text-[10px] text-zinc-400 min-w-0">
+                                <span class="w-1.5 h-1.5 rounded-full bg-zinc-400 flex-shrink-0" id="dd-cloud-dot"></span>
+                                <span class="truncate" id="dverse-account-status">Guest · D'Verse Cloud</span>
+                            </div>
                         </div>
                     </div>
                     <div class="w-6 h-6 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/15 transition flex-shrink-0">
@@ -1008,73 +1045,31 @@
                     </div>
                 </button>
 
-                <!-- D'Verse Cloud Card -->
-                <div class="p-3 mb-1.5 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col gap-2">
-                    <div class="flex items-center justify-between">
-                        <div class="flex items-center gap-1.5">
-                            <span class="w-1.5 h-1.5 rounded-full bg-zinc-400" id="dd-cloud-dot"></span>
-                            <span class="text-[11px] font-bold text-zinc-300">D'Verse Cloud</span>
-                        </div>
-                        <span class="text-[10px] text-zinc-400 font-mono" id="dverse-account-status">Guest</span>
-                    </div>
-                    <button id="dverse-auth-button" class="w-full rounded-xl bg-white text-black text-xs font-bold py-2 px-3 hover:bg-white/90 active:scale-[0.98] shadow-sm transition flex items-center justify-center gap-1.5" data-action="cloudLibrary.toggleAuth" data-close-profile="1">
-                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1"/></svg>
-                        <span>Sign in</span>
-                    </button>
-                </div>
-
-                <!-- Action Items Deck -->
+                <!-- Essential Navigation Items -->
                 <div class="flex flex-col gap-0.5">
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleEqualizerModal" data-arg="true" data-close-profile="1">
-                        <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><rect x="2" y="10" width="4" height="4" rx="1.5" fill="currentColor"/><rect x="10" y="5" width="4" height="4" rx="1.5" fill="currentColor"/><rect x="18" y="12" width="4" height="4" rx="1.5" fill="currentColor"/></svg>
-                        </div>
-                        <span>Equalizer</span>
-                    </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.switchView" data-arg="settings" data-close-profile="1">
-                        <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg>
-                        </div>
-                        <span>Settings</span>
-                    </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleSleepTimerModal" data-arg="true" data-close-profile="1">
-                        <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
-                        </div>
-                        <span>Sleep Timer</span>
-                    </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleSpotifyModal" data-arg="true" data-close-profile="1">
-                        <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-[#1DB954] transition">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.24 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.239.54-.959.72-1.56.3z"/></svg>
-                        </div>
-                        <span>Import Spotify</span>
-                    </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleYtMusicModal" data-arg="true" data-close-profile="1">
-                        <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-[#FF4E6B] transition">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.376 0 0 5.376 0 12s5.376 12 12 12 12-5.376 12-12S18.624 0 12 0zm0 19.104c-3.924 0-7.104-3.18-7.104-7.104S8.076 4.896 12 4.896s7.104 3.18 7.104 7.104-3.18 7.104-7.104 7.104zm0-13.332c-3.432 0-6.228 2.796-6.228 6.228S8.568 18.228 12 18.228s6.228-2.796 6.228-6.228S15.432 5.772 12 5.772zM9.684 15.54V8.46L15.816 12l-6.132 3.54z"/></svg>
-                        </div>
-                        <span>Import YT Music</span>
-                    </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.switchView" data-arg="stats" data-close-profile="1">
+                    <button type="button" role="menuitem" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.switchView" data-arg="stats" data-close-profile="1">
                         <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
                         </div>
                         <span>Stats</span>
                     </button>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-amber-500/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="aiReportManager.openReportModal" data-arg="General AI Output" data-close-profile="1">
-                        <div class="w-7 h-7 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-400 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    <button type="button" role="menuitem" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.toggleSleepTimerModal" data-arg="true" data-close-profile="1">
+                        <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
                         </div>
-                        <span>Report AI Output</span>
+                        <span>Sleep Timer</span>
                     </button>
-                    <div class="h-px bg-white/10 my-1"></div>
-                    <button class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-red-400 hover:bg-red-500/15 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="cloudLibrary.signOutAndPurgeAll" data-close-profile="1">
-                        <div class="w-7 h-7 rounded-lg bg-red-500/15 flex items-center justify-center text-red-400 transition">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+                    <button type="button" role="menuitem" class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-medium text-zinc-300 hover:text-white hover:bg-white/10 flex items-center gap-2.5 transition group active:scale-[0.98]" data-action="ui.switchView" data-arg="settings" data-close-profile="1">
+                        <div class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-zinc-400 group-hover:text-white group-hover:bg-white/10 transition">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3" stroke-width="2"/></svg>
                         </div>
-                        <span>Switch / Sign Out</span>
+                        <span>Settings</span>
                     </button>
                 </div>
+
+                <!-- Single Auth-State-Gated Footer Action -->
+                <div class="h-px bg-white/10 my-2"></div>
+                <button id="dverse-auth-button" type="button" class="w-full rounded-xl bg-white text-black text-xs font-bold py-2 px-3 hover:bg-white/90 active:scale-[0.98] shadow-sm transition flex items-center justify-center gap-1.5 cursor-pointer" data-action="cloudLibrary.toggleAuth" data-close-profile="1">Sign in</button>
             </div>
         </div>
     </header>
@@ -1369,6 +1364,23 @@
 
             <!-- Library Content Sections -->
             <div id="library-tab-content-all" class="library-tab-panel flex flex-col gap-10">
+                <!-- Consolidated Empty Library Welcome Card -->
+                <div id="library-all-empty-state" class="hidden dui-surface rounded-3xl p-8 md:p-10 text-center flex flex-col items-center gap-4">
+                    <div class="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-white shadow-lg">
+                        <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"/></svg>
+                    </div>
+                    <div class="max-w-md space-y-1.5">
+                        <h2 class="text-lg md:text-xl font-bold text-white tracking-tight">Start building your library</h2>
+                        <p class="text-xs md:text-sm text-zinc-400 leading-relaxed">Like songs, save albums, follow artists, or create and import playlists — everything you save will show up here.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                        <button type="button" data-action="goSearch" class="px-5 py-2.5 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 active:scale-95 transition shadow-lg cursor-pointer">Discover songs</button>
+                        <button type="button" data-action="ui.toggleModal" data-arg="true" class="px-4 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/15 active:scale-95 transition cursor-pointer">New Playlist</button>
+                        <button type="button" data-action="ui.toggleSpotifyModal" data-arg="true" class="px-4 py-2.5 rounded-full bg-[#1DB954]/15 hover:bg-[#1DB954]/25 text-[#1DB954] text-xs font-semibold border border-[#1DB954]/25 active:scale-95 transition cursor-pointer">Import Spotify</button>
+                        <button type="button" data-action="ui.toggleYtMusicModal" data-arg="true" class="px-4 py-2.5 rounded-full bg-[#FF0033]/15 hover:bg-[#FF0033]/25 text-[#FF4E6B] text-xs font-semibold border border-[#FF0033]/25 active:scale-95 transition cursor-pointer">Import YT Music</button>
+                    </div>
+                </div>
+
                 <!-- Pinned Feature Cards Shelf -->
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 library-featured-grid" id="library-featured-cards">
                     <!-- Liked Songs Featured Tile -->
@@ -1415,7 +1427,7 @@
                 </div>
 
                 <!-- Playlists Section -->
-                <section>
+                <section id="library-section-playlists">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center gap-2">
                             <h2 class="text-lg font-bold text-white tracking-tight">Playlists</h2>
@@ -1431,7 +1443,7 @@
                 </section>
 
                 <!-- Saved Albums Preview -->
-                <section>
+                <section id="library-section-albums">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center gap-2">
                             <h2 class="text-lg font-bold text-white tracking-tight">Saved Albums</h2>
@@ -1443,7 +1455,7 @@
                 </section>
 
                 <!-- Liked Songs Preview -->
-                <section>
+                <section id="library-section-liked">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center gap-2">
                             <h2 class="text-lg font-bold text-white tracking-tight">Liked Songs</h2>
@@ -1455,7 +1467,7 @@
                 </section>
 
                 <!-- Liked Artists Preview -->
-                <section>
+                <section id="library-section-artists">
                     <div class="flex items-center justify-between mb-4">
                         <div class="flex items-center gap-2">
                             <h2 class="text-lg font-bold text-white tracking-tight">Artists you follow</h2>
@@ -1674,6 +1686,10 @@
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                                 </button>
                                 <div id="playlist-custom-actions" class="contents">
+                                    <button id="playlist-btn-add-songs" type="button" data-action="ui.togglePlaylistInlineSearch" aria-expanded="false" aria-controls="playlist-inline-search-panel" class="opt-btn px-4 h-[42px] bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                                        <span>Add Songs</span>
+                                    </button>
                                     <button id="playlist-btn-share" type="button" data-action="shareManager.openPlaylistShareModal" class="opt-btn opt-icon" title="Share playlist" aria-label="Share playlist">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                                     </button>
@@ -1706,6 +1722,24 @@
                             </div>
                         </div>
                     </div>
+                </div>
+
+                <!-- Inline Song Search Panel for Custom Playlists -->
+                <div id="playlist-inline-search-panel" class="hidden changelog-glass-card rounded-3xl p-4 md:p-5 mb-6 border border-white/10">
+                    <div class="flex items-center justify-between gap-3 mb-3">
+                        <div>
+                            <h2 class="text-sm font-bold text-white tracking-tight">Add songs to this playlist</h2>
+                            <p class="text-[11px] text-zinc-400">Search catalog tracks and add them right here.</p>
+                        </div>
+                        <button type="button" data-action="ui.togglePlaylistInlineSearch" data-arg="false" class="text-zinc-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Add Songs panel">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+                    <div class="relative flex items-center">
+                        <svg class="w-4 h-4 text-zinc-400 absolute left-3.5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                        <input type="text" id="playlist-inline-song-search" placeholder="Search for songs or artists to add..." aria-label="Search songs to add to playlist" class="dt-control w-full bg-white/[0.06] rounded-full pl-10 pr-4 py-2.5 text-sm text-white placeholder-zinc-500 transition" autocomplete="off">
+                    </div>
+                    <div id="playlist-inline-search-results" class="mt-3 flex flex-col gap-1.5 max-h-72 overflow-y-auto custom-scrollbar"></div>
                 </div>
 
                 <div id="playlist-songs-list" class="pl-song-grid"></div>
@@ -1951,40 +1985,43 @@
         <!-- ================= SETTINGS VIEW ================= -->
         <button id="btn-report-settings" data-action="aiReportManager.openReportModal" data-arg="Settings" class="hidden">Report Inappropriate AI Content</button>
         <div id="view-settings" class="hidden pb-12 px-4 md:px-8 max-w-2xl mx-auto">
-            <h1 id="settings-view-title" tabindex="-1" class="text-2xl md:text-3xl font-bold text-white mb-8 tracking-tight relative z-20">Settings</h1>
-            <div class="dui-surface p-6 md:p-8 rounded-3xl w-full relative z-10 flex flex-col gap-6">
-                <!-- D'Verse Cloud Card -->
-                <div class="p-4 rounded-2xl bg-white/[0.04] flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-2 mb-1">
-                            <span class="w-2 h-2 rounded-full bg-zinc-400" id="set-cloud-dot"></span>
-                            <h3 class="text-base font-semibold text-white">D'Verse Cloud</h3>
+            <h1 id="settings-view-title" tabindex="-1" class="text-2xl md:text-3xl font-bold text-white mb-6 tracking-tight relative z-20">Settings</h1>
+            <div class="w-full relative z-10 flex flex-col gap-5">
+                <!-- 1. Account & Sync -->
+                <section class="dui-surface p-5 md:p-6 rounded-3xl flex flex-col gap-4" aria-labelledby="settings-group-account">
+                    <h2 id="settings-group-account" class="text-[11px] font-bold uppercase tracking-[0.14em] text-zinc-400">Account &amp; Sync</h2>
+                    <div class="p-4 rounded-2xl bg-white/[0.04] flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="w-2 h-2 rounded-full bg-zinc-400" id="set-cloud-dot"></span>
+                                <h3 class="text-base font-semibold text-white">D'Verse Cloud</h3>
+                            </div>
+                            <p id="dverse-settings-status" class="text-xs text-zinc-400">Sign in to sync history, library, likes, and playlists across devices.</p>
                         </div>
-                        <p id="dverse-settings-status" class="text-xs text-zinc-400">Sign in to sync history, library, likes, and playlists across devices.</p>
+                        <button id="dverse-settings-auth-button" data-action="cloudLibrary.toggleAuth" class="opt-btn opt-btn-solid flex-shrink-0 !min-h-[36px] !py-2 !px-4 !text-xs">Sign in</button>
                     </div>
-                    <button id="dverse-settings-auth-button" data-action="cloudLibrary.toggleAuth" class="opt-btn opt-btn-solid flex-shrink-0 !min-h-[36px] !py-2 !px-4 !text-xs">Sign in</button>
-                </div>
+                </section>
 
-                <!-- Audio Quality -->
-                <div class="flex flex-col gap-2">
-                    <div class="flex items-center justify-between">
+                <!-- 2. Audio & Playback -->
+                <section class="dui-surface p-5 md:p-6 rounded-3xl flex flex-col gap-5" aria-labelledby="settings-group-audio">
+                    <h2 id="settings-group-audio" class="text-[11px] font-bold uppercase tracking-[0.14em] text-zinc-400">Audio &amp; Playback</h2>
+
+                    <!-- Audio Quality -->
+                    <div class="flex flex-col gap-2">
                         <div>
                             <h3 class="text-sm font-semibold text-white">Audio Quality</h3>
                             <p class="text-xs text-zinc-400">Default streaming bitrate (applied to next track).</p>
                         </div>
+                        <div class="dt-select-wrap">
+                            <select id="setting-audio-quality" class="dt-control w-full bg-white/5 rounded-xl px-4 py-3 text-sm text-white transition appearance-none cursor-pointer" data-change-action="ui.updateSettings" data-arg="quality">
+                                <option value="low" class="bg-zinc-900 text-white">Low (Data Saver • 96 kbps)</option>
+                                <option value="medium" class="bg-zinc-900 text-white">Medium (Standard • 160 kbps)</option>
+                                <option value="high" class="bg-zinc-900 text-white">High (Best Fidelity • 320 kbps)</option>
+                            </select>
+                            <svg class="dt-select-chevron" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                        </div>
                     </div>
-                    <div class="dt-select-wrap">
-                        <select id="setting-audio-quality" class="dt-control w-full bg-white/5 rounded-xl px-4 py-3 text-sm text-white transition appearance-none cursor-pointer" data-change-action="ui.updateSettings" data-arg="quality">
-                            <option value="low" class="bg-zinc-900 text-white">Low (Data Saver • 96 kbps)</option>
-                            <option value="medium" class="bg-zinc-900 text-white">Medium (Standard • 160 kbps)</option>
-                            <option value="high" class="bg-zinc-900 text-white">High (Best Fidelity • 320 kbps)</option>
-                        </select>
-                        <svg class="dt-select-chevron" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                    </div>
-                </div>
 
-                <!-- Playback & Controls Preferences -->
-                <div class="flex flex-col gap-3">
                     <!-- Playback Autoplay -->
                     <div class="p-4 rounded-2xl bg-white/[0.04] flex items-center justify-between gap-4">
                         <div class="min-w-0">
@@ -1995,6 +2032,23 @@
                             <span class="dtunes-switch-thumb" aria-hidden="true"></span>
                         </button>
                     </div>
+
+                    <!-- Master Equalizer Launcher -->
+                    <div class="p-4 rounded-2xl bg-white/[0.04] flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h3 class="text-sm font-semibold text-white">Master Equalizer</h3>
+                                <span id="settings-eq-preset-label" class="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] font-mono text-zinc-200">Flat</span>
+                            </div>
+                            <p class="text-xs text-zinc-400 mt-0.5">10-band acoustic tone sculpting and presets.</p>
+                        </div>
+                        <button id="btn-settings-open-equalizer" type="button" data-action="ui.toggleEqualizerModal" data-arg="true" class="opt-btn opt-btn-subtle flex-shrink-0 !min-h-[36px] !py-2 !px-4 !text-xs">Open Equalizer</button>
+                    </div>
+                </section>
+
+                <!-- 3. Accessibility & Controls -->
+                <section class="dui-surface p-5 md:p-6 rounded-3xl flex flex-col gap-4" aria-labelledby="settings-group-accessibility">
+                    <h2 id="settings-group-accessibility" class="text-[11px] font-bold uppercase tracking-[0.14em] text-zinc-400">Accessibility &amp; Controls</h2>
 
                     <!-- Reduce Motion -->
                     <div class="p-4 rounded-2xl bg-white/[0.04] flex items-center justify-between gap-4">
@@ -2008,141 +2062,59 @@
                     </div>
 
                     <!-- Keyboard Shortcuts -->
-                    <div class="p-4 rounded-2xl bg-white/[0.04] flex items-center justify-between gap-4">
-                        <div class="min-w-0">
-                            <h3 class="text-sm font-semibold text-white">Keyboard Shortcuts</h3>
-                            <p class="text-xs text-zinc-400">Use single-key playback shortcuts (Space, A, D, J, K, L, S, R, M, F, Q, E, /). Escape and media keys always stay active.</p>
+                    <div class="p-4 rounded-2xl bg-white/[0.04] flex flex-col gap-4">
+                        <div class="flex items-center justify-between gap-4">
+                            <div class="min-w-0">
+                                <h3 class="text-sm font-semibold text-white">Keyboard Shortcuts</h3>
+                                <p class="text-xs text-zinc-400">Single-key playback controls. Escape and media keys always stay active.</p>
+                            </div>
+                            <button id="setting-keyboard-shortcuts-toggle" type="button" role="switch" aria-checked="true" aria-label="Toggle Keyboard Shortcuts" data-keyboard-shortcuts-switch="1" data-action="ui.toggleKeyboardShortcuts" class="dtunes-switch flex-shrink-0">
+                                <span class="dtunes-switch-thumb" aria-hidden="true"></span>
+                            </button>
                         </div>
-                        <button id="setting-keyboard-shortcuts-toggle" type="button" role="switch" aria-checked="true" aria-label="Toggle Keyboard Shortcuts" data-keyboard-shortcuts-switch="1" data-action="ui.toggleKeyboardShortcuts" class="dtunes-switch flex-shrink-0">
-                            <span class="dtunes-switch-thumb" aria-hidden="true"></span>
-                        </button>
+                        <hr class="border-white/10">
+                        <div id="settings-shortcuts-reference" class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-5"></div>
                     </div>
-                </div>
+                </section>
 
-                <!-- Equalizer Section -->
-                <div>
-                    <div class="flex items-center justify-between gap-3 mb-4">
-                        <div>
-                            <h3 class="text-sm font-semibold text-white">Equalizer Console</h3>
-                            <p class="text-xs text-zinc-400">10-band acoustic tone sculpting.</p>
-                        </div>
-                        <button data-action="ui.resetEqualizer" class="opt-btn opt-btn-subtle !min-h-[32px] !py-1.5 !px-3.5 !text-xs">Reset</button>
-                    </div>
+                <!-- 4. Storage & Support -->
+                <section class="dui-surface p-5 md:p-6 rounded-3xl flex flex-col gap-4" aria-labelledby="settings-group-storage">
+                    <h2 id="settings-group-storage" class="text-[11px] font-bold uppercase tracking-[0.14em] text-zinc-400">Storage &amp; Support</h2>
 
-                    <!-- Presets in Settings View -->
-                    <div class="mb-4">
-                        <div class="text-[10px] font-bold tracking-wider uppercase text-zinc-400 mb-2">Sound Presets</div>
-                        <div id="eq-settings-presets" class="flex flex-wrap gap-1.5"></div>
-                    </div>
-
-                    <div id="eq-bands" class="eq-bands" aria-label="Equalizer"></div>
-                </div>
-
-                <!-- Offline Storage Card -->
-                <div id="settings-offline-storage-card" data-offline-feature="true">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl bg-white/[0.04] p-4">
+                    <!-- Offline Storage Card -->
+                    <div id="settings-offline-storage-card" data-offline-feature="true" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl bg-white/[0.04] p-4">
                         <div>
                             <h3 class="text-sm font-semibold text-white mb-0.5">Offline Downloads Storage</h3>
                             <p class="text-xs text-zinc-400">Remove all encrypted offline tracks, cached artwork, and offline lyrics stored on this device.</p>
                         </div>
                         <button id="btn-settings-clear-offline" type="button" data-action="ui.clearOfflineDownloads" class="opt-btn opt-btn-subtle flex-shrink-0 !min-h-[36px] !py-2 !px-4 !text-xs">Clear Downloads</button>
                     </div>
-                </div>
 
-                <!-- Reset Data Card -->
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl bg-red-500/[0.08] p-4">
-                    <div>
-                        <h3 class="text-sm font-semibold text-red-400 mb-0.5">Reset Browser Data</h3>
-                        <p class="text-xs text-zinc-400">Erase playlists, liked songs, library, listening history, username, and equalizer settings saved in this browser.</p>
+                    <!-- Reset Data Card -->
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl bg-red-500/[0.08] p-4">
+                        <div>
+                            <h3 class="text-sm font-semibold text-red-400 mb-0.5">Reset Browser Data</h3>
+                            <p class="text-xs text-zinc-400">Erase playlists, liked songs, library, listening history, username, and equalizer settings saved in this browser.</p>
+                        </div>
+                        <button data-action="ui.clearAllData" class="opt-btn opt-btn-danger flex-shrink-0 !min-h-[36px] !py-2 !px-4 !text-xs font-bold">Reset All Data</button>
                     </div>
-                    <button data-action="ui.clearAllData" class="opt-btn opt-btn-danger flex-shrink-0 !min-h-[36px] !py-2 !px-4 !text-xs font-bold">Reset All Data</button>
-                </div>
 
-                <!-- Safety & Community -->
-                <div>
-                    <h3 class="text-sm font-semibold text-white mb-1">Feedback & Compliance</h3>
-                    <p class="text-xs text-zinc-400 mb-4">Report inappropriate AI-generated content or submit listener impressions.</p>
-                    <div class="flex flex-wrap gap-3">
-                        <button data-action="aiReportManager.openReportModal" data-arg="Settings / App General" class="opt-btn opt-btn-warn !min-h-[38px] !py-2 !px-4 !text-xs font-semibold">
-                            <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                            <span>Report Inappropriate Content</span>
-                        </button>
-                        <button data-action="reviewsManager.openSubmitModal" class="opt-btn opt-btn-subtle !min-h-[38px] !py-2 !px-4 !text-xs">
-                            <svg class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-                            <span>Send Feedback</span>
-                        </button>
+                    <!-- Safety & Community -->
+                    <div class="rounded-2xl bg-white/[0.04] p-4">
+                        <h3 class="text-sm font-semibold text-white mb-1">Feedback &amp; Compliance</h3>
+                        <p class="text-xs text-zinc-400 mb-3.5">Report inappropriate AI-generated content or submit listener impressions.</p>
+                        <div class="flex flex-wrap gap-3">
+                            <button data-action="aiReportManager.openReportModal" data-arg="Settings / App General" class="opt-btn opt-btn-warn !min-h-[38px] !py-2 !px-4 !text-xs font-semibold">
+                                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                                <span>Report Inappropriate Content</span>
+                            </button>
+                            <button data-action="reviewsManager.openSubmitModal" class="opt-btn opt-btn-subtle !min-h-[38px] !py-2 !px-4 !text-xs">
+                                <svg class="w-4 h-4 text-zinc-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
+                                <span>Send Feedback</span>
+                            </button>
+                        </div>
                     </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ================= REVIEWS & FEEDBACK VIEW ================= -->
-        <div id="view-reviews" class="hidden pb-12 px-4 md:px-8">
-            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5 sm:mb-8 relative z-20">
-                <div class="min-w-0">
-                    <div class="flex items-start sm:items-center justify-between sm:justify-start gap-3">
-                        <h1 id="reviews-view-title" tabindex="-1" class="text-2xl md:text-3xl font-extrabold leading-tight text-white tracking-tight">Community Reviews & Feedback</h1>
-                        <span id="reviews-badge-count" class="shrink-0 mt-1 sm:mt-0 text-xs px-3 py-1 rounded-full bg-white/10 border border-white/10 text-zinc-200 font-semibold whitespace-nowrap">...</span>
-                    </div>
-                    <p class="text-[13px] sm:text-sm text-zinc-400 mt-1.5">Real ratings, listener thoughts, and verified community impressions.</p>
-                </div>
-                <div class="flex items-center gap-2 w-full md:w-auto shrink-0">
-                    <button type="button" data-action="reviewsManager.openSubmitModal" class="opt-btn opt-btn-solid flex-1 md:flex-initial whitespace-nowrap">
-                        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
-                        <span>Write a Review</span>
-                    </button>
-                    <button type="button" data-action="aiReportManager.openReportModal" data-arg="Community Hub" class="opt-btn opt-btn-warn flex-1 md:flex-initial !min-h-[42px] px-3 sm:px-4 py-2 text-xs font-semibold whitespace-nowrap" title="Report inappropriate AI-generated content">
-                        <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                        <span>Report AI Output</span>
-                    </button>
-                    <button type="button" data-action="reviewsManager.fetchReviews" data-arg="true" class="opt-btn opt-icon shrink-0" aria-label="Refresh Reviews" title="Refresh Reviews">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Overview Metrics Banner -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 mb-5 sm:mb-8">
-                <div class="dui-surface px-4 py-3 sm:p-5 rounded-2xl flex items-center gap-3.5 sm:gap-4">
-                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-amber-500/15 border border-amber-500/20 text-amber-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-5 h-5 sm:w-6 sm:h-6 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
-                    </div>
-                    <div>
-                        <div class="text-xl sm:text-2xl font-bold sm:font-black text-white leading-tight" id="reviews-avg-rating">4.9 / 5.0</div>
-                        <div class="text-xs text-zinc-400">Average Listener Rating</div>
-                    </div>
-                </div>
-                <div class="dui-surface px-4 py-3 sm:p-5 rounded-2xl flex items-center gap-3.5 sm:gap-4">
-                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-cyan-500/15 border border-cyan-500/20 text-cyan-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-                    </div>
-                    <div>
-                        <div class="text-xl sm:text-2xl font-bold sm:font-black text-white leading-tight" id="reviews-total-count">0</div>
-                        <div class="text-xs text-zinc-400">Total Submissions</div>
-                    </div>
-                </div>
-                <div class="dui-surface px-4 py-3 sm:p-5 rounded-2xl flex items-center gap-3.5 sm:gap-4">
-                    <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-                    </div>
-                    <div>
-                        <div class="text-xl sm:text-2xl font-bold sm:font-black text-white leading-tight">Live Moderation</div>
-                        <div class="text-xs text-zinc-400">Continuous AI & Review Audit</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Category Filter Tabs -->
-            <div class="flex items-center gap-2 mb-5 sm:mb-6 overflow-x-auto no-scrollbar pb-1" id="reviews-filter-tabs">
-                <button type="button" data-action="reviewsManager.setCategoryFilter" data-arg="all" class="reviews-tab-btn active px-4 py-2 rounded-full text-xs font-semibold transition bg-white text-black shadow-sm whitespace-nowrap shrink-0 cursor-pointer" data-category="all">All Reviews</button>
-                <button type="button" data-action="reviewsManager.setCategoryFilter" data-arg="5star" class="reviews-tab-btn px-4 py-2 rounded-full text-xs font-medium transition bg-white/5 border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer" data-category="5star">5-Star Favorites</button>
-                <button type="button" data-action="reviewsManager.setCategoryFilter" data-arg="ai" class="reviews-tab-btn px-4 py-2 rounded-full text-xs font-medium transition bg-white/5 border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer" data-category="ai">AI & Features</button>
-                <button type="button" data-action="reviewsManager.setCategoryFilter" data-arg="general" class="reviews-tab-btn px-4 py-2 rounded-full text-xs font-medium transition bg-white/5 border border-white/10 text-zinc-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0 cursor-pointer" data-category="general">General</button>
-            </div>
-
-            <!-- Reviews Stream / Cards List -->
-            <div id="reviews-list-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div class="text-sm text-zinc-400 py-12 col-span-full text-center">Loading reviews...</div>
+                </section>
             </div>
         </div>
 
@@ -2501,7 +2473,7 @@
     </nav>
 
     <!-- AI SAFETY REPORT MODAL (Microsoft Store Policy 11.16) -->
-    <div id="ai-report-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="aiReportManager.closeReportModal" data-backdrop="1">
+    <div id="ai-report-modal" role="dialog" aria-modal="true" aria-labelledby="ai-report-modal-title" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="aiReportManager.closeReportModal" data-backdrop="1">
         <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 md:p-8 w-full max-w-lg shadow-2xl border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="dt-modal-header mb-4">
@@ -2510,7 +2482,7 @@
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                     </div>
                     <div class="dt-modal-header-copy">
-                        <h3 class="dt-modal-title-row text-xl font-bold text-white">
+                        <h3 id="ai-report-modal-title" class="dt-modal-title-row text-xl font-bold text-white">
                             <span>Report AI Content</span>
                         </h3>
                         <p class="text-xs text-gray-400 mt-0.5">Report inappropriate, harmful, or problematic AI output for review.</p>
@@ -2585,7 +2557,7 @@
     </div>
 
     <!-- SUBMIT REVIEW / FEEDBACK MODAL -->
-    <div id="review-submit-modal" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="reviewsManager.closeSubmitModal" data-backdrop="1">
+    <div id="review-submit-modal" role="dialog" aria-modal="true" aria-labelledby="review-submit-modal-title" class="dt-modal-overlay fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="reviewsManager.closeSubmitModal" data-backdrop="1">
         <div class="dt-modal-sheet mezzotint-modal-card dt-modal-surface p-6 md:p-8 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="dt-modal-header mb-4">
@@ -2594,7 +2566,7 @@
                         <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
                     </div>
                     <div class="dt-modal-header-copy">
-                        <h3 class="text-xl font-bold text-white">Write a Review</h3>
+                        <h3 id="review-submit-modal-title" class="text-xl font-bold text-white">Write a Review</h3>
                         <p class="text-xs text-gray-400">Share your listening experience, feature thoughts, or ratings.</p>
                     </div>
                 </div>

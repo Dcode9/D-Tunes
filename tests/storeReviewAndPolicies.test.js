@@ -72,16 +72,12 @@ test('Policy 11.16: Live Generative AI Content Report Modal and UI Entry Points'
     assert.ok(contextMenuContent.includes('cmReportAi.onclick'), 'context-menu.js must handle cmReportAi click');
 });
 
-test('Reviews & Feedback: Dedicated View, Supabase Integration, and Filters', (t) => {
+test('Reviews & Feedback: Submission Modal and Supabase Integration', (t) => {
     const indexContent = fs.readFileSync(indexPath, 'utf8');
     const uiContent = fs.readFileSync(uiPath, 'utf8');
 
-    // 1. View layout and metrics in index.html
-    assert.ok(indexContent.includes('id="view-reviews"'), 'index.html must include #view-reviews view container');
-    assert.ok(indexContent.includes('id="reviews-avg-rating"'), 'Must have #reviews-avg-rating metric');
-    assert.ok(indexContent.includes('id="reviews-total-count"'), 'Must have #reviews-total-count metric');
-    assert.ok(indexContent.includes('id="reviews-filter-tabs"'), 'Must have #reviews-filter-tabs container');
-    assert.ok(indexContent.includes('id="reviews-list-container"'), 'Must have #reviews-list-container for cards');
+    // 1. Submission modal in index.html (orphaned #view-reviews removed)
+    assert.ok(!indexContent.includes('id="view-reviews"'), 'orphaned #view-reviews view container should be removed from index.html');
     assert.ok(indexContent.includes('id="review-submit-modal"'), 'Must have #review-submit-modal');
     assert.ok(indexContent.includes('id="review-star-selector"'), 'Must have interactive star rating selector');
 
@@ -94,11 +90,7 @@ test('Reviews & Feedback: Dedicated View, Supabase Integration, and Filters', (t
     assert.ok(uiContent.includes('submitReview:'), 'reviewsManager must implement submitReview');
     assert.ok(uiContent.includes('window.reviewsManager = reviewsManager'), 'Must expose window.reviewsManager');
 
-    // 3. Navigation integration in ui.js
-    assert.ok(uiContent.includes("vReviews && !vReviews.classList.contains('hidden')"), 'getCurrentView must support reviews view');
-    assert.ok(uiContent.includes("view === 'reviews' && window.reviewsManager"), 'switchView must render reviews when view === reviews');
-
-    // 4. Restricted Developer Access strictly for 9dhairy@gmail.com
+    // 3. Restricted Developer Access strictly for 9dhairy@gmail.com
     const statePath = path.join(ROOT, 'src', 'js', 'state.js');
     const stateContent = fs.readFileSync(statePath, 'utf8');
     assert.ok(stateContent.includes("AUTHORIZED_DEV_EMAIL = '9dhairy@gmail.com'"), 'Must strictly configure 9dhairy@gmail.com as authorized developer');

@@ -393,18 +393,18 @@
         /* --- Professional Equalizer Deck & Sliders --- */
         .eq-bands {
             display: grid;
-            grid-template-columns: repeat(10, minmax(46px, 1fr));
+            grid-template-columns: repeat(10, minmax(52px, 1fr));
             gap: 0.5rem;
             align-items: start;
             overflow-x: auto;
-            padding: 1.1rem 0.75rem 0.85rem;
+            padding: 1.1rem 0.9rem 0.85rem;
             border-radius: 1.25rem;
             background: rgba(10, 10, 14, 0.6);
             border: 1px solid rgba(255, 255, 255, 0.08);
             box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.5);
         }
         .eq-band {
-            min-width: 46px;
+            min-width: 52px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -549,6 +549,25 @@
             margin-top: 0.2rem;
             line-height: 1;
             white-space: nowrap;
+        }
+        .eq-bands-shell {
+            position: relative;
+        }
+        .eq-mobile-scroll-cue {
+            display: none;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.35rem;
+            margin-top: 0.45rem;
+            font-size: 0.68rem;
+            font-weight: 600;
+            color: rgba(212, 212, 216, 0.72);
+            letter-spacing: 0.02em;
+        }
+        @media (max-width: 640px) {
+            .eq-mobile-scroll-cue {
+                display: flex;
+            }
         }
         .eq-preset-chip {
             display: inline-flex;
@@ -4810,6 +4829,7 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 
 /* Details extend below the art, on the blur, with an in-flow footer row for card actions */
 .sc-meta { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 0.45rem; padding: 0.7rem 1rem 0.85rem 1rem; } /* text runs the full width */
+.sc-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.4rem; }
 .sc-title { font-weight: 700; font-size: 0.875rem; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
 .sc-artist { font-size: 0.75rem; color: rgba(228, 228, 231, 0.8); }
 /* Dedicated right-aligned footer row below artist text so action buttons never overlap metadata. */
@@ -4852,7 +4872,6 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 .sc-card:hover .sc-menu-btn, .sc-menu-btn:focus-visible {
     -webkit-backdrop-filter: var(--dtunes-optical-filter); backdrop-filter: var(--dtunes-optical-filter); /* blurs the text under it, only while shown */
 }
-@media (hover: none) { .sc-menu-btn, .sc-like-btn { opacity: 0.9; pointer-events: auto; } } /* touch screens have no hover, keep the menu reachable */
 
 /* Hidden edge blurs skip rendering entirely (the real optical filter is not free) */
 .row-blur-left.edge-hidden, .row-blur-right.edge-hidden { visibility: hidden; transition: opacity 0.22s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.22s; }
@@ -4919,6 +4938,29 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     user-select: none;
 }
 .opt-btn:active { transform: scale(0.95); }
+.opt-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    pointer-events: none;
+    transform: none;
+}
+.dt-keycap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.6rem;
+    height: 1.45rem;
+    padding: 0 0.45rem;
+    border-radius: 0.45rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+}
 .opt-btn-solid {
     min-height: 44px; padding: 0.65rem 1.35rem;
     background: #fff; color: #000; font-weight: 700; font-size: 0.9rem;
@@ -5631,10 +5673,23 @@ html[data-ui-mode="mobile"] #search-dropdown .search-results-content {
 
 @media (hover: none) {
     .sc-meta {
+        flex-direction: column;
+        gap: 0.45rem;
         padding: 0.62rem 0.75rem 0.75rem 0.75rem;
+    }
+    .sc-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.4rem;
     }
     .sc-menu-btn,
     .sc-like-btn {
+        position: static;
+        right: auto;
+        bottom: auto;
+        opacity: 1;
+        pointer-events: auto;
         width: 36px;
         height: 36px;
         background: rgba(0, 0, 0, 0.52);
@@ -5643,17 +5698,27 @@ html[data-ui-mode="mobile"] #search-dropdown .search-results-content {
 }
 
 html[data-ui-mode="mobile"] .sc-meta {
+    flex-direction: column !important;
+    gap: 0.45rem !important;
     padding: 0.62rem 0.75rem 0.75rem 0.75rem !important;
 }
-
+html[data-ui-mode="mobile"] .sc-actions {
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.4rem;
+}
 html[data-ui-mode="mobile"] .sc-menu-btn,
 html[data-ui-mode="mobile"] .sc-like-btn {
+    position: static !important;
+    right: auto !important;
+    bottom: auto !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
     width: 36px;
     height: 36px;
     background: rgba(0, 0, 0, 0.52);
     border: 1px solid rgba(255, 255, 255, 0.12);
-    opacity: 0.9;
-    pointer-events: auto;
 }
 
 html[data-ui-mode="mobile"] .sc-card:active {
@@ -5870,6 +5935,9 @@ html[data-ui-mode="mobile"] #equalizer-modal .eq-bands::-webkit-scrollbar-thumb,
 html[data-ui-mode="mobile"] #view-settings .eq-bands::-webkit-scrollbar-thumb {
     background: rgba(255, 255, 255, 0.28);
     border-radius: 9999px;
+}
+html[data-ui-mode="mobile"] #equalizer-modal .eq-mobile-scroll-cue {
+    display: flex !important;
 }
 
 /* 6. Redesigned Mezzotint Playlist Cards (Desktop & Mobile) */
