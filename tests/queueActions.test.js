@@ -899,5 +899,90 @@ test('Context-aware playback and Spotify-parity queue management', async (t) => 
             assert.ok(statusEl.textContent.includes('Auto Zero'));
         }
     });
+
+    await t.test('openGeneratedPlaylist binds Play Next / Add to Queue on fresh load and when switching from custom playlists', async () => {
+        const rt = loadRealQueueRuntime();
+        rt.state.userQueue = [makeSong('existing_1', 'Existing Track')];
+
+        // Fresh generated playlist load
+        const mixSongs = [makeSong('gen_1', 'Gen One'), makeSong('gen_2', 'Gen Two')];
+        rt.ui.openGeneratedPlaylist('Daily Focus Mix', mixSongs);
+        // Mutating caller array after opening must not affect queued tracks
+        mixSongs.push(makeSong('gen_mutated', 'Mutated'));
+
+        const playNextBtn = rt.document.getElementById('playlist-play-next');
+        const addQueueBtn = rt.document.getElementById('playlist-add-queue');
+        assert.equal(typeof playNextBtn.onclick, 'function', '#playlist-play-next.onclick must be bound on fresh generated playlist');
+        assert.equal(typeof addQueueBtn.onclick, 'function', '#playlist-add-queue.onclick must be bound on fresh generated playlist');
+
+        playNextBtn.onclick();
+        assert.deepEqual(Array.from(rt.state.userQueue, (s) => s.id), ['gen_1', 'gen_2', 'existing_1']);
+        assert.ok(rt.toasts.some((toast) => toast.msg.includes('2 tracks') && toast.msg.includes('Play Next')));
+
+        addQueueBtn.onclick();
+        assert.deepEqual(Array.from(rt.state.userQueue, (s) => s.id), ['gen_1', 'gen_2', 'existing_1', 'gen_1', 'gen_2']);
+        assert.ok(rt.toasts.some((toast) => toast.msg.includes('2 tracks') && toast.msg.includes('queue')));
+
+        // Switch from a custom playlist to a generated playlist -> must not keep stale custom playlist handlers
+        rt.state.playlists['Custom Roadtrip'] = [makeSong('custom_1', 'Custom Song 1')];
+        await rt.ui.openPlaylist('Custom Roadtrip');
+        rt.state.userQueue = [];
+
+        const nextMixSongs = [makeSong('mix_a', 'Mix A'), makeSong('mix_b', 'Mix B')];
+        rt.ui.openGeneratedPlaylist('Evening Chill', nextMixSongs);
+
+        playNextBtn.onclick();
+        assert.deepEqual(Array.from(rt.state.userQueue, (s) => s.id), ['mix_a', 'mix_b'], 'Play Next must queue generated tracks, not stale custom playlist tracks');
+
+        rt.state.userQueue = [makeSong('head_1', 'Head 1')];
+        addQueueBtn.onclick();
+        assert.deepEqual(Array.from(rt.state.userQueue, (s) => s.id), ['head_1', 'mix_a', 'mix_b'], 'Add to Queue must append generated tracks, not stale custom playlist tracks');
+    });
+
+    await t.test('openGeneratedPlaylist hides #playlist-btn-save-shared after shared playlist and resets unavailable state', () => {
+        const rt = loadRealQueueRuntime();
+
+        // 1. Open a shared collection -> #playlist-btn-save-shared becomes visible
+        rt.ui._renderSharedCollectionView({
+            name: 'Shared Synthwave',
+            type: 'playlist',
+            tracks: [makeSong('sh_1', 'Shared Track 1')]
+        });
+        const saveSharedBtn = rt.document.getElementById('playlist-btn-save-shared');
+        assert.equal(saveSharedBtn.classList.contains('hidden'), false, 'Shared view should show #playlist-btn-save-shared');
+
+        // Opening a generated playlist must hide #playlist-btn-save-shared
+        rt.ui.openGeneratedPlaylist('AI Discovery Mix', [makeSong('ai_1', 'AI Track 1')]);
+        assert.equal(saveSharedBtn.classList.contains('hidden'), true, 'Generated playlist must hide #playlist-btn-save-shared');
+
+        // 2. Render unavailable playlist state -> opening generated playlist must restore content visibility
+        rt.ui.renderPlaylistUnavailable('Link Unavailable', 'Revoked link');
+        const unavailEl = rt.document.getElementById('playlist-unavailable-state');
+        const contentEl = rt.document.getElementById('playlist-view-content');
+        assert.equal(unavailEl.classList.contains('hidden'), false);
+        assert.equal(contentEl.classList.contains('hidden'), true);
+
+        rt.ui.openGeneratedPlaylist('Recovered Mix', [makeSong('rec_1', 'Recovered Track')]);
+        assert.equal(unavailEl.classList.contains('hidden'), true, 'Generated playlist must hide #playlist-unavailable-state');
+        assert.equal(contentEl.classList.contains('hidden'), false, 'Generated playlist must show #playlist-view-content');
+    });
+
+    await t.test('openGeneratedPlaylist guards empty and non-array songs without mutating userQueue', () => {
+        const rt = loadRealQueueRuntime();
+        rt.state.userQueue = [makeSong('keep_1', 'Keep Me')];
+        const toastCountBefore = rt.toasts.length;
+
+        rt.ui.openGeneratedPlaylist('Empty Mix', []);
+        rt.document.getElementById('playlist-play-next').onclick();
+        rt.document.getElementById('playlist-add-queue').onclick();
+        assert.deepEqual(Array.from(rt.state.userQueue, (s) => s.id), ['keep_1']);
+        assert.equal(rt.toasts.length, toastCountBefore);
+
+        rt.ui.openGeneratedPlaylist('Null Mix', null);
+        rt.document.getElementById('playlist-play-next').onclick();
+        rt.document.getElementById('playlist-add-queue').onclick();
+        assert.deepEqual(Array.from(rt.state.userQueue, (s) => s.id), ['keep_1']);
+        assert.equal(rt.toasts.length, toastCountBefore);
+    });
 });
 

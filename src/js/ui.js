@@ -4179,13 +4179,14 @@
                 </div>`;
             },
             openGeneratedPlaylist: (title, songs, coverHtml = null, options = {}) => {
+                const trackList = Array.isArray(songs) ? [...songs] : [];
                 const isAi = options && typeof options.isAi === 'boolean' ? options.isAi : true;
                 const explicitKey = options && typeof options.collectionKey === 'string' ? options.collectionKey.trim() : '';
                 const explicitType = options && typeof options.collectionType === 'string' ? options.collectionType.trim() : 'mix';
                 ui._recordNavEntry({
                     view: 'playlist',
                     generatedTitle: title,
-                    generatedSongs: Array.isArray(songs) ? [...songs] : [],
+                    generatedSongs: [...trackList],
                     generatedCoverHtml: coverHtml,
                     generatedOptions: options
                 }, options);
@@ -4194,8 +4195,12 @@
                 ui._activePlaylistCollectionKey = explicitKey || null;
                 ui._activePlaylistCollectionType = explicitKey ? explicitType : 'playlist';
                 ui._activePlaylistCollectionTitle = title || '';
-                ui._activePlaylistSongs = Array.isArray(songs) ? [...songs] : [];
+                ui._activePlaylistSongs = [...trackList];
                 ui._activeSharedCollection = null;
+                document.getElementById('playlist-unavailable-state')?.classList?.add('hidden');
+                document.getElementById('playlist-view-content')?.classList?.remove('hidden');
+                const saveSharedBtn = document.getElementById('playlist-btn-save-shared');
+                if (saveSharedBtn?.classList) saveSharedBtn.classList.add('hidden');
                 if (explicitKey) {
                     ui.updatePlaylistDownloadUI();
                 } else {
@@ -4203,7 +4208,7 @@
                 }
                 document.getElementById('playlist-view-title').textContent = title;
                 ui.updateViewTitle('playlist', title);
-                document.getElementById('playlist-view-count').textContent = `${songs.length} tracks`;
+                document.getElementById('playlist-view-count').textContent = `${trackList.length} tracks`;
                 const artEl = document.getElementById('pl-view-art');
                 if (coverHtml) {
                     artEl.className = 'pl-hero-art';
@@ -4224,11 +4229,11 @@
                             if (window.aiReportManager) {
                                 window.aiReportManager.openReportModal({
                                     feature: 'AI Generated Mix / Playlist',
-                                    contentSummary: `Playlist: "${title}" (${songs.length} tracks)`,
+                                    contentSummary: `Playlist: "${title}" (${trackList.length} tracks)`,
                                     context: {
                                         title,
-                                        trackCount: songs.length,
-                                        sampleTracks: songs.slice(0, 5).map(s => `${s.name || s.title} - ${s.artist || ''}`)
+                                        trackCount: trackList.length,
+                                        sampleTracks: trackList.slice(0, 5).map(s => `${s.name || s.title} - ${s.artist || ''}`)
                                     }
                                 });
                             }
@@ -4241,16 +4246,39 @@
                 }
 
                 const genListEl = document.getElementById('playlist-songs-list');
-                const collectionKey = ui.registerCollectionContext(`generated:${title}`, songs, title);
+                const collectionKey = ui.registerCollectionContext(`generated:${title}`, trackList, title);
                 if (genListEl) {
                     genListEl.setAttribute('data-ai-mix', isAi ? 'true' : 'false');
-                    genListEl.innerHTML = songs.map((song, index) => ui.createListRow(song, null, { key: collectionKey, index })).join('');
+                    genListEl.innerHTML = trackList.map((song, index) => ui.createListRow(song, null, { key: collectionKey, index })).join('');
                 }
-                document.getElementById('playlist-play-all').onclick = () => {
-                    if (songs.length > 0) {
-                        player.playCollection(songs, 0, title, { clearUserQueue: true });
-                    }
-                };
+                const playAllBtn = document.getElementById('playlist-play-all');
+                if (playAllBtn) {
+                    playAllBtn.onclick = () => {
+                        if (trackList.length > 0) {
+                            player.playCollection(trackList, 0, title, { clearUserQueue: true });
+                        }
+                    };
+                }
+                const plPlayNext = document.getElementById('playlist-play-next');
+                if (plPlayNext) {
+                    plPlayNext.onclick = () => {
+                        if (trackList.length === 0) return;
+                        state.userQueue.unshift(...trackList);
+                        ui.renderQueue();
+                        if (typeof persist !== 'undefined' && persist.save) persist.save();
+                        ui.showToast(`Added ${trackList.length} tracks to Play Next`, 'success');
+                    };
+                }
+                const plAddQueue = document.getElementById('playlist-add-queue');
+                if (plAddQueue) {
+                    plAddQueue.onclick = () => {
+                        if (trackList.length === 0) return;
+                        state.userQueue.push(...trackList);
+                        ui.renderQueue();
+                        if (typeof persist !== 'undefined' && persist.save) persist.save();
+                        ui.showToast(`Added ${trackList.length} tracks to queue`, 'success');
+                    };
+                }
                 updateMarquees();
             },
             enableControls: () => {
