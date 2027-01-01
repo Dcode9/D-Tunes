@@ -69,20 +69,29 @@
 
     <!-- MODALS -->
     <!-- Profile Edit Modal -->
-    <div id="profile-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden">
-        <div class="mezzotint-modal-card p-6 w-full max-w-sm shadow-2xl transform transition-transform flex flex-col">
-            <h3 class="text-xl font-medium text-white mb-4 flex-shrink-0">Edit Profile</h3>
-            <input type="text" id="edit-username-input" placeholder="Your Name" class="dt-control w-full bg-white/10 rounded-lg px-4 py-3 text-white mb-6 transition flex-shrink-0" autocomplete="off" maxlength="20">
-            <div class="flex justify-end gap-3 pt-2">
-                <button data-action="ui.toggleProfileModal" data-arg="false" class="px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
-                <button data-action="ui.saveProfile" class="px-6 py-2 rounded-lg bg-white text-black font-bold hover:scale-105 transition shadow-lg shadow-black/40">Save</button>
+    <div id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title" aria-describedby="profile-modal-subtitle" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleProfileModal" data-arg="false" data-backdrop="1">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-[420px] shadow-2xl transform transition-transform flex flex-col mx-4">
+            <div class="flex items-start justify-between gap-4 mb-6 flex-shrink-0">
+                <div class="min-w-0">
+                    <h3 id="profile-modal-title" class="text-xl font-bold tracking-tight text-white">Edit Profile</h3>
+                    <p id="profile-modal-subtitle" class="mt-1 text-xs leading-relaxed text-zinc-400">Update how your name appears across playlists</p>
+                </div>
+                <button type="button" data-action="ui.toggleProfileModal" data-arg="false" class="dt-modal-close" aria-label="Close Edit Profile">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+            <label for="edit-username-input" class="mb-2 block text-xs font-medium text-zinc-300">Your Name</label>
+            <input type="text" id="edit-username-input" placeholder="Your Name" class="dt-control w-full rounded-full bg-black/45 px-5 py-3 text-sm text-white placeholder-zinc-500 shadow-inner mb-7 transition flex-shrink-0" autocomplete="off" maxlength="20">
+            <div class="flex items-center justify-end gap-2.5">
+                <button type="button" data-action="ui.toggleProfileModal" data-arg="false" class="rounded-full px-5 py-2.5 text-sm font-medium text-zinc-300 transition hover:bg-white/[0.07] hover:text-white">Cancel</button>
+                <button type="button" data-action="ui.saveProfile" class="rounded-full bg-white px-6 py-2.5 text-sm font-bold text-zinc-950 shadow-sm transition hover:bg-zinc-200 active:scale-95">Save</button>
             </div>
         </div>
     </div>
 
     <!-- Playlist Creator Modal (D'UI Mezzotint Redesign) -->
     <div id="playlist-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[90dvh] overflow-hidden mx-3 md:mx-4">
+        <div class="dt-modal-surface mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[90dvh] overflow-hidden mx-3 md:mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="min-w-0">
                     <h3 class="text-lg md:text-xl font-bold text-white tracking-tight">Create Playlist</h3>
@@ -93,8 +102,8 @@
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
                         <span>Vibe Mix</span>
                     </button>
-                    <button type="button" data-action="ui.toggleModal" data-arg="false" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Create Playlist">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <button type="button" data-action="ui.toggleModal" data-arg="false" class="dt-modal-close" aria-label="Close Create Playlist">
+                        <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                     </button>
                 </div>
             </div>
@@ -157,7 +166,7 @@
 
     <!-- VIBE MIX MODAL -->
     <div id="vibe-mix-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleVibeMixModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -169,8 +178,8 @@
                         <p class="text-xs text-gray-400">Tell us a feeling, mood, or moment. We'll craft the soundtrack.</p>
                     </div>
                 </div>
-                <button data-action="ui.toggleVibeMixModal" data-arg="false" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Vibe Mix Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" data-action="ui.toggleVibeMixModal" data-arg="false" class="dt-modal-close" aria-label="Close Vibe Mix Modal">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
 
@@ -235,17 +244,22 @@
     </div>
 
     <!-- Playlist Selector Modal -->
-    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden" data-action="hide-self" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 w-full max-w-sm shadow-2xl">
-            <h3 class="text-xl font-medium text-white mb-4" id="pl-sel-title">Add to Playlist</h3>
+    <div id="playlist-selector-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="hide-self" data-backdrop="1">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-sm shadow-2xl mx-4">
+            <div class="flex items-center justify-between gap-3 mb-4">
+                <h3 class="text-xl font-semibold text-white tracking-tight" id="pl-sel-title">Add to Playlist</h3>
+                <button type="button" data-action="hide-target" data-arg="playlist-selector-modal" class="dt-modal-close" aria-label="Close Add to Playlist">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
             <div id="playlist-selector-list" class="flex flex-col gap-2 max-h-60 overflow-y-auto custom-scrollbar mb-4"></div>
-            <button data-action="hide-target" data-arg="playlist-selector-modal" class="w-full px-4 py-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition font-medium">Cancel</button>
+            <button type="button" data-action="hide-target" data-arg="playlist-selector-modal" class="w-full px-4 py-2.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 transition font-medium text-sm">Cancel</button>
         </div>
     </div>
 
     <!-- EQUALIZER MODAL -->
     <div id="equalizer-modal" class="fixed inset-0 z-[310] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleEqualizerModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 w-full max-w-2xl shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-2xl shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-2 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <div class="w-9 h-9 md:w-10 md:h-10 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-white shadow-lg flex-shrink-0">
@@ -257,9 +271,9 @@
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 flex-shrink-0">
-                    <button data-action="ui.resetEqualizer" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white transition active:scale-95 whitespace-nowrap">Reset</button>
-                    <button data-action="ui.toggleEqualizerModal" data-arg="false" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95 flex-shrink-0" aria-label="Close Equalizer">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    <button type="button" data-action="ui.resetEqualizer" class="text-xs font-semibold px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white transition active:scale-95 whitespace-nowrap">Reset</button>
+                    <button type="button" data-action="ui.toggleEqualizerModal" data-arg="false" class="dt-modal-close" aria-label="Close Equalizer">
+                        <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                     </button>
                 </div>
             </div>
@@ -279,7 +293,7 @@
 
     <!-- SPOTIFY IMPORT MODAL -->
     <div id="spotify-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSpotifyModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-[#1DB954]/15 border border-[#1DB954]/30 flex items-center justify-center text-[#1DB954] shadow-lg shadow-[#1DB954]/20">
@@ -290,8 +304,8 @@
                         <p class="text-xs text-gray-400">Paste any Spotify playlist, album, or track link</p>
                     </div>
                 </div>
-                <button data-action="ui.toggleSpotifyModal" data-arg="false" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close Spotify Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" data-action="ui.toggleSpotifyModal" data-arg="false" class="dt-modal-close" aria-label="Close Spotify Modal">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
 
@@ -340,7 +354,7 @@
 
     <!-- YOUTUBE MUSIC IMPORT MODAL -->
     <div id="ytmusic-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleYtMusicModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-[#FF0033]/15 border border-[#FF0033]/30 flex items-center justify-center text-[#FF4E6B] shadow-lg shadow-[#FF0033]/20">
@@ -351,8 +365,8 @@
                         <p class="text-xs text-gray-400">Connect your Google account (read-only YouTube access)</p>
                     </div>
                 </div>
-                <button type="button" data-action="ui.toggleYtMusicModal" data-arg="false" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition" aria-label="Close YouTube Music Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" data-action="ui.toggleYtMusicModal" data-arg="false" class="dt-modal-close" aria-label="Close YouTube Music Modal">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
 
@@ -474,7 +488,7 @@
 
     <!-- SLEEP TIMER MODAL -->
     <div id="sleep-timer-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleSleepTimerModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 w-full max-w-sm shadow-2xl transform transition-all flex flex-col mx-4">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-sm shadow-2xl transform transition-all flex flex-col mx-4">
             <div class="flex items-center justify-between gap-3 mb-4">
                 <div class="flex items-center gap-2.5">
                     <div class="w-9 h-9 rounded-xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center">
@@ -485,8 +499,8 @@
                         <p class="text-xs text-gray-400">Fade out and pause playback</p>
                     </div>
                 </div>
-                <button data-action="ui.toggleSleepTimerModal" data-arg="false" class="text-gray-400 hover:text-white p-1.5 rounded-full hover:bg-white/10 transition">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" data-action="ui.toggleSleepTimerModal" data-arg="false" class="dt-modal-close" aria-label="Close Sleep Timer">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
 
@@ -517,7 +531,7 @@
 
     <!-- PLAYLIST EDITOR MODAL -->
     <div id="playlist-editor-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.togglePlaylistEditorModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+        <div class="dt-modal-surface mezzotint-modal-card p-5 md:p-6 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
                     <div class="w-10 h-10 rounded-2xl bg-white/10 text-white flex items-center justify-center">
@@ -528,8 +542,8 @@
                         <p class="text-xs text-gray-400">Customize title, cover, and songs</p>
                     </div>
                 </div>
-                <button data-action="ui.togglePlaylistEditorModal" data-arg="false" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" data-action="ui.togglePlaylistEditorModal" data-arg="false" class="dt-modal-close" aria-label="Close Edit Playlist">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
 
@@ -575,7 +589,7 @@
 
     <!-- CHANGELOG MODAL -->
     <div id="changelog-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="ui.toggleChangelogModal" data-arg="false" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 w-full max-w-xl transform transition-all flex flex-col max-h-[88vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 pb-4 border-b border-white/10 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -588,8 +602,8 @@
                         <p class="text-xs text-zinc-400 mt-0.5">What's new and release archives</p>
                     </div>
                 </div>
-                <button data-action="ui.toggleChangelogModal" data-arg="false" class="text-zinc-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition active:scale-95" aria-label="Close Changelog">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" data-action="ui.toggleChangelogModal" data-arg="false" class="dt-modal-close" aria-label="Close Changelog">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
 
@@ -761,12 +775,12 @@
     </div>
 
     <!-- Share Playlist / Mix Modal -->
-    <div id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" data-action="shareManager.closeModal" data-backdrop="1" class="fixed inset-0 z-[220] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm hidden">
-        <div class="mezzotint-modal-card w-full max-w-md p-6 shadow-2xl" data-action="stop">
+    <div id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" data-action="shareManager.closeModal" data-backdrop="1" class="fixed inset-0 z-[220] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md hidden">
+        <div class="mezzotint-modal-card dt-modal-surface w-full max-w-md p-6 shadow-2xl" data-action="stop">
             <div class="flex items-center justify-between">
                 <h2 id="share-modal-title" class="text-base font-semibold text-white">Share Playlist</h2>
-                <button id="share-modal-close-btn" type="button" data-action="shareManager.closeModal" aria-label="Close modal" class="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/10 hover:text-white cursor-pointer">
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+                <button id="share-modal-close-btn" type="button" data-action="shareManager.closeModal" aria-label="Close modal" class="dt-modal-close">
+                    <svg class="h-4 w-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
                         <path d="M18 6 6 18"></path>
                         <path d="m6 6 12 12"></path>
                     </svg>
@@ -781,8 +795,8 @@
             <div id="share-owner-controls" class="mt-5 border-t border-white/[0.08] pt-4">
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-medium text-zinc-300">Public link active</span>
-                    <button id="share-public-toggle" type="button" role="switch" aria-checked="true" aria-label="Toggle public link" data-action="shareManager.togglePublicLink" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-sky-500 p-0.5 transition-colors duration-200 ease-in-out">
-                        <span id="share-public-toggle-knob" class="pointer-events-none inline-block h-5 w-5 translate-x-5 transform rounded-full bg-white shadow transition duration-200 ease-in-out"></span>
+                    <button id="share-public-toggle" type="button" role="switch" aria-checked="true" aria-label="Toggle public link" data-action="shareManager.togglePublicLink" class="dtunes-switch flex-shrink-0">
+                        <span id="share-public-toggle-knob" class="dtunes-switch-thumb" aria-hidden="true"></span>
                     </button>
                 </div>
                 <p id="share-modal-status" class="hidden mt-2 text-[11px] text-zinc-400"></p>
@@ -1815,11 +1829,14 @@
                             <p class="text-xs text-zinc-400">Default streaming bitrate (applied to next track).</p>
                         </div>
                     </div>
-                    <select id="setting-audio-quality" class="dt-control w-full bg-white/5 rounded-xl px-4 py-3 text-sm text-white transition appearance-none cursor-pointer" data-change-action="ui.updateSettings" data-arg="quality">
-                        <option value="low" class="bg-zinc-900 text-white">Low (Data Saver • 96 kbps)</option>
-                        <option value="medium" class="bg-zinc-900 text-white">Medium (Standard • 160 kbps)</option>
-                        <option value="high" class="bg-zinc-900 text-white">High (Best Fidelity • 320 kbps)</option>
-                    </select>
+                    <div class="dt-select-wrap">
+                        <select id="setting-audio-quality" class="dt-control w-full bg-white/5 rounded-xl px-4 py-3 text-sm text-white transition appearance-none cursor-pointer" data-change-action="ui.updateSettings" data-arg="quality">
+                            <option value="low" class="bg-zinc-900 text-white">Low (Data Saver • 96 kbps)</option>
+                            <option value="medium" class="bg-zinc-900 text-white">Medium (Standard • 160 kbps)</option>
+                            <option value="high" class="bg-zinc-900 text-white">High (Best Fidelity • 320 kbps)</option>
+                        </select>
+                        <svg class="dt-select-chevron" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </div>
                 </div>
 
                 <!-- Playback & Controls Preferences -->
@@ -2318,8 +2335,8 @@
     </nav>
 
     <!-- AI SAFETY REPORT MODAL (Microsoft Store Policy 11.16) -->
-    <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" data-action="aiReportManager.closeReportModal" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 md:p-8 w-full max-w-lg shadow-2xl border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+    <div id="ai-report-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="aiReportManager.closeReportModal" data-backdrop="1">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 md:p-8 w-full max-w-lg shadow-2xl border-amber-500/30 transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -2334,8 +2351,8 @@
                         <p class="text-xs text-gray-400">Report inappropriate, harmful, or problematic AI output for review.</p>
                     </div>
                 </div>
-                <button data-action="aiReportManager.closeReportModal" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Report Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" data-action="aiReportManager.closeReportModal" class="dt-modal-close" aria-label="Close Report Modal">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
 
@@ -2356,14 +2373,17 @@
                 <!-- Issue Category Dropdown -->
                 <div>
                     <label for="ai-report-issue-type" class="text-xs font-bold text-gray-300 mb-1.5 block">Reason for Report <span class="text-red-400">*</span></label>
-                    <select id="ai-report-issue-type" class="dt-control w-full bg-white/10 rounded-xl px-3.5 py-2.5 text-white text-xs transition appearance-none cursor-pointer">
-                        <option value="Inappropriate Content" class="bg-gray-900">Inappropriate / Harmful Content</option>
-                        <option value="Offensive / Hate Speech" class="bg-gray-900">Offensive / Hate Speech / Profanity</option>
-                        <option value="Hallucinated or Misleading" class="bg-gray-900">Incorrect / Misleading / Hallucinated Song</option>
-                        <option value="Copyright or Licensing Issue" class="bg-gray-900">Copyright / IP Concern</option>
-                        <option value="Broken Audio / Poor Quality" class="bg-gray-900">Broken Stream / Audio Quality Defect</option>
-                        <option value="Other Safety Issue" class="bg-gray-900">Other Issue</option>
-                    </select>
+                    <div class="dt-select-wrap">
+                        <select id="ai-report-issue-type" class="dt-control w-full bg-white/10 rounded-xl px-3.5 py-2.5 text-white text-xs transition appearance-none cursor-pointer">
+                            <option value="Inappropriate Content" class="bg-gray-900">Inappropriate / Harmful Content</option>
+                            <option value="Offensive / Hate Speech" class="bg-gray-900">Offensive / Hate Speech / Profanity</option>
+                            <option value="Hallucinated or Misleading" class="bg-gray-900">Incorrect / Misleading / Hallucinated Song</option>
+                            <option value="Copyright or Licensing Issue" class="bg-gray-900">Copyright / IP Concern</option>
+                            <option value="Broken Audio / Poor Quality" class="bg-gray-900">Broken Stream / Audio Quality Defect</option>
+                            <option value="Other Safety Issue" class="bg-gray-900">Other Issue</option>
+                        </select>
+                        <svg class="dt-select-chevron" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </div>
                 </div>
 
                 <!-- Detailed Explanation Textarea -->
@@ -2400,8 +2420,8 @@
     </div>
 
     <!-- SUBMIT REVIEW / FEEDBACK MODAL -->
-    <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-md hidden" data-action="reviewsManager.closeSubmitModal" data-backdrop="1">
-        <div class="mezzotint-modal-card p-6 md:p-8 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
+    <div id="review-submit-modal" class="fixed inset-0 z-[200] flex items-center justify-center bg-black/75 backdrop-blur-md hidden" data-action="reviewsManager.closeSubmitModal" data-backdrop="1">
+        <div class="mezzotint-modal-card dt-modal-surface p-6 md:p-8 w-full max-w-lg shadow-2xl transform transition-all flex flex-col max-h-[92vh] overflow-hidden mx-4">
             <!-- Modal Header -->
             <div class="flex items-center justify-between gap-3 mb-4 flex-shrink-0">
                 <div class="flex items-center gap-3">
@@ -2413,8 +2433,8 @@
                         <p class="text-xs text-gray-400">Share your listening experience, feature thoughts, or ratings.</p>
                     </div>
                 </div>
-                <button data-action="reviewsManager.closeSubmitModal" class="text-gray-400 hover:text-white p-2 rounded-full hover:bg-white/10 transition cursor-pointer" aria-label="Close Review Modal">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                <button type="button" data-action="reviewsManager.closeSubmitModal" class="dt-modal-close" aria-label="Close Review Modal">
+                    <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
 
@@ -2451,13 +2471,16 @@
                 <!-- Category Selector -->
                 <div>
                     <label for="review-category-select" class="text-xs font-bold text-gray-300 mb-1.5 block">Review Category</label>
-                    <select id="review-category-select" class="dt-control w-full bg-white/10 rounded-xl px-3.5 py-2.5 text-white text-xs transition appearance-none cursor-pointer">
-                        <option value="general" class="bg-gray-900">🌟 General Experience</option>
-                        <option value="ai" class="bg-gray-900">🤖 AI Mixes & Recommendations</option>
-                        <option value="audio_quality" class="bg-gray-900">🎵 Audio Quality & Playback</option>
-                        <option value="feature_request" class="bg-gray-900">✨ Feature Suggestion</option>
-                        <option value="bug_report" class="bg-gray-900">🐛 Bug Report</option>
-                    </select>
+                    <div class="dt-select-wrap">
+                        <select id="review-category-select" class="dt-control w-full bg-white/10 rounded-xl px-3.5 py-2.5 text-white text-xs transition appearance-none cursor-pointer">
+                            <option value="general" class="bg-gray-900">🌟 General Experience</option>
+                            <option value="ai" class="bg-gray-900">🤖 AI Mixes & Recommendations</option>
+                            <option value="audio_quality" class="bg-gray-900">🎵 Audio Quality & Playback</option>
+                            <option value="feature_request" class="bg-gray-900">✨ Feature Suggestion</option>
+                            <option value="bug_report" class="bg-gray-900">🐛 Bug Report</option>
+                        </select>
+                        <svg class="dt-select-chevron" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    </div>
                 </div>
 
                 <!-- Review Text -->

@@ -324,7 +324,9 @@ html[data-os="ios"] #context-menu {
 }
 
 html[data-os="android"][data-ui-mode="mobile"] .mezzotint-modal-card,
-html[data-os="ios"] .mezzotint-modal-card {
+html[data-os="ios"] .mezzotint-modal-card,
+html[data-os="android"][data-ui-mode="mobile"] .dt-modal-surface,
+html[data-os="ios"] .dt-modal-surface {
     background: rgba(14, 14, 18, 0.84);
     backdrop-filter: var(--mzb-fx);
     -webkit-backdrop-filter: var(--mzb-fx);

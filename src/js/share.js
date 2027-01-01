@@ -214,14 +214,6 @@
                 if (toggleBtn) {
                     const enabled = Boolean(s.shareEnabled);
                     toggleBtn.setAttribute('aria-checked', enabled ? 'true' : 'false');
-                    toggleBtn.classList.toggle('bg-sky-500', enabled);
-                    toggleBtn.classList.toggle('bg-zinc-700', !enabled);
-                    toggleBtn.classList.toggle('border-sky-400/70', enabled);
-                    toggleBtn.classList.toggle('border-white/45', !enabled);
-                    if (toggleKnob) {
-                        toggleKnob.classList.toggle('translate-x-5', enabled);
-                        toggleKnob.classList.toggle('translate-x-0', !enabled);
-                    }
                 }
                 if (statusText) {
                     statusText.textContent = s.isOwner && !s.shareEnabled
