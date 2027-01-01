@@ -177,6 +177,72 @@
                 }
             },
 
+            _navHistory: [],
+            _currentNavEntry: { view: 'home' },
+            _isSameNavEntry: (a, b) => {
+                if (!a || !b) return false;
+                return a.view === b.view
+                    && (a.playlistName || '') === (b.playlistName || '')
+                    && (a.albumId || '') === (b.albumId || '')
+                    && (a.artistId || '') === (b.artistId || '')
+                    && (a.artistName || '') === (b.artistName || '')
+                    && (a.songId || '') === (b.songId || '')
+                    && (a.generatedTitle || '') === (b.generatedTitle || '')
+                    && (a.sharedToken || '') === (b.sharedToken || '');
+            },
+            _recordNavEntry: (entry, options = {}) => {
+                if (!entry || !entry.view) return;
+                const prev = ui._currentNavEntry;
+                if (!options.fromBack && !options.skipNavHistory && prev && prev.view && !ui._isSameNavEntry(prev, entry)) {
+                    const last = ui._navHistory[ui._navHistory.length - 1];
+                    if (!ui._isSameNavEntry(last, prev)) {
+                        ui._navHistory.push({ ...prev });
+                        if (ui._navHistory.length > 50) ui._navHistory.shift();
+                    }
+                }
+                ui._currentNavEntry = { ...entry };
+            },
+            goBack: (fallback = 'home') => {
+                while (ui._navHistory.length > 0) {
+                    const prev = ui._navHistory.pop();
+                    if (!prev || !prev.view) continue;
+                    if (ui._isSameNavEntry(prev, ui._currentNavEntry)) continue;
+                    if (prev.view === 'playlist' && prev.playlistName && typeof ui.openPlaylist === 'function') {
+                        ui.openPlaylist(prev.playlistName, { fromBack: true });
+                        return;
+                    }
+                    if (prev.view === 'playlist' && prev.generatedTitle && Array.isArray(prev.generatedSongs) && typeof ui.openGeneratedPlaylist === 'function') {
+                        ui.openGeneratedPlaylist(prev.generatedTitle, prev.generatedSongs, prev.generatedCoverHtml || null, { ...(prev.generatedOptions || {}), fromBack: true });
+                        return;
+                    }
+                    if (prev.view === 'playlist' && prev.sharedToken) {
+                        if (prev.sharedType === 'mix' && typeof ui.openSharedMix === 'function') {
+                            ui.openSharedMix(prev.sharedToken, { fromBack: true });
+                            return;
+                        }
+                        if (typeof ui.openSharedPlaylist === 'function') {
+                            ui.openSharedPlaylist(prev.sharedToken, { fromBack: true });
+                            return;
+                        }
+                    }
+                    if (prev.view === 'album' && prev.albumId && typeof ui.openAlbum === 'function') {
+                        ui.openAlbum(prev.albumId, { fromBack: true });
+                        return;
+                    }
+                    if (prev.view === 'artist' && (prev.artistId || prev.artistName) && typeof ui.openArtist === 'function') {
+                        ui.openArtist(prev.artistId || '', prev.artistName || 'Artist', { fromBack: true });
+                        return;
+                    }
+                    if (prev.view === 'song' && prev.songId && typeof ui.openSharedSong === 'function') {
+                        ui.openSharedSong(prev.songId, { fromBack: true });
+                        return;
+                    }
+                    ui.switchView(prev.view, { fromBack: true });
+                    return;
+                }
+                ui.switchView(fallback || 'home', { fromBack: true });
+            },
+
             switchView: (view, options = {}) => {
                 if (view === 'reviews') {
                     const isDev = typeof window.isAuthorizedDev === 'function' ? window.isAuthorizedDev() : false;
@@ -185,6 +251,9 @@
                         if (window.toastManager) window.toastManager.show({ message: 'Access restricted to authorized developer (9dhairy@gmail.com)', type: 'warning' });
                         return;
                     }
+                }
+                if (!options.deferNavRecord) {
+                    ui._recordNavEntry({ view }, options);
                 }
                 document.getElementById('view-home').classList.add('hidden'); document.getElementById('view-search').classList.add('hidden'); document.getElementById('view-playlist').classList.add('hidden'); document.getElementById('view-library').classList.add('hidden'); document.getElementById('view-settings').classList.add('hidden'); document.getElementById('view-stats').classList.add('hidden'); document.getElementById('view-album').classList.add('hidden'); document.getElementById('view-artist').classList.add('hidden');
                 const viewSong = document.getElementById('view-song');
@@ -1503,8 +1572,9 @@
                 if (key === undefined || key === null) return null;
                 return ui._collectionContexts.get(String(key)) || null;
             },
-            openPlaylist: async (name) => {
-                ui.switchView('playlist');
+            openPlaylist: async (name, options = {}) => {
+                ui._recordNavEntry({ view: 'playlist', playlistName: name }, options);
+                ui.switchView('playlist', { ...options, deferNavRecord: true });
                 ui._activePlaylistName = name;
                 ui._activeSharedCollection = null;
                 document.getElementById('playlist-unavailable-state')?.classList.add('hidden');
@@ -1725,7 +1795,8 @@
                     ui.renderPlaylistUnavailable('Playlist Unavailable', 'Invalid share link.');
                     return;
                 }
-                ui.switchView('playlist', { skipHistory: true });
+                ui._recordNavEntry({ view: 'playlist', sharedToken: cleanToken, sharedType: 'playlist' }, options);
+                ui.switchView('playlist', { ...options, skipHistory: true, deferNavRecord: true });
                 ui.syncRoutePath(`/playlist/${encodeURIComponent(cleanToken)}`, options);
                 document.getElementById('playlist-unavailable-state')?.classList.add('hidden');
                 document.getElementById('playlist-view-content')?.classList.remove('hidden');
@@ -1761,7 +1832,8 @@
                     ui.renderPlaylistUnavailable('Daily Mix Unavailable', 'Invalid share link.');
                     return;
                 }
-                ui.switchView('playlist', { skipHistory: true });
+                ui._recordNavEntry({ view: 'playlist', sharedToken: cleanToken, sharedType: 'mix' }, options);
+                ui.switchView('playlist', { ...options, skipHistory: true, deferNavRecord: true });
                 ui.syncRoutePath(`/mix/${encodeURIComponent(cleanToken)}`, options);
                 document.getElementById('playlist-unavailable-state')?.classList.add('hidden');
                 document.getElementById('playlist-view-content')?.classList.remove('hidden');
@@ -1829,7 +1901,8 @@
             },
             openSharedSong: async (songId, options = {}) => {
                 const cleanId = String(songId || '').trim();
-                ui.switchView('song', { skipHistory: true });
+                ui._recordNavEntry({ view: 'song', songId: cleanId }, options);
+                ui.switchView('song', { ...options, skipHistory: true, deferNavRecord: true });
                 if (cleanId) ui.syncRoutePath(`/song/${encodeURIComponent(cleanId)}`, options);
 
                 const unavail = document.getElementById('song-unavailable-state');
@@ -1971,7 +2044,9 @@
                     : 'px-5 py-2.5 rounded-full border border-white/20 bg-white/5 text-white text-xs font-bold hover:bg-white/15 transition flex items-center gap-1.5 cursor-pointer';
             },
             openAlbum: async (albumId, options = {}) => {
-                ui.switchView('album', { skipHistory: true });
+                const cleanAlbumId = String(albumId || '').trim();
+                ui._recordNavEntry({ view: 'album', albumId: cleanAlbumId }, options);
+                ui.switchView('album', { ...options, skipHistory: true, deferNavRecord: true });
                 ui._activeAlbumId = String(albumId || '').trim();
                 if (ui._activeAlbumId) {
                     ui.syncRoutePath(`/album/${encodeURIComponent(ui._activeAlbumId)}`, options);
@@ -2121,7 +2196,9 @@
                 }
             },
             openArtist: async (artistId, fallbackName = 'Artist', options = {}) => {
-                ui.switchView('artist', { skipHistory: true });
+                const cleanArtistId = String(artistId || '').trim();
+                ui._recordNavEntry({ view: 'artist', artistId: cleanArtistId, artistName: fallbackName || 'Artist' }, options);
+                ui.switchView('artist', { ...options, skipHistory: true, deferNavRecord: true });
                 const initialArtistId = String(artistId || '').trim();
                 if (initialArtistId) {
                     ui.syncRoutePath(`/artist/${encodeURIComponent(initialArtistId)}`, options);
@@ -3565,11 +3642,13 @@
                 const hasCollectionOpts = !isContext && collectionOpts && collectionOpts.key !== undefined && Number.isInteger(Number(collectionOpts.index));
                 const clickAttrs = item.type === 'album'
                     ? `data-action="ui.openAlbum" data-arg="${utils.escapeHtml(item.id)}"`
-                    : (isContext
-                        ? `data-action="playContext" data-arg="${utils.escapeHtml(item.type)}" data-arg2="${utils.escapeHtml(item.id)}"`
-                        : (hasCollectionOpts
-                            ? `data-action="player.playFromCollection" data-arg="${utils.escapeHtml(String(collectionOpts.key))}" data-arg2="${Number(collectionOpts.index)}"`
-                            : `data-action="playSongById" data-arg="${storeId}"`));
+                    : (item.type === 'artist'
+                        ? `data-action="ui.openArtist" data-arg="${utils.escapeHtml(item.id)}" data-arg2="${utils.escapeHtml(item.name || '')}"`
+                        : (isContext
+                            ? `data-action="playContext" data-arg="${utils.escapeHtml(item.type)}" data-arg2="${utils.escapeHtml(item.id)}"`
+                            : (hasCollectionOpts
+                                ? `data-action="player.playFromCollection" data-arg="${utils.escapeHtml(String(collectionOpts.key))}" data-arg2="${Number(collectionOpts.index)}"`
+                                : `data-action="playSongById" data-arg="${storeId}"`)));
                 const dblClickHandler = isContext ? "" : `data-dblclick-action="player.likeSong" data-dblclick-arg="${utils.escapeHtml(item.id)}"`;
                 const artistLiked = item.type === 'artist' && ui.isArtistFollowed(item.id, item.name);
                 const albumSaved = item.type === 'album' && ui.isAlbumSaved(item.id);
@@ -3593,7 +3672,7 @@
 
                 const scActionLabel = item.type === 'album'
                     ? `Open album ${utils.escapeHtml(item.name || '')}`
-                    : (item.type === 'artist' ? `Play artist ${utils.escapeHtml(item.name || '')}` : `Play ${utils.escapeHtml(item.name || '')} by ${utils.escapeHtml(item.artist || '')}`);
+                    : (item.type === 'artist' ? `Open artist ${utils.escapeHtml(item.name || '')}` : `Play ${utils.escapeHtml(item.name || '')} by ${utils.escapeHtml(item.artist || '')}`);
 
                 return `
                 <div class="scroll-card sc-card hover-pause group relative flex flex-col overflow-hidden${isCurrentCard ? ' is-current' + (state.playing ? ' is-playing' : '') : ''}" ${scIdAttr} ${dblClickHandler}>
@@ -4103,7 +4182,14 @@
                 const isAi = options && typeof options.isAi === 'boolean' ? options.isAi : true;
                 const explicitKey = options && typeof options.collectionKey === 'string' ? options.collectionKey.trim() : '';
                 const explicitType = options && typeof options.collectionType === 'string' ? options.collectionType.trim() : 'mix';
-                ui.switchView('playlist');
+                ui._recordNavEntry({
+                    view: 'playlist',
+                    generatedTitle: title,
+                    generatedSongs: Array.isArray(songs) ? [...songs] : [],
+                    generatedCoverHtml: coverHtml,
+                    generatedOptions: options
+                }, options);
+                ui.switchView('playlist', { ...options, deferNavRecord: true });
                 ui._activePlaylistName = null;
                 ui._activePlaylistCollectionKey = explicitKey || null;
                 ui._activePlaylistCollectionType = explicitKey ? explicitType : 'playlist';
@@ -4120,11 +4206,11 @@
                 document.getElementById('playlist-view-count').textContent = `${songs.length} tracks`;
                 const artEl = document.getElementById('pl-view-art');
                 if (coverHtml) {
-                    artEl.className = 'w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl overflow-hidden shadow-black/50';
+                    artEl.className = 'pl-hero-art';
                     artEl.innerHTML = coverHtml;
                 } else {
-                    artEl.className = 'w-48 h-48 md:w-full md:aspect-square rounded-2xl shadow-2xl flex items-center justify-center text-5xl md:text-6xl font-bold text-white shadow-black/50 overflow-hidden';
-                    artEl.innerHTML = '<div class="w-full h-full bg-gradient-to-br from-zinc-800/80 to-zinc-950 flex items-center justify-center"><svg class="w-20 h-20 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>';
+                    artEl.className = 'pl-hero-art';
+                    artEl.innerHTML = '<div class="w-full h-full bg-gradient-to-br from-zinc-800/80 to-zinc-950 flex items-center justify-center"><svg class="w-16 h-16 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>';
                 }
                 const customActions = document.getElementById('playlist-custom-actions');
                 if (customActions) customActions.classList.add('hidden');
@@ -4363,20 +4449,24 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     tabSwitch.style.setProperty('--seg-index', String(tabIndex));
                 }
                 document.querySelectorAll('.mobile-tab-btn').forEach(btn => {
-                    const isCurrent = btn.id === `m-tab-${tab}`;
+                    const isCurrent = btn.id === `m-tab-${resolvedTab}`;
                     btn.classList.toggle('is-active', isCurrent);
                     btn.setAttribute('aria-selected', String(isCurrent));
                 });
-                if (tab === 'queue') {
+                if (resolvedTab === 'queue') {
                     ui.switchQueueTab('upnext');
                     ui.renderQueue();
-                } else if (tab === 'history') {
+                } else if (resolvedTab === 'history') {
                     ui.switchQueueTab('history');
                     ui.renderHistory();
-                } else if (tab === 'lyrics') {
+                } else if (resolvedTab === 'lyrics') {
                     lyricsManager.updateUI();
                     if (state.currentTrack && !lyricsManager.currentLyrics && !lyricsManager.isLoading) {
                         lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                    } else if (typeof lyricsManager.syncTime === 'function') {
+                        const resync = () => lyricsManager.syncTime((typeof audio !== 'undefined' && audio ? audio.currentTime : 0) || 0, true);
+                        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resync);
+                        else resync();
                     }
                 }
                 updateMarquees();
@@ -4638,6 +4728,11 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 if (state.currentTrack && window.lyricsManager) {
                     await lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                    if (typeof lyricsManager.syncTime === 'function') {
+                        const resync = () => lyricsManager.syncTime((typeof audio !== 'undefined' && audio ? audio.currentTime : 0) || 0, true);
+                        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resync);
+                        else resync();
+                    }
                 }
             },
             toggleQueueBarButton: () => {
@@ -5365,8 +5460,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 fsContainer.style.borderRadius = '0px';
                 fsContainer.style.opacity = '1';
 
-                if (state.currentTrack && window.lyricsManager && lyricsManager.syncTime) {
-                    lyricsManager.syncTime(audio.currentTime || 0, true);
+                if (state.currentTrack && window.lyricsManager) {
+                    if (!lyricsManager.currentLyrics && !lyricsManager.isLoading && typeof lyricsManager.fetchLyricsForTrack === 'function') {
+                        lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                    } else if (lyricsManager.syncTime) {
+                        const resync = () => lyricsManager.syncTime((typeof audio !== 'undefined' && audio ? audio.currentTime : 0) || 0, true);
+                        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resync);
+                        else resync();
+                    }
                 }
             },
             setFullscreenTab: (tab = 'split') => {
@@ -5383,8 +5484,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (tab === 'queue') {
                     ui.updateFullscreenQueue();
                 } else if (tab === 'lyrics' || tab === 'split') {
-                    if (state.currentTrack && window.lyricsManager && lyricsManager.syncTime) {
-                        lyricsManager.syncTime(audio.currentTime || 0, true);
+                    if (state.currentTrack && window.lyricsManager) {
+                        if (!lyricsManager.currentLyrics && !lyricsManager.isLoading && typeof lyricsManager.fetchLyricsForTrack === 'function') {
+                            lyricsManager.fetchLyricsForTrack(state.currentTrack);
+                        } else if (lyricsManager.syncTime) {
+                            const resync = () => lyricsManager.syncTime((typeof audio !== 'undefined' && audio ? audio.currentTime : 0) || 0, true);
+                            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(resync);
+                            else resync();
+                        }
                     }
                 }
             },

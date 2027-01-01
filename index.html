@@ -41,13 +41,13 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
-    <link rel="preload" href="dist/app.b298251d.min.css" as="style">
-    <link rel="preload" href="dist/app.19032e7f.min.js" as="script">
+    <link rel="preload" href="dist/app.be34ed7a.min.css" as="style">
+    <link rel="preload" href="dist/app.205f5f77.min.js" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.b298251d.min.css">
-    <link rel="stylesheet" href="dist/glass-ios.7a1ce7bf.min.css">
+    <link rel="stylesheet" href="dist/app.be34ed7a.min.css">
+    <link rel="stylesheet" href="dist/glass-ios.39d3d7b8.min.css">
 
 </head>
 <body>
@@ -1548,20 +1548,20 @@
                 </button>
             </div>
             <div id="playlist-view-content">
-                <div class="flex items-center gap-3 pt-2 pb-5">
-                    <button class="w-10 h-10 rounded-full glass-panel hover:bg-white/10 flex items-center justify-center text-white transition active:scale-95" data-action="ui.switchView" data-arg="library" aria-label="Back to Library">
+                <div class="flex items-center gap-3 pt-2 pb-4">
+                    <button type="button" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white transition active:scale-95 cursor-pointer" data-action="ui.goBack" aria-label="Go back">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                     </button>
-                    <span class="text-[11px] uppercase tracking-[0.18em] text-zinc-400">Playlist</span>
+                    <span class="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-400">Playlist</span>
                 </div>
 
-                <div class="playlist-hero mb-6">
-                    <div class="flex flex-col md:flex-row gap-5 md:gap-6 p-4 md:p-6">
+                <div class="playlist-hero mb-7">
+                    <div class="flex flex-col sm:flex-row items-center sm:items-end gap-5 md:gap-7 p-5 md:p-7 text-center sm:text-left">
                         <div id="pl-view-art" class="pl-hero-art"></div>
-                        <div class="min-w-0 flex-1">
+                        <div class="min-w-0 flex-1 w-full">
                             <div class="marquee-container w-full"><h1 class="pl-hero-title marquee-text" id="playlist-view-title" tabindex="-1">Name</h1></div>
                             <p class="pl-hero-meta" id="playlist-view-count">0 tracks • 0 min</p>
-                            <div class="pl-actions">
+                            <div class="pl-actions justify-center sm:justify-start">
                                 <button id="playlist-play-all" class="opt-btn opt-btn-solid" type="button">
                                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg> Play All
                                 </button>
@@ -1621,21 +1621,21 @@
                     <div class="album-hero-card p-5 md:p-6 flex flex-col items-center md:items-start text-center md:text-left gap-4 relative overflow-hidden">
                         <img id="album-hero-ambient" src="" class="album-hero-ambient-img" alt="" aria-hidden="true">
                         <div class="relative z-10 w-full flex items-center justify-between">
-                            <button class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 backdrop-blur-md flex items-center justify-center text-white transition active:scale-95" data-action="history-back-or-home" aria-label="Go back">
+                            <button type="button" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 backdrop-blur-md flex items-center justify-center text-white transition active:scale-95 cursor-pointer" data-action="ui.goBack" aria-label="Go back">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                             </button>
-                            <span class="px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[10px] font-bold uppercase tracking-widest text-white/90">Album</span>
+                            <span class="px-3 py-1 rounded-full bg-white/10 text-[10px] font-bold uppercase tracking-widest text-white/85">Album</span>
                         </div>
-                        <div class="relative z-10 w-52 h-52 sm:w-56 sm:h-56 md:w-full md:h-auto md:aspect-square rounded-[24px] shadow-2xl overflow-hidden border border-white/15 bg-zinc-900">
+                        <div class="relative z-10 w-52 h-52 sm:w-56 sm:h-56 md:w-full md:h-auto md:aspect-square rounded-2xl shadow-2xl overflow-hidden bg-zinc-900">
                             <img id="album-view-art" src="" class="w-full h-full object-cover" alt="Album Cover">
                         </div>
-                        <div class="relative z-10 w-full flex flex-col min-w-0">
-                            <div class="marquee-container mb-1 w-full"><h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white marquee-text" id="album-view-title" tabindex="-1">Album Name</h1></div>
-                            <button type="button" class="self-start text-left text-zinc-200 text-sm mb-1 font-semibold cursor-pointer hover:text-white hover:underline transition bg-transparent border-0 p-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7cc0ff] disabled:opacity-60 disabled:cursor-default disabled:no-underline" id="album-view-artist">Artist</button>
+                        <div class="relative z-10 w-full flex flex-col items-center md:items-start min-w-0">
+                            <div class="marquee-container mb-1 w-full text-center md:text-left"><h1 class="text-2xl md:text-3xl font-bold tracking-tight text-white marquee-text" id="album-view-title" tabindex="-1">Album Name</h1></div>
+                            <button type="button" class="md:self-start text-center md:text-left text-zinc-200 text-sm mb-1 font-semibold cursor-pointer hover:text-white hover:underline transition bg-transparent border-0 p-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7cc0ff] disabled:opacity-60 disabled:cursor-default disabled:no-underline" id="album-view-artist">Artist</button>
                             <p class="text-zinc-400 mb-5 text-xs font-medium" id="album-view-meta">2024 • 12 songs • 42 min</p>
 
                             <div class="flex flex-col gap-2.5 w-full">
-                                <button id="album-play-all" class="w-full bg-white text-black py-3 rounded-full font-bold text-sm hover:bg-white/90 active:scale-[0.98] transition shadow-xl shadow-black/50 flex items-center justify-center gap-2 cursor-pointer">
+                                <button id="album-play-all" type="button" class="w-full bg-white text-black py-3 rounded-full font-bold text-sm hover:bg-zinc-200 active:scale-[0.98] transition shadow-lg shadow-black/40 flex items-center justify-center gap-2 cursor-pointer">
                                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                                     <span>Play Album</span>
                                 </button>
@@ -1660,16 +1660,16 @@
                                     <p id="album-download-status" class="hidden text-[11px] text-zinc-300 px-1"></p>
                                 </div>
                                 <div class="grid grid-cols-2 gap-2">
-                                    <button id="album-play-next" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                                    <button id="album-play-next" type="button" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
                                         <span>Play Next</span>
                                     </button>
-                                    <button id="album-add-queue" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                                    <button id="album-add-queue" type="button" class="py-2.5 px-3 rounded-full bg-white/8 hover:bg-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10m-10 4h6"/></svg>
                                         <span>Add Queue</span>
                                     </button>
                                 </div>
-                                <button id="album-share-btn" type="button" data-action="shareManager.shareActiveAlbum" class="w-full py-2.5 px-4 rounded-full bg-white/8 hover:bg-white/14 border border-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
+                                <button id="album-share-btn" type="button" data-action="shareManager.shareActiveAlbum" class="w-full py-2.5 px-4 rounded-full bg-white/8 hover:bg-white/14 text-white text-xs font-semibold active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer">
                                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                                     <span>Share</span>
                                 </button>
@@ -1688,8 +1688,14 @@
 
         <!-- ================= ARTIST DETAIL VIEW ================= -->
         <div id="view-artist" class="hidden pb-12 px-4 md:px-8">
+            <div class="flex items-center gap-3 pt-2 pb-4">
+                <button type="button" class="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-white transition active:scale-95 cursor-pointer" data-action="ui.goBack" aria-label="Go back">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                </button>
+                <span class="text-[11px] font-semibold uppercase tracking-[0.18em] text-zinc-400">Artist</span>
+            </div>
             <!-- Artist Hero -->
-            <div class="relative rounded-3xl overflow-hidden mb-8 p-6 md:p-10 flex flex-col md:flex-row items-center md:items-end gap-6 bg-gradient-to-t from-black via-black/70 to-transparent border border-white/10">
+            <div class="relative rounded-3xl overflow-hidden mb-8 p-6 md:p-10 flex flex-col md:flex-row items-center md:items-end gap-6 bg-gradient-to-t from-black via-black/70 to-transparent">
                 <div id="artist-hero-bg" class="absolute inset-0 bg-cover bg-center opacity-30 blur-md pointer-events-none"></div>
                 <div class="relative z-10 w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden border-2 border-white/20 shadow-2xl flex-shrink-0">
                     <img id="artist-view-avatar" src="" class="w-full h-full object-cover" alt="Artist Avatar">
@@ -1753,7 +1759,7 @@
                     <img id="song-view-art" src="" alt="Track cover" class="w-full h-full object-cover" />
                 </div>
                 <div class="flex-1 min-w-0 text-center md:text-left">
-                    <button type="button" data-action="history-back-or-home" aria-label="Go back" class="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer">
+                    <button type="button" data-action="ui.goBack" aria-label="Go back" class="mb-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
                     </button>
                     <p class="text-xs font-semibold uppercase tracking-widest text-zinc-400 mb-1">Song</p>
@@ -2294,23 +2300,23 @@
     </div>
 
     <!-- Mobile Bottom Nav -->
-    <nav id="mobile-nav" class="fixed bottom-0 left-0 right-0 h-[64px] bg-[#050505]/95 mezzotint-surface border-t border-white/10 z-[100] flex md:hidden items-center justify-around pb-safe">
+    <nav id="mobile-nav" class="fixed bottom-0 left-0 right-0 z-[100] flex md:hidden items-center justify-around pb-safe">
         <span id="mobile-nav-indicator" aria-hidden="true"></span>
-        <button data-nav="home" class="flex flex-col items-center gap-1 p-2 text-white transition-colors" data-action="ui.switchView" data-arg="home" data-close-mobile-search="1">
+        <button type="button" data-nav="home" class="flex flex-col items-center gap-1 p-2 text-white transition-colors" data-action="ui.switchView" data-arg="home" data-close-mobile-search="1">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 10.6a2.4 2.4 0 01.95-1.92l5.6-4.2a2.4 2.4 0 012.9 0l5.6 4.2A2.4 2.4 0 0120 10.6V18a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 18v-7.4z"/><path d="M9.5 20.5v-5a2.5 2.5 0 015 0v5"/></svg>
             <span class="mobile-nav-label">Home</span>
         </button>
-        <button data-nav="search" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.openMobileSearch">
+        <button type="button" data-nav="search" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.openMobileSearch">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.75"/><path d="M20 20l-4.2-4.2"/></svg>
             <span class="mobile-nav-label">Search</span>
         </button>
-        <button data-nav="library" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.scrollToLibrary">
+        <button type="button" data-nav="library" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.scrollToLibrary">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M7.5 4.75h9"/><circle cx="10.25" cy="14.75" r="1.5"/><path d="M11.75 14.75v-3.75l3.25-.75"/></svg>
             <span class="mobile-nav-label">Library</span>
         </button>
-        <button data-nav="profile" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.switchView" data-arg="settings" data-close-mobile-search="1">
-            <div class="w-6 h-6 rounded-full border-[1.8px] border-current flex items-center justify-center overflow-hidden shadow-sm">
-                <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23141418%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2237%22%20r%3D%2215%22%20fill%3D%22%23e4e4e7%22%2F%3E%3Cpath%20d%3D%22M22%2086c2-20%2013-30%2028-30s26%2010%2028%2030%22%20fill%3D%22%23e4e4e7%22%2F%3E%3C%2Fsvg%3E" id="mobile-nav-avatar" class="w-full h-full object-cover" referrerpolicy="no-referrer" data-avatar-fallback="1">
+        <button type="button" data-nav="profile" class="flex flex-col items-center gap-1 p-2 text-gray-400 hover:text-white transition-colors" data-action="ui.switchView" data-arg="settings" data-close-mobile-search="1">
+            <div class="w-6 h-6 rounded-full flex items-center justify-center overflow-hidden bg-white/10">
+                <img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22100%22%20height%3D%22100%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2250%22%20fill%3D%22%23141418%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2237%22%20r%3D%2215%22%20fill%3D%22%23e4e4e7%22%2F%3E%3Cpath%20d%3D%22M22%2086c2-20%2013-30%2028-30s26%2010%2028%2030%22%20fill%3D%22%23e4e4e7%22%2F%3E%3C%2Fsvg%3E" id="mobile-nav-avatar" class="w-full h-full object-cover" referrerpolicy="no-referrer" data-avatar-fallback="1" alt="">
             </div>
             <span class="mobile-nav-label">Settings</span>
         </button>
@@ -2495,7 +2501,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.19032e7f.min.js"></script>
+    <script defer src="dist/app.205f5f77.min.js"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>

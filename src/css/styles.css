@@ -1887,17 +1887,37 @@
             pointer-events: auto !important;
         }
 
+        @media (max-width: 767px) {
+            #mobile-nav {
+                display: grid;
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+                align-items: center;
+                left: 12px;
+                right: 12px;
+                bottom: calc(10px + env(safe-area-inset-bottom));
+                height: auto;
+                border-radius: 9999px;
+                padding: 5px 6px;
+                background: var(--mezzotint-bg, rgba(14, 14, 18, 0.86));
+                backdrop-filter: var(--dtunes-optical-filter);
+                -webkit-backdrop-filter: var(--dtunes-optical-filter);
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
+                overflow: hidden;
+            }
+        }
+
         html[data-ui-mode="mobile"] #mobile-nav {
             display: grid !important;
             grid-template-columns: repeat(4, minmax(0, 1fr));
             align-items: center;
             height: auto;
-            padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+            padding: 5px 6px;
             backdrop-filter: var(--dtunes-optical-filter);
             -webkit-backdrop-filter: var(--dtunes-optical-filter);
-            background: linear-gradient(180deg, rgba(8, 8, 12, 0.82), rgba(8, 8, 12, 0.94));
-            box-shadow: inset 0 1px 0 var(--mezzotint-ridge);
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            background: var(--mezzotint-bg);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65);
             z-index: 120;
             transition: transform 0.24s ease, opacity 0.24s ease;
         }
@@ -3760,6 +3780,8 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
 }
 #sidebar-lyrics-scroll {
     scrollbar-gutter: stable;
+    padding-top: 28% !important;
+    padding-bottom: 36% !important;
 }
 #sidebar-lyrics-scroll .lyric-line {
     padding: 0.65rem 0.85rem;
@@ -4516,80 +4538,72 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
    ========================================================================== */
 .playlist-hero {
     position: relative;
-    /* D'UI GrainBlurSurface, variant="card", dark, bordered:
-       rounded-[32px], border-white/20, the 0 20px 50px shadow with its inset
-       specular, an 8.5px optical diffusion backdrop over rgba(8,8,12,0.65). */
-    border-radius: 32px;
-    border: 1px solid rgba(255, 255, 255, 0.20);
-    background: rgba(8, 8, 12, 0.65);
-    backdrop-filter: blur(8.5px);
-    -webkit-backdrop-filter: blur(8.5px);
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+    border-radius: 24px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: linear-gradient(180deg, rgba(28, 28, 34, 0.72) 0%, rgba(14, 14, 18, 0.92) 100%);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65);
     overflow: hidden;
     isolation: isolate;
 }
 .playlist-hero::before {
     content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-    border-radius: inherit; border-top: 1px solid rgba(255, 255, 255, 0.30);
+    border-radius: inherit;
+    background: radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.06), transparent 58%);
 }
 .playlist-hero::after {
     content: "";
     position: absolute; inset: 0; z-index: 0; pointer-events: none;
     background-image: var(--mezzotint-grain-overlay);
     background-repeat: repeat; background-size: 128px 128px;
-    opacity: 0.18; mix-blend-mode: overlay;
+    opacity: 0.14; mix-blend-mode: overlay;
 }
 .playlist-hero > * { position: relative; z-index: 1; }
 .pl-hero-art {
-    width: 9.5rem; height: 9.5rem; flex-shrink: 0;
-    border-radius: 32px;   /* same radius as the D'UI card surface */
+    width: 10.5rem; height: 10.5rem; flex-shrink: 0;
+    border-radius: 18px;
     overflow: hidden;
-    background: #101014;
-    box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.8);
+    background: #141418;
+    box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.75);
     display: flex; align-items: center; justify-content: center;
     color: #fff; font-weight: 700; font-size: 2rem;
 }
 .pl-hero-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-@media (min-width: 768px) { .pl-hero-art { width: 11.5rem; height: 11.5rem; } }
+@media (min-width: 768px) { .pl-hero-art { width: 12.5rem; height: 12.5rem; } }
 .pl-hero-title {
-    font-size: 1.6rem; line-height: 1.15; font-weight: 700; color: #fff;
-    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+    font-size: 1.75rem; line-height: 1.15; font-weight: 800; letter-spacing: -0.025em; color: #fff;
 }
-@media (min-width: 768px) { .pl-hero-title { font-size: 2.1rem; } }
-.pl-hero-meta { font-size: 0.75rem; color: rgba(228, 228, 231, 0.8); margin-top: 0.35rem; }
-.pl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 1rem; }
+@media (min-width: 768px) { .pl-hero-title { font-size: 2.35rem; } }
+.pl-hero-meta { font-size: 0.8rem; color: rgba(212, 212, 216, 0.78); margin-top: 0.4rem; font-weight: 500; }
+.pl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 1.15rem; }
 
-/* D'UI OpticalButton */
+/* Modern Pill Action Buttons */
 .opt-btn {
     position: relative;
     display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
-    border-radius: 1rem;              /* rounded-2xl */
-    transition: all 0.15s ease;
+    border-radius: 9999px;
+    border: none;
+    transition: background-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
     cursor: pointer;
     user-select: none;
 }
 .opt-btn:active { transform: scale(0.95); }
-.opt-btn::before {
-    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
-    border-radius: inherit; background: rgba(255, 255, 255, 0.20); pointer-events: none;
-}
 .opt-btn-solid {
-    min-height: 48px; padding: 0.75rem 1.1rem;
-    background: #fff; color: #000; font-weight: 600; font-size: 0.95rem;
-    box-shadow: 0 6px 24px rgba(255, 255, 255, 0.25);
+    min-height: 44px; padding: 0.65rem 1.35rem;
+    background: #fff; color: #000; font-weight: 700; font-size: 0.9rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
-.opt-btn-solid:hover { background: #f4f4f5; }
+.opt-btn-solid:hover { background: #e4e4e7; }
 .opt-icon {
     min-width: 42px; min-height: 42px; width: 42px; height: 42px; padding: 0.625rem;
-    color: #d4d4d8; background: rgba(24, 24, 27, 0.80);
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6), inset 0 1px 0.5px rgba(255, 255, 255, 0.15);
+    color: #e4e4e7; background: rgba(255, 255, 255, 0.08);
 }
-.opt-icon:hover { color: #fff; background: rgba(39, 39, 42, 0.90); border-color: rgba(255, 255, 255, 0.25); }
-.opt-btn-danger { color: #f87171; background: rgba(239, 68, 68, 0.10); border-color: rgba(239, 68, 68, 0.25); }
-.opt-btn-danger:hover { color: #fca5a5; background: rgba(239, 68, 68, 0.18); }
-.opt-btn-warn { color: #fbbf24; background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.30); }
-.opt-btn-warn:hover { color: #fcd34d; background: rgba(245, 158, 11, 0.20); }
+.opt-icon:hover { color: #fff; background: rgba(255, 255, 255, 0.16); }
+.opt-btn-danger { color: #f87171; background: rgba(239, 68, 68, 0.12); }
+.opt-btn-danger:hover { color: #fca5a5; background: rgba(239, 68, 68, 0.22); }
+.opt-btn-warn { color: #fbbf24; background: rgba(245, 158, 11, 0.14); }
+.opt-btn-warn:hover { color: #fcd34d; background: rgba(245, 158, 11, 0.24); }
 
 /* The song list is the app's own song card, in a grid, so the page reads as the
    same component the rest of the app uses rather than a row lookalike. */
@@ -4687,8 +4701,8 @@ html[data-ui-mode="mobile"] #mobile-nav {
     background: var(--mezzotint-bg) !important;
     backdrop-filter: var(--dtunes-optical-filter) !important;
     -webkit-backdrop-filter: var(--dtunes-optical-filter) !important;
-    border: 1px solid var(--mezzotint-border) !important;
-    box-shadow: var(--mezzotint-shadow) !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65) !important;
     overflow: hidden !important;
     transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease !important;
 }
@@ -4702,7 +4716,7 @@ html[data-ui-mode="mobile"] #mobile-nav::before {
     background-image: var(--mezzotint-grain-overlay);
     background-repeat: repeat;
     background-size: 160px 160px;
-    opacity: 0.34;
+    opacity: 0.22;
     mix-blend-mode: overlay;
     z-index: 0;
 }
@@ -5676,9 +5690,9 @@ html[data-ui-mode="mobile"] #mobile-nav-indicator {
     left: 6px;
     width: calc((100% - 12px) / 4);
     border-radius: 9999px;
-    background: rgba(255, 255, 255, 0.14);
-    border: 1px solid rgba(255, 255, 255, 0.13);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 16px rgba(0, 0, 0, 0.35);
+    background: rgba(255, 255, 255, 0.12);
+    border: none;
+    box-shadow: none;
     transform: translate3d(calc(var(--nav-index, 0) * 100%), 0, 0);
     transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
     will-change: transform;
@@ -5877,10 +5891,10 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
 
 /* 3. Mezzotint Editorial Album Hero Card (Desktop & Mobile) */
 .album-hero-card {
-    border-radius: 1.75rem;
-    background: rgba(12, 12, 16, 0.88);
-    border: 1px solid var(--mezzotint-border);
-    box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    border-radius: 24px;
+    background: rgba(16, 16, 20, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.75);
     isolation: isolate;
 }
 .album-hero-card::before {
@@ -5892,7 +5906,7 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
     background-image: var(--mezzotint-grain-overlay);
     background-repeat: repeat;
     background-size: 160px 160px;
-    opacity: 0.34;
+    opacity: 0.18;
     mix-blend-mode: overlay;
     z-index: 2;
 }
@@ -5902,7 +5916,7 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
     inset: 0;
     border-radius: inherit;
     pointer-events: none;
-    background: linear-gradient(180deg, rgba(10, 10, 14, 0.35) 0%, rgba(8, 8, 12, 0.86) 62%, rgba(6, 6, 10, 0.96) 100%);
+    background: linear-gradient(180deg, rgba(12, 12, 16, 0.32) 0%, rgba(10, 10, 14, 0.84) 62%, rgba(8, 8, 12, 0.96) 100%);
     z-index: 1;
 }
 .album-hero-ambient-img {
@@ -5949,6 +5963,11 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
         rgba(0, 0, 0, 0.28) 94%,
         transparent 100%
     ) !important;
+}
+
+#fullscreen-lyrics-scroll {
+    padding-top: 26% !important;
+    padding-bottom: 34% !important;
 }
 
 /* Generous breathing room inside mobile lyrics scroll so first/last lines never hide behind fade */

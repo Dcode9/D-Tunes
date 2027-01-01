@@ -12,7 +12,7 @@
                 ctxMenu.close = closeMenu;
                 document.addEventListener('click', (e) => {
                     closeMenu();
-                    if (!e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[onclick*="toggleProfileDropdown"]')) {
+                    if (!e.target.closest('#profile-dropdown') && !e.target.closest('#btn-header-avatar') && !e.target.closest('[data-action="ui.toggleProfileDropdown"]')) {
                         document.getElementById('profile-dropdown')?.classList.add('hidden');
                     }
                 });

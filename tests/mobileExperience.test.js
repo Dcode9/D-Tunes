@@ -106,7 +106,7 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     assert.ok(cm.includes("document.body.classList.add('mobile-context-open')"), 'context-menu.js must activate mobile bottom sheet backdrop');
 
     const css = read('src/css/styles.css');
-    assert.ok(html.includes('aria-label="Back to Library"'), 'Playlist view must expose a mobile-visible Back button');
+    assert.match(html, /id="view-playlist"[\s\S]*?data-action="ui\.goBack"[^>]*aria-label="Go back"/, 'Playlist view must expose a mobile-visible Back button');
     assert.ok(html.includes('aria-label="Go back"'), 'Album view must expose a mobile-visible Back button');
     assert.ok(css.includes('--seg-count: 3;'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
     assert.match(sw, /const VERSION = 'dtunes-shell-v\d+\.\d+\.\d+(?:-[a-z0-9]+)*';/, 'Service worker shell cache version must follow dtunes-shell-v* format');

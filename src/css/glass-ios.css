@@ -62,8 +62,6 @@ html[data-os="ios"] #queue-preview-pill::before {
 /* Subtle top ridge highlight on floating chrome */
 html[data-os="android"][data-ui-mode="mobile"] header.glass-panel::after,
 html[data-os="ios"] header.glass-panel::after,
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav::after,
-html[data-os="ios"] #mobile-nav::after,
 html[data-os="android"][data-ui-mode="mobile"] #player-card::after,
 html[data-os="ios"] #player-card::after,
 html[data-os="android"][data-ui-mode="mobile"] #info-island::after,
@@ -124,26 +122,19 @@ html[data-os="ios"][data-ui-mode="mobile"] header.glass-panel {
 /* ---- Bottom Nav Floating MZB Pill ---- */
 html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
 html[data-os="ios"] #mobile-nav {
-    background: var(--mzb-deep);
-    backdrop-filter: var(--mzb-fx);
-    -webkit-backdrop-filter: var(--mzb-fx);
-    border: 1px solid var(--mzb-line);
-    box-shadow: var(--mzb-hi), var(--mzb-drop);
-    overflow: hidden;
-    isolation: isolate;
-}
-
-html[data-os="android"][data-ui-mode="mobile"] #mobile-nav,
-html[data-os="ios"][data-ui-mode="mobile"] #mobile-nav {
-    left: 14px !important;
-    right: 14px !important;
+    left: 12px !important;
+    right: 12px !important;
     width: auto !important;
     bottom: calc(10px + env(safe-area-inset-bottom)) !important;
-    border-radius: 24px;
-    padding: 8px 10px !important;
+    border-radius: 9999px !important;
+    padding: 5px 6px !important;
     background: var(--mzb-deep) !important;
     backdrop-filter: var(--mzb-fx) !important;
     -webkit-backdrop-filter: var(--mzb-fx) !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.65) !important;
+    overflow: hidden !important;
+    isolation: isolate;
 }
 
 html[data-os="android"][data-ui-mode="mobile"] body.mobile-player-open #mobile-nav,

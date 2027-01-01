@@ -759,7 +759,7 @@
         const escapeHtml = (s) => (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function') ? utils.escapeHtml(s) : String(s ?? '');
         const safeTitle = escapeHtml(title || 'collection');
         return `
-            <button type="button" data-action="${action}" ${extraAttrs} data-qa-title="${safeTitle}" aria-label="Play ${safeTitle}" class="qa-play-btn w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 shrink-0 cursor-pointer">
+            <button type="button" data-action="${action}" data-stop="1" ${extraAttrs} data-qa-title="${safeTitle}" aria-label="Play ${safeTitle}" class="qa-play-btn w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 shrink-0 cursor-pointer">
                 <svg aria-hidden="true" class="w-4 h-4 translate-x-0.5 qa-play-icon" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
                 <svg aria-hidden="true" class="w-4 h-4 qa-pause-icon hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
             </button>

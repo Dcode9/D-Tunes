@@ -1562,7 +1562,11 @@
                 const route = parseEntityRoute(rawPathname);
                 if (!route) {
                     if (options.fromPopstate) {
-                        ui.switchView('home', { skipHistory: true });
+                        if (typeof ui !== 'undefined' && typeof ui.goBack === 'function' && Array.isArray(ui._navHistory) && ui._navHistory.length > 0) {
+                            ui.goBack('home');
+                        } else {
+                            ui.switchView('home', { skipHistory: true, fromBack: true });
+                        }
                     }
                     return false;
                 }

@@ -48,7 +48,9 @@
         return;
       }
       case 'history-back-or-home':
-        if (window.history && window.history.length > 1) {
+        if (typeof ui !== 'undefined' && typeof ui.goBack === 'function') {
+          ui.goBack();
+        } else if (window.history && window.history.length > 1) {
           window.history.back();
         } else if (window.ui) {
           ui.switchView('home');
@@ -56,6 +58,11 @@
         return;
 
       // UI modals & views
+      case 'ui.goBack':
+        if (typeof ui !== 'undefined' && typeof ui.goBack === 'function') {
+          ui.goBack(arg || undefined);
+        }
+        return;
       case 'ui.goHome':
         ui.goHome();
         return;
@@ -270,6 +277,15 @@
         return;
       case 'ui.retryActiveAlbumDownload':
         if (typeof ui.retryActiveAlbumDownload === 'function') ui.retryActiveAlbumDownload();
+        return;
+      case 'ui.toggleLikedSongsDownload':
+        if (typeof ui.toggleLikedSongsDownload === 'function') ui.toggleLikedSongsDownload();
+        return;
+      case 'ui.cancelLikedSongsDownload':
+        if (typeof ui.cancelLikedSongsDownload === 'function') ui.cancelLikedSongsDownload();
+        return;
+      case 'ui.retryLikedSongsDownload':
+        if (typeof ui.retryLikedSongsDownload === 'function') ui.retryLikedSongsDownload();
         return;
       case 'ui.saveSharedCollectionToLibrary':
         if (typeof ui.saveSharedCollectionToLibrary === 'function') ui.saveSharedCollectionToLibrary();
@@ -497,6 +513,15 @@
         return;
       case 'aiHome.renderAIHome':
         if (window.aiHome) window.aiHome.renderAIHome(parseBool(arg));
+        return;
+      case 'aiHome.toggleMixDownload':
+        if (window.aiHome && typeof window.aiHome.toggleMixDownload === 'function') window.aiHome.toggleMixDownload(arg);
+        return;
+      case 'aiHome.cancelMixDownload':
+        if (window.aiHome && typeof window.aiHome.cancelMixDownload === 'function') window.aiHome.cancelMixDownload(arg);
+        return;
+      case 'aiHome.retryMixDownload':
+        if (window.aiHome && typeof window.aiHome.retryMixDownload === 'function') window.aiHome.retryMixDownload(arg);
         return;
       case 'homeView.openDiscoverMix':
         if (typeof homeView !== 'undefined') homeView.openDiscoverMix(arg);
