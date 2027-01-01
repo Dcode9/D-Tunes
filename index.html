@@ -42,7 +42,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
     <link rel="preload" href="dist/app.be34ed7a.min.css" as="style">
-    <link rel="preload" href="dist/app.205f5f77.min.js" as="script">
+    <link rel="preload" href="dist/app.5021330f.min.js" as="script">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
@@ -2177,7 +2177,7 @@
         <div class="w-full glass-panel rounded-full shadow-2xl flex items-center h-[58px] pointer-events-auto relative z-[50]" id="player-card">
             <!-- LEFT CONCENTRIC CONTROLS: Play (Concentric with bar's left circle), Shuffle, Repeat -->
             <div class="flex items-center flex-shrink-0" id="player-left-group">
-                <button data-action="player.togglePlay" id="btn-play" class="btn-mezzotint-play is-paused" disabled aria-label="Play">
+                <button data-action="player.togglePlay" id="btn-play" class="btn-mezzotint-play is-paused" disabled title="Play / Pause (Space / K)" aria-label="Play">
                     <svg class="pp-glyph" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                         <path class="pp-poly" fill="currentColor" d="M 7.00 7.40 C 7.00 6.20, 7.80 5.30, 8.90 6.00 C 10.20 6.80, 11.50 7.60, 12.00 8.00 C 12.00 10.50, 12.00 13.50, 12.00 16.00 C 11.50 16.40, 10.20 17.20, 8.90 18.00 C 7.80 18.70, 7.00 17.80, 7.00 16.60 C 7.00 13.50, 7.00 10.50, 7.00 7.40 Z M 12.00 8.00 C 13.20 8.80, 15.60 10.20, 17.50 11.20 C 18.80 11.80, 18.80 12.20, 17.50 12.80 C 15.60 13.80, 13.20 15.20, 12.00 16.00 C 12.00 16.00, 12.00 16.00, 12.00 16.00 C 12.00 12.00, 12.00 12.00, 12.00 8.00 C 12.00 8.00, 12.00 8.00, 12.00 8.00 Z"/>
                     </svg>
@@ -2207,7 +2207,7 @@
 
             <!-- CENTER SEEK ZONE: Prev, Waveform Seekbar, Next -->
             <div class="flex-1 flex items-center gap-2 px-2 min-w-0" id="player-center-group">
-                <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" data-action="player.prev" id="btn-prev" disabled title="Previous Track (K)" aria-label="Previous">
+                <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" data-action="player.prev" id="btn-prev" disabled title="Previous Track (Shift+ArrowLeft)" aria-label="Previous">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
@@ -2227,7 +2227,7 @@
 
                 <span id="seek-duration-time" class="text-[11px] font-mono text-zinc-400 tabular-nums w-9 text-left flex-shrink-0 select-none">0:00</span>
 
-                <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" data-action="player.triggerUpNextHandoff" id="btn-next" disabled title="Next Track (L)" aria-label="Next">
+                <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" data-action="player.triggerUpNextHandoff" id="btn-next" disabled title="Next Track (Shift+ArrowRight)" aria-label="Next">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>
@@ -2501,7 +2501,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.205f5f77.min.js"></script>
+    <script defer src="dist/app.5021330f.min.js"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>
@@ -2602,18 +2602,18 @@
                             <path d="M14.8 14.8l6.2 6.2M4 4l7.2 7.2"/>
                         </svg>
                     </button>
-                    <button data-action="player.prev" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (K)" aria-label="Previous">
+                    <button data-action="player.prev" id="fs-btn-prev" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (Shift+ArrowLeft)" aria-label="Previous">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                             <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
                         </svg>
                     </button>
-                    <button data-action="player.togglePlay" id="fs-btn-play" class="btn-mezzotint-play fs-btn-mezzotint-play is-paused" aria-label="Play">
+                    <button data-action="player.togglePlay" id="fs-btn-play" class="btn-mezzotint-play fs-btn-mezzotint-play is-paused" title="Play / Pause (Space / K)" aria-label="Play">
                         <svg class="pp-glyph" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
                             <path class="pp-poly" fill="currentColor" d="M 7.00 7.40 C 7.00 6.20, 7.80 5.30, 8.90 6.00 C 10.20 6.80, 11.50 7.60, 12.00 8.00 C 12.00 10.50, 12.00 13.50, 12.00 16.00 C 11.50 16.40, 10.20 17.20, 8.90 18.00 C 7.80 18.70, 7.00 17.80, 7.00 16.60 C 7.00 13.50, 7.00 10.50, 7.00 7.40 Z M 12.00 8.00 C 13.20 8.80, 15.60 10.20, 17.50 11.20 C 18.80 11.80, 18.80 12.20, 17.50 12.80 C 15.60 13.80, 13.20 15.20, 12.00 16.00 C 12.00 16.00, 12.00 16.00, 12.00 16.00 C 12.00 12.00, 12.00 12.00, 12.00 8.00 C 12.00 8.00, 12.00 8.00, 12.00 8.00 Z"/>
                         </svg>
                     </button>
-                    <button data-action="player.next" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (L)" aria-label="Next">
+                    <button data-action="player.next" id="fs-btn-next" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (Shift+ArrowRight)" aria-label="Next">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                             <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                             <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>

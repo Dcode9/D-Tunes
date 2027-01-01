@@ -511,37 +511,107 @@
             }
         };
 
-        const resetSeekbarAndTimes = (track = null) => {
-            currentProgress = 0;
-            if (audio) {
-                try { audio.currentTime = 0; } catch (_) {}
-            }
+        const syncPlayheadAndTimes = (time = 0, duration = null, options = {}) => {
+            const {
+                syncInputs = true,
+                syncDuration = false,
+                forceInputSync = false,
+                resetTooltip = false
+            } = options || {};
+            const fallbackDur = (typeof audio !== 'undefined' && audio && Number.isFinite(audio.duration) && audio.duration > 0)
+                ? audio.duration
+                : (Number(state.currentTrack?.duration) || 0);
+            const safeDuration = (Number.isFinite(duration) && duration > 0) ? duration : fallbackDur;
+            const rawTime = Number.isFinite(time) ? time : 0;
+            const safeTime = Math.max(0, safeDuration > 0 ? Math.min(rawTime, safeDuration) : rawTime);
+            const progress = safeDuration > 0 ? Math.max(0, Math.min(1, safeTime / safeDuration)) : 0;
+            const pct = progress * 100;
+            currentProgress = progress;
+
+            const activeEl = (typeof document !== 'undefined') ? document.activeElement : null;
+            const formattedCurr = (typeof utils !== 'undefined' && utils.formatTime)
+                ? utils.formatTime(Math.floor(safeTime))
+                : '0:00';
+            const formattedDur = (safeDuration > 0 && typeof utils !== 'undefined' && utils.formatTime)
+                ? utils.formatTime(safeDuration)
+                : '0:00';
+
             const seekBarEl = document.getElementById('seek-bar');
             if (seekBarEl) {
-                seekBarEl.value = 0;
-                seekBarEl.max = track?.duration ? track.duration : 100;
+                if (syncDuration || safeDuration > 0) {
+                    seekBarEl.max = safeDuration > 0 ? safeDuration : 100;
+                }
+                if (syncInputs && (forceInputSync || activeEl !== seekBarEl)) {
+                    seekBarEl.value = safeTime;
+                }
             }
             const fsSeekBarEl = document.getElementById('fs-seek-bar');
             if (fsSeekBarEl) {
-                fsSeekBarEl.value = 0;
-                fsSeekBarEl.max = track?.duration ? track.duration : 100;
+                if (syncDuration || safeDuration > 0) {
+                    fsSeekBarEl.max = safeDuration > 0 ? safeDuration : 100;
+                }
+                if (syncInputs && (forceInputSync || activeEl !== fsSeekBarEl)) {
+                    fsSeekBarEl.value = safeTime;
+                }
             }
+
             const currTimeEl = document.getElementById('seek-current-time');
-            const durTimeEl = document.getElementById('seek-duration-time');
-            if (currTimeEl) currTimeEl.textContent = '0:00';
-            if (durTimeEl) durTimeEl.textContent = track?.duration ? utils.formatTime(track.duration) : '0:00';
-            const tooltipEl = document.getElementById('seek-tooltip');
-            if (tooltipEl) tooltipEl.textContent = '0:00';
+            if (currTimeEl) currTimeEl.textContent = formattedCurr;
+            const fsCurrEl = document.getElementById('fs-curr-time');
+            if (fsCurrEl) fsCurrEl.textContent = formattedCurr;
+
+            if (syncDuration) {
+                const durTimeEl = document.getElementById('seek-duration-time');
+                if (durTimeEl) durTimeEl.textContent = formattedDur;
+                const fsDurEl = document.getElementById('fs-dur-time');
+                if (fsDurEl) fsDurEl.textContent = formattedDur;
+            }
+
+            if (resetTooltip) {
+                const tooltipEl = document.getElementById('seek-tooltip');
+                if (tooltipEl) tooltipEl.textContent = '0:00';
+                const fsTooltipEl = document.getElementById('fs-seek-tooltip');
+                if (fsTooltipEl) fsTooltipEl.textContent = '0:00';
+            }
+
+            const edgeEl = document.getElementById('seek-edge-marker');
+            if (edgeEl) edgeEl.style.left = `${pct}%`;
             const vizTrackEl = document.getElementById('seek-bar-track');
-            if (vizTrackEl) {
-                vizTrackEl.style.clipPath = 'inset(0 0 0 0%)';
+            if (vizTrackEl) vizTrackEl.style.clipPath = `inset(0 0 0 ${pct}%)`;
+            const vizCanvasEl = document.getElementById('visualizer-canvas');
+            if (vizCanvasEl) vizCanvasEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+
+            const fsEdgeEl = document.getElementById('fs-seek-edge-marker');
+            if (fsEdgeEl) fsEdgeEl.style.left = `${pct}%`;
+            const fsTrackEl = document.getElementById('fs-seek-bar-track');
+            if (fsTrackEl) fsTrackEl.style.clipPath = `inset(0 0 0 ${pct}%)`;
+            const fsVizCanvasEl = document.getElementById('fs-visualizer-canvas');
+            if (fsVizCanvasEl) fsVizCanvasEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+            const fsSeekOldEl = document.getElementById('fs-seek-progress');
+            if (fsSeekOldEl) fsSeekOldEl.style.width = `${pct}%`;
+
+            if (typeof lastClipProgress !== 'undefined') {
+                lastClipProgress = progress;
             }
-            const vizCanvasEl = document.getElementById('viz-canvas');
-            if (vizCanvasEl) {
-                const dpr = Math.min(window.devicePixelRatio || 1, 2);
-                const canvasW = (vizCanvasEl.width || 0) / dpr;
-                vizCanvasEl.style.clipPath = `inset(0 ${canvasW}px 0 0)`;
+            return { time: safeTime, duration: safeDuration, progress };
+        };
+        if (typeof window !== 'undefined') {
+            window.syncPlayheadAndTimes = syncPlayheadAndTimes;
+        }
+
+        const resetSeekbarAndTimes = (track = null) => {
+            if (typeof audio !== 'undefined' && audio) {
+                try { audio.currentTime = 0; } catch (_) {}
             }
+            const trackDuration = Number.isFinite(Number(track?.duration)) && Number(track.duration) > 0
+                ? Number(track.duration)
+                : 0;
+            syncPlayheadAndTimes(0, trackDuration, {
+                syncInputs: true,
+                syncDuration: true,
+                forceInputSync: true,
+                resetTooltip: true
+            });
         };
 
         const requestPlay = async () => {
@@ -1738,13 +1808,21 @@
             },
             seek: (time) => {
                 if (!state.loaded || !Number.isFinite(time)) return;
-                const targetTime = Math.max(0, Math.min(time, audio.duration || time));
+                const duration = (Number.isFinite(audio.duration) && audio.duration > 0)
+                    ? audio.duration
+                    : (Number(state.currentTrack?.duration) || 0);
+                const targetTime = Math.max(0, duration > 0 ? Math.min(time, duration) : time);
                 audio.currentTime = targetTime;
-                currentProgress = audio.duration ? targetTime / audio.duration : 0;
-                const sb = document.getElementById('seek-bar');
-                if (sb) sb.value = targetTime;
-                if (typeof lyricsManager !== 'undefined') lyricsManager.syncTime(targetTime, true);
-                if (typeof viz !== 'undefined') viz.start();
+                syncPlayheadAndTimes(targetTime, duration, {
+                    syncInputs: true,
+                    forceInputSync: true
+                });
+                if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) lyricsManager.syncTime(targetTime, true);
+                if (typeof viz !== 'undefined') {
+                    if (state.playing && !audio.paused && viz.start) viz.start();
+                    else if (viz.drawStatic) viz.drawStatic();
+                    else if (viz.start) viz.start();
+                }
                 updateMediaPosition();
             },
             next: (force = false) => {

@@ -1089,8 +1089,9 @@
             toggleEqualizerModal: (show) => {
                 const modal = document.getElementById('equalizer-modal');
                 if (!modal) return;
-                if (show) {
-                    ui.renderEqualizerSettings();
+                const shouldShow = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (shouldShow) {
+                    if (typeof ui.renderEqualizerSettings === 'function') ui.renderEqualizerSettings();
                     modal.classList.remove('hidden');
                 } else {
                     modal.classList.add('hidden');
@@ -4279,33 +4280,42 @@
                 updateMarquees();
             },
             updateRepeatBtn: () => {
-                const btn = document.getElementById('btn-repeat');
-                if (!btn) return;
-                if (state.repeat === 0) {
-                    btn.classList.remove('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-                    btn.title = "Repeat Off";
-                } else if (state.repeat === 1) {
-                    btn.classList.add('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>`;
-                    btn.title = "Repeat All";
-                } else {
-                    btn.classList.add('active-state');
-                    btn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/><text x="12" y="15" font-size="8" font-weight="bold" fill="currentColor" stroke="none" text-anchor="middle">1</text></svg>`;
-                    btn.title = "Repeat One";
+                const hint = (typeof window !== 'undefined' && window.PLAYER_SHORTCUTS?.repeat?.hint) || 'R';
+                const repeatMode = Number(state.repeat) || 0;
+                const isActive = repeatMode > 0;
+                const label = repeatMode === 2 ? 'Repeat One' : (repeatMode === 1 ? 'Repeat All' : 'Repeat Off');
+                const title = `${label} (${hint})`;
+                const targets = [
+                    { el: document.getElementById('btn-repeat'), size: 18 },
+                    { el: document.getElementById('fs-btn-repeat'), size: 20 }
+                ];
+                targets.forEach(({ el, size }) => {
+                    if (!el) return;
+                    el.classList.toggle('active-state', isActive);
+                    el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>${repeatMode === 2 ? '<text x="12" y="15" font-size="8" font-weight="bold" fill="currentColor" stroke="none" text-anchor="middle">1</text>' : ''}</svg>`;
+                    el.title = title;
+                    el.setAttribute('aria-label', label);
+                    el.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+                });
+                if (typeof audio !== 'undefined' && audio) {
+                    audio.loop = (repeatMode === 2);
                 }
-                audio.loop = (state.repeat === 2);
             },
             updateShuffleBtn: () => {
-                const btn = document.getElementById('btn-shuffle');
-                if (!btn) return;
-                if (state.shuffle) {
-                    btn.classList.add('active-state');
-                    btn.title = "Shuffle On";
-                } else {
-                    btn.classList.remove('active-state');
-                    btn.title = "Shuffle Off";
-                }
+                const hint = (typeof window !== 'undefined' && window.PLAYER_SHORTCUTS?.shuffle?.hint) || 'S';
+                const isShuffle = !!state.shuffle;
+                const label = isShuffle ? 'Shuffle On' : 'Shuffle Off';
+                const title = `${label} (${hint})`;
+                [
+                    document.getElementById('btn-shuffle'),
+                    document.getElementById('fs-btn-shuffle')
+                ].forEach((btn) => {
+                    if (!btn) return;
+                    btn.classList.toggle('active-state', isShuffle);
+                    btn.title = title;
+                    btn.setAttribute('aria-label', label);
+                    btn.setAttribute('aria-pressed', isShuffle ? 'true' : 'false');
+                });
             },
             updateMetadata: (track, options = {}) => {
                 if (!track) return;
@@ -4479,10 +4489,12 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 const paths = buttons.map(b => b.querySelector('.pp-poly')).filter(Boolean);
                 if (paths.length === 0) return;
 
+                const playHint = (typeof window !== 'undefined' && window.PLAYER_SHORTCUTS?.togglePlay?.hint) || 'Space / K';
                 buttons.forEach(b => {
                     b.classList.toggle('is-playing', playing);
                     b.classList.toggle('is-paused', !playing);
                     b.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+                    b.title = `${playing ? 'Pause' : 'Play'} (${playHint})`;
                 });
 
                 if (ui._ppPlaying === playing) return;
@@ -5526,8 +5538,8 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     pauseIcon.classList.toggle('hidden', !state.playing);
                 }
 
-                document.getElementById('fs-btn-shuffle')?.classList.toggle('active-state', !!state.shuffle);
-                document.getElementById('fs-btn-repeat')?.classList.toggle('active-state', !!state.repeat);
+                ui.updateShuffleBtn();
+                ui.updateRepeatBtn();
 
                 const fsLikeBtn = document.getElementById('fs-like-btn');
                 if (fsLikeBtn) {
