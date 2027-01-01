@@ -106,7 +106,12 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     assert.ok(html.includes('aria-label="Back to Library"'), 'Playlist view must expose a mobile-visible Back button');
     assert.ok(html.includes('aria-label="Go back"'), 'Album view must expose a mobile-visible Back button');
     assert.ok(html.includes('style="--seg-count:3;"'), 'Mobile player tabs must default to 3 visible tabs before lyrics load');
-    assert.ok(sw.includes('dtunes-shell-v1.7.8') || sw.includes('dtunes-shell-v1.7.7') || sw.includes('dtunes-shell-v1.6.4') || sw.includes('dtunes-shell-v1.5.2-beta5') || sw.includes('dtunes-shell-v1.4.17-android-browser-redesign') || sw.includes('dtunes-shell-v1.4.16-wrapped-2026') || sw.includes('dtunes-shell-v1.4.15-mobile-smooth-sheet'), 'Service worker shell cache version must be bumped');
+    // The shell version is stamped from index.html's release version by
+    // scripts/build-web.mjs, so the test checks they agree instead of matching a
+    // hardcoded list that has to be edited by hand on every release.
+    const releaseVersion = (html.match(/[?&]v=(\d+\.\d+\.\d+)/) || [])[1];
+    assert.ok(releaseVersion, 'index.html must carry a ?v=<x.y.z> release version');
+    assert.ok(sw.includes(`dtunes-shell-v${releaseVersion}`), `Service worker shell cache version must match the release version (expected dtunes-shell-v${releaseVersion})`);
 });
 
 test('Mobile Motion & Search Cleanup: sliding dock pill, FLIP player morph & clean search header', () => {
