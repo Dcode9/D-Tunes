@@ -192,8 +192,8 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-i
     overflow: hidden !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"],
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"],
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"] {
     width: 38px !important;
     height: 38px !important;
     margin-left: 6px !important;
@@ -208,14 +208,14 @@ html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-i
     transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s ease !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"]:active {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"]:active,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"]:active {
     transform: scale(0.9) !important;
     background: rgba(255, 255, 255, 0.86) !important;
 }
 
-html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg,
-html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[onclick*="player.togglePlay"] svg {
+html[data-os="android"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"] svg,
+html[data-os="ios"][data-ui-mode="mobile"] body:not(.mobile-player-open) #info-island button[data-action="player.togglePlay"] svg {
     width: 17px !important;
     height: 17px !important;
 }

@@ -302,3 +302,61 @@ test('Shared Mezzotint glass card and equalizer band alignment & mobile scroll a
     );
 });
 
+test('Mobile Player Selectors & Timestamps: uses data-action selector and shows seekbar timestamps', () => {
+    const css = read('src/css/styles.css');
+    const ios = read('src/css/glass-ios.css');
+
+    // No stale onclick selectors for player.togglePlay may remain in either stylesheet
+    assert.ok(
+        !css.includes('button[onclick*="player.togglePlay"]'),
+        'styles.css must not contain stale button[onclick*="player.togglePlay"] selectors'
+    );
+    assert.ok(
+        !ios.includes('button[onclick*="player.togglePlay"]'),
+        'glass-ios.css must not contain stale button[onclick*="player.togglePlay"] selectors'
+    );
+
+    // Mini-player play button must be hidden when expanded player is open
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#info-island\s+button\[data-action="player\.togglePlay"\]\s*\{\s*display:\s*none\s*!important;/,
+        'Expanded mobile player must hide the mini-player data-action play button'
+    );
+
+    // Collapsed mini-player play button must use high-contrast icon color on default mobile and white pill on iOS/Android
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body:not\(\.mobile-player-open\)\s+#info-island\s+button\[data-action="player\.togglePlay"\]\s*\{[^}]*color:\s*#ffffff\s*!important/s,
+        'Collapsed default mobile mini-player play button must set high-contrast white icon color'
+    );
+    assert.match(
+        ios,
+        /html\[data-os="android"\]\[data-ui-mode="mobile"\]\s+body:not\(\.mobile-player-open\)\s+#info-island\s+button\[data-action="player\.togglePlay"\],\s*html\[data-os="ios"\]\[data-ui-mode="mobile"\]\s+body:not\(\.mobile-player-open\)\s+#info-island\s+button\[data-action="player\.togglePlay"\]\s*\{[^}]*background:\s*#ffffff\s*!important/s,
+        'iOS/Android glass stylesheet must style the collapsed data-action mini-player play button'
+    );
+
+    // Expanded mobile player must NOT hide #seek-current-time or #seek-duration-time
+    assert.doesNotMatch(
+        css,
+        /body\.mobile-player-open\s+#seek-current-time[^{]*\{\s*display:\s*none\s*!important/,
+        'Expanded mobile player must not hide #seek-current-time'
+    );
+    assert.doesNotMatch(
+        css,
+        /body\.mobile-player-open\s+#seek-duration-time[^{]*\{\s*display:\s*none\s*!important/,
+        'Expanded mobile player must not hide #seek-duration-time'
+    );
+
+    // Expanded mobile player must display timestamps flanking the seekbar with tabular numerals and nowrap
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#seek-current-time,\s*html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#seek-duration-time\s*\{[^}]*white-space:\s*nowrap\s*!important[^}]*font-variant-numeric:\s*tabular-nums\s*!important/s,
+        'Expanded mobile seekbar timestamps must use nowrap and tabular-nums'
+    );
+    assert.match(
+        css,
+        /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#seek-bar-container\s*\{[^}]*grid-column:\s*2\s*\/\s*5\s*!important/s,
+        'Expanded mobile seekbar must sit between elapsed and total timestamp columns'
+    );
+});
+

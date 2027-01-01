@@ -211,6 +211,6 @@ test('index.html, main.js, desktop.js, csp-handlers.js, and styles.css wire time
     // desktop.js applyVolume calls window.updateVolumeUI(v)
     assert.match(desktopSrc, /window\.updateVolumeUI\(v\)/);
 
-    // Mobile full-player grid hides #seek-current-time and #seek-duration-time to avoid shifting the 5-column grid
-    assert.match(stylesCss, /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#seek-current-time,\s*html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#seek-duration-time\s*\{\s*display:\s*none\s*!important;/);
+    // Mobile full-player grid displays #seek-current-time and #seek-duration-time flanking the seekbar on row 1
+    assert.match(stylesCss, /html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#seek-current-time,\s*html\[data-ui-mode="mobile"\]\s+body\.mobile-player-open\s+#seek-duration-time\s*\{[^}]*grid-row:\s*1\s*!important;/s);
 });
