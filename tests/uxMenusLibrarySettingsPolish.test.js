@@ -46,7 +46,11 @@ test('Solution 1: Unified modal lifecycle registry, dialog ARIA on all 13 modals
   assert.ok(mainJs.includes("case 'r':"), 'keydown must bind R to repeat');
   assert.ok(mainJs.includes('window.DTUNES_SHORTCUT_MAP = SHORTCUT_MAP'), 'main.js must expose single-source SHORTCUT_MAP');
   assert.ok(mainJs.includes('settings-shortcuts-reference'), 'main.js must render Settings shortcut reference');
-  assert.ok(uiJs.includes('Repeat Off (R)') && uiJs.includes('Shuffle On (S)'), 'ui.js must include (R) and (S) shortcut hints in tooltips');
+  assert.ok(
+    (uiJs.includes('Repeat Off (R)') && uiJs.includes('Shuffle On (S)'))
+      || (uiJs.includes("'Repeat Off'") && uiJs.includes("'Shuffle On'") && uiJs.includes('`${label} (${hint})`')),
+    'ui.js must include (R) and (S) shortcut hints in tooltips'
+  );
 });
 
 test('Solution 2: Slim profile dropdown with merged header, 3 items, single auth button, and aria-expanded sync', () => {

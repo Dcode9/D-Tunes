@@ -2372,12 +2372,13 @@
                 });
                 ui.refreshEditingCoverPreview();
             },
-            bindPlaylistSongSearch: ({ inputId, resultsId, actionName, getExistingIds, limit = 6 }) => {
+            bindPlaylistSongSearch: ({ inputId, resultsId, actionName, getExistingIds, requestGuard = null, limit = 6 }) => {
                 const input = document.getElementById(inputId);
                 const resultsEl = document.getElementById(resultsId);
                 if (!input || !resultsEl || input.dataset.songSearchBound === '1') return;
                 input.dataset.songSearchBound = '1';
                 let timer = null;
+                const guard = requestGuard || ((typeof utils !== 'undefined' && typeof utils.createRequestGuard === 'function') ? utils.createRequestGuard() : null);
                 let reqToken = 0;
                 const renderResults = (songs) => {
                     const existingIds = new Set((typeof getExistingIds === 'function' ? getExistingIds() : []).map((id) => String(id)));
@@ -2418,16 +2419,17 @@
                         resultsEl.innerHTML = '';
                         return;
                     }
-                    const currentToken = ++reqToken;
+                    const currentToken = guard ? guard.next() : ++reqToken;
+                    const isLatest = () => (guard ? guard.isLatest(currentToken) : currentToken === reqToken);
                     resultsEl.innerHTML = '<p class="text-xs text-zinc-500 py-2 text-center">Searching...</p>';
                     timer = setTimeout(async () => {
                         try {
                             const songs = await jiosaavnAPI.searchSongs(q, limit);
-                            if (currentToken !== reqToken) return;
+                            if (!isLatest()) return;
                             input._lastSongSearchResults = Array.isArray(songs) ? songs : [];
                             renderResults(input._lastSongSearchResults);
                         } catch (_) {
-                            if (currentToken !== reqToken) return;
+                            if (!isLatest()) return;
                             resultsEl.innerHTML = '<p class="text-xs text-red-400/80 py-2 text-center">Search failed. Please try again.</p>';
                         }
                     }, 300);
@@ -4028,7 +4030,7 @@
                 }
                 ui.activeLibraryTab = nextTab;
                 let activeTabBtn = null;
-                document.querySelectorAll('.library-filter-tab[data-tab]').forEach(btn => {
+                document.querySelectorAll('.library-filter-tab').forEach(btn => {
                     const isActive = btn.getAttribute('data-tab') === ui.activeLibraryTab;
                     btn.classList.toggle('is-active', isActive);
                     if (isActive) activeTabBtn = btn;

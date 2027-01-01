@@ -999,8 +999,7 @@
                 { id: 'playlist-modal', close: () => ui.toggleModal(false) },
                 { id: 'vibe-mix-modal', close: () => ui.toggleVibeMixModal(false) },
                 { id: 'sleep-timer-modal', close: () => ui.toggleSleepTimerModal(false) },
-                { id: 'profile-modal', close: () => ui.toggleProfileModal(false) },
-                { id: 'lyrics-modal', close: () => ui.toggleLyricsModal(false) }
+                { id: 'profile-modal', close: () => ui.toggleProfileModal(false) }
             ];
 
             const getTopOpenModal = () => {
@@ -1335,7 +1334,7 @@
                 if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.handlePopstate === 'function') {
                     if (overlayStack.handlePopstate(event)) return true;
                 }
-                if (typeof closeTopModal === 'function' && closeTopModal()) return true;
+                if (closeTopModal()) return true;
                 return false;
             };
 
@@ -1580,6 +1579,7 @@
                     resultsId: 'pl-search-results',
                     actionName: 'stageSongForPlaylist',
                     getExistingIds: () => (stagedPlaylistSongs || []).map((s) => s.id),
+                    requestGuard: (typeof utils !== 'undefined' && typeof utils.createRequestGuard === 'function') ? utils.createRequestGuard() : null,
                     limit: 5
                 });
                 ui.bindPlaylistSongSearch({
@@ -1870,8 +1870,8 @@
                 }
             } catch (e) {}
 
-            window.addEventListener('popstate', (event) => {
-                if (dismissOpenOverlayOnPopstate(event)) return;
+            window.addEventListener('popstate', () => {
+                if (dismissOpenOverlayOnPopstate()) return;
                 navigateByPathname(window.location.pathname, { fromPopstate: true }).catch(() => {});
             });
 

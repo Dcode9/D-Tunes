@@ -323,14 +323,14 @@ test('Heading focus rings are gated on keyboard modality and unclipped on marque
   // CSS gates heading focus-visible outlines under html[data-input-modality="keyboard"]
   assert.match(
     stylesCss,
-    /html\[data-input-modality="keyboard"\]\s+h1\[tabindex="-1"\]:focus-visible,\s*html\[data-input-modality="keyboard"\]\s+h2\[tabindex="-1"\]:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/s,
+    /html\[data-input-modality="keyboard"\]\s+h1\[tabindex="-1"\]:focus-visible,\s*html\[data-input-modality="keyboard"\]\s+h2\[tabindex="-1"\]:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--dt-control-focus(?:,\s*#7cc0ff)?\);/s,
     'styles.css must gate h1/h2[tabindex="-1"]:focus-visible outlines under html[data-input-modality="keyboard"]'
   );
 
   // CSS moves keyboard focus outline onto .marquee-container:has(...) and clears inner heading outline
   assert.match(
     stylesCss,
-    /html\[data-input-modality="keyboard"\]\s+\.marquee-container:has\(h1\[tabindex="-1"\]:focus-visible\)[\s\S]*?outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/,
+    /html\[data-input-modality="keyboard"\]\s+\.marquee-container:has\(h1\[tabindex="-1"\]:focus-visible\)[\s\S]*?outline:\s*2px solid var\(--dt-control-focus(?:,\s*#7cc0ff)?\);/,
     'styles.css must render keyboard focus outline on .marquee-container:has(h1[tabindex="-1"]:focus-visible)'
   );
   assert.match(
@@ -342,12 +342,12 @@ test('Heading focus rings are gated on keyboard modality and unclipped on marque
   // Interactive control focus rules remain intact and not gated behind data-input-modality
   assert.match(
     stylesCss,
-    /:focus-visible\s*\{\s*outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/,
+    /:focus-visible\s*\{\s*outline:\s*2px solid var\(--dt-control-focus(?:,\s*#7cc0ff)?\);/,
     'Global :focus-visible rule for interactive controls must remain unchanged'
   );
   assert.match(
     stylesCss,
-    /\.dt-control:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/s,
+    /\.dt-control:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--dt-control-focus(?:,\s*#7cc0ff)?\);/s,
     '.dt-control:focus-visible rule must remain unchanged'
   );
 

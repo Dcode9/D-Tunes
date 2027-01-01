@@ -322,7 +322,7 @@ test('Mobile tabbar and Playlist/Album views have clean modern styling without c
     assert.ok(!navMatch[0].includes('border-t'), '#mobile-nav markup must not have old border-t class');
 
     assert.match(glassCss, /#mobile-nav\s*\{[^}]*border-radius:\s*24px;/s, 'glass-ios.css must align #mobile-nav to 24px radius matching #info-island');
-    assert.match(stylesCss, /html\[data-ui-mode="mobile"\]\s+#mobile-nav\s*\{[^}]*border-radius:\s*24px;/s, 'styles.css must align #mobile-nav to 24px radius matching #info-island');
+    assert.match(stylesCss, /html\[data-ui-mode="mobile"\]\s+#mobile-nav\s*\{[^}]*border-radius:\s*(?:24px|var\(--dt-radius-lg\));/s, 'styles.css must align #mobile-nav to 24px radius matching #info-island');
     assert.ok(!glassCss.includes('padding: 8px 10px !important;'), 'glass-ios.css must not misalign #mobile-nav-indicator with 8px 10px padding');
     assert.match(stylesCss, /#mobile-nav-indicator\s*\{[^}]*border:\s*none;/s, '#mobile-nav-indicator must have border: none');
     assert.ok(!stylesCss.includes('.opt-btn::before'), 'Playlist action buttons must not have harsh top border pseudo-element');

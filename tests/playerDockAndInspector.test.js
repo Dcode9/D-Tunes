@@ -45,7 +45,7 @@ test('Desktop player bar dock, opaque inspector rail, sharp lyrics, and opaque f
     assert.doesNotMatch(css, /#fullscreen-lyrics-scroll\s+\.lyric-line\s*\{[^}]*filter:\s*blur\(/s, 'Fullscreen inactive .lyric-line must not apply blur filter');
 
     // Requirement 5: #fullscreen-player has fully opaque #08080c base background
-    assert.match(css, /#fullscreen-player\s*\{[^}]*background:\s*#08080c;/s, '#fullscreen-player must use opaque #08080c background');
+    assert.match(css, /#fullscreen-player\s*\{[^}]*background:\s*(?:#08080c|var\(--dt-bg-elevated\));/s, '#fullscreen-player must use opaque #08080c background');
 
     // Requirement 6 & 7: Overflow menu markup & CSP handlers (no inline onclick/style)
     assert.ok(html.includes('id="queue-row-menu"'), 'index.html must include #queue-row-menu');

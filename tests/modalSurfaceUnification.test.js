@@ -97,6 +97,6 @@ test('non-modal .glass-panel chrome selectors remain intact in src/css/styles.cs
 test('#ai-report-modal preserves amber accent border without double border class', () => {
     const classes = extractModalCardClasses(indexHtml, 'ai-report-modal');
     assert.ok(classes.includes('mezzotint-modal-card'));
-    assert.ok(classes.includes('border-amber-500/30'));
+    assert.ok(classes.includes('border-amber-500/30') || classes.includes('border-dt-warning/30'));
     assert.equal(classes.includes('border'), false, '#ai-report-modal should tint .mezzotint-modal-card border via border-amber-500/30 without redundant border utility');
 });

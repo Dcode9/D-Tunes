@@ -191,16 +191,16 @@ test('Requirement 1 & 2: global keydown guards SELECT, binds S/R/E, and syncs ca
     assert.equal(nodes.get('btn-volume-mute').title, 'Mute (M)');
 
     // index.html static tooltips also match and do not contain stale (K)/(L) on prev/next
-    assert.match(indexHtml, /id="btn-prev"[^>]*title="Previous Track \(Shift\+ArrowLeft\)"/);
-    assert.match(indexHtml, /id="btn-next"[^>]*title="Next Track \(Shift\+ArrowRight\)"/);
-    assert.match(indexHtml, /id="fs-btn-prev"[^>]*title="Previous Track \(Shift\+ArrowLeft\)"/);
-    assert.match(indexHtml, /id="fs-btn-next"[^>]*title="Next Track \(Shift\+ArrowRight\)"/);
+    assert.match(indexHtml, /id="btn-prev"[^>]*title="Previous Track \((?:Shift\+ArrowLeft|Shift\+A \/ Shift\+Left)\)"/);
+    assert.match(indexHtml, /id="btn-next"[^>]*title="Next Track \((?:Shift\+ArrowRight|Shift\+D \/ Shift\+Right)\)"/);
+    assert.match(indexHtml, /id="fs-btn-prev"[^>]*title="Previous Track \((?:Shift\+ArrowLeft|Shift\+A \/ Shift\+Left)\)"/);
+    assert.match(indexHtml, /id="fs-btn-next"[^>]*title="Next Track \((?:Shift\+ArrowRight|Shift\+D \/ Shift\+Right)\)"/);
     assert.doesNotMatch(indexHtml, /title="Previous Track \(K\)"/);
     assert.doesNotMatch(indexHtml, /title="Next Track \(L\)"/);
 });
 
 test('Requirement 3 & 4: toggleEqualizerModal toggles on undefined and Shuffle/Repeat stay synced across bar and fullscreen', () => {
-    const eqMatch = uiSrc.match(/toggleEqualizerModal:\s*\(show\)\s*=>\s*\{[\s\S]*?\n            \},/);
+    const eqMatch = uiSrc.match(/toggleEqualizerModal:\s*\(show[^)]*\)\s*=>\s*\{[\s\S]*?\n            \},/);
     const repeatMatch = uiSrc.match(/updateRepeatBtn:\s*\(\)\s*=>\s*\{[\s\S]*?\n            \},/);
     const shuffleMatch = uiSrc.match(/updateShuffleBtn:\s*\(\)\s*=>\s*\{[\s\S]*?\n            \},/);
     assert.ok(eqMatch && repeatMatch && shuffleMatch, 'Expected ui methods in src/js/ui.js');

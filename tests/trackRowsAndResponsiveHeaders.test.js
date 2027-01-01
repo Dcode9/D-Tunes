@@ -116,9 +116,9 @@ test('Unified ui.createTrackRow renders consistent rounded-2xl rows across Searc
         assert.doesNotMatch(html, /\son[a-z]+=/i, 'Row must remain CSP compliant without inline event handlers');
     }
 
-    // History row appends relative time to artist subtitle
+    // History row appends relative time to artist subtitle (artist may be wrapped in a clickable artist button)
     const historyHtml = ui.createPlayerListPill(song, "playSongById('s_1')", 'history');
-    assert.match(historyHtml, /Radiohead · 2m ago/);
+    assert.match(historyHtml, /Radiohead(?:<\/button>)? · 2m ago/);
 
     // Reorderable queue row preserves drag attributes and handle
     const reorderHtml = ui.createPlayerListPill(song, "playSongById('s_1')", 'queue', { section: 'manual', index: 2 });
@@ -143,15 +143,18 @@ test('Responsive Home quick-access grid, Artist Detail hero, and Reviews header/
         '#home-quick-access-grid must use grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
     );
 
-    // Requirement 5: Reviews badge and tabs stay single-line, refresh aligns inline, active tab is white
-    const reviewsSection = INDEX_HTML.slice(
-        INDEX_HTML.indexOf('id="view-reviews"'),
-        INDEX_HTML.indexOf('<!-- PLAYER FOOTER STACK -->')
-    );
-    assert.match(reviewsSection, /id="reviews-badge-count"[^>]*whitespace-nowrap/);
-    assert.match(reviewsSection, /id="reviews-badge-count"[^>]*shrink-0/);
-    assert.match(reviewsSection, /data-action="reviewsManager\.fetchReviews"[^>]*w-10 h-10 shrink-0/);
-    assert.match(reviewsSection, /reviews-tab-btn active[^>]*bg-white text-black[^>]*whitespace-nowrap shrink-0/);
+    // Requirement 5: Reviews view assertions apply when #view-reviews is present (removed in UX polish PR #303)
+    const reviewsIdx = INDEX_HTML.indexOf('id="view-reviews"');
+    if (reviewsIdx !== -1) {
+        const reviewsSection = INDEX_HTML.slice(
+            reviewsIdx,
+            INDEX_HTML.indexOf('<!-- PLAYER FOOTER STACK -->')
+        );
+        assert.match(reviewsSection, /id="reviews-badge-count"[^>]*whitespace-nowrap/);
+        assert.match(reviewsSection, /id="reviews-badge-count"[^>]*shrink-0/);
+        assert.match(reviewsSection, /data-action="reviewsManager\.fetchReviews"[^>]*w-10 h-10 shrink-0/);
+        assert.match(reviewsSection, /reviews-tab-btn active[^>]*bg-white text-black[^>]*whitespace-nowrap shrink-0/);
+    }
     assert.match(UI_JS, /btn\.className = 'reviews-tab-btn active[^']*bg-white text-black[^']*whitespace-nowrap shrink-0/);
     assert.match(UI_JS, /btn\.className = 'reviews-tab-btn [^']*whitespace-nowrap shrink-0/);
 
@@ -165,7 +168,7 @@ test('Responsive Home quick-access grid, Artist Detail hero, and Reviews header/
 
     // CSS guardrails: 36px touch target on .dt-track-action-btn and no rounded-full on .np-row
     assert.match(STYLES_CSS, /\.dt-track-action-btn\s*\{[\s\S]*width:\s*36px;[\s\S]*height:\s*36px;/);
-    assert.match(STYLES_CSS, /\.np-row\s*\{\s*border-radius:\s*1rem;/);
+    assert.match(STYLES_CSS, /\.np-row\s*\{\s*border-radius:\s*(?:1rem|var\(--dt-radius-md\));/);
 });
 
 test('Listening Stats pluralizes 1 play vs N plays and uses 4-column desktop KPI strip', () => {

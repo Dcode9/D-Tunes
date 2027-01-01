@@ -40,12 +40,12 @@
     <!-- Preconnect & Local Variable Font Preload -->
     <link rel="preconnect" href="https://c.saavncdn.com" crossorigin>
     <link rel="preload" href="/assets/jakarta.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="dist/app.cc95f0b5.min.css" as="style">
-    <link rel="preload" href="dist/app.35a71c3d.min.js" as="script">
+    <link rel="preload" href="dist/app.d90574a8.min.css" as="style">
+    <link rel="preload" href="dist/app.c679b1f6.min.js" as="script">
 
     <!-- Compiled Tailwind + Mezzotint Design System (0ms runtime JIT) -->
-    <link rel="stylesheet" href="dist/app.cc95f0b5.min.css">
-    <link rel="stylesheet" href="dist/glass-ios.39d3d7b8.min.css">
+    <link rel="stylesheet" href="dist/app.d90574a8.min.css">
+    <link rel="stylesheet" href="dist/glass-ios.02fa37a1.min.css">
 
 </head>
 <body>
@@ -1323,7 +1323,7 @@
 
                 <!-- 2. Segmented Navigation Bar & Live Search Filter -->
                 <div class="mt-3 pt-3 md:mt-6 md:pt-5 border-t border-white/[0.07] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 md:gap-4">
-                    <div class="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-0" id="library-nav-tabs">
+                    <div class="flex flex-wrap items-center gap-1.5" id="library-nav-tabs">
                         <button data-action="ui.switchLibraryTab" data-arg="all" class="library-filter-tab is-active" data-tab="all">
                             <span>All</span>
                         </button>
@@ -1377,51 +1377,6 @@
                         <button type="button" data-action="ui.toggleSpotifyModal" data-arg="true" class="px-4 py-2.5 rounded-full bg-[#1DB954]/15 hover:bg-[#1DB954]/25 text-[#1DB954] text-xs font-semibold border border-[#1DB954]/25 active:scale-95 transition cursor-pointer">Import Spotify</button>
                         <button type="button" data-action="ui.toggleYtMusicModal" data-arg="true" class="px-4 py-2.5 rounded-full bg-[#FF0033]/15 hover:bg-[#FF0033]/25 text-[#FF4E6B] text-xs font-semibold border border-[#FF0033]/25 active:scale-95 transition cursor-pointer">Import YT Music</button>
                     </div>
-                </div>
-
-                <!-- Pinned Feature Cards Shelf -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 library-featured-grid" id="library-featured-cards">
-                    <!-- Liked Songs Featured Tile -->
-                    <button type="button" class="library-featured-tile w-full text-left p-5 rounded-2xl transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" data-action="ui.switchLibraryTab" data-arg="liked">
-                        <div class="flex items-center justify-between w-full">
-                            <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
-                                <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-                            </div>
-                            <span class="text-xs font-mono text-dt-text-muted group-hover:text-white transition" id="card-liked-count">0 tracks</span>
-                        </div>
-                        <div>
-                            <h3 class="text-base font-bold text-white tracking-tight">Liked Songs</h3>
-                            <p class="text-xs text-dt-text-muted mt-0.5">Your personal favorites</p>
-                        </div>
-                    </button>
-
-                    <!-- Offline Downloads Tile -->
-                    <button id="lib-tile-downloads" data-offline-feature="true" type="button" class="library-featured-tile w-full text-left p-5 rounded-2xl transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" data-action="ui.switchLibraryTab" data-arg="downloads">
-                        <div class="flex items-center justify-between w-full">
-                            <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>
-                            </div>
-                            <span class="text-xs font-mono text-dt-text-muted group-hover:text-white transition" id="card-downloads-storage">0 MB</span>
-                        </div>
-                        <div>
-                            <h3 class="text-base font-bold text-white tracking-tight">Offline Downloads</h3>
-                            <p class="text-xs text-dt-text-muted mt-0.5" id="card-downloads-count">0 offline tracks</p>
-                        </div>
-                    </button>
-
-                    <!-- Vibe Mix Tile -->
-                    <button type="button" class="library-featured-tile w-full text-left p-5 rounded-2xl transition group cursor-pointer relative overflow-hidden flex flex-col justify-between min-h-[140px]" data-action="ui.toggleVibeMixModal" data-arg="true">
-                        <div class="flex items-center justify-between w-full">
-                            <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
-                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                            </div>
-                            <span class="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-white/10 text-white">AI Studio</span>
-                        </div>
-                        <div>
-                            <h3 class="text-base font-bold text-white tracking-tight">Vibe Mix Curator</h3>
-                            <p class="text-xs text-dt-text-muted mt-0.5">Generate mixes for any mood</p>
-                        </div>
-                    </button>
                 </div>
 
                 <!-- Playlists Section -->
@@ -1723,7 +1678,7 @@
                 </div>
 
                 <!-- Inline Song Search Panel for Custom Playlists -->
-                <div id="playlist-inline-search-panel" class="hidden changelog-glass-card rounded-3xl p-4 md:p-5 mb-6 border border-white/10">
+                <div id="playlist-inline-search-panel" class="hidden dui-surface rounded-3xl p-4 md:p-5 mb-6 border border-white/10">
                     <div class="flex items-center justify-between gap-3 mb-3">
                         <div>
                             <h2 class="text-sm font-bold text-white tracking-tight">Add songs to this playlist</h2>
@@ -1981,7 +1936,6 @@
         </div>
 
         <!-- ================= SETTINGS VIEW ================= -->
-        <button id="btn-report-settings" data-action="aiReportManager.openReportModal" data-arg="Settings" class="hidden">Report Inappropriate AI Content</button>
         <div id="view-settings" class="hidden pb-12 px-4 md:px-8 max-w-2xl mx-auto">
             <h1 id="settings-view-title" tabindex="-1" class="text-2xl md:text-3xl font-bold text-white mb-6 tracking-tight relative z-20">Settings</h1>
             <div class="w-full relative z-10 flex flex-col gap-5">
@@ -2064,7 +2018,7 @@
                         <div class="flex items-center justify-between gap-4">
                             <div class="min-w-0">
                                 <h3 class="text-sm font-semibold text-white">Keyboard Shortcuts</h3>
-                                <p class="text-xs text-dt-text-muted">Single-key playback controls. Escape and media keys always stay active.</p>
+                                <p class="text-xs text-dt-text-muted">Single-key playback controls (Space, K, Shift+A, Shift+D, S, R, M, L, Q, E). Escape and media keys always stay active.</p>
                             </div>
                             <button id="setting-keyboard-shortcuts-toggle" type="button" role="switch" aria-checked="true" aria-label="Toggle Keyboard Shortcuts" data-keyboard-shortcuts-switch="1" data-action="ui.toggleKeyboardShortcuts" class="dtunes-switch flex-shrink-0">
                                 <span class="dtunes-switch-thumb" aria-hidden="true"></span>
@@ -2104,7 +2058,7 @@
                         <div class="flex flex-wrap gap-3">
                             <button data-action="aiReportManager.openReportModal" data-arg="Settings / App General" class="opt-btn opt-btn-warn !min-h-[38px] !py-2 !px-4 !text-xs font-semibold">
                                 <svg class="w-4 h-4 text-dt-warning" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                                <span>Report Inappropriate Content</span>
+                                <span>Report Inappropriate AI Content</span>
                             </button>
                             <button data-action="reviewsManager.openSubmitModal" class="opt-btn opt-btn-subtle !min-h-[38px] !py-2 !px-4 !text-xs">
                                 <svg class="w-4 h-4 text-dt-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
@@ -2350,7 +2304,7 @@
 
             <!-- CENTER SEEK ZONE: Prev, Waveform Seekbar, Next -->
             <div class="flex-1 flex items-center gap-2 px-2 min-w-0" id="player-center-group">
-                <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" data-action="player.prev" id="btn-prev" disabled title="Previous Track (Shift+ArrowLeft)" aria-label="Previous">
+                <button class="control-icon-btn btn-prev-anim p-2 flex-shrink-0" data-action="player.prev" id="btn-prev" disabled title="Previous Track (Shift+A / Shift+Left)" aria-label="Previous">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
@@ -2370,7 +2324,7 @@
 
                 <span id="seek-duration-time" class="text-[11px] font-mono text-dt-text-muted tabular-nums w-9 text-left flex-shrink-0 select-none">0:00</span>
 
-                <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" data-action="player.triggerUpNextHandoff" id="btn-next" disabled title="Next Track (Shift+ArrowRight)" aria-label="Next">
+                <button class="control-icon-btn btn-next-anim p-2 flex-shrink-0" data-action="player.triggerUpNextHandoff" id="btn-next" disabled title="Next Track (Shift+D / Shift+Right)" aria-label="Next">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                         <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                         <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>
@@ -2654,7 +2608,7 @@
     <audio id="audio-el" crossorigin="anonymous" controls="true" preload="auto" playsinline webkit-playsinline></audio>
 
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script defer src="dist/app.a26587bc.min.js"></script>
+    <script defer src="dist/app.c679b1f6.min.js"></script>
     <!-- FULLSCREEN PLAYER OVERLAY -->
     <div id="fullscreen-player" class="fullscreen-player fixed inset-0 z-[150] pointer-events-none opacity-0 select-none hidden" aria-hidden="true">
         <div id="fullscreen-glow-bg" class="fullscreen-glow-bg"></div>
@@ -2777,7 +2731,7 @@
                                 <path d="M14.8 14.8l6.2 6.2M4 4l7.2 7.2"/>
                             </svg>
                         </button>
-                        <button data-action="player.prev" id="fs-btn-prev" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (Shift+ArrowLeft)" aria-label="Previous">
+                        <button data-action="player.prev" id="fs-btn-prev" class="control-icon-btn btn-prev-anim p-2.5 flex-shrink-0" title="Previous Track (Shift+A / Shift+Left)" aria-label="Previous">
                             <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                                 <rect x="4" y="5" width="2.5" height="14" rx="1.25"/>
                                 <path d="M18.8 6.02c.98-.6 2.2.1 2.2 1.25v9.46c0 1.15-1.22 1.85-2.2 1.25L10.8 13.25c-.93-.57-.93-1.93 0-2.5L18.8 6.02z"/>
@@ -2788,7 +2742,7 @@
                                 <path class="pp-poly" fill="currentColor" d="M 7.00 7.40 C 7.00 6.20, 7.80 5.30, 8.90 6.00 C 10.20 6.80, 11.50 7.60, 12.00 8.00 C 12.00 10.50, 12.00 13.50, 12.00 16.00 C 11.50 16.40, 10.20 17.20, 8.90 18.00 C 7.80 18.70, 7.00 17.80, 7.00 16.60 C 7.00 13.50, 7.00 10.50, 7.00 7.40 Z M 12.00 8.00 C 13.20 8.80, 15.60 10.20, 17.50 11.20 C 18.80 11.80, 18.80 12.20, 17.50 12.80 C 15.60 13.80, 13.20 15.20, 12.00 16.00 C 12.00 16.00, 12.00 16.00, 12.00 16.00 C 12.00 12.00, 12.00 12.00, 12.00 8.00 C 12.00 8.00, 12.00 8.00, 12.00 8.00 Z"/>
                             </svg>
                         </button>
-                        <button data-action="player.next" id="fs-btn-next" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (Shift+ArrowRight)" aria-label="Next">
+                        <button data-action="player.next" id="fs-btn-next" class="control-icon-btn btn-next-anim p-2.5 flex-shrink-0" title="Next Track (Shift+D / Shift+Right)" aria-label="Next">
                             <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
                                 <rect x="17.5" y="5" width="2.5" height="14" rx="1.25"/>
                                 <path d="M5.2 6.02c-.98-.6-2.2.1-2.2 1.25v9.46c0 1.15 1.22 1.85 2.2 1.25L13.2 13.25c.93-.57.93-1.93 0-2.5L5.2 6.02z"/>

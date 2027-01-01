@@ -326,7 +326,7 @@ test('Mobile Player Selectors & Timestamps: uses data-action selector and shows 
     // Collapsed mini-player play button must use high-contrast icon color on default mobile and white pill on iOS/Android
     assert.match(
         css,
-        /html\[data-ui-mode="mobile"\]\s+body:not\(\.mobile-player-open\)\s+#info-island\s+button\[data-action="player\.togglePlay"\]\s*\{[^}]*color:\s*#ffffff\s*!important/s,
+        /html\[data-ui-mode="mobile"\]\s+body:not\(\.mobile-player-open\)\s+#info-island\s+button\[data-action="player\.togglePlay"\]\s*\{[^}]*color:\s*(?:#ffffff|var\(--dt-text\))\s*!important/s,
         'Collapsed default mobile mini-player play button must set high-contrast white icon color'
     );
     assert.match(
@@ -437,7 +437,7 @@ test('Song and playlist cards place action buttons in an in-flow .sc-actions foo
     );
     assert.match(
         css,
-        /@media\s*\(hover:\s*none\)\s*\{[\s\S]*?\.sc-menu-btn,\s*\.sc-like-btn\s*\{[^}]*width:\s*36px;[^}]*height:\s*36px;/s,
+        /@media\s*\(hover:\s*none\)\s*\{[\s\S]*?(?:\.sc-menu-btn,\s*\.sc-like-btn|\.sc-like-btn,\s*\.sc-menu-btn)\s*\{[^}]*width:\s*36px;[^}]*height:\s*36px;/s,
         '@media (hover: none) must size .sc-menu-btn and .sc-like-btn to 36x36px'
     );
     assert.match(

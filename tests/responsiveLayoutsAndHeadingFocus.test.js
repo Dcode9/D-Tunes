@@ -91,7 +91,7 @@ test('Heading focus rules: ui.applyViewA11y sets transient data-programmatic-foc
   );
   assert.match(
     css,
-    /h1\[tabindex="-1"\]:not\(\[data-programmatic-focus="true"\]\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--dt-control-focus,\s*#7cc0ff\);/,
+    /h1\[tabindex="-1"\]:not\(\[data-programmatic-focus="true"\]\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--dt-control-focus(?:,\s*#7cc0ff)?\);/,
     'CSS must preserve focus-visible outline for non-programmatic heading focus'
   );
 

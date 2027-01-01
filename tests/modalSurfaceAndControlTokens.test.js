@@ -61,9 +61,9 @@ test('Unified .dt-modal-surface and .dt-modal-close primitives are defined in st
   const css = read('src/css/styles.css');
   const html = read('index.html');
 
-  assert.match(css, /\.dt-modal-surface\s*,[\s\S]*?border-radius:\s*1\.75rem;/, '.dt-modal-surface must define 1.75rem border-radius');
+  assert.match(css, /\.dt-modal-surface\s*,[\s\S]*?border-radius:\s*(?:1\.75rem|var\(--dt-radius-xl\));/, '.dt-modal-surface must define 1.75rem border-radius');
   assert.match(css, /\.dt-modal-surface::before[\s\S]*?--mezzotint-grain-overlay/, '.dt-modal-surface::before must apply Mezzotint grain overlay');
-  assert.match(css, /\.dt-modal-close\s*\{[\s\S]*?border-radius:\s*9999px;/, '.dt-modal-close must define circular close control');
+  assert.match(css, /\.dt-modal-close\s*\{[\s\S]*?border-radius:\s*(?:9999px|var\(--dt-radius-pill\));/, '.dt-modal-close must define circular close control');
   assert.match(css, /\.dt-modal-close:focus-visible\s*\{[\s\S]*?outline:\s*2px solid var\(--dt-control-focus/, '.dt-modal-close must preserve icy-blue focus-visible ring');
 
   for (const modalId of MODAL_IDS) {
@@ -85,7 +85,7 @@ test('Unified .dt-modal-surface and .dt-modal-close primitives are defined in st
 test('#share-public-toggle uses monochrome --dt-switch-* tokens instead of sky-blue classes', () => {
   const html = read('index.html');
   const shareJs = read('src/js/share.js');
-  const tokensCss = read('src/css/control-tokens.css');
+  const tokensCss = read('src/css/control-tokens.css') + '\n' + read('src/css/tokens.css');
 
   const toggleMatch = html.match(/<button[^>]*id="share-public-toggle"[^>]*>[\s\S]*?<\/button>/);
   assert.ok(toggleMatch, 'index.html must contain #share-public-toggle button');
@@ -125,7 +125,7 @@ test('#fs-seek-bar-container uses a recessed hairline border instead of 45% --dt
   const seekBlock = css.match(/#fs-seek-bar-container\s*\{([^}]*)\}/);
   assert.ok(seekBlock, 'styles.css must define #fs-seek-bar-container');
   assert.ok(!seekBlock[1].includes('--dt-control-border'), '#fs-seek-bar-container must not use harsh 45% --dt-control-border');
-  assert.match(seekBlock[1], /border:\s*1px solid rgba\(255,\s*255,\s*255,\s*0\.1[0-9]?\)/, '#fs-seek-bar-container must use a subtle hairline border');
+  assert.match(seekBlock[1], /border:\s*1px solid (?:rgba\(255,\s*255,\s*255,\s*0\.1[0-9]?\)|var\(--dt-surface-active\))/, '#fs-seek-bar-container must use a subtle hairline border');
 });
 
 test('All <select> controls in index.html are wrapped in .dt-select-wrap with a non-interactive SVG chevron', () => {
