@@ -2619,15 +2619,45 @@
                 }
             },
             activeLibraryTab: 'all',
+            _libraryNavScrollBound: false,
+            updateLibraryNavFade: () => {
+                if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+                const navTabs = document.getElementById('library-nav-tabs');
+                if (!navTabs || !navTabs.classList) return;
+                if (!ui._libraryNavScrollBound && typeof navTabs.addEventListener === 'function') {
+                    ui._libraryNavScrollBound = true;
+                    navTabs.addEventListener('scroll', () => ui.updateLibraryNavFade(), { passive: true });
+                }
+                const scrollWidth = Number(navTabs.scrollWidth) || 0;
+                const clientWidth = Number(navTabs.clientWidth) || 0;
+                const scrollLeft = Number(navTabs.scrollLeft) || 0;
+                const remaining = scrollWidth - (scrollLeft + clientWidth);
+                const hasOverflow = scrollWidth > clientWidth + 2;
+                const hasTrailingFade = hasOverflow && remaining > 2;
+                navTabs.classList.toggle('has-trailing-fade', hasTrailingFade);
+                navTabs.classList.toggle('is-scrolled-end', !hasTrailingFade);
+            },
             switchLibraryTab: (tab) => {
                 let nextTab = tab || 'all';
                 if (nextTab === 'downloads' && !ui.isOfflinePlatformSupported()) {
                     nextTab = 'all';
                 }
                 ui.activeLibraryTab = nextTab;
+                let activeTabBtn = null;
                 document.querySelectorAll('.library-filter-tab').forEach(btn => {
-                    btn.classList.toggle('is-active', btn.getAttribute('data-tab') === ui.activeLibraryTab);
+                    const isActive = btn.getAttribute('data-tab') === ui.activeLibraryTab;
+                    btn.classList.toggle('is-active', isActive);
+                    if (isActive) activeTabBtn = btn;
                 });
+                if (activeTabBtn && typeof activeTabBtn.scrollIntoView === 'function') {
+                    const reduceMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+                        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                    activeTabBtn.scrollIntoView({
+                        behavior: reduceMotion ? 'auto' : 'smooth',
+                        block: 'nearest',
+                        inline: 'center'
+                    });
+                }
                 document.querySelectorAll('.library-tab-panel').forEach(panel => {
                     panel.classList.add('hidden');
                 });
@@ -2636,6 +2666,7 @@
                     activePanel.classList.remove('hidden');
                 }
                 ui.renderLibrary();
+                ui.updateLibraryNavFade();
                 if (typeof ui.updateLikedSongsDownloadUI === 'function') {
                     ui.updateLikedSongsDownloadUI();
                 }
@@ -3277,6 +3308,11 @@
                 document.querySelectorAll('[data-offline-feature="true"]').forEach((el) => {
                     el.classList.toggle('hidden', !supported);
                 });
+                const featuredCards = document.getElementById('library-featured-cards');
+                if (featuredCards && featuredCards.classList) {
+                    featuredCards.classList.toggle('lg:grid-cols-3', supported);
+                    featuredCards.classList.toggle('lg:grid-cols-2', !supported);
+                }
                 if (!supported) {
                     const downloadsPanel = document.getElementById('library-tab-content-downloads');
                     if (downloadsPanel) downloadsPanel.classList.add('hidden');
@@ -3289,6 +3325,7 @@
                     ui.updatePlaylistDownloadUI();
                     ui.updateAlbumDownloadUI();
                 }
+                ui.updateLibraryNavFade();
             },
             updateIosA2hsPrompt: () => {
                 if (typeof document === 'undefined') return;
@@ -3563,6 +3600,12 @@
                 ui.renderLibraryLists();
                 if (typeof ui.updateLikedSongsDownloadUI === 'function') {
                     ui.updateLikedSongsDownloadUI();
+                }
+                if (typeof ui.updateLibraryNavFade === 'function') {
+                    ui.updateLibraryNavFade();
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(() => ui.updateLibraryNavFade());
+                    }
                 }
             },
             updateLibraryStats: () => {
