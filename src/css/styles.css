@@ -4363,6 +4363,15 @@ html[data-ui-mode="desktop"] body.queue-sidebar-active #ai-hub-container div.md\
     border: 1px solid var(--mezzotint-border);
     transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+@media (min-width: 640px) {
+    #library-featured-cards {
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    }
+}
+#library-nav-tabs.has-trailing-fade {
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+}
 .library-featured-tile:hover {
     transform: translateY(-2px);
     border-color: rgba(255, 255, 255, 0.22);
@@ -5352,16 +5361,42 @@ html[data-ui-mode="mobile"] #equalizer-modal {
 }
 
 html[data-ui-mode="mobile"] #view-library .library-hero {
-    padding: 1.25rem !important;
-    border-radius: 1.5rem !important;
+    padding: 0.875rem !important;
+    border-radius: 1.25rem !important;
 }
 
+html[data-ui-mode="mobile"] #library-quick-actions,
 html[data-ui-mode="mobile"] #library-nav-tabs {
     scrollbar-width: none;
     -ms-overflow-style: none;
 }
+html[data-ui-mode="mobile"] #library-quick-actions::-webkit-scrollbar,
 html[data-ui-mode="mobile"] #library-nav-tabs::-webkit-scrollbar {
     display: none;
+}
+@media (max-width: 767px) {
+    #library-quick-actions {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+    #library-quick-actions::-webkit-scrollbar {
+        display: none;
+    }
+    #library-nav-tabs {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+        padding-right: 1.25rem;
+    }
+    #library-nav-tabs::-webkit-scrollbar {
+        display: none;
+    }
+    #library-nav-tabs:not(.is-scrolled-end) {
+        -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+        mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+    }
+    .library-filter-tab {
+        min-height: 40px;
+    }
 }
 
 
@@ -5932,6 +5967,12 @@ html[data-ui-mode="mobile"] body.mobile-search-open #search-dropdown .search-res
 }
 .album-hero-ambient-img[src=""] {
     opacity: 0;
+}
+@media (min-width: 768px) {
+    .album-hero-card .album-hero-artwork {
+        max-width: 192px;
+        max-height: 192px;
+    }
 }
 
 /* ============================================================
