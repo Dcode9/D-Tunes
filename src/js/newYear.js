@@ -19,6 +19,7 @@
   let mounted = false;
   let inflight = null;
   let retryTimer = null;
+  let countdownTimer = null;
 
   function isActive() {
     try {
@@ -139,11 +140,95 @@
     return layer;
   }
 
+  function paintCountdown(layer) {
+    const node = layer && layer.querySelector('[data-ny-countdown]');
+    if (!node) return;
+    const titleNode = layer.querySelector('[data-ny-title]');
+    const state = countdownState(Date.now());
+    const text = countdownText(state);
+    node.textContent = text;
+    node.style.display = text ? '' : 'none';
+    node.setAttribute('data-phase', state.phase);
+    if (titleNode) {
+      titleNode.textContent = state.phase === 'after'
+        ? `Happy ${state.targetYear}. The first songs of the year are here.`
+        : 'The last hour, then the first song of 2027';
+    }
+  }
+
+  function startCountdown(layer) {
+    if (countdownTimer) clearInterval(countdownTimer);
+    paintCountdown(layer);
+    countdownTimer = setInterval(() => {
+      if (!document.getElementById(LAYER_ID)) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+        return;
+      }
+      paintCountdown(layer);
+    }, 1000);
+  }
+
   function removeLayer() {
     const layer = document.getElementById(LAYER_ID);
     if (layer && layer.parentElement) layer.parentElement.removeChild(layer);
+    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
     clearCache();
     mounted = false;
+  }
+
+  // The countdown runs on the listener's own clock, so someone in another
+  // timezone counts to their own midnight, not a shared one. Once midnight
+  // passes it stops counting to a past event and becomes a 2027 greeting.
+  function localMidnight(year) {
+    return new Date(year, 0, 1, 0, 0, 0, 0).getTime();
+  }
+
+  function countdownState(nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const year = new Date(now).getFullYear();
+    const startOfYear = localMidnight(year);
+    const nextYear = localMidnight(year + 1);
+    const toMidnight = nextYear - now;
+    const sinceMidnight = now - startOfYear;
+    // The first 24 hours of the year are the greeting; the last day and a half
+    // before it are the countdown. Any other moment has nothing to say.
+    if (sinceMidnight >= 0 && sinceMidnight < 24 * 3600000) {
+      return {
+        phase: 'after',
+        ms: sinceMidnight,
+        targetYear: year,
+        hours: Math.floor(sinceMidnight / 3600000),
+        minutes: Math.floor((sinceMidnight % 3600000) / 60000),
+        seconds: Math.floor((sinceMidnight % 60000) / 1000),
+      };
+    }
+    if (toMidnight > 0 && toMidnight <= 36 * 3600000) {
+      return {
+        phase: 'before',
+        ms: toMidnight,
+        targetYear: year + 1,
+        hours: Math.floor(toMidnight / 3600000),
+        minutes: Math.floor((toMidnight % 3600000) / 60000),
+        seconds: Math.floor((toMidnight % 60000) / 1000),
+      };
+    }
+    return { phase: 'idle', ms: 0, targetYear: year + 1, hours: 0, minutes: 0, seconds: 0 };
+  }
+
+  function pad2(value) {
+    return String(Math.max(0, Math.floor(value))).padStart(2, '0');
+  }
+
+  function countdownText(state) {
+    if (!state) return '';
+    if (state.phase === 'before') {
+      return `${pad2(state.hours)}:${pad2(state.minutes)}:${pad2(state.seconds)} until ${state.targetYear}`;
+    }
+    if (state.phase === 'after') {
+      return `Happy ${state.targetYear} · ${state.hours}h ${pad2(state.minutes)}m in`;
+    }
+    return '';
   }
 
   function cardMarkup(mix, index) {
@@ -202,6 +287,8 @@
         #${LAYER_ID} .ny-title { font-size: 22px; line-height: 1.15; font-weight: 800; color: #fff; margin-top: 6px; }
         @media (min-width: 768px) { #${LAYER_ID} .ny-title { font-size: 28px; } }
         #${LAYER_ID} .ny-sub { font-size: 12px; color: #a1a1aa; margin-top: 6px; max-width: 46ch; }
+        #${LAYER_ID} .ny-countdown { margin-top: 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: ${ICE}; font-variant-numeric: tabular-nums; }
+        #${LAYER_ID} .ny-countdown[data-phase="after"] { color: #ffffff; }
         #${LAYER_ID} .ny-shelf { display: flex; gap: 12px; overflow-x: auto; padding: 0 16px 6px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
         @media (min-width: 768px) { #${LAYER_ID} .ny-shelf { padding: 0 32px 8px; } }
         #${LAYER_ID} .ny-card { scroll-snap-align: start; cursor: pointer; border: 1px solid rgba(124,192,255,0.16); }
@@ -212,8 +299,9 @@
       <div class="ny-hero">
         <button type="button" class="ny-dismiss" data-ny-dismiss aria-label="Dismiss New Year">×</button>
         <div class="ny-eyebrow">New Year 2027</div>
-        <div class="ny-title">The last hour, then the first song of 2027</div>
+        <div class="ny-title" data-ny-title>The last hour, then the first song of 2027</div>
         <div class="ny-sub">A special set built from the music you already love.</div>
+        <div class="ny-countdown" data-ny-countdown aria-live="polite"></div>
       </div>
       <div class="flex items-center justify-between px-4 md:px-8 mb-3">
         <div>
@@ -223,6 +311,8 @@
       </div>
       <div class="ny-shelf">${cards}</div>
     `;
+
+    startCountdown(layer);
 
     const dismiss = layer.querySelector('[data-ny-dismiss]');
     if (dismiss) {
@@ -344,7 +434,7 @@
     window.addEventListener('dverse:auth-change', () => mount(true));
   }
 
-  window.dtunesNewYear = { mount, removeLayer, isActive, openMix };
+  window.dtunesNewYear = { mount, removeLayer, isActive, openMix, countdownState, countdownText };
 
   init();
 })();
