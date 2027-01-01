@@ -252,6 +252,18 @@
       case 'ui.openArtist':
         ui.openArtist(arg, arg2 || '');
         return;
+      case 'ui.toggleArtistPopular':
+        if (typeof ui.toggleArtistPopular === 'function') ui.toggleArtistPopular();
+        return;
+      case 'ui.setArtistDiscographyFilter':
+        if (typeof ui.setArtistDiscographyFilter === 'function') ui.setArtistDiscographyFilter(arg);
+        return;
+      case 'ui.toggleArtistDiscographySort':
+        if (typeof ui.toggleArtistDiscographySort === 'function') ui.toggleArtistDiscographySort();
+        return;
+      case 'ui.toggleArtistBio':
+        if (typeof ui.toggleArtistBio === 'function') ui.toggleArtistBio();
+        return;
       case 'ui.toggleAlbumSave': {
         var albumObj = parseJsonAttr(el, 'data-album');
         if (albumObj) ui.toggleAlbumSave(albumObj);

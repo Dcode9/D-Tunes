@@ -2195,7 +2195,386 @@
                     if (listEl) listEl.innerHTML = '<p class="text-red-400 py-4">Error loading album details. Please try again.</p>';
                 }
             },
+            _artistViewState: {
+                artistId: '',
+                name: 'Artist',
+                img: '',
+                collectionKey: '',
+                popularSongs: [],
+                popularExpanded: false,
+                discographyItems: [],
+                discographyFilter: 'all',
+                discographySort: 'newest',
+                bioEntries: [],
+                bioExpanded: false
+            },
+            _formatCompactCount: (value) => {
+                if (value === null || value === undefined || value === '') return '';
+                const num = Number(String(value).replace(/,/g, '').trim());
+                if (!Number.isFinite(num) || num <= 0) return '';
+                if (num >= 1e9) return `${(num / 1e9).toFixed(1).replace(/\.0$/, '')}B`;
+                if (num >= 1e6) return `${(num / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
+                if (num >= 1e3) return `${(num / 1e3).toFixed(1).replace(/\.0$/, '')}K`;
+                return Math.round(num).toLocaleString();
+            },
+            _formatArtistSubtitle: (artistData) => {
+                const parts = [];
+                if (artistData && artistData.fanCount !== undefined && artistData.fanCount !== null && artistData.fanCount !== '') {
+                    const fans = parseInt(String(artistData.fanCount).replace(/,/g, ''), 10);
+                    if (Number.isFinite(fans) && fans > 0) {
+                        parts.push(`${fans.toLocaleString()} Monthly Listeners`);
+                    }
+                }
+                if (artistData && artistData.followerCount !== undefined && artistData.followerCount !== null && artistData.followerCount !== '') {
+                    const followers = ui._formatCompactCount(artistData.followerCount);
+                    if (followers) {
+                        parts.push(`${followers} Followers`);
+                    }
+                }
+                return parts.length > 0 ? parts.join(' · ') : 'Top Artist';
+            },
+            _extractEntityImageUrl: (raw) => {
+                if (!raw) return ui.safeArtUrl(FALLBACK_ART);
+                if (Array.isArray(raw)) {
+                    for (let i = raw.length - 1; i >= 0; i--) {
+                        const entry = raw[i];
+                        const candidate = typeof entry === 'string' ? entry : (entry?.url || entry?.link || '');
+                        if (candidate) return ui.safeArtUrl(candidate);
+                    }
+                    return ui.safeArtUrl(FALLBACK_ART);
+                }
+                return ui.safeArtUrl(raw);
+            },
+            _renderArtistPopular: () => {
+                const topSongsEl = document.getElementById('artist-top-songs-list');
+                const toggleWrap = document.getElementById('artist-popular-toggle-wrap');
+                const toggleBtn = document.getElementById('artist-popular-toggle');
+                const toggleLabel = document.getElementById('artist-popular-toggle-label');
+                const toggleChevron = document.getElementById('artist-popular-toggle-chevron');
+                const st = ui._artistViewState;
+                const songs = Array.isArray(st.popularSongs) ? st.popularSongs : [];
+
+                if (topSongsEl) {
+                    if (songs.length === 0) {
+                        topSongsEl.innerHTML = '<p class="text-gray-400 py-4">No top songs found for this artist.</p>';
+                    } else {
+                        const visibleSongs = st.popularExpanded ? songs : songs.slice(0, 5);
+                        topSongsEl.innerHTML = visibleSongs
+                            .map((song, index) => ui.createListRow(song, null, { key: st.collectionKey, index }))
+                            .join('');
+                    }
+                }
+
+                if (toggleWrap) {
+                    if (songs.length > 5) {
+                        toggleWrap.classList.remove('hidden');
+                        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', st.popularExpanded ? 'true' : 'false');
+                        if (toggleLabel) toggleLabel.textContent = st.popularExpanded ? 'Show less' : `Show more (${songs.length})`;
+                        if (toggleChevron) toggleChevron.classList.toggle('rotate-180', Boolean(st.popularExpanded));
+                    } else {
+                        toggleWrap.classList.add('hidden');
+                    }
+                }
+            },
+            toggleArtistPopular: () => {
+                const st = ui._artistViewState;
+                if (!Array.isArray(st.popularSongs) || st.popularSongs.length <= 5) return;
+                st.popularExpanded = !st.popularExpanded;
+                ui._renderArtistPopular();
+                if (typeof updateMarquees === 'function') updateMarquees();
+            },
+            _buildArtistDiscography: (topAlbums, singles, artistDisplayName) => {
+                const seen = new Set();
+                const items = [];
+                let order = 0;
+                const addItems = (list, category) => {
+                    if (!Array.isArray(list)) return;
+                    list.forEach((raw) => {
+                        if (!raw || typeof raw !== 'object') return;
+                        const albumObj = raw.album && typeof raw.album === 'object' ? raw.album : null;
+                        const idRaw = raw.type === 'song'
+                            ? String(raw.albumId || raw.album_id || albumObj?.id || raw.id || '').trim()
+                            : String(raw.id || raw.albumId || raw.album_id || albumObj?.id || '').trim();
+                        const title = utils.decodeHtml(raw.name || raw.title || (category === 'single' ? 'Single' : 'Album'));
+                        const year = raw.year ? String(raw.year).trim() : '';
+                        const yearNum = parseInt(year, 10) || 0;
+                        const dedupeKey = idRaw ? `id:${idRaw.toLowerCase()}` : `meta:${title.toLowerCase()}::${year}`;
+                        if (seen.has(dedupeKey)) return;
+                        seen.add(dedupeKey);
+                        const rawImg = raw.image || raw.img || raw.artwork_url || '';
+                        const img = ui._extractEntityImageUrl(rawImg);
+                        items.push({
+                            id: idRaw,
+                            name: title,
+                            year,
+                            yearNum,
+                            img,
+                            category,
+                            order: order++,
+                            artistDisplayName
+                        });
+                    });
+                };
+                addItems(topAlbums, 'album');
+                addItems(singles, 'single');
+                return items;
+            },
+            _renderArtistDiscography: () => {
+                const albumsGridEl = document.getElementById('artist-albums-grid');
+                const sortBtn = document.getElementById('artist-discography-sort-btn');
+                const sortLabel = document.getElementById('artist-discography-sort-label');
+                const st = ui._artistViewState;
+                const activeFilter = st.discographyFilter || 'all';
+                const activeSort = st.discographySort || 'newest';
+
+                const controlsEl = document.getElementById('artist-discography-controls');
+                let tabBtns = [];
+                try {
+                    if (controlsEl && typeof controlsEl.querySelectorAll === 'function') {
+                        tabBtns = controlsEl.querySelectorAll('.artist-discography-tab') || [];
+                    }
+                    if ((!tabBtns || tabBtns.length === 0) && typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+                        tabBtns = document.querySelectorAll('.artist-discography-tab') || [];
+                    }
+                } catch (_) {
+                    tabBtns = [];
+                }
+                Array.from(tabBtns).forEach((btn) => {
+                    const isMatch = btn.getAttribute('data-discography-filter') === activeFilter;
+                    btn.classList.toggle('is-active', isMatch);
+                    btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+                });
+
+                const sortText = activeSort === 'popular' ? 'Popular' : 'Newest';
+                if (sortLabel) sortLabel.textContent = sortText;
+                if (sortBtn) sortBtn.setAttribute('aria-label', `Sort discography: ${sortText}`);
+
+                if (!albumsGridEl) return;
+                const allItems = Array.isArray(st.discographyItems) ? st.discographyItems : [];
+                const filtered = allItems.filter((item) => {
+                    if (activeFilter === 'albums') return item.category === 'album';
+                    if (activeFilter === 'singles') return item.category === 'single';
+                    return true;
+                });
+
+                const sorted = filtered.slice().sort((a, b) => {
+                    if (activeSort === 'popular') return a.order - b.order;
+                    return (b.yearNum - a.yearNum) || (a.order - b.order);
+                });
+
+                if (sorted.length === 0) {
+                    const emptyMsg = activeFilter === 'singles'
+                        ? 'No singles or EPs found for this artist.'
+                        : (activeFilter === 'albums' ? 'No albums found for this artist.' : 'No releases found for this artist.');
+                    albumsGridEl.innerHTML = `<p class="text-gray-400 py-4 col-span-full">${emptyMsg}</p>`;
+                    return;
+                }
+
+                albumsGridEl.innerHTML = sorted.map((alb) => ui.createCard({
+                    id: alb.id,
+                    name: alb.name,
+                    artist: alb.year || alb.artistDisplayName || st.name,
+                    year: alb.year,
+                    img: alb.img,
+                    type: 'album'
+                })).join('');
+                if (typeof window !== 'undefined' && typeof window.setupShelfNavButtons === 'function') window.setupShelfNavButtons();
+            },
+            setArtistDiscographyFilter: (filter) => {
+                const allowed = filter === 'albums' || filter === 'singles' ? filter : 'all';
+                ui._artistViewState.discographyFilter = allowed;
+                ui._renderArtistDiscography();
+                if (typeof updateMarquees === 'function') updateMarquees();
+            },
+            toggleArtistDiscographySort: () => {
+                const st = ui._artistViewState;
+                st.discographySort = st.discographySort === 'popular' ? 'newest' : 'popular';
+                ui._renderArtistDiscography();
+            },
+            _extractRelatedArtists: (artistData, canonicalArtistId, artistName) => {
+                const selfId = String(canonicalArtistId || '').trim().toLowerCase();
+                const selfName = String(artistName || '').trim().toLowerCase();
+                const isSelf = (id, name) => {
+                    const cid = String(id || '').trim().toLowerCase();
+                    const cname = String(name || '').trim().toLowerCase();
+                    if (selfId && cid && cid === selfId) return true;
+                    if (selfName && cname && cname === selfName) return true;
+                    return false;
+                };
+
+                const rawSimilar = Array.isArray(artistData?.similarArtists) ? artistData.similarArtists : [];
+                const seenSimilar = new Set();
+                const related = [];
+                rawSimilar.forEach((item) => {
+                    if (!item || typeof item !== 'object') return;
+                    const id = String(item.id || item.artistId || item.artist_id || '').trim();
+                    const name = utils.decodeHtml(item.name || item.title || '').trim();
+                    if (!name || isSelf(id, name)) return;
+                    const key = id ? `id:${id.toLowerCase()}` : `name:${name.toLowerCase()}`;
+                    if (seenSimilar.has(key)) return;
+                    seenSimilar.add(key);
+                    const img = ui._extractEntityImageUrl(item.image || item.img || item.artwork_url || '');
+                    related.push({ id, name, img });
+                });
+                if (related.length > 0) return related.slice(0, 10);
+
+                // Fallback: extract deduplicated collaborators from topSongs
+                const rawSongs = Array.isArray(artistData?.topSongs) ? artistData.topSongs : [];
+                const collabMap = new Map();
+                const recordCollab = (idRaw, nameRaw, imgRaw) => {
+                    const id = String(idRaw || '').trim();
+                    const name = utils.decodeHtml(nameRaw || '').trim();
+                    if (!name || isSelf(id, name)) return;
+                    const key = id ? `id:${id.toLowerCase()}` : `name:${name.toLowerCase()}`;
+                    const existing = collabMap.get(key);
+                    const img = imgRaw ? ui._extractEntityImageUrl(imgRaw) : ui.safeArtUrl(FALLBACK_ART);
+                    if (existing) {
+                        existing.count += 1;
+                        if (existing.img === ui.safeArtUrl(FALLBACK_ART) && img !== ui.safeArtUrl(FALLBACK_ART)) {
+                            existing.img = img;
+                        }
+                    } else {
+                        collabMap.set(key, { id, name, img, count: 1 });
+                    }
+                };
+
+                rawSongs.forEach((song) => {
+                    if (!song || typeof song !== 'object') return;
+                    const lists = [
+                        ...(Array.isArray(song.artists?.primary) ? song.artists.primary : []),
+                        ...(Array.isArray(song.artists?.featured) ? song.artists.featured : []),
+                        ...(Array.isArray(song.artists?.all) ? song.artists.all : [])
+                    ];
+                    if (lists.length > 0) {
+                        lists.forEach((a) => {
+                            if (a && typeof a === 'object') {
+                                recordCollab(a.id || a.artist_id || '', a.name || '', a.image || a.img || '');
+                            }
+                        });
+                    } else {
+                        const addCsv = (namesCsv, idsCsv) => {
+                            if (typeof namesCsv !== 'string' || !namesCsv.trim()) return;
+                            const names = namesCsv.split(',').map((s) => s.trim()).filter(Boolean);
+                            const ids = typeof idsCsv === 'string' ? idsCsv.split(',').map((s) => s.trim()) : [];
+                            names.forEach((n, idx) => recordCollab(ids[idx] || '', n, ''));
+                        };
+                        addCsv(song.primaryArtists || song.primary_artists || '', song.primaryArtistsId || song.primary_artists_id || '');
+                        addCsv(song.featuredArtists || song.featured_artists || '', song.featuredArtistsId || song.featured_artists_id || '');
+                    }
+                });
+
+                return Array.from(collabMap.values())
+                    .sort((a, b) => b.count - a.count)
+                    .slice(0, 10)
+                    .map(({ id, name, img }) => ({ id, name, img }));
+            },
+            _renderArtistRelated: (relatedArtists) => {
+                const sectionEl = document.getElementById('artist-related-section');
+                const gridEl = document.getElementById('artist-related-grid');
+                if (!sectionEl || !gridEl) return;
+                if (!Array.isArray(relatedArtists) || relatedArtists.length === 0) {
+                    sectionEl.classList.add('hidden');
+                    gridEl.innerHTML = '';
+                    return;
+                }
+                const fallbackArt = typeof FALLBACK_ART !== 'undefined' ? FALLBACK_ART : 'DTunes.svg';
+                gridEl.innerHTML = relatedArtists.map((artist) => {
+                    const safeName = utils.escapeHtml(artist.name || 'Artist');
+                    const safeId = utils.escapeHtml(String(artist.id || ''));
+                    const safeImg = ui.safeArtAttr(artist.img || fallbackArt);
+                    return `
+                        <button type="button" class="artist-related-card group" data-action="ui.openArtist" data-arg="${safeId}" data-arg2="${safeName}" aria-label="Open artist ${safeName}">
+                            <img src="${safeImg}" data-fallback-src="${fallbackArt}" alt="${safeName}" loading="lazy" decoding="async" class="w-24 h-24 md:w-28 md:h-28 rounded-full object-cover mb-3 shadow-lg border border-white/10 group-hover:scale-105 transition duration-300">
+                            <span class="text-sm font-bold text-white truncate w-full">${safeName}</span>
+                            <span class="text-xs text-zinc-400 mt-0.5">Artist</span>
+                        </button>`;
+                }).join('');
+                sectionEl.classList.remove('hidden');
+            },
+            _normalizeArtistBio: (rawBio) => {
+                if (!rawBio) return [];
+                if (typeof rawBio === 'string') {
+                    const text = utils.decodeHtml(rawBio).trim();
+                    return text ? [{ title: '', text, sequence: 0 }] : [];
+                }
+                if (!Array.isArray(rawBio)) return [];
+                return rawBio
+                    .map((entry, idx) => {
+                        if (typeof entry === 'string') {
+                            const text = utils.decodeHtml(entry).trim();
+                            return text ? { title: '', text, sequence: idx, _idx: idx } : null;
+                        }
+                        if (!entry || typeof entry !== 'object') return null;
+                        const text = utils.decodeHtml(entry.text || entry.description || '').trim();
+                        if (!text) return null;
+                        const title = utils.decodeHtml(entry.title || '').trim();
+                        const seqNum = Number(entry.sequence);
+                        return {
+                            title,
+                            text,
+                            sequence: Number.isFinite(seqNum) ? seqNum : idx,
+                            _idx: idx
+                        };
+                    })
+                    .filter(Boolean)
+                    .sort((a, b) => (a.sequence - b.sequence) || (a._idx - b._idx))
+                    .map(({ title, text, sequence }) => ({ title, text, sequence }));
+            },
+            _renderArtistAbout: () => {
+                const sectionEl = document.getElementById('artist-about-section');
+                const bodyEl = document.getElementById('artist-about-body');
+                const avatarEl = document.getElementById('artist-about-avatar');
+                const toggleBtn = document.getElementById('artist-about-toggle');
+                const st = ui._artistViewState;
+                const entries = Array.isArray(st.bioEntries) ? st.bioEntries : [];
+
+                if (!sectionEl || !bodyEl) return;
+                if (entries.length === 0) {
+                    sectionEl.classList.add('hidden');
+                    bodyEl.innerHTML = '';
+                    if (toggleBtn) toggleBtn.classList.add('hidden');
+                    return;
+                }
+
+                if (avatarEl) {
+                    avatarEl.src = ui.safeArtUrl(st.img || FALLBACK_ART);
+                    avatarEl.alt = st.name || 'Artist';
+                }
+
+                const first = entries[0];
+                const needsToggle = entries.length > 1 || (first.text && first.text.length > 140);
+
+                if (st.bioExpanded) {
+                    bodyEl.innerHTML = entries.map((entry) => {
+                        const titleHtml = entry.title
+                            ? `<h3 class="text-sm font-bold text-white mb-1">${utils.escapeHtml(entry.title)}</h3>`
+                            : '';
+                        return `<div>${titleHtml}<p>${utils.escapeHtml(entry.text)}</p></div>`;
+                    }).join('');
+                } else {
+                    const clampClass = needsToggle ? 'artist-about-bio-clamped' : '';
+                    bodyEl.innerHTML = `<p class="${clampClass}">${utils.escapeHtml(first.text)}</p>`;
+                }
+
+                if (toggleBtn) {
+                    if (needsToggle) {
+                        toggleBtn.classList.remove('hidden');
+                        toggleBtn.textContent = st.bioExpanded ? 'Show less' : 'Read more';
+                        toggleBtn.setAttribute('aria-expanded', st.bioExpanded ? 'true' : 'false');
+                    } else {
+                        toggleBtn.classList.add('hidden');
+                    }
+                }
+                sectionEl.classList.remove('hidden');
+            },
+            toggleArtistBio: () => {
+                const st = ui._artistViewState;
+                if (!Array.isArray(st.bioEntries) || st.bioEntries.length === 0) return;
+                st.bioExpanded = !st.bioExpanded;
+                ui._renderArtistAbout();
+            },
             openArtist: async (artistId, fallbackName = 'Artist', options = {}) => {
+                const reqToken = (ui._artistLoadToken = (ui._artistLoadToken || 0) + 1);
                 const cleanArtistId = String(artistId || '').trim();
                 ui._recordNavEntry({ view: 'artist', artistId: cleanArtistId, artistName: fallbackName || 'Artist' }, options);
                 ui.switchView('artist', { ...options, skipHistory: true, deferNavRecord: true });
@@ -2207,9 +2586,46 @@
                 const subtitleEl = document.getElementById('artist-view-subtitle');
                 const avatarEl = document.getElementById('artist-view-avatar');
                 const heroBgEl = document.getElementById('artist-hero-bg');
+                const verifiedBadgeEl = document.getElementById('artist-verified-badge');
                 const topSongsEl = document.getElementById('artist-top-songs-list');
+                const popularToggleWrapEl = document.getElementById('artist-popular-toggle-wrap');
+                const discographyControlsEl = document.getElementById('artist-discography-controls');
+                const discographySortBtn = document.getElementById('artist-discography-sort-btn');
                 const albumsGridEl = document.getElementById('artist-albums-grid');
+                const relatedSectionEl = document.getElementById('artist-related-section');
+                const relatedGridEl = document.getElementById('artist-related-grid');
+                const aboutSectionEl = document.getElementById('artist-about-section');
+                const aboutBodyEl = document.getElementById('artist-about-body');
                 const followBtn = document.getElementById('artist-follow-btn');
+
+                const setVerifiedVisible = (isVerified) => {
+                    if (!verifiedBadgeEl) return;
+                    verifiedBadgeEl.classList.toggle('hidden', !isVerified);
+                    verifiedBadgeEl.classList.toggle('inline-flex', Boolean(isVerified));
+                };
+
+                setVerifiedVisible(false);
+                if (popularToggleWrapEl) popularToggleWrapEl.classList.add('hidden');
+                if (relatedSectionEl) relatedSectionEl.classList.add('hidden');
+                if (relatedGridEl) relatedGridEl.innerHTML = '';
+                if (aboutSectionEl) aboutSectionEl.classList.add('hidden');
+                if (aboutBodyEl) aboutBodyEl.innerHTML = '';
+                if (discographyControlsEl) discographyControlsEl.classList.remove('hidden');
+                if (discographySortBtn) discographySortBtn.classList.remove('hidden');
+
+                ui._artistViewState = {
+                    artistId: cleanArtistId,
+                    name: fallbackName || 'Artist',
+                    img: FALLBACK_ART,
+                    collectionKey: '',
+                    popularSongs: [],
+                    popularExpanded: false,
+                    discographyItems: [],
+                    discographyFilter: 'all',
+                    discographySort: 'newest',
+                    bioEntries: [],
+                    bioExpanded: false
+                };
 
                 if (nameEl) nameEl.textContent = fallbackName;
                 if (subtitleEl) subtitleEl.textContent = 'Loading artist...';
@@ -2255,6 +2671,7 @@
                         likedArtists: state.likedArtists
                     });
                     if (!resolved) return false;
+                    if (reqToken !== ui._artistLoadToken) return true;
                     const name = resolved.name || fallbackName || 'Artist';
                     const canonicalArtistId = String(resolved.id || artistId || name).trim();
                     const img = ui.safeArtUrl(resolved.img || FALLBACK_ART);
@@ -2264,6 +2681,14 @@
                     ui._activeArtistId = canonicalArtistId;
                     ui._activeArtistName = name;
                     ui.syncActiveArtistFollowButton();
+
+                    // Hide online-only sections and badges while offline
+                    setVerifiedVisible(false);
+                    if (popularToggleWrapEl) popularToggleWrapEl.classList.add('hidden');
+                    if (discographyControlsEl) discographyControlsEl.classList.add('hidden');
+                    if (discographySortBtn) discographySortBtn.classList.add('hidden');
+                    if (relatedSectionEl) relatedSectionEl.classList.add('hidden');
+                    if (aboutSectionEl) aboutSectionEl.classList.add('hidden');
 
                     if (nameEl) nameEl.textContent = name;
                     ui.updateViewTitle('artist', name);
@@ -2333,8 +2758,8 @@
                     let resolvedArtistId = String(artistId || '').trim();
                     if (resolvedArtistId) {
                         const data = typeof jiosaavnAPI.fetchCatalog === 'function'
-                            ? await jiosaavnAPI.fetchCatalog(`/artists?id=${encodeURIComponent(resolvedArtistId)}`)
-                            : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${encodeURIComponent(resolvedArtistId)}`);
+                            ? await jiosaavnAPI.fetchCatalog(`/artists?id=${encodeURIComponent(resolvedArtistId)}&songCount=25`)
+                            : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${encodeURIComponent(resolvedArtistId)}&songCount=25`);
                         artistData = data.data || {};
                     } else {
                         const data = typeof jiosaavnAPI.fetchCatalog === 'function'
@@ -2344,19 +2769,22 @@
                         if (first?.id) {
                             resolvedArtistId = String(first.id).trim();
                             const full = typeof jiosaavnAPI.fetchCatalog === 'function'
-                                ? await jiosaavnAPI.fetchCatalog(`/artists?id=${encodeURIComponent(first.id)}`)
-                                : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${encodeURIComponent(first.id)}`);
+                                ? await jiosaavnAPI.fetchCatalog(`/artists?id=${encodeURIComponent(first.id)}&songCount=25`)
+                                : await jiosaavnAPI.fetchWithRetry(`${JIOSAAVN_API}/artists?id=${encodeURIComponent(first.id)}&songCount=25`);
                             artistData = full.data || {};
                         }
                     }
+
+                    if (reqToken !== ui._artistLoadToken) return;
 
                     if (artistData?.id) resolvedArtistId = String(artistData.id).trim();
                     const name = utils.decodeHtml(artistData?.name || fallbackName);
                     const canonicalArtistId = resolvedArtistId || name;
                     const rawImg = artistData?.image ? (Array.isArray(artistData.image) ? artistData.image[artistData.image.length - 1]?.url || artistData.image[0]?.url : artistData.image) : FALLBACK_ART;
                     const img = ui.safeArtUrl(rawImg);
-                    const topSongs = (artistData?.topSongs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean);
+                    const topSongs = (artistData?.topSongs || []).map(jiosaavnAPI.normalizeSong).filter(Boolean).slice(0, 25);
                     const topAlbums = artistData?.topAlbums || [];
+                    const singles = artistData?.singles || [];
 
                     ui._activeArtistId = canonicalArtistId;
                     ui._activeArtistName = name;
@@ -2365,9 +2793,10 @@
                     }
                     ui.syncActiveArtistFollowButton();
 
+                    setVerifiedVisible(Boolean(artistData?.isVerified));
                     if (nameEl) nameEl.textContent = name;
                     ui.updateViewTitle('artist', name);
-                    if (subtitleEl) subtitleEl.textContent = artistData?.fanCount ? `${parseInt(artistData.fanCount).toLocaleString()} Monthly Listeners` : 'Top Artist';
+                    if (subtitleEl) subtitleEl.textContent = ui._formatArtistSubtitle(artistData);
                     if (avatarEl) avatarEl.src = img;
                     if (heroBgEl) heroBgEl.style.backgroundImage = ui.safeCssUrl(img);
 
@@ -2379,13 +2808,21 @@
                     }
 
                     const collectionKey = ui.registerCollectionContext(`artist:${canonicalArtistId}`, topSongs, name);
-                    if (topSongs.length === 0) {
-                        if (topSongsEl) topSongsEl.innerHTML = '<p class="text-gray-400 py-4">No top songs found for this artist.</p>';
-                    } else {
-                        if (topSongsEl) {
-                            topSongsEl.innerHTML = topSongs.slice(0, 10).map((song, index) => ui.createListRow(song, null, { key: collectionKey, index })).join('');
-                        }
-                    }
+                    ui._artistViewState = {
+                        artistId: canonicalArtistId,
+                        name,
+                        img,
+                        collectionKey,
+                        popularSongs: topSongs,
+                        popularExpanded: false,
+                        discographyItems: ui._buildArtistDiscography(topAlbums, singles, name),
+                        discographyFilter: 'all',
+                        discographySort: 'newest',
+                        bioEntries: ui._normalizeArtistBio(artistData?.bio),
+                        bioExpanded: false
+                    };
+
+                    ui._renderArtistPopular();
 
                     const artistPlayAll = document.getElementById('artist-play-all');
                     if (artistPlayAll) {
@@ -2408,11 +2845,18 @@
                         };
                     }
 
-                    renderArtistAlbumsGrid(topAlbums, name);
+                    ui._renderArtistDiscography();
+                    ui._renderArtistRelated(ui._extractRelatedArtists(artistData, canonicalArtistId, name));
+                    ui._renderArtistAbout();
                     updateMarquees();
                 } catch (e) {
                     const handled = await renderOfflineArtistFallback().catch(() => false);
                     if (handled) return;
+                    if (reqToken !== ui._artistLoadToken) return;
+                    setVerifiedVisible(false);
+                    if (popularToggleWrapEl) popularToggleWrapEl.classList.add('hidden');
+                    if (relatedSectionEl) relatedSectionEl.classList.add('hidden');
+                    if (aboutSectionEl) aboutSectionEl.classList.add('hidden');
                     if (subtitleEl) subtitleEl.textContent = 'Error loading artist details.';
                     if (topSongsEl) topSongsEl.innerHTML = '<p class="text-gray-400 py-4">Unable to load songs for this artist right now.</p>';
                 }
@@ -2424,7 +2868,7 @@
                     nextTab = 'all';
                 }
                 ui.activeLibraryTab = nextTab;
-                document.querySelectorAll('.library-filter-tab').forEach(btn => {
+                document.querySelectorAll('.library-filter-tab[data-tab]').forEach(btn => {
                     btn.classList.toggle('is-active', btn.getAttribute('data-tab') === ui.activeLibraryTab);
                 });
                 document.querySelectorAll('.library-tab-panel').forEach(panel => {
