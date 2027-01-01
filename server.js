@@ -1638,10 +1638,14 @@ async function handleApi(req, res, url) {
       if (url.pathname === '/api/catalog/health') {
         const shouldProbe = url.searchParams.get('probe') === '1' || url.searchParams.get('probe') === 'true';
         if (shouldProbe) {
-          const probeReport = await saavnClient.probeMirrors();
+          const probeReport = saavnClient.recordProbeReport(await saavnClient.probeMirrors());
           return sendJson(res, probeReport.healthyCount > 0 ? 200 : 503, probeReport);
         }
-        return sendJson(res, 200, saavnClient.getCatalogHealth());
+        // The default report now includes the last real search probe, so the
+        // status reflects whether search actually returns songs rather than
+        // only whether requests got an HTTP response.
+        const health = saavnClient.getCatalogHealth();
+        return sendJson(res, health.status === 'unhealthy' ? 503 : 200, health);
       }
 
       if (url.pathname === '/api/catalog/search/songs') {
