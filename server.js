@@ -31,6 +31,7 @@ const {
   sendWelcomeEmailForToken,
   sendNewYear2027Campaign,
   renderNewYearBroadcastControlPage,
+  authorizeNewYearBroadcast,
   unsubscribeByToken,
   renderUnsubscribePage,
 } = require('./lib/emailService');
@@ -932,8 +933,19 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/email/broadcast/new-year-2027') {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-    res.end(renderNewYearBroadcastControlPage());
+    // The control page is admin-only, the same way the send is: without a
+    // verified admin token it must not render at all.
+    const pageToken = bearerToken(req) || url.searchParams.get('access_token') || '';
+    const pageAuth = await authorizeNewYearBroadcast(pageToken);
+    if (!pageAuth.ok) {
+      return sendJson(res, pageAuth.status || 401, { ok: false, error: pageAuth.error || 'Unauthorized' });
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+    });
+    res.end(renderNewYearBroadcastControlPage(pageToken));
     return;
   }
 
