@@ -518,6 +518,10 @@
   document.addEventListener('error', function (event) {
     var img = event.target;
     if (!img || img.tagName !== 'IMG') return;
+    if (img.getAttribute('data-hide-on-error') === '1') {
+      img.style.display = 'none';
+      return;
+    }
     if (img.getAttribute('data-remove-on-error') === '1') {
       img.remove();
       return;
@@ -541,6 +545,8 @@
     if (!el || el.nodeType !== 1 || !el.getAttribute) return;
     var bg = el.getAttribute('data-bg');
     if (bg) el.style.background = bg;
+    var bgImage = el.getAttribute('data-bg-image');
+    if (bgImage) el.style.backgroundImage = bgImage;
     var width = el.getAttribute('data-width');
     if (width) el.style.width = width;
     var shape = el.getAttribute('data-pl-shape');
@@ -564,7 +570,7 @@
     if (!root || root.nodeType !== 1) return;
     applyDataStylesToElement(root);
     if (root.querySelectorAll) {
-      root.querySelectorAll('[data-bg],[data-width],[data-pl-shape]').forEach(applyDataStylesToElement);
+      root.querySelectorAll('[data-bg],[data-bg-image],[data-width],[data-pl-shape]').forEach(applyDataStylesToElement);
     }
   }
 

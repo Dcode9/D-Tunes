@@ -1005,10 +1005,23 @@ async function handleApi(req, res, url) {
       if (url.pathname === '/api/catalog/health') {
         const shouldProbe = url.searchParams.get('probe') === '1' || url.searchParams.get('probe') === 'true';
         if (shouldProbe) {
-          const probeReport = await saavnClient.probeMirrors();
+          const probeReport = saavnClient.recordProbeReport(await saavnClient.probeMirrors());
           return sendJson(res, probeReport.healthyCount > 0 ? 200 : 503, probeReport);
         }
-        return sendJson(res, 200, saavnClient.getCatalogHealth());
+        // The default report includes a real search probe, so the status
+        // reflects whether search actually returns songs rather than only
+        // whether requests got an HTTP response. A cached probe younger than
+        // the freshness window is reused; otherwise one runs here.
+        const health = saavnClient.getCatalogHealth();
+        // Kick off a probe when the cached one is stale, without holding the
+        // response open: a health endpoint that blocks on two upstreams is its
+        // own outage. The next poll reads the result.
+        if (!health.searchProbe || !health.searchProbe.fresh) {
+          saavnClient.probeMirrors({ timeout: 3500 })
+            .then((report) => saavnClient.recordProbeReport(report))
+            .catch(() => {});
+        }
+        return sendJson(res, health.status === 'unhealthy' ? 503 : 200, health);
       }
 
       if (url.pathname === '/api/catalog/search/songs') {
