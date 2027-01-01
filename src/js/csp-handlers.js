@@ -41,10 +41,16 @@
         return;
       case 'hide-self':
         el.classList.add('hidden');
+        if (el.id && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+          overlayStack.close(el.id, { skipCallback: true });
+        }
         return;
       case 'hide-target': {
         var targetEl = arg ? document.getElementById(arg) : null;
         if (targetEl) targetEl.classList.add('hidden');
+        if (arg && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+          overlayStack.close(arg, { skipCallback: true });
+        }
         return;
       }
       case 'history-back-or-home':

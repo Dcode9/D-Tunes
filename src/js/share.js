@@ -230,11 +230,22 @@
                     statusText.classList.toggle('hidden', !(s.isOwner && !s.shareEnabled));
                 }
                 modal.classList.remove('hidden');
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'share-modal',
+                        historyBacked: true,
+                        isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                        close: () => shareManager.closeModal({ fromStack: true }),
+                    });
+                }
             },
 
-            closeModal: () => {
+            closeModal: (opts = {}) => {
                 const modal = document.getElementById('share-modal');
                 if (modal) modal.classList.add('hidden');
+                if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                    overlayStack.close('share-modal', { skipCallback: true });
+                }
             },
 
             openPlaylistShareModal: async (playlistName) => {

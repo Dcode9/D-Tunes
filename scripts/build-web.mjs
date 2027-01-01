@@ -101,6 +101,7 @@ const jsOrder = [
   'src/js/youtubeMusic.js',
   'src/js/timer.js',
   'src/js/state.js',
+  'src/js/overlay-stack.js',
   'src/js/context-menu.js',
   'src/js/offline.js',
   'src/js/offline-media.js',

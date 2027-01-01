@@ -1010,10 +1010,12 @@
 
             document.addEventListener('keydown', (e) => {
                 if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+                const key = String(e.key || '').toLowerCase();
                 const target = e.target;
                 const hasClosest = Boolean(target && typeof target.closest === 'function');
                 const tagName = target && target.tagName ? String(target.tagName).toUpperCase() : '';
                 if (
+                    key !== 'escape' &&
                     target &&
                     (tagName === 'INPUT' ||
                         tagName === 'TEXTAREA' ||
@@ -1023,7 +1025,6 @@
                 ) {
                     return;
                 }
-                const key = String(e.key || '').toLowerCase();
                 if (key === ' ' && hasClosest && target.closest(SPACE_BYPASS_SELECTOR)) return;
                 if (
                     (key === 'arrowup' || key === 'arrowdown' || key === 'arrowleft' || key === 'arrowright') &&
@@ -1097,11 +1098,14 @@
                         player.toggleMute();
                         break;
                     case 'escape':
+                        if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.dismissTop === 'function') {
+                            overlayStack.dismissTop({ fromEscape: true });
+                            return;
+                        }
                         if (state.fullscreenMode) {
                             ui.toggleFullscreenPlayer(false);
                             return;
                         }
-                        ui.toggleLyricsModal(false);
                         ui.toggleEqualizerModal(false);
                         if (document.body.classList.contains('mobile-player-open')) ui.toggleMobilePlayer(false);
                         if (state.songDetailsExpanded) { ui.toggleSongDetails(); return; }
@@ -1123,25 +1127,78 @@
             });
 
             // Android Hardware Back Button / Swipe-Back Navigation (popstate)
-            // Coordinated below with deep-link router so modals dismiss before route navigation.
-            const dismissOpenOverlayOnPopstate = () => {
-                const lyricsModal = document.getElementById('lyrics-modal');
-                if (lyricsModal && !lyricsModal.classList.contains('hidden')) {
-                    ui.toggleLyricsModal(false);
-                    return true;
-                }
-                const eqModal = document.getElementById('equalizer-modal');
-                if (eqModal && !eqModal.classList.contains('hidden')) {
-                    ui.toggleEqualizerModal(false);
-                    return true;
-                }
-                if (document.body.classList.contains('mobile-player-open')) {
-                    ui.toggleMobilePlayer(false);
-                    return true;
-                }
-                if (state.queueExpanded && !deviceMode.isMobileUI()) {
-                    ui.toggleQueue(false, true);
-                    return true;
+            // Register fallback DOM overlays on overlayStack so Escape closes any open modal top-down
+            // even if opened outside its toggle helper.
+            if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.registerFallback === 'function') {
+                const isModalOpen = (id) => {
+                    const el = document.getElementById(id);
+                    return Boolean(el && !el.classList.contains('hidden'));
+                };
+                const registerModalFallback = (id, closeFn, bodyClasses = []) => {
+                    overlayStack.registerFallback({
+                        id,
+                        bodyClasses,
+                        isOpen: () => isModalOpen(id),
+                        close: closeFn,
+                    });
+                };
+
+                registerModalFallback('context-menu', () => {
+                    if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.close === 'function') ctxMenu.close({ fromStack: true });
+                    else document.getElementById('context-menu')?.classList.add('hidden');
+                }, ['mobile-context-open']);
+                registerModalFallback('share-modal', () => {
+                    if (typeof shareManager !== 'undefined' && typeof shareManager.closeModal === 'function') shareManager.closeModal({ fromStack: true });
+                    else document.getElementById('share-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('ai-report-modal', () => {
+                    if (typeof aiReportManager !== 'undefined' && typeof aiReportManager.closeReportModal === 'function') aiReportManager.closeReportModal({ fromStack: true });
+                    else document.getElementById('ai-report-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('review-submit-modal', () => {
+                    if (typeof reviewsManager !== 'undefined' && typeof reviewsManager.closeSubmitModal === 'function') reviewsManager.closeSubmitModal({ fromStack: true });
+                    else document.getElementById('review-submit-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('sleep-timer-modal', () => ui.toggleSleepTimerModal(false, { fromStack: true }));
+                registerModalFallback('playlist-editor-modal', () => ui.togglePlaylistEditorModal(false, { fromStack: true }));
+                registerModalFallback('playlist-selector-modal', () => {
+                    if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.closePlaylistSelector === 'function') ctxMenu.closePlaylistSelector({ fromStack: true });
+                    else document.getElementById('playlist-selector-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('playlist-modal', () => ui.toggleModal(false, { fromStack: true }));
+                registerModalFallback('create-playlist-modal', () => document.getElementById('create-playlist-modal')?.classList.add('hidden'));
+                registerModalFallback('profile-modal', () => ui.toggleProfileModal(false, { fromStack: true }));
+                registerModalFallback('vibe-mix-modal', () => ui.toggleVibeMixModal(false, { fromStack: true }));
+                registerModalFallback('spotify-modal', () => ui.toggleSpotifyModal(false, { fromStack: true }));
+                registerModalFallback('ytmusic-modal', () => ui.toggleYtMusicModal(false, { fromStack: true }));
+                registerModalFallback('changelog-modal', () => ui.toggleChangelogModal(false, { fromStack: true }));
+                registerModalFallback('equalizer-modal', () => ui.toggleEqualizerModal(false, { fromStack: true }));
+                overlayStack.registerFallback({
+                    id: 'fullscreen-player',
+                    isOpen: () => Boolean(state.fullscreenMode),
+                    close: () => ui.toggleFullscreenPlayer(false, { fromStack: true }),
+                });
+                overlayStack.registerFallback({
+                    id: 'mobile-player',
+                    bodyClasses: ['mobile-player-open', 'mobile-player-closing'],
+                    isOpen: () => Boolean(document.body && document.body.classList.contains('mobile-player-open')),
+                    close: () => ui.toggleMobilePlayer(false, { fromStack: true }),
+                });
+                overlayStack.registerFallback({
+                    id: 'song-details',
+                    isOpen: () => Boolean(state.songDetailsExpanded),
+                    close: () => { if (state.songDetailsExpanded) ui.toggleSongDetails(null, { fromStack: true }); },
+                });
+                overlayStack.registerFallback({
+                    id: 'desktop-queue',
+                    isOpen: () => Boolean(state.queueExpanded && !(typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI())),
+                    close: () => ui.toggleQueue(false, { fromStack: true }),
+                });
+            }
+
+            const dismissOpenOverlayOnPopstate = (event) => {
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.handlePopstate === 'function') {
+                    return overlayStack.handlePopstate(event);
                 }
                 return false;
             };
@@ -1585,6 +1642,43 @@
                 return { type: match[1].toLowerCase(), id };
             };
 
+            const parseQueryEntityRoute = (rawSearch) => {
+                try {
+                    const params = new URLSearchParams(rawSearch || '');
+                    for (const type of ['song', 'playlist', 'mix', 'album', 'artist']) {
+                        const rawVal = params.get(type);
+                        const id = String(rawVal || '').trim();
+                        if (id) return { type, id };
+                    }
+                } catch (_) {}
+                return null;
+            };
+
+            const dispatchEntityRoute = async (route, navOptions = {}) => {
+                if (!route || !route.type || !route.id) return false;
+                if (route.type === 'playlist' && typeof ui.openSharedPlaylist === 'function') {
+                    await ui.openSharedPlaylist(route.id, navOptions);
+                    return true;
+                }
+                if (route.type === 'mix' && typeof ui.openSharedMix === 'function') {
+                    await ui.openSharedMix(route.id, navOptions);
+                    return true;
+                }
+                if (route.type === 'song' && typeof ui.openSharedSong === 'function') {
+                    await ui.openSharedSong(route.id, navOptions);
+                    return true;
+                }
+                if (route.type === 'album' && typeof ui.openAlbum === 'function') {
+                    await ui.openAlbum(route.id, navOptions);
+                    return true;
+                }
+                if (route.type === 'artist' && typeof ui.openArtist === 'function') {
+                    await ui.openArtist(route.id, '', navOptions);
+                    return true;
+                }
+                return false;
+            };
+
             const navigateByPathname = async (rawPathname, options = {}) => {
                 const route = parseEntityRoute(rawPathname);
                 if (!route) {
@@ -1609,33 +1703,22 @@
                     );
                     if (matchesTop) ui._navHistory.pop();
                 }
-                if (route.type === 'playlist' && typeof ui.openSharedPlaylist === 'function') {
-                    await ui.openSharedPlaylist(route.id, navOpts);
-                    return true;
-                }
-                if (route.type === 'mix' && typeof ui.openSharedMix === 'function') {
-                    await ui.openSharedMix(route.id, navOpts);
-                    return true;
-                }
-                if (route.type === 'song' && typeof ui.openSharedSong === 'function') {
-                    await ui.openSharedSong(route.id, navOpts);
-                    return true;
-                }
-                if (route.type === 'album' && typeof ui.openAlbum === 'function') {
-                    await ui.openAlbum(route.id, navOpts);
-                    return true;
-                }
-                if (route.type === 'artist' && typeof ui.openArtist === 'function') {
-                    await ui.openArtist(route.id, '', navOpts);
-                    return true;
-                }
-                return false;
+                return dispatchEntityRoute(route, navOpts);
             };
-            window.dtunesRouter = { parseEntityRoute, navigateByPathname };
 
-            // Direct deep-link support (clean entity URLs, ?view=reviews, or #reviews)
+            const navigateByQuery = async (rawSearch) => {
+                const route = parseQueryEntityRoute(rawSearch);
+                if (!route) return false;
+                return dispatchEntityRoute(route, { replace: true });
+            };
+            window.dtunesRouter = { parseEntityRoute, parseQueryEntityRoute, navigateByPathname, navigateByQuery };
+
+            // Direct deep-link support (clean entity URLs, query-param entity URLs, ?view=reviews, or #reviews)
             try {
-                const handledEntity = await navigateByPathname(window.location.pathname, { fromPopstate: false });
+                let handledEntity = await navigateByPathname(window.location.pathname, { fromPopstate: false });
+                if (!handledEntity && window.location.search) {
+                    handledEntity = await navigateByQuery(window.location.search);
+                }
                 if (!handledEntity) {
                     const urlParams = new URLSearchParams(window.location.search);
                     const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
@@ -1650,8 +1733,8 @@
                 }
             } catch (e) {}
 
-            window.addEventListener('popstate', () => {
-                if (dismissOpenOverlayOnPopstate()) return;
+            window.addEventListener('popstate', (event) => {
+                if (dismissOpenOverlayOnPopstate(event)) return;
                 navigateByPathname(window.location.pathname, { fromPopstate: true }).catch(() => {});
             });
 

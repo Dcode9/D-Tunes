@@ -331,8 +331,12 @@
                     document.getElementById('search-dropdown').classList.remove('active');
                 }
 
-                if (view !== 'home' && deviceMode.isMobileUI()) {
-                    document.body.classList.remove('mobile-player-open');
+                if (deviceMode.isMobileUI()) {
+                    const wasMobilePlayerOpen = document.body.classList.contains('mobile-player-open') || document.body.classList.contains('mobile-player-closing');
+                    document.body.classList.remove('mobile-player-open', 'mobile-player-closing');
+                    if (wasMobilePlayerOpen && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('mobile-player', { replaceHistory: true, skipCallback: true });
+                    }
                     if (view !== 'search') {
                         document.body.classList.remove('mobile-search-open');
                         document.documentElement.style.setProperty('--mobile-keyboard-offset', '0px');
@@ -353,7 +357,7 @@
                 ui.setMobileNavActive('library');
             },
 
-            toggleMobilePlayer: (expand) => {
+            toggleMobilePlayer: (expand, opts = {}) => {
                 if (!deviceMode.isMobileUI()) return;
                 const footer = document.getElementById('player-footer');
                 const island = document.getElementById('info-island');
@@ -383,6 +387,15 @@
                     const alreadyOpen = document.body.classList.contains('mobile-player-open') && !document.body.classList.contains('mobile-player-closing');
                     document.body.classList.remove('mobile-player-closing');
                     document.body.classList.add('mobile-player-open');
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'mobile-player',
+                            historyBacked: true,
+                            bodyClasses: ['mobile-player-open', 'mobile-player-closing'],
+                            isOpen: () => document.body.classList.contains('mobile-player-open'),
+                            close: () => ui.toggleMobilePlayer(false, { fromStack: true }),
+                        });
+                    }
                     ui.switchMobilePlayerTab('track');
                     if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
                     if (ui.initQueuePointerReorder) ui.initQueuePointerReorder();
@@ -426,13 +439,18 @@
                         });
                     }
                 } else {
-                    if (!document.body.classList.contains('mobile-player-open')) return;
+                    const wasOpen = document.body.classList.contains('mobile-player-open');
+                    if (!wasOpen && !opts.fromStack) return;
                     if (state.songDetailsExpanded) {
                         state.songDetailsExpanded = false;
                         island?.classList.remove('details-expanded');
                     }
 
-                    if (footer && !reducedMotion) {
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('mobile-player', { skipCallback: true });
+                    }
+
+                    if (footer && !reducedMotion && !opts.fromStack) {
                         document.body.classList.add('mobile-player-closing');
                         footer.style.willChange = 'transform, opacity';
                         footer.style.transition = 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease, border-radius 0.28s cubic-bezier(0.32, 0.72, 0, 1)';
@@ -577,9 +595,11 @@
                 item.classList.toggle('is-open', !wasOpen);
             },
 
-            toggleModal: (show) => {
+            toggleModal: (show, opts = {}) => {
                 const modal = document.getElementById('playlist-modal');
-                if(show) { 
+                if (!modal) return;
+                const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (willOpen) { 
                     modal.classList.remove('hidden'); 
                     document.getElementById('new-playlist-name').value = '';
                     document.getElementById('pl-song-search').value = '';
@@ -599,10 +619,23 @@
                     ui.initPlaylistCoverControls();
                     ui.renderStagedSongs();
                     document.getElementById('new-playlist-name').focus(); 
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'playlist-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.toggleModal(false, { fromStack: true }),
+                        });
+                    }
                 }
-                else { modal.classList.add('hidden'); }
+                else {
+                    modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('playlist-modal', { skipCallback: true });
+                    }
+                }
             },
-            toggleVibeMixModal: (show) => {
+            toggleVibeMixModal: (show, opts = {}) => {
                 const modal = document.getElementById('vibe-mix-modal');
                 if (!modal) return;
                 const willOpen = show !== undefined ? Boolean(show) : modal.classList.contains('hidden');
@@ -621,9 +654,20 @@
                         btn.disabled = false;
                         btn.classList.remove('opacity-50', 'pointer-events-none');
                     }
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'vibe-mix-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.toggleVibeMixModal(false, { fromStack: true }),
+                        });
+                    }
                 } else {
                     ui._vibeIsTimeCapsule = false;
                     modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('vibe-mix-modal', { skipCallback: true });
+                    }
                 }
             },
             _vibeIsTimeCapsule: false,
@@ -867,9 +911,11 @@
                 if (diffDays < 7) return `${diffDays}d ago`;
                 return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
             },
-            toggleSpotifyModal: (show) => {
+            toggleSpotifyModal: (show, opts = {}) => {
                 const modal = document.getElementById('spotify-modal');
-                if (show) {
+                if (!modal) return;
+                const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (willOpen) {
                     modal.classList.remove('hidden');
                     const input = document.getElementById('sp-link-input');
                     if (input) {
@@ -878,36 +924,88 @@
                     }
                     document.getElementById('sp-match-section')?.classList.add('hidden');
                     document.getElementById('sp-actions-bar')?.classList.add('hidden');
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'spotify-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.toggleSpotifyModal(false, { fromStack: true }),
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('spotify-modal', { skipCallback: true });
+                    }
                 }
             },
-            toggleYtMusicModal: (show) => {
+            toggleYtMusicModal: (show, opts = {}) => {
                 const modal = document.getElementById('ytmusic-modal');
                 if (!modal) return;
-                if (show) {
+                const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (willOpen) {
                     modal.classList.remove('hidden');
                     if (typeof window !== 'undefined' && window.ytMusicImporter && typeof window.ytMusicImporter.onModalOpen === 'function') {
                         window.ytMusicImporter.onModalOpen();
                     }
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'ytmusic-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.toggleYtMusicModal(false, { fromStack: true }),
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('ytmusic-modal', { skipCallback: true });
+                    }
                 }
             },
-            toggleChangelogModal: (show) => {
+            toggleChangelogModal: (show, opts = {}) => {
                 const modal = document.getElementById('changelog-modal');
-                if (show) modal.classList.remove('hidden');
-                else modal.classList.add('hidden');
+                if (!modal) return;
+                const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (willOpen) {
+                    modal.classList.remove('hidden');
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'changelog-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.toggleChangelogModal(false, { fromStack: true }),
+                        });
+                    }
+                } else {
+                    modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('changelog-modal', { skipCallback: true });
+                    }
+                }
             },
-            toggleProfileModal: (show) => {
+            toggleProfileModal: (show, opts = {}) => {
                 const modal = document.getElementById('profile-modal');
-                document.getElementById('profile-dropdown').classList.add('hidden');
-                if(show) {
+                if (!modal) return;
+                document.getElementById('profile-dropdown')?.classList.add('hidden');
+                const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (willOpen) {
                     modal.classList.remove('hidden');
                     document.getElementById('edit-username-input').value = state.username;
                     document.getElementById('edit-username-input').focus();
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'profile-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.toggleProfileModal(false, { fromStack: true }),
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('profile-modal', { skipCallback: true });
+                    }
                 }
             },
             saveProfile: () => {
@@ -1138,15 +1236,26 @@
                 ui.renderEqualizerSettings();
                 applyEqualizer();
             },
-            toggleEqualizerModal: (show) => {
+            toggleEqualizerModal: (show, opts = {}) => {
                 const modal = document.getElementById('equalizer-modal');
                 if (!modal) return;
-                const shouldShow = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
-                if (shouldShow) {
+                const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (willOpen) {
                     if (typeof ui.renderEqualizerSettings === 'function') ui.renderEqualizerSettings();
                     modal.classList.remove('hidden');
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'equalizer-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.toggleEqualizerModal(false, { fromStack: true }),
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('equalizer-modal', { skipCallback: true });
+                    }
                 }
             },
             clearAllData: () => {
@@ -1270,7 +1379,14 @@
                         }
                     }
                 }
-                document.getElementById('playlist-selector-modal').classList.add('hidden');
+                if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.closePlaylistSelector === 'function') {
+                    ctxMenu.closePlaylistSelector();
+                } else {
+                    document.getElementById('playlist-selector-modal')?.classList.add('hidden');
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('playlist-selector-modal', { skipCallback: true });
+                    }
+                }
             },
             removeSongFromPlaylist: (playlistName, songId) => {
                 if(playlistName === 'Liked Songs') { 
@@ -1434,23 +1550,47 @@
                     toast.classList.add('translate-y-0', 'opacity-100');
                 });
             },
-            toggleSleepTimerModal: (show) => {
+            toggleSleepTimerModal: (show, opts = {}) => {
                 const modal = document.getElementById('sleep-timer-modal');
                 if (!modal) return;
-                if (show) {
+                const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (willOpen) {
                     sleepTimer.updateUI();
                     modal.classList.remove('hidden');
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'sleep-timer-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.toggleSleepTimerModal(false, { fromStack: true }),
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('sleep-timer-modal', { skipCallback: true });
+                    }
                 }
             },
-            togglePlaylistEditorModal: (show) => {
+            togglePlaylistEditorModal: (show, opts = {}) => {
                 const modal = document.getElementById('playlist-editor-modal');
                 if (!modal) return;
-                if (show) {
+                const willOpen = (typeof show === 'boolean') ? show : modal.classList.contains('hidden');
+                if (willOpen) {
                     modal.classList.remove('hidden');
+                    if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                        overlayStack.open({
+                            id: 'playlist-editor-modal',
+                            historyBacked: true,
+                            isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                            close: () => ui.togglePlaylistEditorModal(false, { fromStack: true }),
+                        });
+                    }
                 } else {
                     modal.classList.add('hidden');
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('playlist-editor-modal', { skipCallback: true });
+                    }
                 }
             },
             openPlaylistEditor: (name) => {
@@ -4733,9 +4873,10 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     fsPauseIcon.classList.toggle('hidden', !playing);
                 }
             },
-            toggleQueue: (forceState) => {
+            toggleQueue: (forceState, opts = {}) => {
                 const wrap = document.getElementById('queue-wrapper');
                 if (!wrap) return;
+                const fromStack = Boolean(opts && typeof opts === 'object' && opts.fromStack);
 
                 const isCurrentlyQueue = state.queueExpanded && state.sidebarMode !== 'lyrics';
                 const willExpand = (typeof forceState === 'boolean') ? forceState : !isCurrentlyQueue;
@@ -4753,6 +4894,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                         document.body.classList.remove('queue-sidebar-active');
                     }
                     document.querySelector('.mobile-queue-btn')?.classList.remove('queue-open');
+                    if (!fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('desktop-queue', { skipCallback: true });
+                    }
                     return;
                 }
 
@@ -4775,10 +4919,20 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 document.body.classList.add('queue-sidebar-active');
                 ui.switchQueueTab(state.activeQueueTab || 'upnext');
                 document.querySelector('.mobile-queue-btn')?.classList.add('queue-open');
+                const isMobile = typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI();
+                if (!isMobile && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'desktop-queue',
+                        historyBacked: true,
+                        isOpen: () => Boolean(state.queueExpanded && !(typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI())),
+                        close: () => ui.toggleQueue(false, { fromStack: true }),
+                    });
+                }
             },
-            toggleSidebarLyrics: async (forceState) => {
+            toggleSidebarLyrics: async (forceState, opts = {}) => {
                 const wrap = document.getElementById('queue-wrapper');
                 if (!wrap) return;
+                const fromStack = Boolean(opts && typeof opts === 'object' && opts.fromStack);
 
                 const isCurrentlyLyrics = state.queueExpanded && state.sidebarMode === 'lyrics';
                 const willOpen = (typeof forceState === 'boolean') ? forceState : !isCurrentlyLyrics;
@@ -4794,6 +4948,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     document.getElementById('btn-queue-desktop')?.classList.remove('active-state', 'is-active');
                     if (!state.songDetailsExpanded) {
                         document.body.classList.remove('queue-sidebar-active');
+                    }
+                    if (!fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('desktop-queue', { skipCallback: true });
                     }
                     return;
                 }
@@ -4814,6 +4971,15 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 document.getElementById('btn-lyrics')?.classList.add('is-active');
                 document.getElementById('btn-queue-desktop')?.classList.remove('active-state', 'is-active');
                 document.body.classList.add('queue-sidebar-active');
+                const isMobile = typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI();
+                if (!isMobile && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'desktop-queue',
+                        historyBacked: true,
+                        isOpen: () => Boolean(state.queueExpanded && !(typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI())),
+                        close: () => ui.toggleQueue(false, { fromStack: true }),
+                    });
+                }
 
                 if (state.currentTrack && window.lyricsManager) {
                     await lyricsManager.fetchLyricsForTrack(state.currentTrack);
@@ -4830,7 +4996,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
             toggleQueueExpandButton: () => {
                 ui.toggleQueue();
             },
-            toggleSongDetails: async (e) => {
+            toggleSongDetails: async (e, opts = {}) => {
                 if (e) {
                     try { e.stopPropagation(); } catch (_) {}
                 }
@@ -4861,6 +5027,9 @@ const mPlayBtn = document.getElementById('m-icon-play');
                             document.body.classList.remove('queue-sidebar-active');
                         }
                     }
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('song-details', { skipCallback: true });
+                    }
                     return;
                 }
 
@@ -4868,6 +5037,16 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (!isMobile) {
                     queueWrap?.classList.add('has-song-details');
                     document.body.classList.add('queue-sidebar-active');
+                }
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'song-details',
+                        historyBacked: false,
+                        isOpen: () => Boolean(state.songDetailsExpanded),
+                        close: () => {
+                            if (state.songDetailsExpanded) ui.toggleSongDetails(null, { fromStack: true });
+                        },
+                    });
                 }
                 await ui.loadSongDetails(state.currentTrack);
             },
@@ -5486,7 +5665,7 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 list._pointerDownHandler = onPointerDown;
                 list.addEventListener('pointerdown', onPointerDown);
             },
-            toggleFullscreenPlayer: (forceState) => {
+            toggleFullscreenPlayer: (forceState, opts = {}) => {
                 if (typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI()) {
                     const willExpand = (typeof forceState === 'boolean') ? forceState : !document.body.classList.contains('mobile-player-open');
                     ui.toggleMobilePlayer(willExpand);
@@ -5514,6 +5693,10 @@ const mPlayBtn = document.getElementById('m-icon-play');
                     fsContainer.style.borderRadius = '1.75rem';
                     fsContainer.style.opacity = '0';
                     fsEl.classList.remove('is-active');
+
+                    if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                        overlayStack.close('fullscreen-player', { skipCallback: true });
+                    }
 
                     setTimeout(() => {
                         if (!state.fullscreenMode) {
@@ -5547,6 +5730,14 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 fsContainer.style.transition = 'transform 0.48s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease, border-radius 0.48s ease';
                 fsContainer.style.transform = 'none';
                 fsContainer.style.borderRadius = '0px';
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'fullscreen-player',
+                        historyBacked: true,
+                        isOpen: () => Boolean(state.fullscreenMode),
+                        close: () => ui.toggleFullscreenPlayer(false, { fromStack: true }),
+                    });
+                }
                 fsContainer.style.opacity = '1';
 
                 if (state.currentTrack && window.lyricsManager) {
@@ -5787,13 +5978,24 @@ const mPlayBtn = document.getElementById('m-icon-play');
 
                 modal.classList.remove('hidden');
                 if (detailsInput) detailsInput.focus();
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'ai-report-modal',
+                        historyBacked: true,
+                        isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                        close: () => aiReportManager.closeReportModal({ fromStack: true }),
+                    });
+                }
             },
 
-            closeReportModal: function() {
+            closeReportModal: function(opts = {}) {
                 if (typeof document === 'undefined') return;
                 const modal = document.getElementById('ai-report-modal');
                 if (modal) modal.classList.add('hidden');
                 this.currentContext = null;
+                if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                    overlayStack.close('ai-report-modal', { skipCallback: true });
+                }
             },
 
             submitReport: async function() {
@@ -6204,12 +6406,23 @@ const mPlayBtn = document.getElementById('m-icon-play');
                 if (errorBanner) errorBanner.classList.add('hidden');
                 this.setSubmitRating(5);
                 modal.classList.remove('hidden');
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.open === 'function') {
+                    overlayStack.open({
+                        id: 'review-submit-modal',
+                        historyBacked: true,
+                        isOpen: () => Boolean(modal && !modal.classList.contains('hidden')),
+                        close: () => reviewsManager.closeSubmitModal({ fromStack: true }),
+                    });
+                }
             },
 
-            closeSubmitModal: function() {
+            closeSubmitModal: function(opts = {}) {
                 if (typeof document === 'undefined') return;
                 const modal = document.getElementById('review-submit-modal');
                 if (modal) modal.classList.add('hidden');
+                if (!opts.fromStack && typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.close === 'function') {
+                    overlayStack.close('review-submit-modal', { skipCallback: true });
+                }
             },
 
             selectedRating: 5,
