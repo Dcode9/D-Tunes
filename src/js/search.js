@@ -414,23 +414,79 @@
 
             performFullSearch: async (query) => {
                 ui.switchView('search');
-                document.getElementById('search-title').textContent = `Results for "${query}"`;
+                const titleEl = document.getElementById('search-title');
+                if (titleEl) titleEl.textContent = `Results for "${query}"`;
                 if (typeof ui.updateViewTitle === 'function') {
                     ui.updateViewTitle('search', query ? `Search: ${query}` : 'Search');
                 }
                 document.getElementById('search-history-section')?.classList.add('hidden');
-                document.getElementById('search-content').classList.add('hidden');
-                document.getElementById('search-loading').classList.remove('hidden');
+                document.getElementById('search-content')?.classList.add('hidden');
+                document.getElementById('search-loading')?.classList.remove('hidden');
+
+                // Fill a container only if it exists. A missing container means the
+                // page markup and the running bundle are from different releases,
+                // which must never be reported to the user as "no results".
+                const setHtml = (id, html) => {
+                    const el = document.getElementById(id);
+                    if (!el) return false;
+                    el.innerHTML = html;
+                    return true;
+                };
+                const showStaleBuild = () => {
+                    const notice = `
+                        <div class="pl-8 pr-8 py-6 flex flex-col gap-3 items-start">
+                            <p class="text-zinc-200 font-semibold">This page is running an older copy of D'Tunes.</p>
+                            <p class="text-sm text-zinc-400">Search cannot finish loading here. Reloading picks up the current version.</p>
+                            <button type="button" data-search-action="reload" class="bg-white text-black px-5 py-2.5 rounded-full font-bold text-sm hover:scale-105 active:scale-95 transition">Reload D'Tunes</button>
+                        </div>`;
+                    let hostEl = null;
+                    if (setHtml('search-content', notice)) {
+                        hostEl = document.getElementById('search-content');
+                        hostEl?.classList.remove('hidden');
+                    } else if (setHtml('search-top-result', notice)) {
+                        hostEl = document.getElementById('search-top-result');
+                        hostEl?.classList.remove('hidden');
+                    }
+                    const reloadBtn = hostEl?.querySelector?.('[data-search-action="reload"]');
+                    if (reloadBtn && typeof reloadBtn.addEventListener === 'function') {
+                        reloadBtn.addEventListener('click', () => window.location.reload());
+                    }
+                };
 
                 const data = await jiosaavnAPI.searchAll(query);
-                document.getElementById('search-loading').classList.add('hidden');
-                document.getElementById('search-content').classList.remove('hidden');
-                if(!data.top) { document.getElementById('search-content').innerHTML = '<p class="text-gray-400 pl-8">No results found.</p>'; return; }
+                document.getElementById('search-loading')?.classList.add('hidden');
+
+                const hasAny = Boolean(data && (data.top
+                    || (Array.isArray(data.songs) && data.songs.length)
+                    || (Array.isArray(data.albums) && data.albums.length)
+                    || (Array.isArray(data.artists) && data.artists.length)));
+                if (!hasAny) {
+                    if (!setHtml('search-content', '<p class="text-gray-400 pl-8">No results found.</p>')) showStaleBuild();
+                    document.getElementById('search-content')?.classList.remove('hidden');
+                    return;
+                }
+                const searchContentEl = document.getElementById('search-content');
+                if (!searchContentEl) { showStaleBuild(); return; }
+                searchContentEl.classList.remove('hidden');
+                if (!data.top) {
+                    setHtml('search-top-result', '');
+                    const songs = Array.isArray(data.songs) ? data.songs : [];
+                    const albums = Array.isArray(data.albums) ? data.albums : [];
+                    const artists = Array.isArray(data.artists) ? data.artists : [];
+                    const filled = [
+                        setHtml('search-songs-list', songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('')),
+                        setHtml('search-albums-grid', albums.map(item => ui.createCard(item)).join('')),
+                        setHtml('search-artists-grid', artists.map(item => ui.createCard(item)).join('')),
+                    ];
+                    if (!filled.some(Boolean)) showStaleBuild();
+                    updateMarquees();
+                    return;
+                }
 
                 const topStoreId = songStore.add(data.top);
                 const topBlocked = ui.isOfflineUnavailable(data.top);
                 const topLikeAttr = topBlocked ? '' : `data-dblclick-action="player.likeSong" data-dblclick-arg="${utils.escapeHtml(data.top.id)}"`;
-                document.getElementById('search-top-result').innerHTML = `
+                const topResultHtml = `
                     <div class="scroll-card-ambient" aria-hidden="true" ${topLikeAttr}>
                         <img src="${data.top.img}" class="scroll-card-ambient-img" alt="">
                     </div>
@@ -462,9 +518,13 @@
                             </button>
                         </div>`}
                     </div>`;
-                document.getElementById('search-songs-list').innerHTML = data.songs.map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('');
-                document.getElementById('search-albums-grid').innerHTML = data.albums.map(item => ui.createCard(item)).join('');
-                document.getElementById('search-artists-grid').innerHTML = data.artists.map(item => ui.createCard(item)).join('');
+                const filled = [
+                    setHtml('search-top-result', topResultHtml),
+                    setHtml('search-songs-list', (data.songs || []).map(song => ui.createPlayerListPill(song, `ui.playFromQuickSearch('${songStore.add(song)}')`, 'search')).join('')),
+                    setHtml('search-albums-grid', (data.albums || []).map(item => ui.createCard(item)).join('')),
+                    setHtml('search-artists-grid', (data.artists || []).map(item => ui.createCard(item)).join('')),
+                ];
+                if (!filled.some(Boolean)) showStaleBuild();
                 updateMarquees();
             }
         };
