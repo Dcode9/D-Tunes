@@ -1977,15 +1977,32 @@ test('saavnClient: ?refresh=1 rotates to live alternate mirror without probing c
 
 test('Server /api/catalog/health: reports mirror registry and circuit breaker status with no-store cache headers', async () => {
   saavnClient.resetCircuitBreaker();
-  const res = createMockRes();
-  await serverHandler({ method: 'GET', url: '/api/catalog/health', headers: { host: 'localhost:3000' } }, res);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers['cache-control'], 'no-store, private');
-  const body = res.json();
-  assert.equal(body.success, true);
-  assert.equal(body.status, 'ok');
-  assert.ok(Array.isArray(body.mirrors) && body.mirrors.length >= 2);
-  assert.equal(body.mirrors[0].adapter, 'v2');
-  assert.equal(body.mirrors[1].adapter, 'v1');
+  // The handler now runs the search probe inline when the cached one is stale (a
+  // fire-and-forget probe dies with the serverless function and recorded timeouts
+  // instead of results), so the probe is stubbed here to keep this test offline.
+  const realProbe = saavnClient.probeMirrors;
+  saavnClient.probeMirrors = async () => ({
+    status: 'ok',
+    healthyCount: 2,
+    totalMirrors: 2,
+    checkedAt: new Date().toISOString(),
+    mirrors: [],
+  });
+  try {
+    const res = createMockRes();
+    await serverHandler({ method: 'GET', url: '/api/catalog/health', headers: { host: 'localhost:3000' } }, res);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['cache-control'], 'no-store, private');
+    const body = res.json();
+    assert.equal(body.success, true);
+    assert.equal(body.status, 'ok');
+    assert.ok(Array.isArray(body.mirrors) && body.mirrors.length >= 2);
+    assert.equal(body.mirrors[0].adapter, 'v2');
+    assert.equal(body.mirrors[1].adapter, 'v1');
+    assert.ok(body.searchProbe && body.searchProbe.fresh, 'health must carry the probe result it just ran');
+  } finally {
+    saavnClient.probeMirrors = realProbe;
+    saavnClient.recordProbeReport(null);
+  }
 });
 
