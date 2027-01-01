@@ -1736,8 +1736,8 @@
                     <img id="artist-view-avatar" src="" class="w-full h-full object-cover" alt="Artist Avatar">
                 </div>
                 <div class="relative z-10 flex-1 min-w-0 text-center md:text-left">
-                    <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-xs font-bold text-zinc-200 mb-2">
-                        <svg class="w-3.5 h-3.5 text-cyan-400" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                    <div id="artist-verified-badge" class="hidden items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-xs font-bold text-zinc-200 mb-2">
+                        <svg aria-hidden="true" class="w-3.5 h-3.5 text-cyan-400" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
                         <span>Verified Artist</span>
                     </div>
                     <h1 id="artist-view-name" tabindex="-1" class="text-3xl md:text-5xl font-black text-white mb-2 truncate">Artist Name</h1>
@@ -1764,19 +1764,68 @@
                 </div>
             </div>
 
-            <!-- Top Songs Section -->
-            <section class="mb-10">
-                <h3 class="text-xl font-medium text-white mb-4">Top Songs</h3>
+            <!-- Popular Tracks Section -->
+            <section class="mb-10" aria-labelledby="artist-popular-heading">
+                <h2 id="artist-popular-heading" class="text-xl font-bold text-white mb-4">Popular</h2>
                 <div id="artist-top-songs-list" class="flex flex-col gap-2"></div>
+                <div id="artist-popular-toggle-wrap" class="hidden mt-4">
+                    <button id="artist-popular-toggle" type="button" data-action="ui.toggleArtistPopular" aria-expanded="false" class="artist-pill-btn">
+                        <span id="artist-popular-toggle-label">Show more</span>
+                        <svg id="artist-popular-toggle-chevron" aria-hidden="true" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path>
+                        </svg>
+                    </button>
+                </div>
             </section>
 
-            <!-- Discography / Albums Section -->
-            <section class="mb-10">
-                <h3 class="text-xl font-medium text-white mb-4">Albums & Singles</h3>
+            <!-- Discography Section -->
+            <section class="mb-10" aria-labelledby="artist-discography-heading">
+                <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+                    <div class="flex flex-wrap items-center gap-3 md:gap-4">
+                        <h2 id="artist-discography-heading" class="text-xl font-bold text-white">Discography</h2>
+                        <div id="artist-discography-controls" class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Discography filter">
+                            <button type="button" role="tab" aria-selected="true" data-action="ui.setArtistDiscographyFilter" data-arg="all" data-discography-filter="all" class="library-filter-tab artist-discography-tab is-active">
+                                All
+                            </button>
+                            <button type="button" role="tab" aria-selected="false" data-action="ui.setArtistDiscographyFilter" data-arg="albums" data-discography-filter="albums" class="library-filter-tab artist-discography-tab">
+                                Albums
+                            </button>
+                            <button type="button" role="tab" aria-selected="false" data-action="ui.setArtistDiscographyFilter" data-arg="singles" data-discography-filter="singles" class="library-filter-tab artist-discography-tab">
+                                Singles &amp; EPs
+                            </button>
+                        </div>
+                    </div>
+                    <button id="artist-discography-sort-btn" type="button" data-action="ui.toggleArtistDiscographySort" aria-label="Sort discography: Newest" class="artist-pill-btn">
+                        <span id="artist-discography-sort-label">Newest</span>
+                        <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M19 9l-7 7-7-7" stroke-linecap="round" stroke-linejoin="round"></path>
+                        </svg>
+                    </button>
+                </div>
                 <div class="relative group/track -mx-4 md:-mx-8">
                     <div class="row-blur-left"></div>
                     <div id="artist-albums-grid" class="horizontal-scroll gap-4"></div>
                     <div class="row-blur-right"></div>
+                </div>
+            </section>
+
+            <!-- Fans Also Like Section -->
+            <section id="artist-related-section" class="hidden mb-10" aria-labelledby="artist-related-heading">
+                <h2 id="artist-related-heading" class="text-xl font-bold text-white mb-4">Fans Also Like</h2>
+                <div id="artist-related-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4"></div>
+            </section>
+
+            <!-- About Section -->
+            <section id="artist-about-section" class="hidden mb-10" aria-labelledby="artist-about-heading">
+                <h2 id="artist-about-heading" class="text-xl font-bold text-white mb-4">About</h2>
+                <div class="artist-about-card rounded-2xl p-6 flex flex-col sm:flex-row items-center sm:items-start gap-6">
+                    <img id="artist-about-avatar" src="" alt="Artist portrait" class="w-24 h-24 rounded-full object-cover flex-shrink-0 border border-white/15 shadow-lg">
+                    <div class="flex-1 min-w-0 text-center sm:text-left">
+                        <div id="artist-about-body" class="text-sm text-zinc-300 leading-relaxed max-w-3xl space-y-3"></div>
+                        <button id="artist-about-toggle" type="button" data-action="ui.toggleArtistBio" aria-expanded="false" class="hidden artist-pill-btn mt-4">
+                            Read more
+                        </button>
+                    </div>
                 </div>
             </section>
         </div>
