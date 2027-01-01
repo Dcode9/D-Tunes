@@ -71,7 +71,7 @@
     document.querySelectorAll('.song.playing').forEach(function (el) { el.classList.remove('playing'); });
     if (row) row.classList.add('playing');
     audio.src = song.url;
-    pArt.src = safeImg(song.img || '');
+    pArt.src = safeImg(song.img || '') || '/assets/DTunes_logo.png';
     pTitle.textContent = song.title || 'Track';
     pArtist.textContent = song.artist || '';
     player.classList.add('on');
