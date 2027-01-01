@@ -2,7 +2,7 @@
         // CONTEXT MENU LOGIC
         // ============================================
         const ctxMenu = {
-            activeStoreId: null, activePlaylistName: null,
+            activeStoreId: null, activePlaylistName: null, activeSongPlaylistName: null,
             init: () => {
                 const menu = document.getElementById('context-menu');
                 const closeMenu = () => {
@@ -21,6 +21,41 @@
                 document.getElementById('cm-add-playlist').onclick = (e) => { e.stopPropagation(); menu.classList.add('hidden'); ctxMenu.showPlaylistSelector(); };
                 document.getElementById('cm-like-song').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.likeSong(s.id); menu.classList.add('hidden'); };
                 document.getElementById('cm-add-library').onclick = () => { const s = songStore.get(ctxMenu.activeStoreId); if(s) player.addToLibrary(s.id); menu.classList.add('hidden'); };
+                const cmGoArtist = document.getElementById('cm-go-artist');
+                if (cmGoArtist) {
+                    cmGoArtist.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        closeMenu();
+                        if (!s || typeof ui === 'undefined' || typeof ui.openArtist !== 'function') return;
+                        const primaryId = String(s.artistId || (Array.isArray(s.artistIds) ? s.artistIds[0] : '') || '').trim();
+                        const rawArtist = String(s.artist || s.primaryArtists || '').trim();
+                        const firstArtist = rawArtist.split(',')[0].trim();
+                        if (primaryId || (firstArtist && firstArtist.toLowerCase() !== 'unknown artist')) {
+                            ui.openArtist(primaryId, firstArtist || rawArtist);
+                        }
+                    };
+                }
+                const cmGoAlbum = document.getElementById('cm-go-album');
+                if (cmGoAlbum) {
+                    cmGoAlbum.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        closeMenu();
+                        if (!s || typeof ui === 'undefined' || typeof ui.openAlbum !== 'function') return;
+                        const albumId = String(s.albumId || s.album_id || '').trim();
+                        if (albumId) ui.openAlbum(albumId);
+                    };
+                }
+                const cmRemoveFromPl = document.getElementById('cm-remove-from-playlist');
+                if (cmRemoveFromPl) {
+                    cmRemoveFromPl.onclick = () => {
+                        const s = songStore.get(ctxMenu.activeStoreId);
+                        const plName = ctxMenu.activeSongPlaylistName;
+                        closeMenu();
+                        if (s && plName && plName !== 'Liked Songs' && typeof ui !== 'undefined' && typeof ui.removeSongFromPlaylist === 'function') {
+                            ui.removeSongFromPlaylist(plName, s.id);
+                        }
+                    };
+                }
                 const cmSaveAlbum = document.getElementById('cm-save-album');
                 if (cmSaveAlbum) {
                     cmSaveAlbum.onclick = () => {
@@ -114,6 +149,8 @@
                     };
                 }
                 document.getElementById('cm-pl-play').onclick = () => { ui.playPlaylist(ctxMenu.activePlaylistName); };
+                const cmPlShuffle = document.getElementById('cm-pl-shuffle');
+                if (cmPlShuffle) cmPlShuffle.onclick = () => { closeMenu(); ui.playPlaylist(ctxMenu.activePlaylistName, { shuffle: true }); };
                 const cmPlNext = document.getElementById('cm-pl-play-next');
                 if (cmPlNext) cmPlNext.onclick = () => { player.addPlaylistNext(ctxMenu.activePlaylistName); };
                 const cmPlQueue = document.getElementById('cm-pl-add-queue');
@@ -144,7 +181,19 @@
                 }
                 const cmPlEdit = document.getElementById('cm-pl-edit');
                 if (cmPlEdit) cmPlEdit.onclick = () => { ui.openPlaylistEditor(ctxMenu.activePlaylistName); };
-                document.getElementById('cm-pl-delete').onclick = () => { ui.deletePlaylist(ctxMenu.activePlaylistName); };
+                document.getElementById('cm-pl-delete').onclick = () => {
+                    closeMenu();
+                    if (typeof ui !== 'undefined' && typeof ui.requestDeletePlaylist === 'function') {
+                        ui.requestDeletePlaylist(ctxMenu.activePlaylistName);
+                    } else if (typeof ui !== 'undefined' && typeof ui.deletePlaylist === 'function') {
+                        ui.deletePlaylist(ctxMenu.activePlaylistName);
+                    }
+                };
+            },
+            showCurrentSong: (event) => {
+                if (typeof state === 'undefined' || !state.currentTrack) return;
+                const storeId = songStore.add(state.currentTrack);
+                ctxMenu.showSong(event, storeId);
             },
             showSong: (event, storeId) => {
                 ctxMenu.activeStoreId = storeId; const menu = document.getElementById('context-menu');
@@ -153,6 +202,40 @@
                 const libraryLabel = document.getElementById('cm-add-library-label');
                 if (likeLabel && song) likeLabel.textContent = player.isLiked(song.id) ? 'Unlike song' : 'Like song';
                 if (libraryLabel && song) libraryLabel.textContent = player.isInLibrary(song.id) ? 'Remove from Library' : 'Add to Library';
+                const goArtistBtn = document.getElementById('cm-go-artist');
+                if (goArtistBtn) {
+                    const primaryId = String(song?.artistId || (Array.isArray(song?.artistIds) ? song.artistIds[0] : '') || '').trim();
+                    const firstArtist = String(song?.artist || song?.primaryArtists || '').split(',')[0].trim();
+                    const hasArtist = Boolean(primaryId || (firstArtist && firstArtist.toLowerCase() !== 'unknown artist'));
+                    goArtistBtn.classList.toggle('hidden', !hasArtist);
+                    goArtistBtn.style.display = hasArtist ? '' : 'none';
+                }
+                const goAlbumBtn = document.getElementById('cm-go-album');
+                if (goAlbumBtn) {
+                    const albumId = String(song?.albumId || song?.album_id || '').trim();
+                    const hasAlbum = Boolean(albumId);
+                    goAlbumBtn.classList.toggle('hidden', !hasAlbum);
+                    goAlbumBtn.style.display = hasAlbum ? '' : 'none';
+                }
+                const triggerElForPlaylist = event && (event.currentTarget || event.target);
+                const insidePlaylistGrid = Boolean(
+                    triggerElForPlaylist && typeof triggerElForPlaylist.closest === 'function' && triggerElForPlaylist.closest('#playlist-songs-list')
+                );
+                const activePlName = (typeof ui !== 'undefined' && ui._activePlaylistName) ? String(ui._activePlaylistName) : '';
+                const isCustomPlaylistSong = Boolean(
+                    insidePlaylistGrid
+                    && activePlName
+                    && activePlName !== 'Liked Songs'
+                    && typeof state !== 'undefined'
+                    && state.playlists
+                    && Array.isArray(state.playlists[activePlName])
+                );
+                ctxMenu.activeSongPlaylistName = isCustomPlaylistSong ? activePlName : null;
+                const removePlBtn = document.getElementById('cm-remove-from-playlist');
+                if (removePlBtn) {
+                    removePlBtn.classList.toggle('hidden', !isCustomPlaylistSong);
+                    removePlBtn.style.display = isCustomPlaylistSong ? '' : 'none';
+                }
                 const saveAlbumBtn = document.getElementById('cm-save-album');
                 const saveAlbumLabel = document.getElementById('cm-save-album-label');
                 if (saveAlbumBtn) {
@@ -265,11 +348,19 @@
             showPlaylistSelector: () => {
                 const song = songStore.get(ctxMenu.activeStoreId); if(!song) return;
                 const modal = document.getElementById('playlist-selector-modal'); const list = document.getElementById('playlist-selector-list');
+                const newNameInput = document.getElementById('pl-sel-new-name');
+                if (newNameInput) newNameInput.value = '';
                 let html = '';
+                const songIdStr = String(song.id || '');
                 Object.keys(state.playlists).forEach(name => {
-                    html += `<button class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition" data-action="ui.addSongToPlaylist" data-arg="${utils.escapeHtml(name)}">${utils.escapeHtml(name)}</button>`;
+                    const plSongs = Array.isArray(state.playlists[name]) ? state.playlists[name] : [];
+                    const alreadyIn = Boolean(songIdStr && plSongs.some(s => s && String(s.id) === songIdStr));
+                    const checkBadge = alreadyIn
+                        ? '<span class="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400" aria-label="Already in playlist"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg><span>Added</span></span>'
+                        : `<span class="ml-auto text-[11px] text-zinc-400">${plSongs.length}</span>`;
+                    html += `<button type="button" class="w-full text-left px-4 py-3 glass-panel rounded-lg hover:bg-white/10 text-white transition flex items-center gap-2${alreadyIn ? ' border border-emerald-400/30 bg-emerald-500/10' : ''}" data-action="ui.addSongToPlaylist" data-arg="${utils.escapeHtml(name)}" data-contains-song="${alreadyIn ? 'true' : 'false'}"><span class="truncate">${utils.escapeHtml(name)}</span>${checkBadge}</button>`;
                 });
-                if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet.</p>';
+                if(Object.keys(state.playlists).length === 0) html = '<p class="text-gray-400 text-sm py-2">No playlists created yet. Create one below.</p>';
                 list.innerHTML = html; modal.classList.remove('hidden');
             }
         };

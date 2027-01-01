@@ -2,35 +2,39 @@
         window.updateVolumeUI = function(val) {
             const parsed = Number(val);
             const v = Math.max(0, Math.min(1, Number.isFinite(parsed) ? parsed : 0));
-            const volSlider = document.getElementById('volume-slider');
-            const volFill = document.getElementById('volume-fill');
-            const volEdge = document.getElementById('volume-edge-marker');
-            const muteBtn = document.getElementById('btn-volume-mute');
             const pct = (v * 100) + '%';
-            if (volFill) volFill.style.width = pct;
-            if (volEdge) volEdge.style.left = pct;
-            if (volSlider && document.activeElement !== volSlider) volSlider.value = String(v);
-            if (muteBtn) {
-                const isMuted = v <= 0.0001;
-                const stateName = isMuted ? 'muted' : (v < 0.5 ? 'low' : 'high');
-                muteBtn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
-                muteBtn.setAttribute('aria-label', isMuted ? 'Unmute' : 'Mute');
-                muteBtn.title = isMuted ? 'Unmute (M)' : 'Mute (M)';
-                muteBtn.classList.toggle('is-muted', isMuted);
-                if (muteBtn.dataset.volumeState !== stateName) {
-                    muteBtn.dataset.volumeState = stateName;
-                    const speakerBase = '<path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>';
-                    let waves = '';
-                    if (stateName === 'muted') {
-                        waves = '<path d="M22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
-                    } else if (stateName === 'low') {
-                        waves = '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>';
-                    } else {
-                        waves = '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/><path d="M18.6 5.4a1 1 0 0 1 1.41 0 9.5 9.5 0 0 1 0 13.2 1 1 0 0 1-1.41-1.42 7.5 7.5 0 0 0 0-10.36 1 1 0 0 1 0-1.42z"/>';
+            const syncPair = (sliderId, fillId, edgeId, muteId, iconSize) => {
+                const volSlider = document.getElementById(sliderId);
+                const volFill = document.getElementById(fillId);
+                const volEdge = document.getElementById(edgeId);
+                const muteBtn = document.getElementById(muteId);
+                if (volFill) volFill.style.width = pct;
+                if (volEdge) volEdge.style.left = pct;
+                if (volSlider && document.activeElement !== volSlider) volSlider.value = String(v);
+                if (muteBtn) {
+                    const isMuted = v <= 0.0001;
+                    const stateName = isMuted ? 'muted' : (v < 0.5 ? 'low' : 'high');
+                    muteBtn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+                    muteBtn.setAttribute('aria-label', isMuted ? 'Unmute' : 'Mute');
+                    muteBtn.title = isMuted ? 'Unmute (M)' : 'Mute (M)';
+                    muteBtn.classList.toggle('is-muted', isMuted);
+                    if (muteBtn.dataset.volumeState !== stateName) {
+                        muteBtn.dataset.volumeState = stateName;
+                        const speakerBase = '<path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>';
+                        let waves = '';
+                        if (stateName === 'muted') {
+                            waves = '<path d="M22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
+                        } else if (stateName === 'low') {
+                            waves = '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>';
+                        } else {
+                            waves = '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/><path d="M18.6 5.4a1 1 0 0 1 1.41 0 9.5 9.5 0 0 1 0 13.2 1 1 0 0 1-1.41-1.42 7.5 7.5 0 0 0 0-10.36 1 1 0 0 1 0-1.42z"/>';
+                        }
+                        muteBtn.innerHTML = `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="currentColor" data-volume-state="${stateName}" aria-hidden="true">${speakerBase}${waves}</svg>`;
                     }
-                    muteBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" data-volume-state="${stateName}" aria-hidden="true">${speakerBase}${waves}</svg>`;
                 }
-            }
+            };
+            syncPair('volume-slider', 'volume-fill', 'volume-edge-marker', 'btn-volume-mute', 15);
+            syncPair('fs-volume-slider', 'fs-volume-fill', 'fs-volume-edge-marker', 'fs-btn-volume-mute', 17);
         };
 
         let _cachedSeekEdgeEl = null;
@@ -986,7 +990,7 @@
             // Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)
             const SPACE_BYPASS_SELECTOR = 'button, a[href], select, summary, input, textarea, [contenteditable], [role="button"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"]';
             const ARROW_BYPASS_SELECTOR = 'select, input, textarea, [contenteditable], [role="slider"], [role="listbox"], [role="menu"], [role="radiogroup"], [role="tablist"], [role="combobox"]';
-            const SINGLE_CHAR_SHORTCUTS = new Set([' ', 'a', 'd', 'j', 'k', 'l', 'f', 'q', 'e', '/', 'm']);
+            const SINGLE_CHAR_SHORTCUTS = new Set([' ', 'a', 'd', 'j', 'k', 'l', 's', 'r', 'f', 'q', 'e', '/', 'm']);
 
             document.addEventListener('keydown', (e) => {
                 if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1068,7 +1072,19 @@
                     case 'm':
                         player.toggleMute();
                         break;
-                    case 'escape':
+                    case 's':
+                        if (typeof player.toggleShuffle === 'function') player.toggleShuffle();
+                        break;
+                    case 'r':
+                        if (typeof player.toggleRepeat === 'function') player.toggleRepeat();
+                        break;
+                    case 'escape': {
+                        const deleteModal = document.getElementById('playlist-delete-confirm-modal');
+                        if (deleteModal && deleteModal.classList && !deleteModal.classList.contains('hidden')) {
+                            if (typeof ui.cancelDeletePlaylistModal === 'function') ui.cancelDeletePlaylistModal();
+                            else deleteModal.classList.add('hidden');
+                            return;
+                        }
                         if (state.fullscreenMode) {
                             ui.toggleFullscreenPlayer(false);
                             return;
@@ -1079,6 +1095,7 @@
                         if (state.songDetailsExpanded) { ui.toggleSongDetails(); return; }
                         if (state.queueExpanded && !deviceMode.isMobileUI()) ui.toggleQueue(false);
                         break;
+                    }
                     case 'mediaplaypause':
                         player.togglePlay();
                         break;

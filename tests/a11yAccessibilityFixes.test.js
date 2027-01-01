@@ -201,6 +201,8 @@ test('WCAG 2.2 SC 2.1.1 / 2.1.4 / 4.1.2: global shortcut guards, Settings toggle
       seek: (t) => calls.push(`seek:${t}`),
       setVolume: (v) => calls.push(`volume:${v.toFixed(2)}`),
       toggleMute: () => calls.push('toggleMute'),
+      toggleShuffle: () => calls.push('toggleShuffle'),
+      toggleRepeat: () => calls.push('toggleRepeat'),
     },
     ui: {
       toggleSidebarLyrics: () => calls.push('lyrics'),
@@ -267,10 +269,22 @@ test('WCAG 2.2 SC 2.1.1 / 2.1.4 / 4.1.2: global shortcut guards, Settings toggle
   assert.equal(dispatch(' '), true);
   assert.deepEqual(calls, ['togglePlay']);
 
+  // S and R trigger toggleShuffle and toggleRepeat when enabled, and respect modifiers
+  calls.length = 0;
+  dispatch('s');
+  dispatch('r');
+  assert.deepEqual(calls, ['toggleShuffle', 'toggleRepeat']);
+
+  calls.length = 0;
+  dispatch('s', { ctrlKey: true });
+  dispatch('r', { metaKey: true });
+  dispatch('s', { altKey: true });
+  assert.deepEqual(calls, [], 'Modifier combos with S/R must not trigger playback toggles');
+
   // When keyboardShortcutsEnabled is false, single-character shortcuts are skipped, but Escape and Media keys stay active
   state.keyboardShortcutsEnabled = false;
   calls.length = 0;
-  for (const ch of [' ', 'a', 'd', 'j', 'k', 'l', 'f', 'q', 'e', '/', 'm']) {
+  for (const ch of [' ', 'a', 'd', 'j', 'k', 'l', 'f', 'q', 'e', '/', 'm', 's', 'r']) {
     dispatch(ch);
   }
   assert.deepEqual(calls, [], 'Single-character shortcuts must be skipped when keyboardShortcutsEnabled is false');
@@ -280,4 +294,10 @@ test('WCAG 2.2 SC 2.1.1 / 2.1.4 / 4.1.2: global shortcut guards, Settings toggle
   dispatch('MediaPlayPause');
   dispatch('MediaTrackNext');
   assert.deepEqual(calls, ['fullscreen:false', 'togglePlay', 'next']);
+
+  // Verify transport tooltips match actual keybindings (no K on Previous or L on Next)
+  assert.match(indexHtml, /id="btn-prev"[^>]*title="Previous Track \(Shift\+A \/ Shift\+Left\)"/);
+  assert.match(indexHtml, /id="btn-next"[^>]*title="Next Track \(Shift\+D \/ Shift\+Right\)"/);
+  assert.doesNotMatch(indexHtml, /id="btn-prev"[^>]*title="[^"]*\(K\)/);
+  assert.doesNotMatch(indexHtml, /id="btn-next"[^>]*title="[^"]*\(L\)/);
 });
