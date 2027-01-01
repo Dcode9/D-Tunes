@@ -1,5 +1,39 @@
 (function () {
   'use strict';
+  // The countdown runs on the visitor's own clock: their midnight, not a shared
+  // one. After midnight it stops counting to a past event and greets instead.
+  (function () {
+    var node = document.getElementById('ny-countdown');
+    var titleNode = document.querySelector('.hero .title');
+    if (!node) return;
+    var pad = function (n) { return String(Math.max(0, Math.floor(n))).padStart(2, '0'); };
+    var paint = function () {
+      var now = Date.now();
+      var year = new Date(now).getFullYear();
+      var startOfYear = new Date(year, 0, 1).getTime();
+      var nextYear = new Date(year + 1, 0, 1).getTime();
+      var sinceMidnight = now - startOfYear;
+      var toMidnight = nextYear - now;
+      var text = '';
+      var phase = 'idle';
+      if (sinceMidnight >= 0 && sinceMidnight < 86400000) {
+        phase = 'after';
+        var hrs = Math.floor(sinceMidnight / 3600000);
+        var mins = Math.floor((sinceMidnight % 3600000) / 60000);
+        text = 'Happy ' + year + ' \u00b7 ' + hrs + 'h ' + pad(mins) + 'm in';
+        if (titleNode) titleNode.textContent = 'Happy ' + year + '. The first songs of the year are here.';
+      } else if (toMidnight > 0 && toMidnight <= 129600000) {
+        phase = 'before';
+        text = pad(toMidnight / 3600000) + ':' + pad((toMidnight % 3600000) / 60000) + ':' + pad((toMidnight % 60000) / 1000) + ' until ' + (year + 1);
+      }
+      node.textContent = text;
+      node.classList.toggle('is-hidden', !text);
+      node.setAttribute('data-phase', phase);
+    };
+    paint();
+    setInterval(paint, 1000);
+  })();
+
   var audio = document.getElementById('audio');
   var player = document.getElementById('player');
   var pArt = document.getElementById('p-art');
