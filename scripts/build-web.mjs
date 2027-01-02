@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -104,20 +105,37 @@ const appJsRes = esbuild.transformSync(combinedJs, {
 });
 fs.writeFileSync(path.join(DIST, 'app.min.js'), appJsRes.code, 'utf8');
 
-// 5. Stamp the service-worker shell version from the release version in
-//    index.html. A shell constant that a human has to remember to bump is how
-//    a deploy ends up serving last week's bundle to everyone who already
-//    installed the app; deriving it here means sw.js changes on every release
-//    and browsers pick the new shell up.
-const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+// 5. Stamp every asset URL in index.html with the release version plus a hash of
+//    the built files, then stamp the service worker from that.
+//
+//    /dist/* is served immutable for a year, so a rebuild under an unchanged URL
+//    is invisible to anyone who already loaded the previous one: the browser
+//    never asks for it again. Deriving the query from the bytes means the URL
+//    changes whenever the code does, and nobody has to remember to bump it.
+const indexHtmlPath = path.join(ROOT, 'index.html');
+let indexHtml = fs.readFileSync(indexHtmlPath, 'utf8');
 const releaseMatch = indexHtml.match(/[?&]v=(\d+\.\d+\.\d+)/);
 if (!releaseMatch) {
   throw new Error('[build] index.html carries no ?v=<x.y.z> asset version; refusing to stamp the service worker blindly');
 }
 const releaseVersion = releaseMatch[1];
+const hashedAssets = ['app.min.js', 'app.min.css', 'glass-ios.min.css', 'wrapped.min.css']
+  .filter((name) => fs.existsSync(path.join(DIST, name)));
+const hash = crypto.createHash('sha256');
+for (const name of hashedAssets) hash.update(fs.readFileSync(path.join(DIST, name)));
+const assetVersion = `${releaseVersion}-${hash.digest('hex').slice(0, 8)}`;
+const stampedHtml = indexHtml.replace(/(dist\/[a-z0-9.\-]+\.(?:js|css))\?v=[^"'\s>]+/gi, `$1?v=${assetVersion}`);
+if (stampedHtml === indexHtml && !indexHtml.includes(`?v=${assetVersion}`)) {
+  throw new Error('[build] could not stamp the asset version into index.html');
+}
+if (stampedHtml !== indexHtml) {
+  fs.writeFileSync(indexHtmlPath, stampedHtml, 'utf8');
+  indexHtml = stampedHtml;
+}
+console.log(`[build] asset version ${assetVersion}`);
 const swPath = path.join(ROOT, 'sw.js');
 const swSource = fs.readFileSync(swPath, 'utf8');
-const shellVersion = `dtunes-shell-v${releaseVersion}`;
+const shellVersion = `dtunes-shell-${assetVersion}`;
 const stamped = swSource.replace(/const VERSION = '[^']*';/, `const VERSION = '${shellVersion}';`);
 if (stamped === swSource && !swSource.includes(`const VERSION = '${shellVersion}';`)) {
   throw new Error('[build] could not find the service-worker VERSION constant to stamp');
