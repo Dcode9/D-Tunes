@@ -5842,7 +5842,6 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
     .signin-art-tile { transform: none; }
 }
 
-
 /* ==========================================================================
    PLAYLIST CARDS — the song card, app-wide  (ui.renderPlaylists)
    User playlists use the song card itself (.scroll-card.sc-card with .sc-bg /
@@ -5933,4 +5932,13 @@ html[data-ui-mode="mobile"] body.mobile-player-open #history-list .np-art-img {
 .pl-hero-mosaic img {
     width: 100%; height: 100%; object-fit: cover; display: block;
     border-radius: 0 !important; margin: 0; padding: 0;
+}
+
+/* Scrollbar-free horizontal strip (Home filter pills) */
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
 }

@@ -222,7 +222,7 @@
                     }
                     if (allSongs.length < limit) {
                         try {
-                            const fallback = await jiosaavnAPI.searchSongs('Latest Hindi Hits 2026', limit);
+                            const fallback = await jiosaavnAPI.searchSongs('Top Global Hits', limit);
                             allSongs.push(...fallback);
                         } catch (e) {}
                     }
