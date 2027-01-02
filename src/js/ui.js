@@ -1865,6 +1865,15 @@
                     <span>Not downloaded</span>
                 </span>`,
 
+            cardArtistName: (item) => {
+                // A card's second line must never be blank: playlists can hold songs
+                // from several shapes (search results, album tracks, cloud sync), and
+                // only some of them carry a flat `artist`.
+                const nested = Array.isArray(item?.artists?.primary)
+                    ? item.artists.primary.map(a => a && a.name).filter(Boolean).join(', ')
+                    : '';
+                return item?.artist || nested || item?.primaryArtists || item?.singers || 'Unknown Artist';
+            },
             createCard: (item) => {
                 const storeId = songStore.add(item);
                 const isContext = item.type === 'album' || item.type === 'artist';
@@ -1891,7 +1900,7 @@
                         <div class="sc-meta">
                             <div class="min-w-0 flex-1">
                                 <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(item.name)}</h3></div>
-                                <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${blockedArtist}</p></div>
+                                <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${utils.escapeHtml(ui.cardArtistName(item))}</p></div>
                             </div>
                         </div>
                     </div>`;
@@ -1923,7 +1932,7 @@
                     <div class="sc-meta">
                         <div class="min-w-0 flex-1">
                             <div class="marquee-container w-full"><h3 class="sc-title marquee-text">${utils.escapeHtml(item.name)}</h3></div>
-                            <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${utils.escapeHtml(item.artist)}</p></div>
+                            <div class="marquee-container w-full mt-0.5"><p class="sc-artist marquee-text">${utils.escapeHtml(ui.cardArtistName(item))}</p></div>
                         </div>
                         ${bottomMenuBtn}
                     </div>
