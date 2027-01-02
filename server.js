@@ -12,13 +12,20 @@ const {
   normalizeUserId,
   buildCorsHeaders,
   buildSecurityHeaders,
+  getClientIp,
+  validateMusicEventBody,
   STREAM_HEALTH_MAX_BODY_BYTES,
+  FEEDBACK_MAX_BODY_BYTES,
+  MUSIC_EVENT_MAX_BODY_BYTES,
 } = require('./lib/apiSecurity');
 const { ingestStreamHealthBatch } = require('./lib/streamHealthTelemetry');
+const feedbackService = require('./lib/feedbackService');
 const lyricsService = require('./lib/lyricsService');
 const saavnClient = require('./lib/saavnClient');
+const { buildTrendingCacheControl } = require('./lib/trendingService');
 const { handleStreamProxy } = require('./lib/streamProxy');
 const trackCatalogService = require('./lib/trackCatalogService');
+const shareService = require('./lib/shareService');
 const { generateWrappedPersona } = require('./lib/wrappedPersonaService');
 const {
   sendWelcomeEmailForToken,
@@ -41,8 +48,22 @@ const {
 const {
   DEFAULT_CURATION_BUDGET_MS,
   DEFAULT_MIXES_BUDGET_MS,
+  createAbortError,
   attachHttpRequestDeadline,
+  coalesceInflightRequest,
 } = require('./lib/requestDeadline');
+const {
+  PRIVATE_API_CACHE_CONTROL,
+  isRefreshRequested,
+  apiCacheControl,
+} = require('./lib/apiCachePolicy');
+
+const {
+  PUBLIC_STATIC_FILES,
+  PUBLIC_STATIC_DIRS,
+  isWithinRoot,
+  isAllowedStaticRelPath,
+} = require('./lib/staticAllowlist');
 
 const brotliCompress = promisify(zlib.brotliCompress);
 const gzipCompress = promisify(zlib.gzip);
@@ -54,78 +75,94 @@ const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const MAX_STATIC_CACHE_ENTRIES = 100;
 const MIN_COMPRESS_BYTES = 1024;
 
-const PUBLIC_STATIC_FILES = new Set([
-  'index.html',
-  'auth.html',
-  'manifest.json',
-  'robots.txt',
-  'sitemap.xml',
-  'favicon.ico',
-  'apple-touch-icon.png',
-  'DTunes.svg',
-  'sw.js',
-  'haptics.js',
-  'googleb062d678bade36cb.html',
-]);
-
-const PUBLIC_STATIC_DIRS = new Set([
-  'dist',
-  'assets',
-  'src',
-  'about',
-  'auth',
-  'downloads',
-  'feedback',
-  'privacy_policy',
-  'wrapped',
-  '.well-known',
-]);
-
 const ALLOWED_EVENT_TYPES = new Set([
   'play_start', 'play_complete', 'skip', 'like', 'unlike',
   'search_play', 'playlist_add', 'repeat', 'queue_add',
 ]);
 
-const PUBLIC_CACHEABLE_API_PATHS = new Set([
-  '/api/music/lyrics',
-  '/api/music/similar',
-  '/api/music/artist-radio',
-  '/api/music/spotify-playlist',
-  '/api/catalog/search/songs',
-  '/api/catalog/search/albums',
-  '/api/catalog/search/artists',
-  '/api/catalog/albums',
-  '/api/catalog/artists',
-  '/api/catalog/playlists',
-  '/api/catalog/trending',
-]);
-
-const CATALOG_SONG_PATH_RE = /^\/api\/catalog\/songs\/[^/]+$/;
 const DEFAULT_REFRESH_RATE_LIMIT_MAX = 30;
 const DEFAULT_REFRESH_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const MAX_REFRESH_RATE_LIMIT_IPS = 1000;
 const refreshRateLimitByIp = new Map();
+const DEFAULT_MUSIC_EVENT_RATE_LIMIT_MAX = 120;
+const DEFAULT_MUSIC_EVENT_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_MUSIC_EVENT_RATE_LIMIT_IPS = 1000;
+const musicEventRateLimitByIp = new Map();
+const feedbackRateLimiter = feedbackService.createFeedbackRateLimiter();
+const shareResolveRateLimiter = shareService.createShareRateLimiter({
+  max: Number(process.env.SHARE_RESOLVE_RATE_LIMIT_MAX || 60),
+  windowMs: Number(process.env.SHARE_RESOLVE_RATE_LIMIT_WINDOW_MS || 60 * 1000),
+});
+const shareWriteRateLimiter = shareService.createShareRateLimiter({
+  max: Number(process.env.SHARE_WRITE_RATE_LIMIT_MAX || 30),
+  windowMs: Number(process.env.SHARE_WRITE_RATE_LIMIT_WINDOW_MS || 60 * 1000),
+});
 
-function isRefreshableCatalogSongPath(pathname) {
-  return typeof pathname === 'string' && CATALOG_SONG_PATH_RE.test(pathname);
+const SPA_ENTITY_ROUTE_PATTERNS = [
+  /^\/playlist\/[A-Za-z0-9_-]{4,64}\/?$/,
+  /^\/mix\/[A-Za-z0-9_-]{4,64}\/?$/,
+  /^\/song\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+  /^\/album\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+  /^\/artist\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+];
+
+function isAllowedSpaEntityPath(pathname) {
+  if (typeof pathname !== 'string' || !pathname || pathname.includes('\0') || pathname.includes('..') || pathname.includes('%')) {
+    return false;
+  }
+  return SPA_ENTITY_ROUTE_PATTERNS.some((re) => re.test(pathname));
 }
 
-function isRefreshRequested(searchParams) {
-  if (!searchParams || typeof searchParams.get !== 'function') return false;
-  const val = searchParams.get('refresh');
-  return val === '1' || val === 'true';
+const DEFAULT_SPOTIFY_RATE_LIMIT_MAX = 20;
+const DEFAULT_SPOTIFY_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MAX_SPOTIFY_RATE_LIMIT_IPS = 1000;
+const MAX_SPOTIFY_URL_LENGTH = 512;
+const MAX_SPOTIFY_ID_LENGTH = 64;
+const DEFAULT_SPOTIFY_FETCH_TIMEOUT_MS = 5000;
+const DEFAULT_SPOTIFY_MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB
+const SPOTIFY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_SPOTIFY_CACHE_ENTRIES = 100;
+const SPOTIFY_URL_RE = /^(?:https?:\/\/)?(?:open\.spotify\.com\/(?:intl-[a-z]{2}(?:-[a-z]{2})?\/)?(?:embed\/)?|spotify:)(playlist|album|track)[/:]([a-zA-Z0-9]{1,64})(?:[/?#].*)?$/i;
+const spotifyRateLimitByIp = new Map();
+const spotifyPlaylistCache = new Map();
+const spotifyPlaylistInflight = new Map();
+
+function getMusicEventRateLimitConfig() {
+  const rawMax = process.env.DTUNES_MUSIC_EVENT_RATE_LIMIT_MAX;
+  const rawWindow = process.env.DTUNES_MUSIC_EVENT_RATE_LIMIT_WINDOW_MS;
+  let max = DEFAULT_MUSIC_EVENT_RATE_LIMIT_MAX;
+  if (rawMax !== undefined && String(rawMax).trim() !== '') {
+    const parsedMax = Number(rawMax);
+    if (Number.isFinite(parsedMax) && parsedMax >= 0) max = Math.trunc(parsedMax);
+  }
+  let windowMs = DEFAULT_MUSIC_EVENT_RATE_LIMIT_WINDOW_MS;
+  if (rawWindow !== undefined && String(rawWindow).trim() !== '') {
+    const parsedWindow = Number(rawWindow);
+    if (Number.isFinite(parsedWindow) && parsedWindow > 0) windowMs = Math.trunc(parsedWindow);
+  }
+  return { max, windowMs };
 }
 
-function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
+function checkMusicEventRateLimit(req, nowMs = Date.now()) {
+  const { max, windowMs } = getMusicEventRateLimitConfig();
+  if (max === 0) return { allowed: true, retryAfterSeconds: 0 };
+  const ip = getClientIp(req);
+  const existing = musicEventRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
   }
-  const realIp = req && req.headers && req.headers['x-real-ip'];
-  if (typeof realIp === 'string' && realIp.trim()) {
-    return realIp.trim();
+  if (musicEventRateLimitByIp.has(ip)) {
+    musicEventRateLimitByIp.delete(ip);
+  } else if (musicEventRateLimitByIp.size >= MAX_MUSIC_EVENT_RATE_LIMIT_IPS) {
+    const oldestIp = musicEventRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) musicEventRateLimitByIp.delete(oldestIp);
   }
-  return (req && req.socket && req.socket.remoteAddress) || 'unknown';
+  musicEventRateLimitByIp.set(ip, entry);
+  const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+  return { allowed: entry.count <= max, retryAfterSeconds };
 }
 
 function getRefreshRateLimitConfig() {
@@ -165,18 +202,286 @@ function checkRefreshRateLimit(req, nowMs = Date.now()) {
   return { allowed: entry.count <= max };
 }
 
-function isPublicCacheableCatalogPath(pathname, searchParams) {
-  if (typeof pathname !== 'string' || !pathname.startsWith('/api/catalog/')) return false;
-  if (pathname === '/api/catalog/stream-proxy') return false;
-  if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return false;
-  if (PUBLIC_CACHEABLE_API_PATHS.has(pathname)) return true;
-  if (/^\/api\/catalog\/songs\/[^/]+(?:\/suggestions)?$/.test(pathname)) return true;
-  if (/^\/api\/catalog\/(?:albums|artists|playlists)\/[^/]+$/.test(pathname)) return true;
+function getSpotifyProxyConfig() {
+  const parsePositiveInt = (raw, fallback, allowZero = false) => {
+    if (raw !== undefined && String(raw).trim() !== '') {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && (allowZero ? parsed >= 0 : parsed > 0)) {
+        return Math.floor(parsed);
+      }
+    }
+    return fallback;
+  };
+  return {
+    rateLimitMax: parsePositiveInt(process.env.SPOTIFY_PROXY_RATE_LIMIT_MAX, DEFAULT_SPOTIFY_RATE_LIMIT_MAX, true),
+    rateLimitWindowMs: parsePositiveInt(process.env.SPOTIFY_PROXY_RATE_LIMIT_WINDOW_MS, DEFAULT_SPOTIFY_RATE_LIMIT_WINDOW_MS),
+    timeoutMs: parsePositiveInt(process.env.SPOTIFY_PROXY_TIMEOUT_MS, DEFAULT_SPOTIFY_FETCH_TIMEOUT_MS),
+    maxBodyBytes: parsePositiveInt(process.env.SPOTIFY_PROXY_MAX_BODY_BYTES, DEFAULT_SPOTIFY_MAX_BODY_BYTES),
+  };
+}
+
+function checkSpotifyRateLimit(req, nowMs = Date.now()) {
+  const { rateLimitMax: max, rateLimitWindowMs: windowMs } = getSpotifyProxyConfig();
+  if (max === 0) return { allowed: true, retryAfterSeconds: 0 };
+  const ip = getClientIp(req);
+  const existing = spotifyRateLimitByIp.get(ip);
+  let entry;
+  if (!existing || nowMs >= existing.resetAt) {
+    entry = { count: 1, resetAt: nowMs + windowMs };
+  } else {
+    entry = { count: existing.count + 1, resetAt: existing.resetAt };
+  }
+  if (spotifyRateLimitByIp.has(ip)) {
+    spotifyRateLimitByIp.delete(ip);
+  } else if (spotifyRateLimitByIp.size >= MAX_SPOTIFY_RATE_LIMIT_IPS) {
+    const oldestIp = spotifyRateLimitByIp.keys().next().value;
+    if (oldestIp !== undefined) spotifyRateLimitByIp.delete(oldestIp);
+  }
+  spotifyRateLimitByIp.set(ip, entry);
+  const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - nowMs) / 1000));
+  return { allowed: entry.count <= max, retryAfterSeconds };
+}
+
+function parseSpotifyEmbedTarget(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return { ok: false, error: 'url parameter is required' };
+  }
+  if (rawUrl.length > MAX_SPOTIFY_URL_LENGTH) {
+    return { ok: false, error: 'Spotify URL is too long' };
+  }
+  const trimmed = rawUrl.trim();
+  const match = trimmed.match(SPOTIFY_URL_RE);
+  if (!match) {
+    return { ok: false, error: 'Invalid Spotify URL' };
+  }
+  const type = match[1].toLowerCase();
+  const id = match[2];
+  if (!id || id.length > MAX_SPOTIFY_ID_LENGTH) {
+    return { ok: false, error: 'Invalid Spotify URL' };
+  }
+  return { ok: true, type, id };
+}
+
+function getSpotifyCache(key, nowMs = Date.now()) {
+  const cached = spotifyPlaylistCache.get(key);
+  if (!cached) return null;
+  if (nowMs >= cached.expiresAt) {
+    spotifyPlaylistCache.delete(key);
+    return null;
+  }
+  spotifyPlaylistCache.delete(key);
+  spotifyPlaylistCache.set(key, cached);
+  return cached.data;
+}
+
+function setSpotifyCache(key, data, nowMs = Date.now()) {
+  if (spotifyPlaylistCache.has(key)) {
+    spotifyPlaylistCache.delete(key);
+  } else if (spotifyPlaylistCache.size >= MAX_SPOTIFY_CACHE_ENTRIES) {
+    const oldestKey = spotifyPlaylistCache.keys().next().value;
+    if (oldestKey !== undefined) spotifyPlaylistCache.delete(oldestKey);
+  }
+  spotifyPlaylistCache.set(key, { data, expiresAt: nowMs + SPOTIFY_CACHE_TTL_MS });
+}
+
+function createSpotifyProxyError(status, message, code) {
+  const err = new Error(message);
+  err.status = status;
+  if (code) err.code = code;
+  return err;
+}
+
+function isAbortOrTimeoutError(err) {
+  if (!err || typeof err !== 'object') return false;
+  if (err.name === 'TimeoutError' || err.name === 'AbortError' || err.code === 'ABORT_ERR') {
+    return true;
+  }
+  if (err.cause && err.cause !== err) {
+    return isAbortOrTimeoutError(err.cause);
+  }
   return false;
 }
 
-const PUBLIC_API_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=604800';
-const PRIVATE_API_CACHE_CONTROL = 'no-store, private';
+async function readResponseTextWithLimit(fetchResponse, maxBytes) {
+  if (fetchResponse && fetchResponse.headers && typeof fetchResponse.headers.get === 'function') {
+    const rawLength = fetchResponse.headers.get('content-length');
+    if (rawLength !== null && rawLength !== undefined && String(rawLength).trim() !== '') {
+      const contentLength = Number(rawLength);
+      if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        if (fetchResponse.body && typeof fetchResponse.body.cancel === 'function') {
+          await fetchResponse.body.cancel().catch(() => {});
+        }
+        throw createSpotifyProxyError(502, 'Spotify upstream response exceeded size limit', 'RESPONSE_TOO_LARGE');
+      }
+    }
+  }
+
+  if (fetchResponse && fetchResponse.body && typeof fetchResponse.body.getReader === 'function') {
+    const reader = fetchResponse.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value === undefined || value === null) continue;
+        const buf = Buffer.isBuffer(value)
+          ? value
+          : (typeof value === 'string'
+            ? Buffer.from(value, 'utf8')
+            : Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+        totalBytes += buf.length;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          throw createSpotifyProxyError(502, 'Spotify upstream response exceeded size limit', 'RESPONSE_TOO_LARGE');
+        }
+        chunks.push(buf);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch (_) {}
+    }
+    return Buffer.concat(chunks, totalBytes).toString('utf8');
+  }
+
+  if (fetchResponse && fetchResponse.body && typeof fetchResponse.body[Symbol.asyncIterator] === 'function') {
+    const chunks = [];
+    let totalBytes = 0;
+    for await (const chunk of fetchResponse.body) {
+      if (chunk === undefined || chunk === null) continue;
+      const buf = Buffer.isBuffer(chunk)
+        ? chunk
+        : (typeof chunk === 'string'
+          ? Buffer.from(chunk, 'utf8')
+          : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        if (typeof fetchResponse.body.destroy === 'function') {
+          try { fetchResponse.body.destroy(); } catch (_) {}
+        }
+        throw createSpotifyProxyError(502, 'Spotify upstream response exceeded size limit', 'RESPONSE_TOO_LARGE');
+      }
+      chunks.push(buf);
+    }
+    return Buffer.concat(chunks, totalBytes).toString('utf8');
+  }
+
+  const text = await fetchResponse.text();
+  if (Buffer.byteLength(String(text || ''), 'utf8') > maxBytes) {
+    throw createSpotifyProxyError(502, 'Spotify upstream response exceeded size limit', 'RESPONSE_TOO_LARGE');
+  }
+  return String(text || '');
+}
+
+function parseSpotifyEmbedHtml(html, type) {
+  let title = `Spotify ${type}`;
+  let tracks = [];
+
+  const scriptMatch = typeof html === 'string'
+    ? html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/)
+    : null;
+  if (!scriptMatch || !scriptMatch[1]) {
+    throw createSpotifyProxyError(502, 'Spotify embed response missing __NEXT_DATA__', 'UPSTREAM_PARSE_ERROR');
+  }
+
+  let json;
+  try {
+    json = JSON.parse(scriptMatch[1]);
+  } catch (parseErr) {
+    console.warn('[Server Spotify] Parse __NEXT_DATA__ error:', parseErr);
+    throw createSpotifyProxyError(502, 'Failed to parse Spotify embed __NEXT_DATA__', 'UPSTREAM_PARSE_ERROR');
+  }
+
+  const pageProps = json && json.props && json.props.pageProps;
+  const stateData = pageProps && pageProps.state && pageProps.state.data;
+  const entity = (stateData && stateData.entity) || (pageProps && pageProps.entity) || (stateData && stateData[type]);
+  if (!entity || typeof entity !== 'object') {
+    throw createSpotifyProxyError(502, 'Spotify embed response missing entity data', 'UPSTREAM_PARSE_ERROR');
+  }
+
+  title = entity.name || entity.title || title;
+  const trackList = entity.trackList || (stateData && stateData.playlist && stateData.playlist.trackList) || (stateData && stateData.album && stateData.album.trackList);
+  if (Array.isArray(trackList)) {
+    tracks = trackList.map((t) => {
+      const songTitle = (t && (t.title || t.name)) || '';
+      const subtitle = (t && (t.subtitle || (Array.isArray(t.artists) ? t.artists.map((a) => a.name).join(', ') : ''))) || '';
+      return { title: songTitle, artist: subtitle };
+    }).filter((t) => t.title);
+  } else if (type === 'track') {
+    const trackTitle = entity.name || entity.title || '';
+    if (!trackTitle) {
+      throw createSpotifyProxyError(502, 'Spotify embed response missing track data', 'UPSTREAM_PARSE_ERROR');
+    }
+    tracks = [{
+      title: trackTitle,
+      artist: entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map((a) => a.name).join(', ') : ''),
+    }];
+  } else {
+    throw createSpotifyProxyError(502, 'Spotify embed response missing track list', 'UPSTREAM_PARSE_ERROR');
+  }
+
+  return { title, tracks };
+}
+
+async function fetchSpotifyEmbedData(type, id, { signal = null, deadlineMs = null } = {}) {
+  if (signal && signal.aborted) {
+    throw signal.reason || createAbortError('Spotify playlist request aborted');
+  }
+
+  const cacheKey = `${type}:${id}`;
+  const cached = getSpotifyCache(cacheKey);
+  if (cached) return cached;
+
+  const { timeoutMs, maxBodyBytes } = getSpotifyProxyConfig();
+  let effectiveTimeoutMs = timeoutMs;
+  if (Number.isFinite(deadlineMs)) {
+    const remainingMs = deadlineMs - Date.now();
+    if (remainingMs <= 0) {
+      throw createAbortError('Spotify upstream request deadline exceeded');
+    }
+    effectiveTimeoutMs = Math.min(timeoutMs, remainingMs);
+  }
+
+  return coalesceInflightRequest(
+    spotifyPlaylistInflight,
+    cacheKey,
+    async (sharedSignal) => {
+      const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
+      const fetchResponse = await fetch(embedUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+        signal: sharedSignal,
+        redirect: 'error',
+      });
+
+      if (!fetchResponse.ok) {
+        if (fetchResponse.body && typeof fetchResponse.body.cancel === 'function') {
+          await fetchResponse.body.cancel().catch(() => {});
+        }
+        throw createSpotifyProxyError(
+          fetchResponse.status || 502,
+          `Spotify embed returned HTTP ${fetchResponse.status}`,
+          'UPSTREAM_HTTP_ERROR'
+        );
+      }
+
+      const html = await readResponseTextWithLimit(fetchResponse, maxBodyBytes);
+      const parsed = parseSpotifyEmbedHtml(html, type);
+      if (Array.isArray(parsed.tracks) && parsed.tracks.length > 0) {
+        setSpotifyCache(cacheKey, parsed);
+      }
+      return parsed;
+    },
+    {
+      signal,
+      timeoutMs: effectiveTimeoutMs,
+      createCallerAbortError: (callerSignal) => (
+        callerSignal.reason || createAbortError('Client aborted Spotify playlist request')
+      ),
+    }
+  );
+}
 
 const COMPRESSIBLE_EXTENSIONS = new Set([
   '.html', '.js', '.css', '.svg', '.json', '.xml', '.txt', '.map', '.webmanifest',
@@ -236,50 +541,6 @@ function getAuthorizationHeader(req) {
   return typeof header === 'string' && header.trim().length > 0 ? header : null;
 }
 
-function resolveSearchParams(req, urlOrSearchParams) {
-  if (urlOrSearchParams && typeof urlOrSearchParams.get === 'function') return urlOrSearchParams;
-  if (urlOrSearchParams && urlOrSearchParams.searchParams && typeof urlOrSearchParams.searchParams.get === 'function') {
-    return urlOrSearchParams.searchParams;
-  }
-  if (req && typeof req.url === 'string') {
-    try {
-      return new URL(req.url, 'http://localhost').searchParams;
-    } catch (_) {}
-  }
-  return null;
-}
-
-function isPersonalizedRequest(req, urlOrSearchParams) {
-  if (getAuthorizationHeader(req)) return true;
-  const searchParams = resolveSearchParams(req, urlOrSearchParams);
-  const rawUserId = searchParams && searchParams.get('userId');
-  if (typeof rawUserId === 'string') {
-    const trimmed = rawUserId.trim();
-    if (trimmed.length > 0 && trimmed.toLowerCase() !== 'anonymous') {
-      return true;
-    }
-  }
-  return false;
-}
-
-function apiCacheControl(req, pathname, status, urlOrSearchParams) {
-  const searchParams = resolveSearchParams(req, urlOrSearchParams);
-  if (
-    req &&
-    req.method === 'GET' &&
-    status >= 200 &&
-    status < 300 &&
-    (PUBLIC_CACHEABLE_API_PATHS.has(pathname) || isPublicCacheableCatalogPath(pathname, searchParams))
-  ) {
-    if (isRefreshableCatalogSongPath(pathname) && isRefreshRequested(searchParams)) return PRIVATE_API_CACHE_CONTROL;
-    if ((pathname === '/api/music/similar' || pathname === '/api/music/artist-radio') && isPersonalizedRequest(req, urlOrSearchParams)) {
-      return PRIVATE_API_CACHE_CONTROL;
-    }
-    return PUBLIC_API_CACHE_CONTROL;
-  }
-  return PRIVATE_API_CACHE_CONTROL;
-}
-
 function aiResponseHeaders(payload) {
   if (!payload || typeof payload !== 'object') return null;
   const source = typeof payload.source === 'string' && payload.source ? payload.source : null;
@@ -300,12 +561,20 @@ async function sendJson(res, status, body, req = res._dtunesReq, pathname = res.
   const corsHeaders = buildCorsHeaders(req && req.headers && req.headers.origin, {
     existingVary: 'Accept-Encoding',
   });
+  const normalizedExtra = {};
+  if (extraHeaders && typeof extraHeaders === 'object') {
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      if (value !== undefined) {
+        normalizedExtra[String(key).toLowerCase()] = value;
+      }
+    }
+  }
   const headers = {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': apiCacheControl(req, pathname, status, searchParams),
     'x-content-type-options': 'nosniff',
     ...corsHeaders,
-    ...(extraHeaders || {}),
+    ...normalizedExtra,
   };
 
   let payload = rawBuffer;
@@ -335,18 +604,6 @@ async function sendJson(res, status, body, req = res._dtunesReq, pathname = res.
       try { res.end(); } catch {}
     }
   }
-}
-
-function getClientIp(req) {
-  const forwarded = req && req.headers && req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim().slice(0, 64);
-  }
-  const remote = req && req.socket && req.socket.remoteAddress;
-  if (typeof remote === 'string' && remote.trim()) {
-    return remote.trim().slice(0, 64);
-  }
-  return 'unknown';
 }
 
 function sendCurationJson(res, status, body) {
@@ -617,21 +874,80 @@ async function handleApi(req, res, url) {
     return sendJson(res, 202, { accepted: result.accepted, persisted: result.persisted });
   }
 
-  if (req.method === 'POST' && url.pathname === '/api/music/event') {
-    const body = await parseBody(req);
-    const songId = body.songSaavnId !== undefined
-      ? body.songSaavnId
-      : (body.song && (body.song.saavn_id !== undefined ? body.song.saavn_id : body.song.id));
-    const validUserId = typeof body.userId === 'string' && body.userId.trim().length > 0;
-    const validEventType = typeof body.eventType === 'string' && ALLOWED_EVENT_TYPES.has(body.eventType);
-    const validSongId = typeof songId === 'string' && songId.trim().length > 0;
-    if (!validUserId || !validEventType || !validSongId) {
-      return sendJson(res, 400, { error: 'userId, eventType, and songSaavnId/song are required' });
+  if (req.method === 'POST' && url.pathname === '/api/feedback') {
+    const declaredLength = Number(req.headers && req.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > FEEDBACK_MAX_BODY_BYTES) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(res, 413, { ok: false, error: 'Request body too large' });
     }
-    const resolvedUserId = await resolveUserId(req, body.userId);
+    const rateCheck = feedbackRateLimiter.check(getClientIp(req));
+    if (!rateCheck.allowed) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(
+        res,
+        429,
+        { ok: false, error: 'Too many feedback submissions. Please try again later.' },
+        undefined,
+        undefined,
+        undefined,
+        { 'retry-after': String(rateCheck.retryAfterSeconds) }
+      );
+    }
+    let body;
+    try {
+      body = await parseBody(req, FEEDBACK_MAX_BODY_BYTES);
+    } catch (error) {
+      if (error && error.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON payload' });
+    }
+    const result = await feedbackService.submitFeedback(body, {
+      authorization: req.headers && req.headers.authorization,
+      userAgent: req.headers && req.headers['user-agent'],
+    });
+    if (!result.ok) {
+      return sendJson(res, result.status || 400, { ok: false, error: result.error });
+    }
+    return sendJson(res, result.status || 201, { ok: true, authenticated: Boolean(result.authenticated) });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/music/event') {
+    const declaredLength = Number(req.headers && req.headers['content-length']);
+    if (Number.isFinite(declaredLength) && declaredLength > MUSIC_EVENT_MAX_BODY_BYTES) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(res, 413, { error: 'Request body too large' });
+    }
+    const rateLimit = checkMusicEventRateLimit(req);
+    if (!rateLimit.allowed) {
+      if (typeof req.resume === 'function') req.resume();
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many music events. Please try again later.' },
+        undefined,
+        undefined,
+        undefined,
+        { 'retry-after': String(rateLimit.retryAfterSeconds) }
+      );
+    }
+    let body;
+    try {
+      body = await parseBody(req, MUSIC_EVENT_MAX_BODY_BYTES);
+    } catch (error) {
+      if (error && error.status === 413) {
+        return sendJson(res, 413, { error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { error: 'Invalid JSON payload' });
+    }
+    const validated = validateMusicEventBody(body);
+    if (!validated.ok) {
+      return sendJson(res, 400, { error: validated.error });
+    }
+    const resolvedUserId = await resolveUserId(req, validated.value.userId);
     if (!resolvedUserId) return sendJson(res, 401, { error: 'Unauthorized' });
-    body.userId = resolvedUserId;
-    const event = store.recordEvent(body);
+    const sanitizedEvent = { ...validated.value, userId: resolvedUserId };
+    const event = await store.recordEventForUser(sanitizedEvent, { accessToken: bearerToken(req) });
     return sendJson(res, 201, { event });
   }
 
@@ -773,7 +1089,7 @@ async function handleApi(req, res, url) {
     const userId = await resolveUserId(req, body.userId);
     if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
     body.userId = userId;
-    return sendJson(res, 200, await recordFeedback(body));
+    return sendJson(res, 200, await recordFeedback(body, { accessToken: bearerToken(req) }));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/recommendations') {
@@ -784,10 +1100,10 @@ async function handleApi(req, res, url) {
       const type = url.searchParams.get('type') || PLAYLIST_TYPES.FOR_YOU;
       const limit = Number(url.searchParams.get('limit') || 25);
       const deps = await recommendationDeps(
-        { language: url.searchParams.get('language') },
+        {},
         { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs }
       );
-      const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
+      const songs = await getRecommendations(userId, { limit, playlistType: type }, deps);
       if (reqCtx.signal.aborted) return;
       return sendJson(res, 200, { songs: deduplicateSongs(songs) });
     } finally {
@@ -805,7 +1121,6 @@ async function handleApi(req, res, url) {
         ...body,
         seedSongId: body.seedSongId || body.songId || params.get('seedSongId') || params.get('songId') || undefined,
         userId: body.userId || params.get('userId') || 'anonymous',
-        language: body.language || params.get('language') || undefined,
         limit: Number(body.limit || params.get('limit') || 10),
         currentQueueIds: toIdArray(body.currentQueueIds || params.getAll('currentQueueIds')),
         excludedSongIds: toIdArray(body.excludedSongIds || params.getAll('excludedSongIds')),
@@ -830,11 +1145,19 @@ async function handleApi(req, res, url) {
     try {
       const seedSongId = url.searchParams.get('songId');
       const limit = Number(url.searchParams.get('limit') || 25);
-      const language = (url.searchParams.get('language') || '').trim() || undefined;
-      const deps = await recommendationDeps({ seedSongId, language }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
-      const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId, language }, deps);
+      const deps = await recommendationDeps({ seedSongId }, { signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
+      const songs = await getRecommendations('anonymous', { limit, playlistType: PLAYLIST_TYPES.SIMILAR, seedSongId }, deps);
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      const uniqueSongs = deduplicateSongs(songs);
+      return sendJson(
+        res,
+        200,
+        { songs: uniqueSongs },
+        undefined,
+        undefined,
+        undefined,
+        uniqueSongs.length === 0 ? { 'cache-control': PRIVATE_API_CACHE_CONTROL } : null
+      );
     } finally {
       reqCtx.cleanup();
     }
@@ -847,11 +1170,19 @@ async function handleApi(req, res, url) {
       const userId = await resolveUserId(req, url.searchParams.get('userId'));
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       const limit = Number(url.searchParams.get('limit') || 25);
-      const language = (url.searchParams.get('language') || '').trim() || undefined;
-      const deps = await recommendationDeps({ seedArtist, language }, { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
-      const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist, language }, deps);
+      const deps = await recommendationDeps({ seedArtist }, { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs });
+      const songs = await getRecommendations(userId, { limit, playlistType: PLAYLIST_TYPES.ARTIST_RADIO, seedArtist }, deps);
       if (reqCtx.signal.aborted) return;
-      return sendJson(res, 200, { songs: deduplicateSongs(songs) });
+      const uniqueSongs = deduplicateSongs(songs);
+      return sendJson(
+        res,
+        200,
+        { songs: uniqueSongs },
+        undefined,
+        undefined,
+        undefined,
+        uniqueSongs.length === 0 ? { 'cache-control': PRIVATE_API_CACHE_CONTROL } : null
+      );
     } finally {
       reqCtx.cleanup();
     }
@@ -865,10 +1196,10 @@ async function handleApi(req, res, url) {
       if (!userId) return sendJson(res, 401, { error: 'Unauthorized' });
       const limit = Number(url.searchParams.get('limit') || 25);
       const deps = await recommendationDeps(
-        { language: url.searchParams.get('language') },
+        {},
         { userId, accessToken: bearerToken(req), signal: reqCtx.signal, deadlineMs: reqCtx.deadlineMs }
       );
-      const songs = await getRecommendations(userId, { limit, playlistType: type, language: url.searchParams.get('language') }, deps);
+      const songs = await getRecommendations(userId, { limit, playlistType: type }, deps);
       if (reqCtx.signal.aborted) return;
       return sendJson(res, 200, { songs: deduplicateSongs(songs) });
     } finally {
@@ -898,66 +1229,71 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/music/spotify-playlist') {
-    const rawUrl = url.searchParams.get('url');
-    if (!rawUrl) {
-      return sendJson(res, 400, { error: 'url parameter is required' });
+    const rateLimit = checkSpotifyRateLimit(req);
+    if (!rateLimit.allowed) {
+      return sendJson(
+        res,
+        429,
+        { error: 'Too many Spotify playlist requests' },
+        undefined,
+        undefined,
+        undefined,
+        { 'retry-after': String(rateLimit.retryAfterSeconds) }
+      );
     }
+
+    const rawUrl = url.searchParams.get('url');
+    const parsedTarget = parseSpotifyEmbedTarget(rawUrl);
+    if (!parsedTarget.ok) {
+      return sendJson(res, 400, { error: parsedTarget.error });
+    }
+
+    const reqCtx = attachHttpRequestDeadline(req, res, { budgetMs: DEFAULT_CURATION_BUDGET_MS });
     try {
-      const spotifyUrlRegex = /(?:https?:\/\/)?(?:open\.spotify\.com\/(?:embed\/)?|spotify:)(playlist|album|track)[/:]([a-zA-Z0-9]+)/i;
-      const match = rawUrl.trim().match(spotifyUrlRegex);
-      if (!match) {
-        return sendJson(res, 400, { error: 'Invalid Spotify URL' });
-      }
-      const type = match[1].toLowerCase();
-      const id = match[2];
-      const embedUrl = `https://open.spotify.com/embed/${type}/${id}`;
-
-      const fetchResponse = await fetch(embedUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-        }
+      const { title, tracks } = await fetchSpotifyEmbedData(parsedTarget.type, parsedTarget.id, {
+        signal: reqCtx.signal,
+        deadlineMs: reqCtx.deadlineMs,
       });
-
-      if (!fetchResponse.ok) {
-        return sendJson(res, fetchResponse.status, { error: `Spotify embed returned HTTP ${fetchResponse.status}` });
-      }
-
-      const html = await fetchResponse.text();
-      let title = `Spotify ${type}`;
-      let tracks = [];
-
-      const scriptMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-      if (scriptMatch && scriptMatch[1]) {
-        try {
-          const json = JSON.parse(scriptMatch[1]);
-          const pageProps = json.props?.pageProps;
-          const stateData = pageProps?.state?.data;
-          const entity = stateData?.entity || pageProps?.entity || stateData?.[type];
-          if (entity) {
-            title = entity.name || entity.title || title;
-            const trackList = entity.trackList || stateData?.playlist?.trackList || stateData?.album?.trackList;
-            if (Array.isArray(trackList)) {
-              tracks = trackList.map(t => {
-                const songTitle = t.title || t.name || '';
-                const subtitle = t.subtitle || (Array.isArray(t.artists) ? t.artists.map(a => a.name).join(', ') : '');
-                return { title: songTitle, artist: subtitle };
-              }).filter(t => t.title);
-            } else if (type === 'track') {
-              tracks = [{
-                title: entity.name || entity.title || '',
-                artist: entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : '')
-              }];
-            }
-          }
-        } catch (parseErr) {
-          console.warn('[Server Spotify] Parse __NEXT_DATA__ error:', parseErr);
-        }
-      }
-
-      return sendJson(res, 200, { ok: true, title, tracks });
+      if (reqCtx.signal.aborted || res.writableEnded) return;
+      const cacheOverride = !Array.isArray(tracks) || tracks.length === 0
+        ? { 'cache-control': PRIVATE_API_CACHE_CONTROL }
+        : null;
+      return sendJson(res, 200, { ok: true, title, tracks }, undefined, undefined, undefined, cacheOverride);
     } catch (err) {
-      return sendJson(res, 500, { error: err.message || 'Failed to fetch Spotify playlist' });
+      if (reqCtx.signal.aborted || res.writableEnded) return;
+      if (isAbortOrTimeoutError(err)) {
+        return sendJson(
+          res,
+          504,
+          { error: 'Spotify upstream request timed out' },
+          undefined,
+          undefined,
+          undefined,
+          { 'cache-control': PRIVATE_API_CACHE_CONTROL }
+        );
+      }
+      if (err && typeof err.status === 'number' && err.status >= 400 && err.status < 600) {
+        return sendJson(
+          res,
+          err.status,
+          { error: err.message || 'Failed to fetch Spotify playlist' },
+          undefined,
+          undefined,
+          undefined,
+          { 'cache-control': PRIVATE_API_CACHE_CONTROL }
+        );
+      }
+      return sendJson(
+        res,
+        502,
+        { error: (err && err.message) || 'Failed to fetch Spotify playlist' },
+        undefined,
+        undefined,
+        undefined,
+        { 'cache-control': PRIVATE_API_CACHE_CONTROL }
+      );
+    } finally {
+      reqCtx.cleanup();
     }
   }
 
@@ -968,16 +1304,139 @@ async function handleApi(req, res, url) {
       ? process.env.YOUTUBE_CLIENT_ID
       : (process.env.GOOGLE_YOUTUBE_CLIENT_ID !== undefined ? process.env.GOOGLE_YOUTUBE_CLIENT_ID : '');
     const clientId = String(hasOverride ? rawClientId : DEFAULT_YOUTUBE_CLIENT_ID).trim();
+
+    const hasDesktopOverride =
+      process.env.YOUTUBE_DESKTOP_CLIENT_ID !== undefined ||
+      process.env.GOOGLE_YOUTUBE_DESKTOP_CLIENT_ID !== undefined;
+    const rawDesktopClientId = process.env.YOUTUBE_DESKTOP_CLIENT_ID !== undefined
+      ? process.env.YOUTUBE_DESKTOP_CLIENT_ID
+      : (process.env.GOOGLE_YOUTUBE_DESKTOP_CLIENT_ID !== undefined ? process.env.GOOGLE_YOUTUBE_DESKTOP_CLIENT_ID : '');
+    const desktopClientId = String(hasDesktopOverride ? rawDesktopClientId : clientId).trim();
+
     return sendJson(res, 200, {
       ok: true,
       configured: Boolean(clientId),
       clientId,
+      desktopClientId,
+      desktopConfigured: Boolean(desktopClientId),
       scope: 'https://www.googleapis.com/auth/youtube.readonly',
     });
   }
 
   if (url.pathname === '/api/catalog/stream-proxy') {
     return await handleStreamProxy(req, res, url, { sendJson });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/share/playlist') {
+    const rateLimit = shareWriteRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+    }
+    const userId = await shareService.authenticateOptionalUser(req);
+    const result = await shareService.createOrReusePlaylistShare(body, { userId });
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
+  if ((req.method === 'PATCH' && url.pathname === '/api/share/playlist') ||
+      (req.method === 'POST' && url.pathname === '/api/share/playlist/update')) {
+    const rateLimit = shareWriteRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+    }
+    const userId = await shareService.authenticateOptionalUser(req);
+    const result = await shareService.updatePlaylistShare(body, { userId });
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
+  const sharePlaylistMatch = req.method === 'GET' ? url.pathname.match(/^\/api\/share\/playlist\/([^/]+)$/) : null;
+  if (sharePlaylistMatch) {
+    const rateLimit = shareResolveRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let token;
+    try { token = decodeURIComponent(sharePlaylistMatch[1]); } catch { return sendJson(res, 400, { ok: false, error: 'Invalid share token' }); }
+    const result = await shareService.resolveSharedPlaylist(token);
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/share/mix') {
+    const rateLimit = shareWriteRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let body;
+    try {
+      body = await parseBody(req);
+    } catch (err) {
+      if (err && err.status === 413) {
+        return sendJson(res, 413, { ok: false, error: 'Request body too large' });
+      }
+      return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
+    }
+    const userId = await shareService.authenticateOptionalUser(req);
+    const result = await shareService.createMixShare(body, { userId });
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
+  }
+
+  const shareMixMatch = req.method === 'GET' ? url.pathname.match(/^\/api\/share\/mix\/([^/]+)$/) : null;
+  if (shareMixMatch) {
+    const rateLimit = shareResolveRateLimiter.check(req);
+    if (!rateLimit.allowed) {
+      return sendJson(res, 429, { ok: false, error: 'Too many share requests' }, undefined, undefined, undefined, {
+        'retry-after': String(rateLimit.retryAfterSeconds),
+        'cache-control': PRIVATE_API_CACHE_CONTROL,
+      });
+    }
+    let token;
+    try { token = decodeURIComponent(shareMixMatch[1]); } catch { return sendJson(res, 400, { ok: false, error: 'Invalid share token' }); }
+    const result = await shareService.resolveSharedMix(token);
+    const { status, ...payload } = result;
+    return sendJson(res, status || 200, payload, undefined, undefined, undefined, {
+      'cache-control': PRIVATE_API_CACHE_CONTROL,
+    });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/catalog/tracks/register') {
@@ -996,9 +1455,37 @@ async function handleApi(req, res, url) {
       }
       return sendJson(res, 400, { ok: false, error: 'Invalid JSON body' });
     }
-    const result = await trackCatalogService.registerCatalogTracks(body);
-    const { status, ...payload } = result;
-    return sendJson(res, status || (result.ok ? 200 : 500), payload);
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        controller.abort();
+      }
+    };
+    if (typeof res.on === 'function') {
+      res.on('close', onClose);
+    }
+    const deadlineMs = 25000;
+    const deadlineTimer = setTimeout(() => {
+      controller.abort();
+    }, deadlineMs);
+    if (typeof deadlineTimer.unref === 'function') {
+      deadlineTimer.unref();
+    }
+    try {
+      const result = await trackCatalogService.registerCatalogTracks(body, {
+        signal: controller.signal,
+      });
+      if (res.writableEnded) return;
+      const { status, ...payload } = result;
+      return sendJson(res, status || (result.ok ? 200 : 500), payload);
+    } finally {
+      clearTimeout(deadlineTimer);
+      if (typeof res.off === 'function') {
+        res.off('close', onClose);
+      } else if (typeof res.removeListener === 'function') {
+        res.removeListener('close', onClose);
+      }
+    }
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/catalog/')) {
@@ -1127,9 +1614,55 @@ async function handleApi(req, res, url) {
 
       if (url.pathname === '/api/catalog/trending') {
         const limit = Math.max(1, Math.min(50, Number(url.searchParams.get('limit') || 25)));
-        const songs = await saavnClient.getTrending(limit, { signal });
+        const reqCtx = req && req._dtunesRequestContext ? req._dtunesRequestContext : null;
+        const deadlineMs = reqCtx && Number.isFinite(reqCtx.deadlineMs) ? reqCtx.deadlineMs : null;
+        const useDefaultTrending =
+          typeof saavnClient.getTrendingWithMeta === 'function' &&
+          saavnClient.getTrending === saavnClient._defaultGetTrending;
+        let trendingResult;
+        if (useDefaultTrending) {
+          trendingResult = await saavnClient.getTrendingWithMeta(limit, { signal, deadlineMs });
+        } else {
+          const rawSongs = await saavnClient.getTrending(limit, { signal, deadlineMs });
+          trendingResult = {
+            songs: Array.isArray(rawSongs) ? rawSongs : [],
+            curated: Array.isArray(rawSongs) && rawSongs.length > 0,
+            source: 'live',
+            curatedBy: 'charts',
+            dateKey: null,
+            stale: false,
+          };
+        }
         if (signal.aborted || res.writableEnded) return;
-        return sendJson(res, 200, { success: true, data: { songs } });
+        const songs = Array.isArray(trendingResult?.songs) ? trendingResult.songs : [];
+        if (songs.length === 0) {
+          return sendJson(
+            res,
+            503,
+            { success: false, error: 'Trending catalog upstream unavailable', data: { songs: [] } },
+            undefined,
+            undefined,
+            undefined,
+            { 'cache-control': PRIVATE_API_CACHE_CONTROL }
+          );
+        }
+        const meta = {
+          curated: Boolean(trendingResult.curated),
+          source: trendingResult.source || 'live',
+          curatedBy: trendingResult.curatedBy || 'charts',
+          dateKey: trendingResult.dateKey || null,
+          stale: Boolean(trendingResult.stale),
+        };
+        const cacheControl = buildTrendingCacheControl(Date.now(), { stale: meta.stale });
+        return sendJson(
+          res,
+          200,
+          { success: true, data: { songs, meta } },
+          req,
+          url.pathname,
+          url,
+          { 'cache-control': cacheControl }
+        );
       }
     } catch (err) {
       if (signal.aborted || res.writableEnded) return;
@@ -1146,9 +1679,14 @@ async function handleApi(req, res, url) {
   return sendJson(res, 404, { error: 'Not found' });
 }
 
+const HASHED_DIST_ASSET_RE = /^\/dist\/[^/]+\.[a-f0-9]{8,}\.min\.(?:js|css)$/i;
+
 function staticCacheControl(pathname, ext) {
-  if (pathname.startsWith('/dist/')) {
+  if (HASHED_DIST_ASSET_RE.test(pathname)) {
     return 'public, max-age=31536000, immutable';
+  }
+  if (pathname.startsWith('/dist/')) {
+    return 'no-cache';
   }
   if (pathname.startsWith('/assets/')) {
     return 'public, max-age=86400, stale-while-revalidate=604800';
@@ -1156,7 +1694,7 @@ function staticCacheControl(pathname, ext) {
   if (pathname === '/sw.js') {
     return 'no-cache, no-store, must-revalidate';
   }
-  if (ext === '.html') {
+  if (ext === '.html' || pathname === '/manifest.json') {
     return 'no-cache';
   }
   return 'public, max-age=3600';
@@ -1168,36 +1706,14 @@ function etagMatches(ifNoneMatch, etag) {
   return ifNoneMatch.split(',').some((tag) => tag.trim() === etag);
 }
 
-function isWithinRoot(rootDir, targetPath) {
-  const rel = path.relative(rootDir, targetPath);
-  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    return false;
-  }
-  return true;
-}
-
-function isAllowedStaticRelPath(relPath) {
-  if (!relPath || relPath === '.') return false;
-  const segments = relPath.split('/');
-  for (let i = 0; i < segments.length; i += 1) {
-    const seg = segments[i];
-    if (!seg || seg === '.' || seg === '..') return false;
-    if (seg.startsWith('.') && !(i === 0 && seg === '.well-known')) {
-      return false;
-    }
-  }
-  if (segments.length === 1) {
-    return PUBLIC_STATIC_FILES.has(segments[0]) || PUBLIC_STATIC_DIRS.has(segments[0]);
-  }
-  return PUBLIC_STATIC_DIRS.has(segments[0]);
-}
-
 async function serveStatic(req, res, url) {
   const ALIASES = {
     '/download': '/downloads/index.html',
     '/downloads': '/downloads/index.html',
     '/wrapped': '/wrapped/index.html',
     '/wrapped/': '/wrapped/index.html',
+    '/new-year': '/new-year.html',
+    '/new-year/': '/new-year.html',
   };
 
   if (typeof url.pathname !== 'string' || url.pathname.includes('\0')) {
@@ -1205,9 +1721,15 @@ async function serveStatic(req, res, url) {
     return res.end('Bad Request');
   }
 
+  const rawPathname = typeof req.url === 'string' ? req.url.split('?')[0] : '';
+  if (/(?:^|\/)\.\.(?:\/|$)/.test(rawPathname)) {
+    res.writeHead(403);
+    return res.end('Forbidden');
+  }
+
   let requested;
   try {
-    requested = url.pathname === '/'
+    requested = (url.pathname === '/' || isAllowedSpaEntityPath(url.pathname))
       ? '/index.html'
       : (ALIASES[url.pathname] || decodeURIComponent(url.pathname));
   } catch {
@@ -1370,4 +1892,21 @@ const apiHandler = async (req, res) => {
 apiHandler.sendJson = sendJson;
 apiHandler.apiCacheControl = apiCacheControl;
 apiHandler.createAppServer = createAppServer;
+apiHandler._spotifyProxy = {
+  spotifyRateLimitByIp,
+  spotifyPlaylistCache,
+  spotifyPlaylistInflight,
+  MAX_SPOTIFY_RATE_LIMIT_IPS,
+  MAX_SPOTIFY_CACHE_ENTRIES,
+  MAX_SPOTIFY_URL_LENGTH,
+  MAX_SPOTIFY_ID_LENGTH,
+  DEFAULT_SPOTIFY_FETCH_TIMEOUT_MS,
+  DEFAULT_SPOTIFY_MAX_BODY_BYTES,
+  resetState() {
+    spotifyRateLimitByIp.clear();
+    spotifyPlaylistCache.clear();
+    spotifyPlaylistInflight.clear();
+  },
+};
+apiHandler.resetFeedbackRateLimit = () => feedbackRateLimiter.reset();
 module.exports = apiHandler;

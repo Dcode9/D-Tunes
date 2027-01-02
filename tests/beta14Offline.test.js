@@ -74,7 +74,7 @@ test('Beta 1.4 Bug 2: Proper Offline Mode Home Page structure (Downloaded Songs 
     assert.ok(indexContent.includes('id="offline-mode-banner"'), 'index.html must have #offline-mode-banner');
     assert.ok(indexContent.includes('id="section-downloaded-songs"'), 'index.html must have #section-downloaded-songs');
     assert.ok(indexContent.includes('id="downloaded-songs-grid"'), 'index.html must have #downloaded-songs-grid');
-    assert.ok(indexContent.includes('window.dtunesPlayAllDownloaded'), 'index.html must have play downloaded button');
+    assert.ok(indexContent.includes('data-action="dtunesPlayAllDownloaded"'), 'index.html must have play downloaded button');
 
     // desktop.js offline UI orchestration
     assert.ok(desktopContent.includes('renderDownloadedSongsSection'), 'desktop.js must have renderDownloadedSongsSection');

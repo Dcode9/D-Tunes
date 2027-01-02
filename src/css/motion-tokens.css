@@ -1,0 +1,76 @@
+/*
+ * Shared Reduced-Motion Tokens & Rules (WCAG 2.2 SC 2.2.2 / SC 2.3.3)
+ * Bundled into both app.min.css and wrapped.min.css via scripts/build-web.mjs.
+ * Supports OS prefers-reduced-motion: reduce and explicit in-app html[data-reduced-motion="true"]
+ * while allowing explicit opt-out via html[data-reduced-motion="false"].
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduced-motion="false"]) .marquee-text,
+  html:not([data-reduced-motion="false"]) .marquee-text.is-overflowing,
+  html:not([data-reduced-motion="false"]) .marquee-text.is-overflowing.is-in-view {
+    animation: none !important;
+    transform: none !important;
+    will-change: auto;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  html:not([data-reduced-motion="false"]) .marquee-container.is-overflowing {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+
+  html:not([data-reduced-motion="false"]) .playing-eq-bar {
+    animation: none !important;
+  }
+
+  html:not([data-reduced-motion="false"]) .signin-art-track {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  html:not([data-reduced-motion="false"]) .bg-watermark,
+  html:not([data-reduced-motion="false"]) .bg-ribbon,
+  html:not([data-reduced-motion="false"]) .bg-rings,
+  html:not([data-reduced-motion="false"]) .bg-rings::before,
+  html:not([data-reduced-motion="false"]) .vinyl-disc,
+  html:not([data-reduced-motion="false"]) .artist-halo-ring {
+    animation: none !important;
+  }
+}
+
+html[data-reduced-motion="true"] .marquee-text,
+html[data-reduced-motion="true"] .marquee-text.is-overflowing,
+html[data-reduced-motion="true"] .marquee-text.is-overflowing.is-in-view {
+  animation: none !important;
+  transform: none !important;
+  will-change: auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-reduced-motion="true"] .marquee-container.is-overflowing {
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+html[data-reduced-motion="true"] .playing-eq-bar {
+  animation: none !important;
+}
+
+html[data-reduced-motion="true"] .signin-art-track {
+  animation: none !important;
+  transform: none !important;
+}
+
+html[data-reduced-motion="true"] .bg-watermark,
+html[data-reduced-motion="true"] .bg-ribbon,
+html[data-reduced-motion="true"] .bg-rings,
+html[data-reduced-motion="true"] .bg-rings::before,
+html[data-reduced-motion="true"] .vinyl-disc,
+html[data-reduced-motion="true"] .artist-halo-ring {
+  animation: none !important;
+}

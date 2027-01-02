@@ -23,9 +23,10 @@ function createSongStore() {
     };
 }
 
-function loadUi({ isOffline, downloaded = [], hasStore = true }) {
+function loadUi({ isOffline, downloaded = [], hasStore = true, offlineMedia = undefined, dtunesOfflineIds = [] }) {
     const songStore = createSongStore();
     const downloadedIds = new Set(downloaded);
+    const nativeIds = new Set(dtunesOfflineIds);
     const offlineStore = hasStore ? {
         isDownloaded: (id) => downloadedIds.has(String(id))
     } : undefined;
@@ -38,8 +39,12 @@ function loadUi({ isOffline, downloaded = [], hasStore = true }) {
         },
         removeEventListener: () => {},
         __dtunesIsOffline: () => isOffline,
-        __dtunesIsOnline: () => !isOffline
+        __dtunesIsOnline: () => !isOffline,
+        offlineMedia
     };
+    if (dtunesOfflineIds.length > 0) {
+        win.dtunesIsOfflineTrack = (id) => nativeIds.has(String(id));
+    }
 
     const state = {
         currentTrack: null,
@@ -97,7 +102,7 @@ test('Offline gating: downloaded song renders as a normal playable card', () => 
     const { ui } = loadUi({ isOffline: true, downloaded: ['s1'] });
     const html = ui.createCard(song);
     assert.equal(ui.isOfflineUnavailable(song), false);
-    assert.ok(html.includes(`playSongById(`), 'Downloaded song keeps its play handler');
+    assert.ok(html.includes('data-action="playSongById"'), 'Downloaded song keeps its play handler');
     assert.equal(html.includes('Not downloaded'), false);
 });
 
@@ -109,14 +114,14 @@ test('Offline gating: non-downloaded song card is greyed out and unplayable', ()
     assert.ok(html.includes('Not downloaded'), 'Blocked card must explain why');
     assert.ok(html.includes('aria-disabled="true"'), 'Blocked card must be marked disabled');
     assert.equal(html.includes('notifyOfflineUnavailable'), false, 'Blocked card must be inert');
-    assert.equal(html.includes('playSongById('), false, 'Blocked card must not expose a play handler');
+    assert.equal(html.includes('data-action="playSongById"'), false, 'Blocked card must not expose a play handler');
 });
 
 test('Offline gating: online songs are playable even when not downloaded', () => {
     const { ui } = loadUi({ isOffline: false, downloaded: [] });
     const html = ui.createCard(song);
     assert.equal(ui.isOfflineUnavailable(song), false);
-    assert.ok(html.includes('playSongById('));
+    assert.ok(html.includes('data-action="playSongById"'));
     assert.equal(html.includes('Not downloaded'), false);
 });
 
@@ -126,11 +131,11 @@ test('Offline gating: song pills follow the same rules in the library', () => {
     assert.ok(blockedHtml.includes('Not downloaded'));
     assert.ok(blockedHtml.includes('aria-disabled="true"'));
     assert.equal(blockedHtml.includes('notifyOfflineUnavailable'), false);
-    assert.equal(blockedHtml.includes(`playSongById('x')`), false);
+    assert.equal(blockedHtml.includes('data-action="playSongById"'), false);
 
     const allowed = loadUi({ isOffline: true, downloaded: ['s1'] });
     const allowedHtml = allowed.ui.createSongPill(song, `playSongById('x')`, 'history');
-    assert.ok(allowedHtml.includes(`playSongById('x')`));
+    assert.ok(allowedHtml.includes('data-action="playSongById" data-arg="x"'));
     assert.equal(allowedHtml.includes('Not downloaded'), false);
 });
 
@@ -145,4 +150,28 @@ test('Offline gating: saavn_id is matched against downloaded ids', () => {
     const { ui } = loadUi({ isOffline: true, downloaded: ['saavn-9'] });
     assert.equal(ui.isOfflineUnavailable({ saavn_id: 'saavn-9', name: 'X', artist: 'Y' }), false);
     assert.equal(ui.isOfflineUnavailable({ saavn_id: 'saavn-10', name: 'X', artist: 'Y' }), true);
+});
+
+test('Offline gating: Windows native desktop tracks are recognized via offlineMedia and dtunesIsOfflineTrack', () => {
+    const viaFacade = loadUi({
+        isOffline: true,
+        downloaded: [],
+        offlineMedia: {
+            isAvailable: (item) => String(item?.saavn_id || item?.id || item) === 's1'
+        }
+    });
+    assert.equal(viaFacade.ui.isOfflineUnavailable(song), false, 'offlineMedia.isAvailable must unlock offline cards');
+    const cardHtml = viaFacade.ui.createCard(song);
+    assert.ok(cardHtml.includes('data-action="playSongById"'));
+    assert.equal(cardHtml.includes('Not downloaded'), false);
+    const pillHtml = viaFacade.ui.createSongPillInner(song);
+    assert.ok(pillHtml.includes('Available offline'), 'song pill inner must display offline badge for native tracks');
+
+    const viaNativeGlobal = loadUi({
+        isOffline: true,
+        downloaded: [],
+        dtunesOfflineIds: ['s1']
+    });
+    assert.equal(viaNativeGlobal.ui.isOfflineUnavailable(song), false, 'window.dtunesIsOfflineTrack must unlock offline cards when offlineMedia is absent');
+    assert.ok(viaNativeGlobal.ui.createSongPillInner(song).includes('Available offline'));
 });

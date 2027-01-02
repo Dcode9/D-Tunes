@@ -45,12 +45,58 @@
             }
         };
 
+        const hasAudioCrossOrigin = () => {
+            if (typeof audio === 'undefined' || !audio) return false;
+            if (typeof audio.getAttribute === 'function') {
+                if (audio.getAttribute('crossorigin') !== null) return true;
+            } else if (typeof audio.hasAttribute === 'function') {
+                if (audio.hasAttribute('crossorigin')) return true;
+            }
+            return Boolean(audio.crossOrigin);
+        };
+
+        const isActiveHttpStreamWithoutCors = () => {
+            if (typeof audio === 'undefined' || !audio) return false;
+            const activeSrc = String(audio.currentSrc || audio.src || '').trim();
+            if (!/^https?:/i.test(activeSrc)) return false;
+            return !hasAudioCrossOrigin();
+        };
+
+        const resumeAudioContext = async () => {
+            if (typeof isMobileDevice !== 'undefined' && isMobileDevice) {
+                return { state: 'skipped', shouldDetach: true };
+            }
+            if (!audioContext) {
+                return { state: 'uninitialized', shouldDetach: false };
+            }
+            if (audioContext.state === 'running') {
+                return { state: 'running', shouldDetach: true };
+            }
+            if (audioContext.state === 'suspended' || audioContext.state === 'interrupted') {
+                try {
+                    await audioContext.resume();
+                } catch (_) {
+                    return { state: audioContext.state, shouldDetach: false };
+                }
+                const isRunning = audioContext.state === 'running';
+                return { state: audioContext.state, shouldDetach: isRunning };
+            }
+            return { state: audioContext.state || 'unknown', shouldDetach: false };
+        };
+        if (typeof window !== 'undefined') {
+            window.resumeAudioContext = resumeAudioContext;
+        }
+
         function setupAudioContext() {
             if (isMobileDevice) return; // Do not attach Web Audio API on mobile as it mutes audio in background and silent mode
             if (isAudioContextInitialized) {
                 if (audioContext && audioContext.state === 'suspended') {
                     audioContext.resume().catch(() => {});
                 }
+                return;
+            }
+            if (isActiveHttpStreamWithoutCors()) {
+                console.warn('[DTunes] Skipping AudioContext setup for HTTP stream without crossOrigin to preserve audible playback');
                 return;
             }
             try {

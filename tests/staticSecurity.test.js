@@ -109,6 +109,8 @@ function assertBlocked(res, label) {
 }
 
 test('serveStatic serves allowlisted public routes and blocks repository internals', async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'dist', 'asset-manifest.json'), 'utf8'));
+  const appJsRoute = manifest.assets['app.min.js'];
   const srv = await startServer(path.join(REPO_ROOT, 'server.js'), REPO_ROOT);
   try {
     const allowedRoutes = [
@@ -120,7 +122,8 @@ test('serveStatic serves allowlisted public routes and blocks repository interna
       '/wrapped/',
       '/about',
       '/about/',
-      '/dist/app.min.js',
+      appJsRoute,
+      '/dist/asset-manifest.json',
       '/manifest.json',
       '/.well-known/assetlinks.json',
     ];
@@ -129,6 +132,23 @@ test('serveStatic serves allowlisted public routes and blocks repository interna
       const res = await rawRequest(srv.port, 'GET', route);
       assert.equal(res.status, 200, `expected 200 for ${route}, got ${res.status}`);
     }
+
+    const hashedRes = await rawRequest(srv.port, 'GET', appJsRoute);
+    assert.equal(hashedRes.headers['cache-control'], 'public, max-age=31536000, immutable',
+      'Content-hashed /dist/ bundles must be served with 1-year immutable Cache-Control');
+
+    const manifestRes = await rawRequest(srv.port, 'GET', '/dist/asset-manifest.json');
+    assert.equal(manifestRes.headers['cache-control'], 'no-cache',
+      'dist/asset-manifest.json must be served with no-cache');
+
+    const htmlRes = await rawRequest(srv.port, 'GET', '/');
+    assert.equal(htmlRes.headers['cache-control'], 'no-cache',
+      'HTML entrypoints must be served with no-cache');
+
+    const swRes = await rawRequest(srv.port, 'GET', '/sw.js');
+    assert.equal(swRes.status, 200);
+    assert.equal(swRes.headers['cache-control'], 'no-cache, no-store, must-revalidate',
+      '/sw.js must be served with no-cache, no-store, must-revalidate');
 
     const blockedRoutes = [
       '/server.js',
@@ -165,6 +185,7 @@ test('serveStatic blocks sibling prefix traversal, symlinks, dotfiles, user data
   fs.writeFileSync(path.join(appRoot, 'index.html'), '<!doctype html><title>ok</title>');
   fs.mkdirSync(path.join(appRoot, 'dist'), { recursive: true });
   fs.writeFileSync(path.join(appRoot, 'dist', 'app.min.js'), 'console.log("ok");');
+  fs.writeFileSync(path.join(appRoot, 'dist', 'app.deadbeef.min.js'), 'console.log("hashed");');
   fs.mkdirSync(path.join(appRoot, '.well-known'), { recursive: true });
   fs.writeFileSync(path.join(appRoot, '.well-known', 'assetlinks.json'), '[]');
 
@@ -185,9 +206,16 @@ test('serveStatic blocks sibling prefix traversal, symlinks, dotfiles, user data
 
   const srv = await startServer(path.join(appRoot, 'server.js'), appRoot);
   try {
-    // Legitimate assets still work
+    // Legitimate assets still work and enforce scoped cache headers
     assert.equal((await rawRequest(srv.port, 'GET', '/')).status, 200);
-    assert.equal((await rawRequest(srv.port, 'GET', '/dist/app.min.js')).status, 200);
+    const unhashedDist = await rawRequest(srv.port, 'GET', '/dist/app.min.js');
+    assert.equal(unhashedDist.status, 200);
+    assert.equal(unhashedDist.headers['cache-control'], 'no-cache',
+      'Unhashed /dist/ files must never receive immutable Cache-Control');
+    const hashedDist = await rawRequest(srv.port, 'GET', '/dist/app.deadbeef.min.js');
+    assert.equal(hashedDist.status, 200);
+    assert.equal(hashedDist.headers['cache-control'], 'public, max-age=31536000, immutable',
+      'Hashed /dist/ bundles must receive immutable Cache-Control');
     assert.equal((await rawRequest(srv.port, 'GET', '/.well-known/assetlinks.json')).status, 200);
 
     // Core security verification checks
@@ -229,5 +257,134 @@ test('serveStatic blocks sibling prefix traversal, symlinks, dotfiles, user data
   } finally {
     await srv.stop();
     fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
+
+test('Vercel dist-web staging enforces allowlist parity, excludes repo internals, and blocks dotfiles/escaping symlinks', () => {
+  const {
+    PUBLIC_STATIC_FILES,
+    PUBLIC_STATIC_DIRS,
+    isAllowedStaticRelPath,
+    stageStaticOutput,
+  } = require('../lib/staticAllowlist');
+
+  const vercel = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'vercel.json'), 'utf8'));
+  assert.equal(vercel.outputDirectory, 'dist-web', 'vercel.json must publish only dist-web');
+
+  const gitignore = fs.readFileSync(path.join(REPO_ROOT, '.gitignore'), 'utf8');
+  assert.match(gitignore, /^dist-web\/?$/m, '.gitignore must ignore dist-web/');
+
+  // 1. Stage the real repository into a temporary directory and verify allowlist parity
+  const tmpRealOut = fs.mkdtempSync(path.join(os.tmpdir(), 'dtunes-dist-web-real-'));
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'dist', 'asset-manifest.json'), 'utf8'));
+    const staged = stageStaticOutput(REPO_ROOT, tmpRealOut);
+    assert.ok(staged.copiedFiles.length > 0, 'stageStaticOutput must copy allowlisted files');
+
+    // Every copied file must pass isAllowedStaticRelPath
+    for (const rel of staged.copiedFiles) {
+      assert.equal(isAllowedStaticRelPath(rel), true, `Staged file ${rel} must be allowlisted`);
+    }
+
+    // Critical public entrypoints, .well-known, and hashed dist assets must exist
+    const requiredPublic = [
+      'index.html',
+      'auth.html',
+      'manifest.json',
+      'sw.js',
+      'wrapped/index.html',
+      '.well-known/assetlinks.json',
+      'dist/asset-manifest.json',
+      manifest.assets['app.min.js'].replace(/^\/+/, ''),
+      manifest.assets['app.min.css'].replace(/^\/+/, ''),
+    ];
+    for (const rel of requiredPublic) {
+      assert.ok(fs.existsSync(path.join(tmpRealOut, rel)), `Expected staged public asset ${rel}`);
+    }
+
+    // Verify all existing top-level allowlisted files/dirs are represented
+    for (const file of PUBLIC_STATIC_FILES) {
+      if (fs.existsSync(path.join(REPO_ROOT, file))) {
+        assert.ok(fs.existsSync(path.join(tmpRealOut, file)), `Allowlisted file ${file} must be staged`);
+      }
+    }
+    for (const dir of PUBLIC_STATIC_DIRS) {
+      if (fs.existsSync(path.join(REPO_ROOT, dir))) {
+        assert.ok(fs.existsSync(path.join(tmpRealOut, dir)), `Allowlisted dir ${dir} must be staged`);
+      }
+    }
+
+    // Repository internals must never appear in dist-web
+    const forbiddenInternals = [
+      'server.js',
+      'main.js',
+      'preload.js',
+      'package.json',
+      'package-lock.json',
+      'vercel.json',
+      'lib',
+      'lib/jsonStore.js',
+      'db',
+      'db/migrations',
+      'tests',
+      'tests/apiSecurity.test.js',
+      'scripts',
+      'scripts/build-web.mjs',
+      'api',
+      'api/index.js',
+      '.git',
+      '.gitignore',
+    ];
+    for (const rel of forbiddenInternals) {
+      assert.equal(fs.existsSync(path.join(tmpRealOut, rel)), false, `Internal path ${rel} must NOT be staged in dist-web`);
+    }
+  } finally {
+    fs.rmSync(tmpRealOut, { recursive: true, force: true });
+  }
+
+  // 2. Stage an isolated fixture with dotfiles and escaping symlinks
+  const tmpFixtureBase = fs.mkdtempSync(path.join(os.tmpdir(), 'dtunes-dist-web-sec-'));
+  const fixtureRoot = path.join(tmpFixtureBase, 'app');
+  const canaryDir = path.join(tmpFixtureBase, 'app-canary');
+  const fixtureOut = path.join(tmpFixtureBase, 'dist-web');
+  try {
+    fs.mkdirSync(path.join(fixtureRoot, 'dist'), { recursive: true });
+    fs.mkdirSync(path.join(fixtureRoot, '.well-known'), { recursive: true });
+    fs.mkdirSync(path.join(fixtureRoot, 'lib'), { recursive: true });
+    fs.mkdirSync(canaryDir, { recursive: true });
+
+    fs.writeFileSync(path.join(fixtureRoot, 'index.html'), '<!doctype html>');
+    fs.writeFileSync(path.join(fixtureRoot, 'dist', 'app.deadbeef.min.js'), 'console.log(1);');
+    fs.writeFileSync(path.join(fixtureRoot, '.well-known', 'assetlinks.json'), '[]');
+
+    // Sensitive files, dotfiles, and escaping symlinks
+    fs.writeFileSync(path.join(fixtureRoot, 'server.js'), 'secret-server');
+    fs.writeFileSync(path.join(fixtureRoot, 'package.json'), '{}');
+    fs.writeFileSync(path.join(fixtureRoot, 'lib', 'jsonStore.js'), 'secret-lib');
+    fs.writeFileSync(path.join(fixtureRoot, 'dist', '.env'), 'SECRET=1');
+    fs.writeFileSync(path.join(fixtureRoot, '.well-known', '.secret'), 'hidden');
+    fs.writeFileSync(path.join(canaryDir, 'marker.txt'), 'CANARY');
+    fs.symlinkSync(path.join(canaryDir, 'marker.txt'), path.join(fixtureRoot, 'dist', 'escape-canary.txt'));
+    fs.symlinkSync(path.join(fixtureRoot, 'server.js'), path.join(fixtureRoot, 'dist', 'escape-server.js'));
+
+    stageStaticOutput(fixtureRoot, fixtureOut);
+
+    assert.ok(fs.existsSync(path.join(fixtureOut, 'index.html')));
+    assert.ok(fs.existsSync(path.join(fixtureOut, 'dist', 'app.deadbeef.min.js')));
+    assert.ok(fs.existsSync(path.join(fixtureOut, '.well-known', 'assetlinks.json')));
+
+    for (const blocked of [
+      'server.js',
+      'package.json',
+      'lib/jsonStore.js',
+      'dist/.env',
+      '.well-known/.secret',
+      'dist/escape-canary.txt',
+      'dist/escape-server.js',
+    ]) {
+      assert.equal(fs.existsSync(path.join(fixtureOut, blocked)), false, `${blocked} must be excluded from staged dist-web`);
+    }
+  } finally {
+    fs.rmSync(tmpFixtureBase, { recursive: true, force: true });
   }
 });

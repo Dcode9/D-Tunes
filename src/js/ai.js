@@ -319,104 +319,146 @@ Return ONLY raw JSON: {"title": "Song Name", "artist": "Artist Name"}`;
         ];
     }
 
-    async function generateVibeMix(vibePrompt, options = {}) {
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            throw new Error('Offline: Vibe Mix requires an internet connection');
-        }
-        const { isTimeCapsule = false, infuseTaste = true } = options;
-        const disliked = (state.dislikedSongs || []).map(d => {
-            if (typeof d === 'object') return `"${d.name || d.title}" by ${d.artist || 'Artist'}`;
-            const s = window.songStore?.get(d);
-            return s ? `"${s.name || s.title}" by ${s.artist || 'Artist'}` : String(d);
-        });
-
-        // Gather taste context
-        let tasteContext = '';
-        if (infuseTaste) {
-            const topArtists = Object.entries(state.artistPlayCounts || {})
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 6)
-                .map(([artist]) => artist);
-
-            const likedTitles = (state.likedIds || []).slice(0, 10).map(l => {
-                const s = typeof l === 'object' ? l : (window.songStore?.get(l) || state.playHistory?.find(h => h.id === l));
-                return s ? `"${s.name || s.title}" by ${s.artist || 'Artist'}` : null;
-            }).filter(Boolean);
-
-            const recentTitles = (state.playHistory || []).slice(0, 15).map(h => {
-                return `"${h.name || h.title}" by ${h.artist || 'Artist'}`;
-            });
-
-            // Older history for Time Capsule
-            const olderHistory = (state.playHistory || []).slice(10, 40).map(h => {
-                return `"${h.name || h.title}" by ${h.artist || 'Artist'}`;
-            });
-
-            tasteContext = `
-Listener's Taste Profile:
-- Top Artists: [${topArtists.join(', ') || 'Various'}]
-- Favorite Liked Tracks: [${likedTitles.join(', ') || 'Various'}]
-- Recent Plays: [${recentTitles.join(', ') || 'Various'}]
-${isTimeCapsule ? `- Older Played Tracks (for rediscovery & time capsule nostalgia): [${olderHistory.join(', ') || likedTitles.join(', ')}]` : ''}
-`;
-        }
-
-        let systemInstruction = "You are an expert music curator and playlist architect. Return ONLY valid raw JSON with schema: {\"title\": \"string\", \"description\": \"string\", \"styleIndex\": number (0-6), \"songs\": [{\"title\": \"string\", \"artist\": \"string\"}]}. No markdown formatting.";
-
-        let userPrompt = '';
-        if (isTimeCapsule) {
-            userPrompt = `Curate a "Musical Time Capsule" playlist for this listener to rediscover forgotten favorites, signature anthems, and deep cuts from their past listening habits.
-${tasteContext}
-Strict Exclusions (NEVER recommend): [${disliked.length > 0 ? disliked.join(', ') : 'None'}]
-
-Requirements:
-- Curate an evocative, nostalgic title (e.g., "Rewind & Resonance", "Nostalgia Capsule", "Forgotten Echoes").
-- Write an engaging 1-sentence description capturing their personal music journey.
-- Include 8 to 10 real, popular songs that match their past listening era and favorite artists, blending beloved tracks with related nostalgic discoveries.
-- Ensure artist diversity (max 2 tracks per artist).
-- Strictly obey negative exclusions.`;
-        } else {
-            userPrompt = `Curate a "Vibe Mix" playlist tailored to this mood / request: "${vibePrompt || 'Feel Good Vibes'}".
-${tasteContext}
-Strict Exclusions (NEVER recommend): [${disliked.length > 0 ? disliked.join(', ') : 'None'}]
-
-Requirements:
-- Curate a human, aesthetic playlist title fitting the vibe (e.g. "Velvet Midnight", "Golden Hour Drift", "Sunday Morning Brew").
-- Write an evocative 1-sentence description.
-- Pick a styleIndex between 0 and 6.
-- Curate 8 to 10 real, popular songs available on major streaming platforms matching this exact mood and acoustic feel ${infuseTaste ? 'while aligning seamlessly with the listener\'s music taste' : ''}.
-- Ensure artist variety (no duplicate artists).
-- Strictly obey negative exclusions.`;
-        }
-
+    function buildVibeTastePayload(isTimeCapsule = false) {
         try {
-            const parsed = await callLLM(userPrompt, systemInstruction);
-            if (parsed && Array.isArray(parsed.songs) && parsed.songs.length > 0) {
-                return {
-                    title: parsed.title || (isTimeCapsule ? "Time Capsule" : "Vibe Mix"),
-                    description: parsed.description || "Curated for your moment.",
-                    styleIndex: typeof parsed.styleIndex === 'number' ? parsed.styleIndex : Math.floor(Math.random() * 7),
-                    songs: parsed.songs
-                };
-            }
-        } catch (e) {
-            console.warn("[VibeMix] AI generation failed, using fallback:", e);
+            const toPair = (item) => {
+                if (!item) return null;
+                if (typeof item === 'object') {
+                    const title = String(item.name || item.title || '').trim();
+                    const artist = String(item.artist || item.primary_artists || item.primaryArtists || 'Artist').trim();
+                    if (!title) return null;
+                    const pair = { title, artist };
+                    if (Number.isFinite(Number(item.duration))) pair.duration = Number(item.duration);
+                    if (item.playedAt || item.played_at) pair.playedAt = String(item.playedAt || item.played_at);
+                    return pair;
+                }
+                const s = window.songStore?.get(item) || (state.playHistory || []).find((h) => h && h.id === item);
+                if (!s) return null;
+                const title = String(s.name || s.title || '').trim();
+                if (!title) return null;
+                return { title, artist: String(s.artist || s.primary_artists || 'Artist').trim() };
+            };
+
+            const rawHistory = Array.isArray(state.playHistory) ? state.playHistory : [];
+            const historySlice = isTimeCapsule
+                ? [...rawHistory.slice(10, 45), ...rawHistory.slice(0, 15)]
+                : rawHistory.slice(0, 40);
+            const history = historySlice.map(toPair).filter(Boolean).slice(0, 50);
+
+            const artists = Object.entries(state.artistPlayCounts || {})
+                .sort((a, b) => Number(b[1]) - Number(a[1]))
+                .slice(0, 12)
+                .map(([name, count]) => ({ name, count: Number(count) || 0 }));
+
+            const playlists = Object.entries(state.playlists || {})
+                .slice(0, 10)
+                .map(([name, tracks]) => {
+                    const list = Array.isArray(tracks) ? tracks : [];
+                    return {
+                        name,
+                        count: list.length,
+                        songs: list.slice(0, 10).map(toPair).filter(Boolean)
+                    };
+                })
+                .filter((pl) => pl.name && pl.songs.length > 0);
+
+            return {
+                playlists,
+                history,
+                artists,
+                liked: (state.likedIds || []).map(toPair).filter(Boolean).slice(0, 50),
+                library: (state.libraryIds || []).map(toPair).filter(Boolean).slice(0, 50),
+                disliked: (state.dislikedSongs || []).map(toPair).filter(Boolean).slice(0, 50)
+            };
+        } catch (_) {
+            return null;
+        }
+    }
+
+    async function fetchServerVibeMix(vibePrompt, options = {}) {
+        if (isOfflineNow()) {
+            const err = new Error('Offline: Vibe Mix requires an internet connection.');
+            err.code = 'OFFLINE';
+            throw err;
+        }
+        const isTimeCapsule = options.isTimeCapsule === true;
+        const infuseTaste = options.infuseTaste !== false;
+        const rawDisliked = Array.isArray(options.dislikedSongs)
+            ? options.dislikedSongs
+            : (Array.isArray(state.dislikedSongs) ? state.dislikedSongs : []);
+
+        const dislikedSongIds = Array.isArray(options.dislikedSongIds)
+            ? toIdList(options.dislikedSongIds)
+            : toIdList(rawDisliked);
+
+        const negativeTitles = Array.isArray(options.negativeTitles)
+            ? options.negativeTitles.filter(Boolean).map(String)
+            : rawDisliked.map((d) => {
+                if (d && typeof d === 'object') return d.name || d.title || '';
+                const s = window.songStore?.get(d);
+                return s ? (s.name || s.title || '') : '';
+            }).filter(Boolean).map(String);
+
+        const currentQueueIds = Array.isArray(options.currentQueueIds)
+            ? toIdList(options.currentQueueIds)
+            : toIdList(state.queue || []);
+
+        const excludedSongIds = Array.isArray(options.excludedSongIds)
+            ? toIdList(options.excludedSongIds)
+            : dislikedSongIds;
+
+        const sessionHistory = Array.isArray(options.sessionHistory)
+            ? options.sessionHistory
+            : (Array.isArray(state.playHistory) ? state.playHistory.slice(0, 15) : []).map((h) => ({
+                id: h?.id || h?.saavn_id || undefined,
+                title: h?.name || h?.title || '',
+                artist: h?.artist || h?.primary_artists || ''
+            })).filter((h) => h.title || h.id);
+
+        const payload = {
+            userId: options.userId || resolveApiUserId(),
+            prompt: String(vibePrompt || (isTimeCapsule ? 'Time Capsule' : 'Feel Good Vibes')).trim(),
+            isTimeCapsule,
+            infuseTaste,
+            limit: Number.isFinite(Number(options.limit)) ? Number(options.limit) : 10,
+            dislikedSongIds,
+            excludedSongIds,
+            currentQueueIds,
+            negativeTitles,
+            sessionHistory
+        };
+
+        if (infuseTaste) {
+            const taste = (options.taste && typeof options.taste === 'object')
+                ? options.taste
+                : buildVibeTastePayload(isTimeCapsule);
+            if (taste) payload.taste = taste;
         }
 
-        // Fallback if network or LLM fails
+        const data = await postMusicApi('/api/music/vibe-mix', payload, {
+            timeoutMs: VIBE_MIX_TIMEOUT_MS,
+            throwOnError: true
+        });
+        const songs = (Array.isArray(data?.songs) ? data.songs : [])
+            .map(normalizeApiSong)
+            .filter(Boolean);
+
+        if (songs.length === 0) {
+            throw new Error('Could not find playable tracks for this vibe. Try a different prompt.');
+        }
+
         return {
-            title: isTimeCapsule ? "Time Capsule Rewind" : (vibePrompt || "Vibe Mix"),
-            description: "Handcrafted collection curated for your mood.",
-            styleIndex: 1,
-            songs: [
-                { title: "Blinding Lights", artist: "The Weeknd" },
-                { title: "Starboy", artist: "The Weeknd" },
-                { title: "Levitating", artist: "Dua Lipa" },
-                { title: "Get Lucky", artist: "Daft Punk" },
-                { title: "Cruel Summer", artist: "Taylor Swift" },
-                { title: "Midnight City", artist: "M83" }
-            ]
+            title: data.title || (isTimeCapsule ? 'Time Capsule' : (payload.prompt || 'Vibe Mix')),
+            description: data.description || 'Curated for your moment.',
+            styleIndex: Number.isFinite(Number(data.styleIndex)) ? Number(data.styleIndex) : Math.floor(Math.random() * 7),
+            songs,
+            source: data.source || 'server',
+            degraded: Boolean(data.degraded)
         };
+    }
+
+    async function generateVibeMix(vibePrompt, options = {}) {
+        return fetchServerVibeMix(vibePrompt, options);
     }
 
     function clearCache() {
@@ -424,6 +466,7 @@ Requirements:
     }
 
     const API_TIMEOUT_MS = 12000;
+    const VIBE_MIX_TIMEOUT_MS = 18000;
     const ANON_USER_KEY = 'dtunesAnonymousUserId';
 
     function resolveApiUserId() {
@@ -489,36 +532,60 @@ Requirements:
             .map(String);
     }
 
-    // Attach the Supabase access token when the listener is signed in, so the
-    // server can resolve who is asking instead of trusting a client-supplied id.
-    function withMusicAuth(headers) {
-        if (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.withAuth === 'function') {
-            return window.musicAuth.withAuth(headers);
-        }
-        return Object.assign({}, headers || {});
-    }
-
-    async function postMusicApi(path, payload) {
-        if (isOfflineNow()) return null;
-        let controller = null;
-        let timer = null;
-        try {
-            if (typeof AbortController !== 'undefined') {
-                controller = new AbortController();
-                timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+    async function postMusicApi(path, payload, options = {}) {
+        const timeoutMs = Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) > 0
+            ? Number(options.timeoutMs)
+            : API_TIMEOUT_MS;
+        const throwOnError = options.throwOnError === true;
+        if (isOfflineNow()) {
+            if (throwOnError) {
+                const err = new Error('Offline: Please reconnect to curate mixes.');
+                err.code = 'OFFLINE';
+                throw err;
             }
-            const res = await fetch(path, {
-                method: 'POST',
-                headers: withMusicAuth({ 'content-type': 'application/json' }),
-                body: JSON.stringify(payload),
-                signal: controller ? controller.signal : undefined
-            });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return null;
+        }
+        const init = {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload)
+        };
+        const timers = [];
+        const createSignal = () => {
+            if (typeof AbortController === 'undefined') return undefined;
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            timers.push(timer);
+            return controller.signal;
+        };
+        try {
+            const res = (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.fetchWithAuth === 'function')
+                ? await window.musicAuth.fetchWithAuth(path, init, { createSignal })
+                : await fetch(path, { ...init, signal: createSignal() });
+            if (!res.ok) {
+                const err = new Error(
+                    res.status === 401
+                        ? 'Please sign in to curate a Vibe Mix.'
+                        : (res.status === 429
+                            ? 'Too many curation requests. Please wait a moment and try again.'
+                            : `Curation request failed (HTTP ${res.status}). Please try again.`)
+                );
+                err.status = res.status;
+                throw err;
+            }
             return await res.json();
         } catch (e) {
+            if (throwOnError) {
+                if (e && e.name === 'AbortError') {
+                    const timeoutErr = new Error('Vibe Mix curation timed out. Please try again.');
+                    timeoutErr.code = 'TIMEOUT';
+                    throw timeoutErr;
+                }
+                throw e;
+            }
             return null;
         } finally {
-            if (timer) clearTimeout(timer);
+            for (const timer of timers) clearTimeout(timer);
         }
     }
 
@@ -531,9 +598,9 @@ Requirements:
             dislikedSongIds: toIdList(options.dislikedSongIds || options.disliked),
             negativeTitles: toIdList(options.negativeTitles)
         };
-        if (options.language) payload.language = options.language;
         if (options.type) payload.type = options.type;
         if (options.taste && typeof options.taste === 'object') payload.taste = options.taste;
+        if (options.forceRefresh || options.refresh) payload.forceRefresh = true;
         const data = await postMusicApi('/api/music/mixes', payload);
         if (!data || !Array.isArray(data.mixes) || data.mixes.length === 0) return null;
         return data.mixes.map((mix, i) => ({
@@ -560,7 +627,6 @@ Requirements:
         };
         if (options.seedTitle) payload.seedTitle = options.seedTitle;
         if (options.seedArtist) payload.seedArtist = options.seedArtist;
-        if (options.language) payload.language = options.language;
         if (negativeTitles.length) payload.negativeTitles = negativeTitles;
         if (Array.isArray(options.sessionHistory) && options.sessionHistory.length) {
             payload.sessionHistory = options.sessionHistory;
@@ -587,6 +653,7 @@ Requirements:
         generateQueueAutoplay,
         generateNextSimilar,
         generateVibeMix,
+        fetchServerVibeMix,
         clearCache,
         fetchServerMixes,
         fetchServerAutoplay,

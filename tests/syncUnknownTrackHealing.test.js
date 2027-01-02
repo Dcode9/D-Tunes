@@ -28,7 +28,15 @@ function loadDverseClient({ fetchHandler, fromHandler, session } = {}) {
   sandbox.localStorage = env.localStorage;
   sandbox.sessionStorage = env.sessionStorage;
   sandbox.navigator = env.navigator;
-  sandbox.fetch = fetchHandler || (async () => ({ ok: true, status: 200, json: async () => ({ ok: true, tracks: [], registeredIds: [], notFound: [] }) }));
+  const defaultFetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, tracks: [], registeredIds: [], notFound: [] }) });
+  const baseFetch = fetchHandler || defaultFetch;
+  sandbox.fetch = async (url, init) => {
+    const urlStr = String(url || '');
+    if (urlStr === '/api/email/welcome' || urlStr.endsWith('/api/email/welcome')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, sent: false, alreadySent: true }) };
+    }
+    return baseFetch(url, init);
+  };
   sandbox.URLSearchParams = URLSearchParams;
   sandbox.TextEncoder = TextEncoder;
   sandbox.TextDecoder = TextDecoder;
@@ -113,7 +121,9 @@ test('dverseClient songFromTrack prefers canonical columns over stale placeholde
       artist: 'Unknown Artist',
       album: null,
       img: 'DTunes.svg',
-      extraTag: 'preserved',
+      year: '2013',
+      language: 'hindi',
+      extraTag: 'dropped',
     },
   });
 
@@ -124,7 +134,9 @@ test('dverseClient songFromTrack prefers canonical columns over stale placeholde
   assert.equal(song.album, 'Aashiqui 2');
   assert.equal(song.img, 'https://c.saavncdn.com/42/cover-500x500.jpg');
   assert.equal(song.duration, 262);
-  assert.equal(song.extraTag, 'preserved');
+  assert.equal(song.year, '2013');
+  assert.equal(song.language, 'hindi');
+  assert.equal(song.extraTag, undefined);
   assert.equal(dverse.dtunes.isTrackIncomplete(song), false);
 });
 
@@ -254,7 +266,7 @@ test('dverseClient fetchWrappedData self-heals rows with null or placeholder dtu
 
   const wrapped = await dverse.dtunes.fetchWrappedData(2026);
   assert.equal(registerCalls.length, 1);
-  assert.deepEqual(registerCalls[0].body, { trackIds: ['broken_1'] });
+  assert.deepEqual(registerCalls[0].body, { trackIds: ['broken_1'], force: true });
   assert.equal(wrapped.history[0].dtunes_tracks.title, 'Raataan Lambiyan');
   assert.equal(wrapped.listeningStats[0].dtunes_tracks.title, 'Raataan Lambiyan');
   assert.equal(wrapped.listeningStats[0].dtunes_tracks.artist, 'Jubin Nautiyal');

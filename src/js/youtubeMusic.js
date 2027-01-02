@@ -9,6 +9,7 @@
         const YTM_API_BASE = 'https://www.googleapis.com/youtube/v3';
         const YTM_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
         const YTM_GSI_SRC = 'https://accounts.google.com/gsi/client';
+        const YTM_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
         const YTM_DEFAULT_CLIENT_ID = '906225273455-bu2ec4j3rmverrq7mojos30fsa2bk0va.apps.googleusercontent.com';
         const YTM_MAX_LIKED_VIDEOS = 500;
         const YTM_MAX_SUBSCRIPTIONS = 250;
@@ -159,12 +160,20 @@
 
         const ytMusicImporter = {
             clientId: '',
+            desktopClientId: '',
             configured: false,
             configLoaded: false,
             token: null,
             tokenClient: null,
             gsiPromise: null,
             includeNonMusicLikes: false,
+
+            isDesktopElectron: () => Boolean(
+                typeof window !== 'undefined'
+                && window.electronAPI
+                && window.electronAPI.isDesktopApp
+                && typeof window.electronAPI.startYouTubeMusicAuth === 'function'
+            ),
 
             profile: null,
             playlists: [],
@@ -206,19 +215,36 @@
             },
 
             loadConfig: async (force = false) => {
+                const isDesktop = ytMusicImporter.isDesktopElectron();
                 if (ytMusicImporter.configLoaded && !force) {
-                    return { configured: ytMusicImporter.configured, clientId: ytMusicImporter.clientId };
+                    const activeId = isDesktop ? ytMusicImporter.desktopClientId : ytMusicImporter.clientId;
+                    return {
+                        configured: Boolean(activeId),
+                        clientId: activeId,
+                        webClientId: ytMusicImporter.clientId,
+                        desktopClientId: ytMusicImporter.desktopClientId
+                    };
                 }
 
                 // Optional inline override for self-hosted builds/tests
-                const inlineId = typeof window !== 'undefined' && typeof window.__DTUNES_YOUTUBE_CLIENT_ID__ === 'string'
+                const inlineWebId = typeof window !== 'undefined' && typeof window.__DTUNES_YOUTUBE_CLIENT_ID__ === 'string'
                     ? window.__DTUNES_YOUTUBE_CLIENT_ID__.trim()
                     : '';
-                if (inlineId) {
-                    ytMusicImporter.clientId = inlineId;
-                    ytMusicImporter.configured = true;
+                const inlineDesktopId = typeof window !== 'undefined' && typeof window.__DTUNES_YOUTUBE_DESKTOP_CLIENT_ID__ === 'string'
+                    ? window.__DTUNES_YOUTUBE_DESKTOP_CLIENT_ID__.trim()
+                    : '';
+                if (inlineWebId || inlineDesktopId) {
+                    ytMusicImporter.clientId = inlineWebId || inlineDesktopId;
+                    ytMusicImporter.desktopClientId = inlineDesktopId || inlineWebId;
+                    const activeId = isDesktop ? ytMusicImporter.desktopClientId : ytMusicImporter.clientId;
+                    ytMusicImporter.configured = Boolean(activeId);
                     ytMusicImporter.configLoaded = true;
-                    return { configured: true, clientId: inlineId };
+                    return {
+                        configured: ytMusicImporter.configured,
+                        clientId: activeId,
+                        webClientId: ytMusicImporter.clientId,
+                        desktopClientId: ytMusicImporter.desktopClientId
+                    };
                 }
 
                 try {
@@ -226,19 +252,34 @@
                     if (res.ok) {
                         const data = await res.json();
                         const cid = String(data?.clientId || '').trim();
+                        const hasDesktopField = data && Object.prototype.hasOwnProperty.call(data, 'desktopClientId');
+                        const dcid = hasDesktopField ? String(data.desktopClientId || '').trim() : cid;
                         ytMusicImporter.clientId = cid;
-                        ytMusicImporter.configured = Boolean(cid);
+                        ytMusicImporter.desktopClientId = dcid;
+                        const activeId = isDesktop ? dcid : cid;
+                        ytMusicImporter.configured = Boolean(activeId);
                         ytMusicImporter.configLoaded = true;
-                        return { configured: ytMusicImporter.configured, clientId: cid };
+                        return {
+                            configured: ytMusicImporter.configured,
+                            clientId: activeId,
+                            webClientId: cid,
+                            desktopClientId: dcid
+                        };
                     }
                 } catch (err) {
                     console.warn('[YTMusic] Failed to load YouTube OAuth config, using default client ID:', err);
                 }
 
                 ytMusicImporter.clientId = YTM_DEFAULT_CLIENT_ID;
+                ytMusicImporter.desktopClientId = YTM_DEFAULT_CLIENT_ID;
                 ytMusicImporter.configured = Boolean(YTM_DEFAULT_CLIENT_ID);
                 ytMusicImporter.configLoaded = true;
-                return { configured: ytMusicImporter.configured, clientId: ytMusicImporter.clientId };
+                return {
+                    configured: ytMusicImporter.configured,
+                    clientId: YTM_DEFAULT_CLIENT_ID,
+                    webClientId: YTM_DEFAULT_CLIENT_ID,
+                    desktopClientId: YTM_DEFAULT_CLIENT_ID
+                };
             },
 
             loadGsiScript: () => {
@@ -304,6 +345,28 @@
                 const btn = document.getElementById('btn-ytm-connect');
                 if (btn) btn.disabled = true;
 
+                if (ytMusicImporter.isDesktopElectron()) {
+                    try {
+                        const result = await window.electronAPI.startYouTubeMusicAuth({
+                            clientId: cfg.clientId,
+                            scope: YTM_SCOPE
+                        });
+                        if (btn) btn.disabled = false;
+                        if (!result || !result.ok || !result.accessToken) {
+                            const errText = result?.error || 'Google authorization was cancelled.';
+                            ytMusicImporter.setError(errText);
+                            return;
+                        }
+                        // Keep token in memory only — never persist to localStorage or send to D'Tunes backend
+                        ytMusicImporter.token = result.accessToken;
+                        await ytMusicImporter.loadUserData();
+                    } catch (err) {
+                        if (btn) btn.disabled = false;
+                        ytMusicImporter.setError(err?.message || 'Failed to complete Google sign-in.');
+                    }
+                    return;
+                }
+
                 try {
                     await ytMusicImporter.loadGsiScript();
                     const tokenClient = window.google.accounts.oauth2.initTokenClient({
@@ -339,8 +402,20 @@
 
             disconnect: (silent = false) => {
                 const token = ytMusicImporter.token;
-                if (token && typeof window !== 'undefined' && window.google?.accounts?.oauth2?.revoke) {
-                    try { window.google.accounts.oauth2.revoke(token, () => {}); } catch (_) {}
+                if (token) {
+                    if (typeof window !== 'undefined' && window.google?.accounts?.oauth2?.revoke) {
+                        try { window.google.accounts.oauth2.revoke(token, () => {}); } catch (_) {}
+                    } else if (typeof fetch === 'function') {
+                        try {
+                            Promise.resolve(
+                                fetch(YTM_REVOKE_ENDPOINT, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                                    body: `token=${encodeURIComponent(token)}`
+                                })
+                            ).catch(() => {});
+                        } catch (_) {}
+                    }
                 }
                 ytMusicImporter.token = null;
                 ytMusicImporter.profile = null;
@@ -492,7 +567,7 @@
                         return;
                     }
                     ytMusicImporter.setView('connect');
-                    ytMusicImporter.setError(err?.message || 'Could not read your YouTube data. Make sure YouTube Data API v3 is enabled and you granted read access.');
+                    ytMusicImporter.setError(err?.message || 'Could not load your YouTube Music library. Please reconnect and allow read-only access.');
                 }
             },
 
@@ -581,7 +656,7 @@
                             <p class="text-sm font-semibold text-white truncate">${esc(p.title)}</p>
                             <p class="text-[11px] text-gray-400 truncate">${esc(subMeta)}</p>
                         </div>
-                        <button type="button" onclick="ytMusicImporter.disconnect(false)" class="text-[11px] text-gray-400 hover:text-white px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 transition flex-shrink-0 cursor-pointer">
+                        <button type="button" data-action="ytMusicImporter.disconnect" data-arg="false" class="text-[11px] text-gray-400 hover:text-white px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 transition flex-shrink-0 cursor-pointer">
                             Disconnect
                         </button>
                     `;
@@ -630,7 +705,7 @@
                             const privacyLabel = pl.privacy === 'private' ? ' • Private' : (pl.privacy === 'unlisted' ? ' • Unlisted' : '');
                             return `
                                 <label class="flex items-center gap-3 p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/5 transition cursor-pointer">
-                                    <input type="checkbox" class="ytm-playlist-checkbox accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" data-playlist-id="${esc(pl.id)}" ${checked} onchange="ytMusicImporter.togglePlaylist(this.dataset.playlistId, this.checked)">
+                                    <input type="checkbox" class="ytm-playlist-checkbox accent-[#FF0033] w-4 h-4 rounded flex-shrink-0" data-playlist-id="${esc(pl.id)}" ${checked} data-change-action="ytMusicImporter.togglePlaylist">
                                     ${thumb}
                                     <div class="min-w-0 flex-1">
                                         <p class="text-xs font-semibold text-white truncate">${esc(pl.title)}</p>
@@ -898,6 +973,15 @@
                         if (newlyAdded > 0) {
                             localStorage.setItem('likedArtists', JSON.stringify(state.likedArtists));
                         }
+                        let artistsCloudSynced = false;
+                        if (matchedArtists.length > 0 && window.cloudLibrary?.session && typeof window.dverse?.dtunes?.setFollowedArtistsBatch === 'function') {
+                            try {
+                                await window.dverse.dtunes.setFollowedArtistsBatch(matchedArtists);
+                                artistsCloudSynced = true;
+                            } catch (syncErr) {
+                                console.warn('[YTMusic] Failed to sync followed artists to cloud:', syncErr);
+                            }
+                        }
                         totalArtistsAdded = newlyAdded;
                         ytMusicImporter.appendProgressRow(
                             rowId,
@@ -905,9 +989,14 @@
                             newlyAdded > 0
                                 ? `Added ${newlyAdded} new artists (${matchedArtists.length} matched total)`
                                 : `${matchedArtists.length} matched (already in your library)`,
-                            newlyAdded > 0 ? 'Added' : 'Done',
+                            newlyAdded > 0 ? (artistsCloudSynced ? 'Synced' : 'Added') : 'Done',
                             newlyAdded > 0 ? 'ytm-badge-matched' : 'ytm-badge-searching'
                         );
+                    }
+
+                    // Invalidate daily mix caches so Home refreshes with imported taste
+                    if ((totalPlaylistsCreated > 0 || totalArtistsAdded > 0) && window.aiHome && typeof window.aiHome.invalidateDailyMixesForTasteChange === 'function') {
+                        window.aiHome.invalidateDailyMixesForTasteChange({ immediate: true });
                     }
 
                     // Refresh UI
@@ -934,8 +1023,8 @@
                             : 'No matching tracks or new artists were found for the selected items.';
                     }
                     if (summarySync) {
-                        if (cloudSyncedCount > 0) {
-                            summarySync.textContent = `Synced ${cloudSyncedCount} playlist${cloudSyncedCount === 1 ? '' : 's'} to your D'Tunes cloud account. Liked Artists are saved on this device.`;
+                        if (cloudSyncedCount > 0 || (window.cloudLibrary?.session && totalArtistsAdded > 0)) {
+                            summarySync.textContent = `Synced your imported library to your D'Tunes cloud account. Daily Mixes will refresh on your next Home visit.`;
                         } else if (totalPlaylistsCreated > 0 || totalArtistsAdded > 0) {
                             summarySync.textContent = 'Saved locally on this device. Sign in to D\'Tunes to sync playlists across devices.';
                         } else {

@@ -611,7 +611,7 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         assert.ok(!env.window.location.href.includes('d-verse.in/?dverse_return_to='), 'Skips the multi-step D\'Verse portal hop');
     });
 
-    await t.test('Tier 10: Session handoff from URL hash (#dverse_session=...) unpacks and initializes session', async () => {
+    await t.test('Tier 10: Untrusted URL hash (#dverse_session=...) is stripped and never calls setSession or cloudLibrary.load', async () => {
         const env = createTestEnvironment();
         setupSandbox(env);
 
@@ -621,7 +621,6 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
             user: { id: 'portal_user_789', email: 'portal@d-verse.in' }
         };
 
-        // Helper to encode
         const str = JSON.stringify(testSession);
         const bytes = new TextEncoder().encode(str);
         let bin = '';
@@ -658,10 +657,8 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
             createClient: () => ({
                 auth: {
                     getSession: async () => ({ data: { session: null }, error: null }),
-                    setSession: async ({ access_token, refresh_token }) => {
+                    setSession: async () => {
                         setSessionCalled = true;
-                        assert.strictEqual(access_token, 'portal_access_token_xyz');
-                        assert.strictEqual(refresh_token, 'portal_refresh_token_xyz');
                         return { data: { session: testSession }, error: null };
                     },
                     onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
@@ -675,10 +672,10 @@ test('Web Auth & Data Hydration Test Suite', async (t) => {
         vm.runInNewContext(codeContent, env.window);
 
         const session = await env.window.dverse.getSession();
-        assert.ok(setSessionCalled, 'setSession called with handoff tokens');
-        assert.ok(session, 'Session returned');
-        assert.strictEqual(session.user.id, 'portal_user_789');
-        assert.ok(replaceStateCalled, 'URL hash cleaned');
-        assert.ok(loadCalled, 'cloudLibrary.load was called');
+        assert.strictEqual(setSessionCalled, false, 'setSession must NOT be called with raw URL handoff tokens');
+        assert.strictEqual(session, null, 'No session should be created from untrusted URL tokens');
+        assert.ok(replaceStateCalled, 'URL hash must still be cleaned');
+        assert.strictEqual(loadCalled, false, 'cloudLibrary.load must NOT be called');
+        assert.strictEqual(env.localStorage.getItem('dverse_auth_tokens'), null, 'dverse_auth_tokens must not be persisted');
     });
 });

@@ -177,6 +177,17 @@
     mounted = false;
   }
 
+  function sanitizeCoverUrl(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^\/dist\/new-year-2027\/[a-z0-9._-]+$/i.test(trimmed)) return trimmed;
+    if (typeof window !== 'undefined' && window.utils && typeof window.utils.sanitizeImageUrl === 'function') {
+      return window.utils.sanitizeImageUrl(trimmed);
+    }
+    return trimmed;
+  }
+
   // The countdown runs on the listener's own clock, so someone in another
   // timezone counts to their own midnight, not a shared one. Once midnight
   // passes it stops counting to a past event and becomes a 2027 greeting.
@@ -236,14 +247,14 @@
     if (songs.length === 0) return '';
     // Editorial cover when the endpoint supplies one, album art otherwise, and
     // album art again if the cover image itself fails to load.
-    const albumCover = songs[0].img || '';
-    const cover = mix.cover || albumCover;
-    const coverFallback = albumCover && cover !== albumCover
-      ? ` onerror="this.onerror=null;this.src='${escapeHtml(albumCover)}'"`
-      : " onerror=\"this.style.display='none'\"";
+    const albumCover = sanitizeCoverUrl(songs[0].img || '');
+    const cover = sanitizeCoverUrl(mix.cover || '') || albumCover;
+    const fallbackAttr = albumCover && cover !== albumCover
+      ? ` data-fallback-src="${escapeHtml(albumCover)}"`
+      : '';
     const label = mix.title || mix.categoryTitle || 'New Year 2027';
-    // The region suffix ("· India · North") is already in the hero pill, and it
-    // pushes the card headline into an ellipsis at shelf width.
+    // The region suffix ("· India · North") is kept out of the card headline
+    // so it doesn't push the title into an ellipsis at shelf width.
     const headline = String(label).split(' · ')[0];
     // The art fills the card edge to edge, the way the album art container on a
     // song row does: no frame, no padding, the card's own radius doing the
@@ -251,12 +262,12 @@
     return `
       <button type="button" class="ny-card scroll-card glass-panel rounded-xl flex flex-col w-40 flex-shrink-0 text-left overflow-hidden" data-ny-index="${index}" aria-label="Open ${escapeHtml(label)}">
         <div class="ny-cover aspect-square relative overflow-hidden w-full">
-          ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="w-full h-full object-cover"${coverFallback}>` : ''}
+          ${cover ? `<img src="${escapeHtml(cover)}" alt="" loading="lazy" class="ny-cover-img w-full h-full object-cover"${fallbackAttr}>` : ''}
         </div>
         <div class="px-3 pt-2 pb-3">
-          <div class="text-sm font-semibold text-white leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${escapeHtml(headline)}</div>
+          <div class="text-sm font-semibold text-white leading-snug line-clamp-2">${escapeHtml(headline)}</div>
           <div class="text-[11px] text-zinc-400 mt-0.5 line-clamp-2">${escapeHtml(mix.description || '')}</div>
-          <div class="text-[10px] mt-1.5" style="color:${ICE}">${songs.length} songs</div>
+          <div class="ny-count text-[10px] mt-1.5">${songs.length} songs</div>
         </div>
       </button>`;
   }
@@ -269,33 +280,6 @@
       return;
     }
     layer.innerHTML = `
-      <style>
-        #${LAYER_ID} .ny-hero {
-          position: relative;
-          margin: 8px 16px 20px;
-          border-radius: 20px;
-          padding: 18px 18px 16px;
-          background:
-            radial-gradient(120% 140% at 12% 0%, rgba(124,192,255,0.20) 0%, rgba(5,5,8,0) 62%),
-            radial-gradient(90% 120% at 92% 10%, rgba(124,192,255,0.10) 0%, rgba(5,5,8,0) 70%),
-            #050508;
-          border: 1px solid rgba(124,192,255,0.22);
-          overflow: hidden;
-        }
-        @media (min-width: 768px) { #${LAYER_ID} .ny-hero { margin: 10px 32px 22px; padding: 22px 26px 20px; } }
-        #${LAYER_ID} .ny-eyebrow { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: ${ICE}; }
-        #${LAYER_ID} .ny-title { font-size: 22px; line-height: 1.15; font-weight: 800; color: #fff; margin-top: 6px; }
-        @media (min-width: 768px) { #${LAYER_ID} .ny-title { font-size: 28px; } }
-        #${LAYER_ID} .ny-sub { font-size: 12px; color: #a1a1aa; margin-top: 6px; max-width: 46ch; }
-        #${LAYER_ID} .ny-countdown { margin-top: 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: ${ICE}; font-variant-numeric: tabular-nums; }
-        #${LAYER_ID} .ny-countdown[data-phase="after"] { color: #ffffff; }
-        #${LAYER_ID} .ny-shelf { display: flex; gap: 12px; overflow-x: auto; padding: 0 16px 6px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
-        @media (min-width: 768px) { #${LAYER_ID} .ny-shelf { padding: 0 32px 8px; } }
-        #${LAYER_ID} .ny-card { scroll-snap-align: start; cursor: pointer; border: 1px solid rgba(124,192,255,0.16); }
-        #${LAYER_ID} .ny-card:active { transform: scale(0.98); }
-        #${LAYER_ID} .ny-cover { background: linear-gradient(160deg, rgba(124,192,255,0.22), rgba(5,5,8,0.9)); }
-        #${LAYER_ID} .ny-dismiss { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 999px; color: #a1a1aa; background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
-      </style>
       <div class="ny-hero">
         <button type="button" class="ny-dismiss" data-ny-dismiss aria-label="Dismiss New Year">×</button>
         <div class="ny-eyebrow">New Year 2027</div>
@@ -311,6 +295,18 @@
       </div>
       <div class="ny-shelf">${cards}</div>
     `;
+
+    layer.querySelectorAll('.ny-cover-img').forEach((img) => {
+      img.addEventListener('error', () => {
+        const fallback = img.getAttribute('data-fallback-src');
+        if (fallback && img.getAttribute('src') !== fallback) {
+          img.removeAttribute('data-fallback-src');
+          img.setAttribute('src', fallback);
+          return;
+        }
+        img.classList.add('hidden');
+      });
+    });
 
     startCountdown(layer);
 

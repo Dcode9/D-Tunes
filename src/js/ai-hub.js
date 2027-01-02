@@ -1,12 +1,12 @@
 (function () {
     const COVER_STYLES = [
-        { bg: "from-purple-900 to-black", blend: "mix-blend-overlay", textPos: "justify-end items-start" },
-        { bg: "from-emerald-800 to-gray-900", blend: "mix-blend-luminosity", textPos: "justify-center items-center text-center" },
-        { bg: "from-orange-600 to-red-900", blend: "mix-blend-multiply", textPos: "justify-start items-start" },
-        { bg: "from-blue-700 to-cyan-900", blend: "mix-blend-color-burn", textPos: "justify-end items-end text-right" },
-        { bg: "from-pink-600 to-purple-900", blend: "mix-blend-hard-light", textPos: "justify-start items-center" },
-        { bg: "from-gray-800 to-black", blend: "mix-blend-exclusion", textPos: "justify-end items-center" },
-        { bg: "from-rose-800 to-indigo-900", blend: "mix-blend-color-dodge", textPos: "justify-center items-end text-center" }
+        { bg: "from-zinc-800/80 to-black", blend: "mix-blend-multiply", textPos: "justify-end items-start" },
+        { bg: "from-zinc-900/85 to-black", blend: "mix-blend-multiply", textPos: "justify-center items-center text-center" },
+        { bg: "from-neutral-800/80 to-black", blend: "mix-blend-multiply", textPos: "justify-start items-start" },
+        { bg: "from-slate-900/85 to-black", blend: "mix-blend-multiply", textPos: "justify-end items-end text-right" },
+        { bg: "from-stone-900/85 to-black", blend: "mix-blend-multiply", textPos: "justify-start items-center" },
+        { bg: "from-zinc-800/90 to-black", blend: "mix-blend-multiply", textPos: "justify-end items-center" },
+        { bg: "from-neutral-900/90 to-black", blend: "mix-blend-multiply", textPos: "justify-center items-end text-center" }
     ];
 
     const searchCache = new Map();
@@ -49,6 +49,45 @@
         if (!playlist) return '';
         const raw = playlist.mixKey || playlist.categoryTitle || playlist.title || 'mix';
         return String(raw).trim() || 'mix';
+    }
+
+    function getOfflineMixKey(playlist, fallbackIndex = 0) {
+        const base = getMixKey(playlist) || `daily-${fallbackIndex + 1}`;
+        const slug = String(base)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '') || `daily-${fallbackIndex + 1}`;
+        return `mix:daily:${slug}`;
+    }
+
+    function isSongAvailableOffline(song) {
+        if (!song) return false;
+        const id = song.saavn_id || song.id;
+        if (!id) return false;
+        if (window.offlineMedia && typeof window.offlineMedia.isAvailable === 'function') {
+            return Boolean(window.offlineMedia.isAvailable(song));
+        }
+        if (window.offlineStore && typeof window.offlineStore.isDownloaded === 'function') {
+            return Boolean(window.offlineStore.isDownloaded(id));
+        }
+        if (typeof window.dtunesIsOfflineTrack === 'function') {
+            return Boolean(window.dtunesIsOfflineTrack(id));
+        }
+        return false;
+    }
+
+    function getCollectionOfflineFacade() {
+        if (window.offlineMedia && window.offlineMedia.collectionOffline) return window.offlineMedia.collectionOffline;
+        if (window.collectionOffline) return window.collectionOffline;
+        return null;
+    }
+
+    function pruneStaleDailyMixPins(activePlaylists = []) {
+        const col = getCollectionOfflineFacade();
+        if (!col || typeof col.pruneMixPins !== 'function') return;
+        const activeKeys = (Array.isArray(activePlaylists) ? activePlaylists : [])
+            .map((pl, idx) => getOfflineMixKey(pl, idx));
+        col.pruneMixPins(activeKeys, { prefix: 'mix:daily:' }).catch(() => {});
     }
 
     function readMixFeedbackState() {
@@ -141,18 +180,20 @@
         updateMixRatingButtons(playlistId, { isLiked });
 
         try {
-            const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
-                ? window.fetch.bind(window)
-                : (typeof fetch === 'function' ? fetch : null);
-            if (fetchFn) {
-                const musicAuthHeaders = (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.withAuth === 'function')
-                    ? window.musicAuth.withAuth({ 'content-type': 'application/json' })
-                    : { 'content-type': 'application/json' };
-                await fetchFn('/api/music/feedback', {
-                    method: 'POST',
-                    headers: musicAuthHeaders,
-                    body: JSON.stringify(payload)
-                });
+            const init = {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify(payload)
+            };
+            if (typeof window !== 'undefined' && window.musicAuth && typeof window.musicAuth.fetchWithAuth === 'function') {
+                await window.musicAuth.fetchWithAuth('/api/music/feedback', init);
+            } else {
+                const fetchFn = (typeof window !== 'undefined' && typeof window.fetch === 'function')
+                    ? window.fetch.bind(window)
+                    : (typeof fetch === 'function' ? fetch : null);
+                if (fetchFn) {
+                    await fetchFn('/api/music/feedback', init);
+                }
             }
         } catch (_) {}
 
@@ -199,16 +240,29 @@
         );
     };
 
+    const isOfflineSupported = () => {
+        if (isDesktopApp()) return true;
+        if (typeof window !== "undefined" && window.offlineMedia && typeof window.offlineMedia.isPlatformSupported === "function") {
+            return Boolean(window.offlineMedia.isPlatformSupported());
+        }
+        return false;
+    };
+
     const isOfflineMode = () => {
         try {
+            const isDesktop = isDesktopApp();
+            const hasCapabilityGate = typeof window !== "undefined" && window.offlineMedia && typeof window.offlineMedia.isPlatformSupported === "function";
+            const isSupported = isDesktop || isOfflineSupported();
+            if (hasCapabilityGate && !isSupported) {
+                return false;
+            }
             if (typeof window !== "undefined" && typeof window.__dtunesIsOffline === "function") {
                 return window.__dtunesIsOffline();
             }
-            // Strict constraint: offline features are ONLY for Windows desktop version, never web
-            const isDesktop = isDesktopApp();
+            // Shared offline capability gate: Windows Electron desktop and iOS ONLY
             if (isDesktop) {
                 // desktop offline mode active
-            } else {
+            } else if (!isSupported) {
                 return false;
             }
             return typeof navigator !== "undefined" && navigator.onLine === false;
@@ -234,7 +288,10 @@
             if (!data || !Array.isArray(data.playlists) || data.playlists.length === 0) return null;
             const expiresAt = Date.parse(data.expiresAt);
             const isCacheValid = Number.isFinite(expiresAt) && expiresAt > Date.now();
-            if (!isCacheValid) return null;
+            if (!isCacheValid) {
+                pruneStaleDailyMixPins([]);
+                return null;
+            }
             activeExpiryTs = expiresAt;
             return data;
         } catch (_) {
@@ -254,6 +311,7 @@
                 playlists
             };
             localStorage.setItem(DAILY_MIXES_CACHE_KEY, JSON.stringify(payload));
+            pruneStaleDailyMixPins(playlists);
             return payload;
         } catch (e) {
             console.warn('[Daily Mixes] Could not save offline cache:', e);
@@ -261,8 +319,50 @@
         }
     }
 
+    let _pendingPostImportRefresh = false;
+    let _dailyMixInvalidateTimer = null;
+    const DAILY_MIX_INVALIDATE_DEBOUNCE_MS = 1500;
+
     function clearDailyMixCache() {
         try { localStorage.removeItem(DAILY_MIXES_CACHE_KEY); } catch (_) {}
+    }
+
+    function deleteTodayCloudDailyMixes() {
+        _dailyMixInvalidateTimer = null;
+        try {
+            const uid = window.cloudLibrary?.session?.user?.id;
+            const supabase = window.dverse?.supabase;
+            if (!uid || !supabase || typeof supabase.from !== 'function') return;
+            markLocalMixWrite();
+            const req = supabase
+                .from('dtunes_daily_mixes')
+                .delete()
+                .eq('user_id', uid)
+                .eq('date_key', localDateKey());
+            if (req && typeof req.then === 'function') {
+                req.then(() => {}, () => {});
+            }
+        } catch (_) {}
+    }
+
+    function invalidateDailyMixesForTasteChange(options = {}) {
+        clearDailyMixCache();
+        _lastRenderedUserId = null;
+        _lastRenderedDateKey = null;
+        _cachedDailyPlaylists = null;
+        _pendingPostImportRefresh = true;
+
+        if (_dailyMixInvalidateTimer) {
+            clearTimeout(_dailyMixInvalidateTimer);
+            _dailyMixInvalidateTimer = null;
+        }
+        if (options && options.immediate) {
+            deleteTodayCloudDailyMixes();
+            return;
+        }
+        const timer = setTimeout(deleteTodayCloudDailyMixes, DAILY_MIX_INVALIDATE_DEBOUNCE_MS);
+        if (timer && typeof timer.unref === 'function') timer.unref();
+        _dailyMixInvalidateTimer = timer;
     }
 
     function formatCacheExpiry(expiresAt) {
@@ -323,16 +423,27 @@
         }
     }
 
-    function writeTrendingCache(songs) {
+    const TRENDING_FALLBACK_CACHE_TTL_MS = 12 * 60 * 1000;
+
+    function writeTrendingCache(songs, options = {}) {
         try {
             if (!Array.isArray(songs) || songs.length === 0) return;
             try { localStorage.removeItem(LEGACY_TRENDING_CACHE_KEY); } catch (_) {}
             const nowMs = Date.now();
+            const meta = songs._trendingMeta || null;
+            const isFallback = options.source === 'fallback'
+                || options.curated === false
+                || (meta && (meta.source === 'fallback' || meta.curated === false));
+            const midnightIstMs = getNextMidnightIstMs(nowMs);
+            const expiresAtMs = isFallback
+                ? Math.min(midnightIstMs, nowMs + TRENDING_FALLBACK_CACHE_TTL_MS)
+                : midnightIstMs;
             localStorage.setItem(TRENDING_CACHE_KEY, JSON.stringify({
                 songs,
                 dateKey: getTrendingDateKey(nowMs),
+                source: isFallback ? 'fallback' : 'curated',
                 savedAt: new Date(nowMs).toISOString(),
-                expiresAt: new Date(getNextMidnightIstMs(nowMs)).toISOString()
+                expiresAt: new Date(expiresAtMs).toISOString()
             }));
         } catch (_) {}
     }
@@ -475,10 +586,11 @@
         }
     }
 
-    async function fetchDailyMixesFromApi(userId) {
+    async function fetchDailyMixesFromApi(userId, options = {}) {
         if (!window.ai || typeof window.ai.fetchServerMixes !== 'function') return null;
         const disliked = state.dislikedSongs || [];
         const taste = await buildDailyMixTastePayload();
+        const shouldRefresh = Boolean(options.forceRefresh || _pendingPostImportRefresh);
         const mixes = await window.ai.fetchServerMixes({
             userId,
             limit: 20,
@@ -486,7 +598,8 @@
             sessionHistory: (state.playHistory || []).slice(0, 10),
             dislikedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
             negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : '').filter(Boolean),
-            taste: taste || undefined
+            taste: taste || undefined,
+            forceRefresh: shouldRefresh || undefined
         });
         if (!mixes || mixes.length === 0) return null;
         const playlists = [];
@@ -506,15 +619,17 @@
         return playlists.length > 0 ? playlists : null;
     }
 
-    async function loadYourMix(userId) {
+    async function loadYourMix(userId, options = {}) {
         try {
             let mix = null;
+            const shouldRefresh = Boolean(options.forceRefresh || _pendingPostImportRefresh);
             if (window.ai && typeof window.ai.fetchServerMixes === 'function') {
                 const serverMixes = await window.ai.fetchServerMixes({
                     userId,
                     type: 'your-mix',
                     limit: 20,
-                    currentQueueIds: state.queue || []
+                    currentQueueIds: state.queue || [],
+                    forceRefresh: shouldRefresh || undefined
                 });
                 if (serverMixes && serverMixes.length > 0) mix = serverMixes[0];
             }
@@ -524,6 +639,7 @@
             if (!mix) return null;
             const songs = await hydrateApiSongs(mix.songs);
             if (songs.length < 2) return null;
+            if (shouldRefresh) _pendingPostImportRefresh = false;
             return {
                 key: mix.key || 'your-mix',
                 mixKey: mix.key || 'your-mix',
@@ -593,13 +709,13 @@
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
                             <!-- 1 Cover skeleton + 4 song skeletons -->
-                            <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
+                            <div class="scroll-card dui-skeleton p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
                                 <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
                                 <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
                                 <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
                             </div>
                             ${Array(4).fill(`
-                                <div class="scroll-card glass-panel p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
+                                <div class="scroll-card dui-skeleton p-3 rounded-xl flex flex-col w-40 flex-shrink-0 animate-pulse">
                                     <div class="aspect-square rounded-lg bg-white/10 mb-3"></div>
                                     <div class="h-3.5 w-3/4 bg-white/10 rounded mb-2"></div>
                                     <div class="h-2.5 w-1/2 bg-white/5 rounded"></div>
@@ -614,10 +730,10 @@
 
         container.innerHTML = `
             <div class="pt-2 animate-fade-in">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between px-4 md:px-8 mb-6 pb-2">
                     <div>
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
-                        <p class="text-xs md:text-sm text-neutral-400 mt-1">Playlists personalized to your taste and favorites, updated daily.</p>
+                        <p class="text-xs md:text-sm text-zinc-400 mt-1">Playlists personalized to your taste and favorites, updated daily.</p>
                     </div>
                 </div>
                 ${skeletonShelves}
@@ -625,83 +741,812 @@
         `;
     }
 
-    const SIGNIN_MARQUEE_COVERS = [
-        { src: 'https://c.saavncdn.com/058/Hanuman-Ansh-Original-Motion-Picture-Soundtrack-Hindi-2026-20260710211303-150x150.jpg', alt: 'Hanuman Ansh Original Motion Picture Soundtrack' },
-        { src: 'https://c.saavncdn.com/105/KING-Hindi-2026-20261223091003-150x150.jpg', alt: 'KING' },
-        { src: 'https://c.saavncdn.com/178/Eetha-Hindi-2026-20261201003237-150x150.jpg', alt: 'Eetha' },
-        { src: 'https://c.saavncdn.com/256/Shree-Hanuman-Chalisa-Hanuman-Ashtak-Hindi-1992-20260324161030-150x150.jpg', alt: 'Shree Hanuman Chalisa Hanuman Ashtak' },
-        { src: 'https://c.saavncdn.com/317/Zeher-Hindi-2026-20261105193409-150x150.jpg', alt: 'Zeher' },
-        { src: 'https://c.saavncdn.com/346/Dilfek-Hindi-2026-20261005193449-150x150.jpg', alt: 'Dilfek' },
-        { src: 'https://c.saavncdn.com/430/Aashiqui-2-Hindi-2013-150x150.jpg', alt: 'Aashiqui 2' },
-        { src: 'https://c.saavncdn.com/450/Alfaaz-Acoustic-Hindi-2026-20261022145942-150x150.jpg', alt: 'Alfaaz Acoustic' },
-        { src: 'https://c.saavncdn.com/470/I-Met-Her-Again-Hindi-2026-20260916181511-150x150.jpg', alt: 'I Met Her Again' },
-        { src: 'https://c.saavncdn.com/475/Dhurandhar-Hindi-2025-20260203083204-150x150.jpg', alt: 'Dhurandhar' },
-        { src: 'https://c.saavncdn.com/581/Dhurandhar-The-Revenge-Hindi-2026-20260409161002-150x150.jpg', alt: 'Dhurandhar The Revenge' },
-        { src: 'https://c.saavncdn.com/598/OR_198588182598-Arabic-2024-20240524121505-150x150.jpg', alt: 'OR 198588182598' },
-        { src: 'https://c.saavncdn.com/598/Saiyaara-Hindi-2025-20250703061754-150x150.jpg', alt: 'Saiyaara' },
-        { src: 'https://c.saavncdn.com/652/Wo-Ladki-KING-Version-From-KING-Hindi-2026-20261227101003-150x150.jpg', alt: 'Wo Ladki KING Version From KING' },
-        { src: 'https://c.saavncdn.com/694/Between-Distances-Hindi-2026-20261219191012-150x150.jpg', alt: 'Between Distances' },
-        { src: 'https://c.saavncdn.com/738/Mirzapur-The-Movie-Hindi-2026-20260830233548-150x150.jpg', alt: 'Mirzapur The Movie' },
-        { src: 'https://c.saavncdn.com/751/Nazar-Lagi-Hindi-2026-20260813170511-150x150.jpg', alt: 'Nazar Lagi' },
-        { src: 'https://c.saavncdn.com/786/Casa-Tupka-Anthemo-Hindi-2026-20260917173352-150x150.jpg', alt: 'Casa Tupka Anthemo' },
-        { src: 'https://c.saavncdn.com/820/Awarapan-2-Hindi-2026-20260929184517-150x150.jpg', alt: 'Awarapan 2' },
-        { src: 'https://c.saavncdn.com/editorial/BadshahPartySongsHindi_20240307110923_150x150.jpg', alt: 'BadshahPartySongsHindi' },
-        { src: 'https://c.saavncdn.com/editorial/BestOfDanceHindi_20261021051947_150x150.jpg', alt: 'BestOfDanceHindi' },
-        { src: 'https://c.saavncdn.com/editorial/Hindi-IndiaSuperhitsTop50_20261218042841_150x150.jpg', alt: 'Hindi IndiaSuperhitsTop50' },
-        { src: 'https://c.saavncdn.com/editorial/MostSearchedSongsHindi_20261123111206_150x150.jpg', alt: 'MostSearchedSongsHindi' },
-        { src: 'https://c.saavncdn.com/editorial/NewHitsHindi_20260522115402_150x150.jpg', alt: 'NewHitsHindi' },
-        { src: 'https://c.saavncdn.com/editorial/NonStopParty_20261226044112_150x150.jpg', alt: 'NonStopParty' },
-        { src: 'https://c.saavncdn.com/editorial/charts_Hindi1970s_199259_20240408061946_150x150.jpg', alt: 'charts Hindi1970s 199259' },
-        { src: 'https://c.saavncdn.com/editorial/charts_Hindi1990s_136920_20240408061858_150x150.jpg', alt: 'charts Hindi1990s 136920' },
-        { src: 'https://c.saavncdn.com/editorial/charts_TrendingToday_130861_20250303070317_150x150.jpg', alt: 'charts TrendingToday 130861' },
-    ];
+    const HOME_FILTER_STORAGE_KEY = 'dtunes_home_filter_v1';
+    const HOME_IMPORT_DISMISSED_KEY = 'dtunes_home_import_dismissed_v1';
+    const VALID_HOME_FILTERS = new Set(['all', 'music', 'mixes', 'playlists']);
+    const quickAccessTrackMap = new Map();
 
-    // Render clean prompt when user is not signed in
-    function renderSignedOutState(container) {
+    function getCustomPlaylistNames() {
+        const playlistMap = (state && state.playlists && typeof state.playlists === 'object') ? state.playlists : {};
+        return Object.keys(playlistMap).filter((name) => Boolean(name && name !== 'Liked Songs'));
+    }
+
+    function renderEqIconHtml() {
+        return '<span class="playing-eq-icon qa-eq shrink-0" aria-hidden="true"><span class="playing-eq-bar"></span><span class="playing-eq-bar"></span><span class="playing-eq-bar"></span></span>';
+    }
+
+    function renderTilePlayBtnHtml({ action, extraAttrs = '', title = '' }) {
+        const escapeHtml = (s) => (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function') ? utils.escapeHtml(s) : String(s ?? '');
+        const safeTitle = escapeHtml(title || 'collection');
+        return `
+            <button type="button" data-action="${action}" data-stop="1" ${extraAttrs} data-qa-title="${safeTitle}" aria-label="Play ${safeTitle}" class="qa-play-btn w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 shrink-0 cursor-pointer">
+                <svg aria-hidden="true" class="w-4 h-4 translate-x-0.5 qa-play-icon" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                <svg aria-hidden="true" class="w-4 h-4 qa-pause-icon hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+            </button>
+        `;
+    }
+
+    function isTileCurrentlyActive(kind, value) {
+        if (!state || !state.currentTrack) return false;
+        const ctxName = String(state.queueContextName || '').trim();
+        if (kind === 'liked') return ctxName === 'Liked Songs';
+        if (kind === 'playlist') return Boolean(value && ctxName === value);
+        if (kind === 'trending') return ctxName === 'Trending Right Now';
+        if (kind === 'track') {
+            const curId = String(state.currentTrack.id || state.currentTrack.saavn_id || '');
+            return Boolean(curId && value && curId === String(value));
+        }
+        return false;
+    }
+
+    function syncQuickAccessPlayState() {
+        if (typeof document === 'undefined') return;
+        const containers = [
+            document.getElementById('home-quick-access-grid'),
+            document.getElementById('home-playlists-grid')
+        ].filter((el) => el && typeof el.querySelectorAll === 'function');
+
+        const isPlayingGlobal = Boolean(state && state.playing);
+        containers.forEach((container) => {
+            container.querySelectorAll('.qa-tile[data-qa-kind]').forEach((tile) => {
+                const kind = tile.getAttribute?.('data-qa-kind') || '';
+                const value = tile.getAttribute?.('data-qa-value') || '';
+                const isCur = isTileCurrentlyActive(kind, value);
+                const isPlaying = isCur && isPlayingGlobal;
+                if (tile.classList) {
+                    tile.classList.toggle('is-current', isCur);
+                    tile.classList.toggle('is-playing', isPlaying);
+                }
+                const eq = typeof tile.querySelector === 'function' ? tile.querySelector('.qa-eq') : null;
+                if (eq && eq.classList) {
+                    eq.classList.toggle('paused', !isPlaying);
+                }
+                const playBtn = typeof tile.querySelector === 'function' ? tile.querySelector('.qa-play-btn') : null;
+                if (playBtn) {
+                    const title = playBtn.getAttribute?.('data-qa-title') || 'collection';
+                    if (typeof playBtn.setAttribute === 'function') {
+                        playBtn.setAttribute('aria-label', `${isPlaying ? 'Pause' : 'Play'} ${title}`);
+                    }
+                    const playIcon = typeof playBtn.querySelector === 'function' ? playBtn.querySelector('.qa-play-icon') : null;
+                    const pauseIcon = typeof playBtn.querySelector === 'function' ? playBtn.querySelector('.qa-pause-icon') : null;
+                    if (playIcon && playIcon.classList) playIcon.classList.toggle('hidden', isPlaying);
+                    if (pauseIcon && pauseIcon.classList) pauseIcon.classList.toggle('hidden', !isPlaying);
+                }
+            });
+        });
+    }
+
+    function updateHomeImportStrip(activeFilter = getHomeFilter()) {
+        const strip = document.getElementById('home-import-strip');
+        if (!strip || !strip.classList) return;
+        if (isOfflineMode()) {
+            strip.classList.add('hidden');
+            return;
+        }
+        let dismissed = false;
+        try {
+            dismissed = localStorage.getItem(HOME_IMPORT_DISMISSED_KEY) === '1';
+        } catch (_) {}
+        const hasHistory = Boolean(state && Array.isArray(state.playHistory) && state.playHistory.length > 0);
+        const hasCustomPlaylists = getCustomPlaylistNames().length > 0;
+        const filterAllows = activeFilter === 'all' || activeFilter === 'music';
+        const shouldShow = filterAllows && !dismissed && !hasHistory && !hasCustomPlaylists;
+        strip.classList.toggle('hidden', !shouldShow);
+    }
+
+    function dismissHomeImportStrip() {
+        try {
+            localStorage.setItem(HOME_IMPORT_DISMISSED_KEY, '1');
+        } catch (_) {}
+        const strip = document.getElementById('home-import-strip');
+        strip?.classList?.add('hidden');
+    }
+
+    function supportsOfflineDownloads() {
+        if (typeof window !== 'undefined' && typeof window.__dtunesSupportsOffline === 'boolean') {
+            return window.__dtunesSupportsOffline;
+        }
+        if (typeof window !== 'undefined' && typeof window.__dtunesSupportsOffline === 'function') {
+            return Boolean(window.__dtunesSupportsOffline());
+        }
+        if (isDesktopApp()) return true;
+        const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+        const platform = (typeof navigator !== 'undefined' && navigator.platform) ? navigator.platform : '';
+        const maxTouch = (typeof navigator !== 'undefined' && navigator.maxTouchPoints) ? navigator.maxTouchPoints : 0;
+        const isIOS = /iPad|iPhone|iPod/i.test(ua) || (platform === 'MacIntel' && maxTouch > 1) ||
+            (typeof document !== 'undefined' && document.documentElement?.getAttribute?.('data-os') === 'ios');
+        return Boolean(isIOS);
+    }
+
+    function safeThumbArt(rawUrl, fallbackArt) {
+        const sanitized = (typeof utils !== 'undefined' && typeof utils.sanitizeImageUrl === 'function')
+            ? utils.sanitizeImageUrl(rawUrl)
+            : (rawUrl && String(rawUrl).startsWith('http') ? rawUrl : fallbackArt);
+        const resolved = sanitized || fallbackArt;
+        return (typeof utils !== 'undefined' && typeof utils.getThumbArtUrl === 'function')
+            ? utils.getThumbArtUrl(resolved)
+            : resolved;
+    }
+
+    function getHomeFilter() {
+        try {
+            const stored = localStorage.getItem(HOME_FILTER_STORAGE_KEY);
+            if (stored && VALID_HOME_FILTERS.has(stored)) return stored;
+        } catch (_) {}
+        return 'all';
+    }
+
+    function renderHomePlaylistsShelf() {
+        const grid = document.getElementById('home-playlists-grid');
+        if (!grid) return;
+        const escapeHtml = (s) => (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function') ? utils.escapeHtml(s) : String(s ?? '');
         const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
-        const signinCovers = SIGNIN_MARQUEE_COVERS.length ? SIGNIN_MARQUEE_COVERS : [];
-        const signinRowA = signinCovers.filter((_, i) => i % 2 === 0);
-        const signinRowB = signinCovers.filter((_, i) => i % 2 === 1);
-        const buildSigninRow = (covers, rowClass, hiddenRow) => {
-            if (!covers.length) return '';
-            const tiles = [...covers, ...covers].map((cover, idx) => `
-                <div class="signin-art-tile" ${idx >= covers.length || hiddenRow ? 'aria-hidden="true"' : ''}>
-                    <img src="${cover.src}" alt="${idx >= covers.length ? '' : utils.escapeHtml(cover.alt)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${fallbackArt}'" />
-                </div>`).join('');
-            return `
-                <div class="signin-art-row ${rowClass}" aria-hidden="${hiddenRow ? 'true' : 'false'}">
-                    <div class="signin-art-track">${tiles}</div>
-                </div>`;
-        };
-        const signinBandHtml = `
-            <div class="signin-art-band" aria-label="Featured album artwork">
-                ${buildSigninRow(signinRowA, 'signin-art-row--a', false)}
-                ${buildSigninRow(signinRowB, 'signin-art-row--b', true)}
-            </div>`;
+        const cards = [];
+
+        const likedCount = Array.isArray(state?.likedIds) ? state.likedIds.length : 0;
+        cards.push(`
+            <div class="qa-tile group relative flex items-center justify-between h-16 pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="liked" data-qa-value="Liked Songs">
+                <button type="button" data-action="qa-liked" class="flex items-center gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                    <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-zinc-700/80 via-zinc-800 to-zinc-950 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <p class="text-sm font-bold text-white truncate">Liked Songs</p>
+                            ${renderEqIconHtml()}
+                        </div>
+                        <p class="text-[11px] font-medium text-zinc-400 truncate">${likedCount} ${likedCount === 1 ? 'track' : 'tracks'}</p>
+                    </div>
+                </button>
+                ${renderTilePlayBtnHtml({ action: 'qa-play-liked', title: 'Liked Songs' })}
+            </div>
+        `);
+
+        const playlistMap = (state && state.playlists && typeof state.playlists === 'object') ? state.playlists : {};
+        Object.keys(playlistMap).forEach((name) => {
+            if (!name || name === 'Liked Songs') return;
+            const songs = Array.isArray(playlistMap[name]) ? playlistMap[name] : [];
+            const thumb = safeThumbArt(songs[0]?.img, fallbackArt);
+            const escapedName = escapeHtml(name);
+            cards.push(`
+                <div class="qa-tile group relative flex items-center justify-between h-16 pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="playlist" data-qa-value="${escapedName}">
+                    <button type="button" data-action="qa-playlist" data-playlist-name="${escapedName}" class="flex items-center gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                        <img src="${escapeHtml(thumb)}" alt="${escapedName}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-16 h-16 shrink-0 object-cover bg-[#18181b]" />
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <p class="text-sm font-bold text-white truncate">${escapedName}</p>
+                                ${renderEqIconHtml()}
+                            </div>
+                            <p class="text-[11px] font-medium text-zinc-400 truncate">${songs.length} ${songs.length === 1 ? 'track' : 'tracks'}</p>
+                        </div>
+                    </button>
+                    ${renderTilePlayBtnHtml({ action: 'qa-play-playlist', extraAttrs: `data-playlist-name="${escapedName}"`, title: name })}
+                </div>
+            `);
+        });
+
+        cards.push(`
+            <div class="qa-tile group relative flex items-center justify-between h-16 pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full">
+                <button type="button" data-action="qa-vibe-mix" class="flex items-center gap-3.5 h-full flex-1 min-w-0 text-left cursor-pointer">
+                    <div class="w-16 h-16 shrink-0 bg-gradient-to-br from-amber-500/30 to-lime-400/20 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-6 h-6 text-lime-300" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-sm font-bold text-white truncate">Vibe Mix Curator</p>
+                        <p class="text-[11px] font-medium text-zinc-400 truncate">Create an AI playlist</p>
+                    </div>
+                </button>
+            </div>
+        `);
+
+        grid.innerHTML = cards.join('');
+        syncQuickAccessPlayState();
+    }
+
+    function applyHomeFilter(filter = getHomeFilter()) {
+        const active = VALID_HOME_FILTERS.has(filter) ? filter : 'all';
+        const filterBar = document.getElementById('home-filter-bar');
+        const quickAccessSection = document.getElementById('section-quick-access');
+        const importStrip = document.getElementById('home-import-strip');
+        const trendingSection = document.getElementById('section-trending');
+        const aiHubSection = document.getElementById('section-ai-hub');
+        const recentSection = document.getElementById('section-recent');
+        const playlistsSection = document.getElementById('section-home-playlists');
+
+        if (filterBar && typeof filterBar.querySelectorAll === 'function') {
+            filterBar.querySelectorAll('[data-action="home-filter"]').forEach((btn) => {
+                const isSelected = btn.getAttribute?.('data-filter') === active;
+                if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+                if (btn.classList) {
+                    btn.classList.toggle('is-active', isSelected);
+                    btn.classList.toggle('bg-white', isSelected);
+                    btn.classList.toggle('text-black', isSelected);
+                    btn.classList.toggle('font-semibold', isSelected);
+                    btn.classList.toggle('bg-[#18181b]', !isSelected);
+                    btn.classList.toggle('text-zinc-200', !isSelected);
+                    btn.classList.toggle('hover:bg-[#27272a]', !isSelected);
+                    btn.classList.toggle('font-medium', !isSelected);
+                }
+            });
+        }
+
+        if (isOfflineMode()) {
+            filterBar?.classList?.add('hidden');
+            quickAccessSection?.classList?.add('hidden');
+            importStrip?.classList?.add('hidden');
+            trendingSection?.classList?.add('hidden');
+            recentSection?.classList?.add('hidden');
+            playlistsSection?.classList?.add('hidden');
+            aiHubSection?.classList?.remove('hidden');
+            return active;
+        }
+
+        filterBar?.classList?.remove('hidden');
+        const hasHistory = Boolean(state && Array.isArray(state.playHistory) && state.playHistory.length > 0);
+
+        const showQuickAccess = active === 'all' || active === 'music';
+        const showTrending = active === 'all' || active === 'music';
+        const showAiHub = active === 'all' || active === 'mixes';
+        const showRecent = (active === 'all' || active === 'music') && hasHistory;
+        const showPlaylists = active === 'playlists';
+
+        quickAccessSection?.classList?.toggle('hidden', !showQuickAccess);
+        trendingSection?.classList?.toggle('hidden', !showTrending);
+        aiHubSection?.classList?.toggle('hidden', !showAiHub);
+        recentSection?.classList?.toggle('hidden', !showRecent);
+        playlistsSection?.classList?.toggle('hidden', !showPlaylists);
+        updateHomeImportStrip(active);
+
+        if (showPlaylists) {
+            renderHomePlaylistsShelf();
+        }
+        return active;
+    }
+
+    function setHomeFilter(filter) {
+        const normalized = VALID_HOME_FILTERS.has(filter) ? filter : 'all';
+        try {
+            localStorage.setItem(HOME_FILTER_STORAGE_KEY, normalized);
+        } catch (_) {}
+        return applyHomeFilter(normalized);
+    }
+
+    function renderQuickAccessGrid() {
+        const grid = document.getElementById('home-quick-access-grid');
+        if (!grid) return;
+
+        quickAccessTrackMap.clear();
+        const escapeHtml = (s) => (typeof utils !== 'undefined' && typeof utils.escapeHtml === 'function') ? utils.escapeHtml(s) : String(s ?? '');
+        const fallbackArt = (typeof FALLBACK_ART !== 'undefined' && FALLBACK_ART) ? FALLBACK_ART : 'DTunes.svg';
+        const tiles = [];
+
+        // Tile 1: Liked Songs (playable)
+        tiles.push(`
+            <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="liked" data-qa-value="Liked Songs">
+                <button type="button" data-action="qa-liked" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-zinc-700/80 via-zinc-800 to-zinc-950 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+                    </div>
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-xs sm:text-sm font-bold text-white truncate">Liked Songs</span>
+                        ${renderEqIconHtml()}
+                    </div>
+                </button>
+                ${renderTilePlayBtnHtml({ action: 'qa-play-liked', title: 'Liked Songs' })}
+            </div>
+        `);
+
+        // Tile 2: Vibe Mix Curator (navigation only)
+        tiles.push(`
+            <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full">
+                <button type="button" data-action="qa-vibe-mix" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 text-left cursor-pointer">
+                    <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-white/10 flex items-center justify-center">
+                        <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M13 2L3 14h8l-1 8 10-12h-8l1-8z"/></svg>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs sm:text-sm font-bold text-white truncate">Vibe Mix Curator</p>
+                        <p class="text-[10px] sm:text-[11px] font-medium text-zinc-400 truncate">AI Studio</p>
+                    </div>
+                </button>
+            </div>
+        `);
+
+        const recentHistory = Array.isArray(state?.playHistory)
+            ? (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function'
+                ? utils.deduplicateSongs(state.playHistory)
+                : state.playHistory)
+            : [];
+        const customPlaylistNames = getCustomPlaylistNames();
+
+        // Tile 3: Offline Downloads (Windows native wrapper + iOS only), OR Trending Hits on first-run desktop web
+        if (supportsOfflineDownloads()) {
+            tiles.push(`
+                <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-3 sm:pr-4 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full">
+                    <button type="button" data-action="qa-downloads" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 text-left cursor-pointer">
+                        <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-[#1e293b] flex items-center justify-center">
+                            <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-sky-400" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+                        </div>
+                        <span class="text-xs sm:text-sm font-bold text-white truncate">Offline Downloads</span>
+                    </button>
+                </div>
+            `);
+        } else if (recentHistory.length === 0 && customPlaylistNames.length === 0) {
+            tiles.push(`
+                <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="trending" data-qa-value="Trending Right Now">
+                    <button type="button" data-action="qa-trending" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                        <div class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 bg-gradient-to-br from-rose-500 via-orange-500 to-amber-500 flex items-center justify-center">
+                            <svg aria-hidden="true" class="w-5 h-5 sm:w-6 sm:h-6 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8m0 0h-5m5 0v5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <p class="text-xs sm:text-sm font-bold text-white truncate">Trending Hits</p>
+                                ${renderEqIconHtml()}
+                            </div>
+                            <p class="text-[10px] sm:text-[11px] font-medium text-zinc-400 truncate">Top India Charts</p>
+                        </div>
+                    </button>
+                    ${renderTilePlayBtnHtml({ action: 'qa-play-trending', title: 'Trending Hits' })}
+                </div>
+            `);
+        }
+
+        const remainingSlots = Math.max(0, 6 - tiles.length);
+
+        // Fill remaining slots (up to 6 tiles total) with recent tracks first, then user playlists
+        let added = 0;
+        for (const song of recentHistory) {
+            if (added >= remainingSlots) break;
+            if (!song || (!song.id && !song.saavn_id && !song.name)) continue;
+            const songKey = String(song.id || song.saavn_id || `recent_${added}`);
+            quickAccessTrackMap.set(songKey, song);
+            if (window.songStore && typeof window.songStore.add === 'function') {
+                window.songStore.add(song);
+            }
+            const thumb = safeThumbArt(song.img, fallbackArt);
+            const title = song.name || song.title || 'Recent Track';
+            const escapedKey = escapeHtml(songKey);
+            const escapedTitle = escapeHtml(title);
+            tiles.push(`
+                <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="track" data-qa-value="${escapedKey}">
+                    <button type="button" data-action="qa-track" data-song-id="${escapedKey}" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                        <img src="${escapeHtml(thumb)}" alt="${escapedTitle}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 object-cover bg-[#18181b]" />
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-xs sm:text-sm font-bold text-white truncate">${escapedTitle}</span>
+                            ${renderEqIconHtml()}
+                        </div>
+                    </button>
+                    ${renderTilePlayBtnHtml({ action: 'qa-play-track', extraAttrs: `data-song-id="${escapedKey}"`, title })}
+                </div>
+            `);
+            added++;
+        }
+
+        if (added < remainingSlots && customPlaylistNames.length > 0) {
+            for (const name of customPlaylistNames) {
+                if (added >= remainingSlots) break;
+                const songs = Array.isArray(state.playlists[name]) ? state.playlists[name] : [];
+                const thumb = safeThumbArt(songs[0]?.img, fallbackArt);
+                const escapedName = escapeHtml(name);
+                tiles.push(`
+                    <div class="qa-tile group relative flex items-center justify-between h-14 sm:h-16 pr-2.5 sm:pr-3 rounded-lg bg-[#141416] hover:bg-[#1f1f23] transition-colors overflow-hidden w-full" data-qa-kind="playlist" data-qa-value="${escapedName}">
+                        <button type="button" data-action="qa-playlist" data-playlist-name="${escapedName}" class="flex items-center gap-2.5 sm:gap-3.5 h-full flex-1 min-w-0 pr-2 text-left cursor-pointer">
+                            <img src="${escapeHtml(thumb)}" alt="${escapedName}" loading="lazy" decoding="async" data-fallback-src="${escapeHtml(fallbackArt)}" class="w-14 h-14 sm:w-16 sm:h-16 shrink-0 object-cover bg-[#18181b]" />
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span class="text-xs sm:text-sm font-bold text-white truncate">${escapedName}</span>
+                                ${renderEqIconHtml()}
+                            </div>
+                        </button>
+                        ${renderTilePlayBtnHtml({ action: 'qa-play-playlist', extraAttrs: `data-playlist-name="${escapedName}"`, title: name })}
+                    </div>
+                `);
+                added++;
+            }
+        }
+
+        grid.innerHTML = tiles.join('');
+        syncQuickAccessPlayState();
+        updateHomeImportStrip();
+    }
+
+    function syncHomeLayoutForAuth(isSignedIn) {
+        const banner = document.getElementById('wrapped-2026-banner');
+        if (banner) {
+            let forceShow = false;
+            let dismissed = false;
+            try {
+                const search = (typeof window !== 'undefined' && window.location && window.location.search) ? window.location.search : '';
+                const params = typeof URLSearchParams !== 'undefined' ? new URLSearchParams(search) : null;
+                forceShow = Boolean((params && params.get('wrapped') === '1') || localStorage.getItem('dtunes_force_wrapped') === 'true');
+                dismissed = localStorage.getItem('dtunes_wrapped_2026_dismissed') === 'true';
+            } catch (_) {}
+            const now = new Date();
+            const inSeason = now >= new Date('2026-12-01T00:00:00+05:30') && now < new Date('2027-01-16T00:00:00+05:30');
+            if (isOfflineMode() || (!isSignedIn && !forceShow)) {
+                banner.classList.add('hidden');
+            } else if ((isSignedIn && inSeason && !dismissed) || forceShow) {
+                banner.classList.remove('hidden');
+            } else {
+                banner.classList.add('hidden');
+            }
+        }
+
+        if (isOfflineMode()) return;
+
+        const trendingSection = document.getElementById('section-trending');
+        const aiSection = document.getElementById('section-ai-hub');
+        const parent = trendingSection?.parentElement || aiSection?.parentElement || document.getElementById('view-home');
+        if (parent && trendingSection && aiSection && typeof parent.insertBefore === 'function') {
+            if (!isSignedIn) {
+                parent.insertBefore(trendingSection, aiSection);
+            } else {
+                parent.insertBefore(aiSection, trendingSection);
+            }
+        }
+    }
+
+    async function resolveTrendingSongs() {
+        const registered = window.ui && typeof window.ui.getCollectionContext === 'function'
+            ? window.ui.getCollectionContext('home:trending')
+            : null;
+        if (registered && Array.isArray(registered.songs) && registered.songs.length > 0) {
+            return registered.songs;
+        }
+        const cached = readTrendingCache();
+        if (cached && Array.isArray(cached.songs) && cached.songs.length > 0) {
+            return cached.songs;
+        }
+        if (window.jiosaavnAPI && typeof window.jiosaavnAPI.getTrending === 'function') {
+            try {
+                const fetched = await window.jiosaavnAPI.getTrending(20);
+                if (Array.isArray(fetched) && fetched.length > 0) {
+                    writeTrendingCache(fetched);
+                    if (window.ui && typeof window.ui.registerCollectionContext === 'function') {
+                        window.ui.registerCollectionContext('home:trending', fetched, 'Trending Right Now');
+                    }
+                    return fetched;
+                }
+            } catch (_) {}
+        }
+        return [];
+    }
+
+    function resolveRecentSongs() {
+        const registered = window.ui && typeof window.ui.getCollectionContext === 'function'
+            ? window.ui.getCollectionContext('home:recent')
+            : null;
+        if (registered && Array.isArray(registered.songs) && registered.songs.length > 0) {
+            return registered.songs;
+        }
+        const raw = Array.isArray(state?.playHistory) ? state.playHistory : [];
+        const deduped = (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function')
+            ? utils.deduplicateSongs(raw)
+            : raw;
+        return deduped.slice(0, 16);
+    }
+
+    async function playHomeShelfAll(shelf) {
+        if (shelf === 'trending') {
+            const registered = window.ui && typeof window.ui.getCollectionContext === 'function'
+                ? window.ui.getCollectionContext('home:trending')
+                : null;
+            if (registered && Array.isArray(registered.songs) && registered.songs.length > 0 && window.player && typeof window.player.playFromCollection === 'function') {
+                window.player.playFromCollection('home:trending', 0);
+                syncQuickAccessPlayState();
+                return;
+            }
+            const songs = await resolveTrendingSongs();
+            if (songs.length > 0 && window.player && typeof window.player.playCollection === 'function') {
+                window.player.playCollection(songs, 0, 'Trending Right Now', { clearUserQueue: true });
+                syncQuickAccessPlayState();
+            }
+            return;
+        }
+        if (shelf === 'recent') {
+            const registered = window.ui && typeof window.ui.getCollectionContext === 'function'
+                ? window.ui.getCollectionContext('home:recent')
+                : null;
+            if (registered && Array.isArray(registered.songs) && registered.songs.length > 0 && window.player && typeof window.player.playFromCollection === 'function') {
+                window.player.playFromCollection('home:recent', 0);
+                syncQuickAccessPlayState();
+                return;
+            }
+            const songs = resolveRecentSongs();
+            if (songs.length > 0 && window.player && typeof window.player.playCollection === 'function') {
+                window.player.playCollection(songs, 0, 'Recently Played', { clearUserQueue: true });
+                syncQuickAccessPlayState();
+            }
+        }
+    }
+
+    async function openHomeShelfAll(shelf) {
+        if (!window.ui || typeof window.ui.openGeneratedPlaylist !== 'function') return;
+        if (shelf === 'trending') {
+            const songs = await resolveTrendingSongs();
+            if (!songs.length) return;
+            const coverHtml = '<div class="w-full h-full bg-gradient-to-br from-rose-500 via-orange-500 to-amber-500 flex items-center justify-center"><svg class="w-20 h-20 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8m0 0h-5m5 0v5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>';
+            window.ui.openGeneratedPlaylist('Trending Right Now', songs, coverHtml, { isAi: false });
+            return;
+        }
+        if (shelf === 'recent') {
+            const songs = resolveRecentSongs();
+            if (!songs.length) return;
+            const coverHtml = '<div class="w-full h-full bg-gradient-to-br from-sky-600 via-indigo-600 to-zinc-900 flex items-center justify-center"><svg class="w-20 h-20 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg></div>';
+            window.ui.openGeneratedPlaylist('Recently Played', songs, coverHtml, { isAi: false });
+        }
+    }
+
+    function bindHomeDelegatedEvents() {
+        const viewHome = document.getElementById('view-home');
+        if (!viewHome || typeof viewHome.addEventListener !== 'function') return;
+        if (viewHome.dataset && viewHome.dataset.homeDelegated === '1') return;
+        if (viewHome.dataset) viewHome.dataset.homeDelegated = '1';
+
+        viewHome.addEventListener('click', (event) => {
+            const target = event?.target;
+            const actionEl = typeof target?.closest === 'function' ? target.closest('[data-action]') : null;
+            if (!actionEl) return;
+            const action = actionEl.getAttribute?.('data-action');
+            if (!action) return;
+
+            if (action === 'home-filter') {
+                setHomeFilter(actionEl.getAttribute('data-filter'));
+            } else if (action === 'home-signin') {
+                if (window.dverse && typeof window.dverse.signInWithGoogle === 'function') {
+                    window.dverse.signInWithGoogle();
+                }
+            } else if (action === 'home-dismiss-import') {
+                dismissHomeImportStrip();
+            } else if (action === 'home-shelf-play-all') {
+                playHomeShelfAll(actionEl.getAttribute('data-shelf'));
+            } else if (action === 'home-shelf-show-all') {
+                openHomeShelfAll(actionEl.getAttribute('data-shelf'));
+            } else if (action === 'qa-liked') {
+                if (window.ui && typeof window.ui.openPlaylist === 'function') {
+                    window.ui.openPlaylist('Liked Songs');
+                }
+            } else if (action === 'qa-play-liked') {
+                if (isTileCurrentlyActive('liked', 'Liked Songs') && window.player && typeof window.player.togglePlay === 'function') {
+                    window.player.togglePlay();
+                } else if (window.ui && typeof window.ui.playPlaylist === 'function') {
+                    if (Array.isArray(state?.likedIds) && state.likedIds.length > 0) {
+                        window.ui.playPlaylist('Liked Songs');
+                    } else if (typeof window.ui.openPlaylist === 'function') {
+                        window.ui.openPlaylist('Liked Songs');
+                    }
+                }
+                syncQuickAccessPlayState();
+            } else if (action === 'qa-vibe-mix') {
+                if (window.ui && typeof window.ui.toggleVibeMixModal === 'function') {
+                    window.ui.toggleVibeMixModal(true);
+                }
+            } else if (action === 'qa-downloads') {
+                if (window.ui && typeof window.ui.switchView === 'function') {
+                    window.ui.switchView('library');
+                }
+                if (window.ui && typeof window.ui.switchLibraryTab === 'function') {
+                    window.ui.switchLibraryTab('downloads');
+                }
+            } else if (action === 'qa-trending') {
+                openHomeShelfAll('trending');
+            } else if (action === 'qa-play-trending') {
+                if (isTileCurrentlyActive('trending', 'Trending Right Now') && window.player && typeof window.player.togglePlay === 'function') {
+                    window.player.togglePlay();
+                    syncQuickAccessPlayState();
+                } else {
+                    playHomeShelfAll('trending');
+                }
+            } else if (action === 'qa-track') {
+                const songId = actionEl.getAttribute('data-song-id');
+                const song = quickAccessTrackMap.get(songId);
+                if (song && window.player && typeof window.player.playDirect === 'function') {
+                    window.player.playDirect(song);
+                }
+            } else if (action === 'qa-play-track') {
+                const songId = actionEl.getAttribute('data-song-id');
+                if (isTileCurrentlyActive('track', songId) && window.player && typeof window.player.togglePlay === 'function') {
+                    window.player.togglePlay();
+                } else {
+                    const song = quickAccessTrackMap.get(songId);
+                    if (song && window.player && typeof window.player.playDirect === 'function') {
+                        window.player.playDirect(song);
+                    }
+                }
+                syncQuickAccessPlayState();
+            } else if (action === 'qa-playlist') {
+                const playlistName = actionEl.getAttribute('data-playlist-name');
+                if (playlistName && window.ui && typeof window.ui.openPlaylist === 'function') {
+                    window.ui.openPlaylist(playlistName);
+                }
+            } else if (action === 'qa-play-playlist') {
+                const playlistName = actionEl.getAttribute('data-playlist-name');
+                if (!playlistName) return;
+                if (isTileCurrentlyActive('playlist', playlistName) && window.player && typeof window.player.togglePlay === 'function') {
+                    window.player.togglePlay();
+                } else if (window.ui && typeof window.ui.playPlaylist === 'function') {
+                    window.ui.playPlaylist(playlistName);
+                }
+                syncQuickAccessPlayState();
+            }
+        });
+    }
+
+    // Render compact borderless tonal Daily Mixes sign-in strip when user is not signed in
+    function renderSignedOutState(container) {
+        syncHomeLayoutForAuth(false);
+        bindHomeDelegatedEvents();
 
         renderPlaylistView(container, [], {
             prependHtml: `
-                <div class="pt-2 animate-fade-in mx-3.5 md:mx-8 mb-6">
-                    <div class="mezzotint-surface glass-panel relative overflow-hidden p-5 md:p-7 rounded-[1.5rem] md:rounded-[1.75rem] border border-white/15 bg-[#0a0a0e]/90 shadow-[0_24px_60px_-16px_rgba(0,0,0,0.85)] flex flex-col gap-5">
-                        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 md:gap-6">
-                            <div class="max-w-xl min-w-0">
-                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/10 text-zinc-200 text-[10px] font-bold uppercase tracking-[0.14em] mb-2.5">
-                                    <span>Daily Mixes</span>
-                                </span>
-                                <h2 class="text-xl sm:text-2xl md:text-3xl font-bold font-display text-white tracking-tight leading-snug">Your Music, Tailored For You</h2>
-                                <p class="text-xs sm:text-sm text-zinc-400 mt-1.5 leading-relaxed">Sign in to unlock personalized daily mixes tuned to your listening history, liked tracks, and custom playlists.</p>
-                            </div>
-                            <button type="button" onclick="if(window.dverse && dverse.signInWithGoogle) dverse.signInWithGoogle();" class="w-full md:w-auto justify-center px-5 py-3 rounded-full bg-white text-black font-bold text-xs sm:text-sm hover:bg-zinc-100 active:scale-[0.97] transition shadow-lg shadow-black/40 flex-shrink-0 cursor-pointer inline-flex items-center gap-2">
-                                <span>Sign In to D'Tunes</span>
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14m-6-6l6 6-6 6"/></svg>
-                            </button>
+                <div class="mx-4 md:mx-8 animate-fade-in">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 px-5 py-3.5 rounded-xl bg-[#121214]">
+                        <div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-3 min-w-0">
+                            <h2 class="text-sm font-bold text-white shrink-0">Daily Mixes</h2>
+                            <p class="text-xs text-zinc-400">Sign in to unlock personalized daily mixes.</p>
                         </div>
-                        ${signinBandHtml}
+                        <button type="button" data-action="home-signin" class="self-start sm:self-auto px-4 py-1.5 text-xs font-semibold text-black bg-white rounded-full hover:bg-zinc-200 active:scale-95 transition-colors shrink-0 cursor-pointer">
+                            Sign In to D'Tunes
+                        </button>
                     </div>
                 </div>
             `,
             description: "Sign in to unlock your full personal daily mixes."
         });
+    }
+
+    function buildMixOfflineControlsMarkup(playlistId, mixCollectionKey, songs) {
+        if (!supportsOfflineDownloads()) return '';
+        const col = getCollectionOfflineFacade();
+        const st = (col && typeof col.getState === 'function')
+            ? col.getState(mixCollectionKey, songs)
+            : { pinned: false, status: 'idle', total: songs.length, completed: songs.filter(isSongAvailableOffline).length, failed: 0, canRetry: false };
+
+        const isDownloading = st.status === 'downloading';
+        const isDownloaded = st.pinned && st.status === 'downloaded';
+
+        let btnClass = 'bg-white/10 hover:bg-white/20 text-zinc-100 border border-white/10';
+        let iconSvg = '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>';
+        let label = 'Download';
+
+        if (isDownloading) {
+            btnClass = 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+            iconSvg = '<svg width="13" height="13" class="animate-spin text-emerald-400" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"/></svg>';
+            label = `${st.completed}/${st.total}`;
+        } else if (isDownloaded) {
+            btnClass = 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30';
+            iconSvg = '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>';
+            label = 'Downloaded';
+        } else if (st.pinned && st.status === 'cancelled') {
+            label = `Paused ${st.completed}/${st.total}`;
+        } else if (st.pinned && st.status === 'partial') {
+            label = `${st.completed}/${st.total} saved`;
+        }
+
+        const cancelHtml = isDownloading
+            ? `<button type="button" data-action="aiHome.cancelMixDownload" data-arg="${playlistId}" class="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 text-[11px] font-semibold transition cursor-pointer" aria-label="Cancel mix download">Cancel</button>`
+            : '';
+        const retryHtml = (!isDownloading && st.canRetry)
+            ? `<button type="button" data-action="aiHome.retryMixDownload" data-arg="${playlistId}" class="px-2.5 py-1 rounded-full bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-semibold transition cursor-pointer" aria-label="Retry failed mix downloads">Retry</button>`
+            : '';
+
+        return `
+            <button type="button" data-action="aiHome.toggleMixDownload" data-arg="${playlistId}" class="px-3 py-1 rounded-full active:scale-95 transition text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${btnClass}" aria-label="${isDownloaded ? 'Remove offline mix download' : 'Download mix for offline'}">
+                ${iconSvg}
+                <span>${label}</span>
+            </button>
+            ${cancelHtml}
+            ${retryHtml}
+        `;
+    }
+
+    function buildMixOfflineBadgeMarkup(songs, { forceShow = false } = {}) {
+        const total = Array.isArray(songs) ? songs.length : 0;
+        if (total === 0) return '';
+        const offlineCount = songs.filter(isSongAvailableOffline).length;
+        if (!forceShow && offlineCount === 0) return '';
+        const allReady = offlineCount === total;
+        const badgeClass = allReady
+            ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+            : 'bg-white/10 border border-white/10 text-zinc-400';
+        return `<span class="text-[11px] px-2.5 py-0.5 rounded-full font-semibold shrink-0 ${badgeClass}">${offlineCount}/${total} offline</span>`;
+    }
+
+    function updateMixOfflineControls(targetKey = null) {
+        if (typeof document === 'undefined') return;
+        document.querySelectorAll('[data-mix-offline-controls]').forEach((wrap) => {
+            const key = wrap.getAttribute('data-mix-offline-controls');
+            if (targetKey && key && key !== targetKey) return;
+            const playlistId = wrap.getAttribute('data-playlist-id');
+            const item = aiPlaylistsStore.get(playlistId);
+            if (!item) return;
+            wrap.innerHTML = buildMixOfflineControlsMarkup(playlistId, key, item.songs || []);
+        });
+        document.querySelectorAll('[data-mix-offline-badge]').forEach((badgeWrap) => {
+            const key = badgeWrap.getAttribute('data-mix-offline-badge');
+            if (targetKey && key && key !== targetKey) return;
+            const playlistId = badgeWrap.getAttribute('data-playlist-id');
+            const item = aiPlaylistsStore.get(playlistId);
+            if (!item) return;
+            const isOffline = badgeWrap.getAttribute('data-offline-mode') === 'true';
+            const col = getCollectionOfflineFacade();
+            const st = col && typeof col.getState === 'function' ? col.getState(key, item.songs || []) : null;
+            badgeWrap.innerHTML = buildMixOfflineBadgeMarkup(item.songs || [], {
+                forceShow: isOffline || Boolean(st && (st.pinned || st.status === 'downloading'))
+            });
+        });
+    }
+
+    async function toggleMixDownload(playlistId) {
+        if (!supportsOfflineDownloads()) return;
+        const item = aiPlaylistsStore.get(playlistId);
+        const col = getCollectionOfflineFacade();
+        if (!item || !col) return;
+        const key = item.offlineCollectionKey || getOfflineMixKey(item);
+        const title = item.categoryTitle || item.title || 'Daily Mix';
+        const songs = Array.isArray(item.songs) ? item.songs : [];
+        const st = col.getState(key, songs);
+
+        if (st.status === 'downloading') {
+            col.cancel(key);
+            if (window.ui?.showToast) ui.showToast(`Cancelled download for "${title}"`);
+            updateMixOfflineControls(key);
+            return;
+        }
+        if (st.pinned) {
+            if (typeof ui !== 'undefined' && typeof ui.confirmAction === 'function') {
+                const ok = await ui.confirmAction({
+                    title: 'Remove Offline Download?',
+                    message: `Remove offline download for "${title}"? Tracks used by other downloaded collections will be kept.`,
+                    confirmLabel: 'Remove Download',
+                    cancelLabel: 'Cancel',
+                    destructive: true
+                });
+                if (!ok) return;
+            }
+            const res = await col.unpin(key, { removeUnreferenced: true });
+            if (window.ui?.showToast) ui.showToast(`Removed offline download for "${title}" (${res.removedCount} track${res.removedCount === 1 ? '' : 's'} freed)`);
+            updateMixOfflineControls(key);
+            return;
+        }
+        if (!songs.length) return;
+        if (window.ui?.showToast) ui.showToast(`Downloading "${title}" (0/${songs.length})...`);
+        const res = await col.pinAndDownload(key, { type: 'mix', name: title, songs });
+        if (res.cancelled) {
+            if (window.ui?.showToast) ui.showToast(`Cancelled "${title}" (${res.completed}/${res.total} saved)`);
+        } else if (res.failed > 0) {
+            if (window.ui?.showToast) ui.showToast(`Downloaded ${res.completed}/${res.total} in "${title}" (${res.failed} failed)`, 'error');
+        } else {
+            if (window.ui?.showToast) ui.showToast(`Saved "${title}" for offline (${res.completed}/${res.total})`, 'success');
+        }
+        updateMixOfflineControls(key);
+    }
+
+    function cancelMixDownload(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        const col = getCollectionOfflineFacade();
+        if (!item || !col) return;
+        const key = item.offlineCollectionKey || getOfflineMixKey(item);
+        const title = item.categoryTitle || item.title || 'Daily Mix';
+        if (col.cancel(key)) {
+            if (window.ui?.showToast) ui.showToast(`Cancelled download for "${title}"`);
+            updateMixOfflineControls(key);
+        }
+    }
+
+    async function retryMixDownload(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        const col = getCollectionOfflineFacade();
+        if (!item || !col) return;
+        const key = item.offlineCollectionKey || getOfflineMixKey(item);
+        const title = item.categoryTitle || item.title || 'Daily Mix';
+        const songs = Array.isArray(item.songs) ? item.songs : [];
+        if (window.ui?.showToast) ui.showToast(`Retrying failed downloads for "${title}"...`);
+        const res = await col.retryFailed(key, songs);
+        if (res.failed > 0) {
+            if (window.ui?.showToast) ui.showToast(`Downloaded ${res.completed}/${res.total} in "${title}" (${res.failed} failed)`, 'error');
+        } else if (!res.cancelled) {
+            if (window.ui?.showToast) ui.showToast(`Saved "${title}" for offline (${res.completed}/${res.total})`, 'success');
+        }
+        updateMixOfflineControls(key);
     }
 
     function renderPlaylistView(container, playlists, options = {}) {
@@ -740,9 +1585,24 @@
 
             if (validSongs.length === 0) continue;
 
+            const mixCollectionKey = getOfflineMixKey(playlist, pIdx);
+            const offlineCount = validSongs.filter(isSongAvailableOffline).length;
+            const colFacade = getCollectionOfflineFacade();
+            const mixColState = colFacade && typeof colFacade.getState === 'function'
+                ? colFacade.getState(mixCollectionKey, validSongs)
+                : null;
+            const offlineRowDimClass = (offline && offlineCount === 0) ? 'opacity-75' : '';
+            const mixOfflineControlsHtml = supportsOfflineDownloads()
+                ? `<span data-mix-offline-controls="${utils.escapeHtml(mixCollectionKey)}" data-playlist-id="${playlistId}" class="inline-flex items-center gap-1.5">${buildMixOfflineControlsMarkup(playlistId, mixCollectionKey, validSongs)}</span>`
+                : '';
+            const mixOfflineBadgeHtml = buildMixOfflineBadgeMarkup(validSongs, {
+                forceShow: offline || Boolean(mixColState && (mixColState.pinned || mixColState.status === 'downloading'))
+            });
+
             aiPlaylistsStore.set(playlistId, {
                 ...playlist,
-                songs: validSongs
+                songs: validSongs,
+                offlineCollectionKey: mixCollectionKey
             });
 
             // Extract 4 genuine cover art images for the 2x2 collage (no fallback art)
@@ -757,7 +1617,7 @@
                 let cardHtml = ui.createCard(song);
                 cardHtml = cardHtml.replace(
                     'class="w-full h-full object-cover sc-art-img"',
-                    'class="w-full h-full object-cover sc-art-img reveal-blur-img" onload="this.classList.add(\'revealed\'); const p=this.closest(\'.scroll-card\'); if(p) p.querySelectorAll(\'.reveal-text\').forEach(el=>el.classList.add(\'revealed\'));"'
+                    'class="w-full h-full object-cover sc-art-img reveal-blur-img" data-reveal-card="1"'
                 );
                 cardHtml = cardHtml.replace(
                     /<div class="marquee-container w-full">/g,
@@ -768,34 +1628,40 @@
 
             sectionsHtml += `
                 <div class="mb-10 animate-fade-in" data-ai-mix="true">
-                    <!-- Playlist Row Header: Title + Mix Feedback -->
-                    <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-4">
-                        <div class="min-w-0">
+                    <!-- Playlist Row Header: Title + Offline Status + Mix Controls -->
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-4 md:px-8 mb-4">
+                        <div class="min-w-0 flex items-center gap-2.5 flex-wrap">
                             <h3 class="text-xl font-bold text-white tracking-tight flex items-center gap-2 truncate">
                                 <span class="truncate">${utils.escapeHtml(playlist.categoryTitle || playlist.title)}</span>
                             </h3>
+                            <span data-mix-offline-badge="${utils.escapeHtml(mixCollectionKey)}" data-playlist-id="${playlistId}" data-offline-mode="${offline ? 'true' : 'false'}">${mixOfflineBadgeHtml}</span>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <button data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" onclick="window.aiHome.rateMix('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
+                        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                            ${mixOfflineControlsHtml}
+                            <button type="button" data-action="aiHome.shareMix" data-arg="${playlistId}" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer bg-white/10 hover:bg-white/20 text-zinc-200 hover:text-white" title="Share this mix" aria-label="Share this mix">
+                                <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                            </button>
+                            <button type="button" data-mix-feedback-btn="like" data-playlist-id="${playlistId}" aria-pressed="${mixLiked ? 'true' : 'false'}" data-action="aiHome.rateMix" data-arg="${playlistId}" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('like', mixLiked)}" title="Like this mix" aria-label="Like this mix">
                                 <svg width="14" height="14" fill="${mixLiked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>
                             </button>
-                            <button data-mix-feedback-btn="dislike" data-playlist-id="${playlistId}" aria-pressed="${mixDisliked ? 'true' : 'false'}" onclick="window.aiHome.openMixFeedback('${playlistId}')" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
+                            <button type="button" data-mix-feedback-btn="dislike" data-playlist-id="${playlistId}" aria-pressed="${mixDisliked ? 'true' : 'false'}" data-action="aiHome.openMixFeedback" data-arg="${playlistId}" class="p-1.5 rounded-full active:scale-95 transition shadow-sm cursor-pointer ${ratingButtonClass('dislike', mixDisliked)}" title="Dislike this mix" aria-label="Dislike this mix">
                                 <svg width="14" height="14" fill="${mixDisliked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3zM17 2h3a2 2 0 012 2v7a2 2 0 01-2 2h-3"/></svg>
                             </button>
                         </div>
                     </div>
 
-                    <div class="relative group/track">
+                    <div class="relative group/track ${offlineRowDimClass}">
                         <div class="row-blur-left"></div>
                         <div class="horizontal-scroll px-4 md:px-8 gap-4">
                             <!-- 2x2 Collage Playlist Cover with Play & Add to Queue -->
-                            <div class="scroll-card glass-panel p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 cursor-pointer border border-white/10 hover:border-white/20 shadow-xl overflow-hidden" onclick="window.aiHome.playEntirePlaylist('${playlistId}')">
-                                <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md">
+                            <div class="scroll-card dui-surface-card p-3 rounded-2xl transition hover-pause group/cover relative flex flex-col w-40 flex-shrink-0 overflow-hidden">
+                                <button type="button" class="dt-card-stretched-btn" data-action="aiHome.playEntirePlaylist" data-arg="${playlistId}" aria-label="Play ${utils.escapeHtml(playlist.title || 'Mix')}"></button>
+                                <div class="relative aspect-square rounded-xl overflow-hidden mb-2.5 bg-black/60 shadow-md pointer-events-none">
                                     <div class="absolute inset-0 grid grid-cols-2 grid-rows-2">
-                                        <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[2]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
-                                        <img src="${collageArts[3]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" onload="this.classList.add('revealed')" />
+                                        <img src="${collageArts[0]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" alt="" />
+                                        <img src="${collageArts[1]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" alt="" />
+                                        <img src="${collageArts[2]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" alt="" />
+                                        <img src="${collageArts[3]}" loading="lazy" decoding="async" class="w-full h-full object-cover reveal-blur-img" alt="" />
                                     </div>
                                     <div class="absolute inset-0 bg-gradient-to-br ${style.bg} ${style.blend} opacity-70 group-hover/cover:opacity-60 transition-opacity"></div>
                                     <div class="absolute inset-0 bg-black/25 backdrop-blur-[1px]"></div>
@@ -804,13 +1670,13 @@
                                     </div>
                                 </div>
                                 <div class="w-full min-w-0 flex-1 flex flex-col justify-between gap-2">
-                                    <p class="text-[11px] text-zinc-400 font-medium truncate">${validSongs.length} Tracks</p>
-                                    ${offline ? '' : `<div class="flex items-center gap-1.5">
-                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.playEntirePlaylist('${playlistId}')" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
+                                    <p class="text-[11px] text-zinc-400 font-medium truncate pointer-events-none">${offline && offlineCount === 0 ? 'Requires internet' : `${validSongs.length} Tracks`}</p>
+                                    ${offline ? '' : `<div class="relative z-20 flex items-center gap-1.5">
+                                        <button type="button" data-action="aiHome.playEntirePlaylist" data-arg="${playlistId}" data-stop="1" class="flex-1 py-1.5 px-2.5 rounded-full bg-[var(--accent-color)] text-black text-[11px] font-bold hover:brightness-110 active:scale-[0.97] transition flex items-center justify-center gap-1 cursor-pointer" title="Play Playlist">
                                             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                                             <span>Play</span>
                                         </button>
-                                        <button type="button" onclick="event.stopPropagation(); window.aiHome.addPlaylistToQueue('${playlistId}')" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
+                                        <button type="button" data-action="aiHome.addPlaylistToQueue" data-arg="${playlistId}" data-stop="1" class="py-1.5 px-2.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold active:scale-95 transition flex items-center justify-center gap-1 cursor-pointer" title="Add all songs to queue" aria-label="Add to Queue">
                                             <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4"/></svg>
                                             <span>Queue</span>
                                         </button>
@@ -831,7 +1697,7 @@
 
         const emptyHtml = !sectionsHtml && emptyMessage
             ? `<div class="px-4 md:px-8 mb-10">
-                    <div class="glass-panel rounded-xl px-5 py-6 text-sm text-neutral-400 leading-relaxed">${utils.escapeHtml(emptyMessage)}</div>
+                    <div class="dui-surface rounded-2xl px-5 py-6 text-sm text-zinc-400 leading-relaxed">${utils.escapeHtml(emptyMessage)}</div>
                </div>`
             : '';
 
@@ -840,13 +1706,13 @@
             ${(playlists && playlists.length > 0) ? `
             <div class="pt-2 animate-fade-in">
                 <!-- Clean Made For You header with inline top-right Refresh button -->
-                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2 border-b border-white/10">
+                <div class="flex items-center justify-between gap-3 px-4 md:px-8 mb-6 pb-2">
                     <div class="min-w-0">
                         <h2 class="text-2xl md:text-3xl font-bold font-display text-white tracking-tight">Made For You</h2>
-                        <p class="text-xs md:text-sm text-neutral-400 mt-1">${utils.escapeHtml(description)}</p>
+                        <p class="text-xs md:text-sm text-zinc-400 mt-1">${utils.escapeHtml(description)}</p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
-                        ${offline ? '' : `<button onclick="window.aiHome.renderAIHome(true)" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
+                        ${offline ? '' : `<button data-action="aiHome.renderAIHome" data-arg="true" title="Refresh Daily Mixes" aria-label="Refresh Daily Mixes" class="p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white transition hover:rotate-180 duration-500 shadow-md cursor-pointer">
                             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                         </button>`}
                     </div>
@@ -875,49 +1741,6 @@
 
         if (window.updateMarquees) updateMarquees();
         if (window.setupShelfNavButtons) setupShelfNavButtons();
-    }
-
-    function buildOfflineBanner(downloads) {
-        const count = downloads.length;
-        return `
-            <div class="px-4 md:px-8 mb-6 animate-fade-in">
-                <div class="rounded-2xl border border-amber-400/20 bg-amber-500/10 px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
-                    <div class="w-10 h-10 rounded-full bg-amber-400/15 border border-amber-400/25 flex items-center justify-center flex-shrink-0">
-                        <svg class="w-5 h-5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728M5.636 18.364a9 9 0 010-12.728M8.464 8.464a5 5 0 000 7.072m7.072 0a5 5 0 000-7.072M12 12h.01"/></svg>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <h2 class="text-sm font-bold text-white tracking-tight">Offline mode</h2>
-                        <p class="text-xs text-amber-100/70 mt-0.5">You're connected to this device only. ${count ? `${count} downloaded ${count === 1 ? 'song' : 'songs'} play without internet — cached content is shown below.` : 'Download songs while online to play them here without internet.'}</p>
-                    </div>
-                    <button onclick="ui.switchView('library')" class="px-4 py-2 rounded-full bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 text-xs font-bold transition flex-shrink-0">Open Library</button>
-                </div>
-            </div>
-        `;
-    }
-
-    function buildDownloadsShelf(downloads) {
-        const cards = downloads.map(song => ui.createCard(song)).join('');
-        const content = downloads.length
-            ? `<div class="relative group/track">
-                    <div class="row-blur-left"></div>
-                    <div class="horizontal-scroll px-4 md:px-8 gap-4">${cards}</div>
-                    <div class="row-blur-right"></div>
-               </div>`
-            : `<div class="px-4 md:px-8">
-                    <div class="glass-panel rounded-xl px-5 py-6 text-sm text-neutral-400">No downloaded songs yet. Tap the download icon on any song while online and it will appear here.</div>
-               </div>`;
-
-        return `
-            <div class="mb-10 animate-fade-in">
-                <div class="flex items-center justify-between px-4 md:px-8 mb-4">
-                    <div>
-                        <h3 class="text-xl font-bold text-white tracking-tight">Downloaded Songs</h3>
-                        <p class="text-xs text-gray-400 mt-0.5">${downloads.length ? `${downloads.length} ${downloads.length === 1 ? 'song' : 'songs'} saved on this device — plays without a connection.` : 'Your offline collection lives here.'}</p>
-                    </div>
-                </div>
-                ${content}
-            </div>
-        `;
     }
 
     function buildLibraryShelf() {
@@ -1006,32 +1829,40 @@
 
 async function renderOfflineHome(container) {
         let downloads = [];
-        if (window.offlineStore && typeof window.offlineStore.list === "function") {
+        if (window.offlineMedia && typeof window.offlineMedia.listTracks === "function") {
             try {
-                downloads = await window.offlineStore.list();
+                downloads = await window.offlineMedia.listTracks();
             } catch (e) {
-                console.warn("[Offline] Could not read downloads:", e);
+                console.warn("[Offline] Could not read unified downloads:", e);
             }
-        }
-        if (window.dtunesOfflineList) {
-            try {
-                const nativeList = window.dtunesOfflineList() || [];
-                const seen = new Set(downloads.map(d => String(d.id)));
-                nativeList.forEach(item => {
-                    if (!seen.has(String(item.id))) {
-                        seen.add(String(item.id));
-                        downloads.push({
-                            id: String(item.id),
-                            name: item.name || "Unknown",
-                            artist: item.artist || "Unknown Artist",
-                            img: item.img || "",
-                            duration: item.duration || 0,
-                            url: window.dtunesOfflineUrl ? window.dtunesOfflineUrl(item.id) : "",
-                            isOffline: true
-                        });
-                    }
-                });
-            } catch (_) {}
+        } else {
+            if (window.offlineStore && typeof window.offlineStore.list === "function") {
+                try {
+                    downloads = await window.offlineStore.list();
+                } catch (e) {
+                    console.warn("[Offline] Could not read downloads:", e);
+                }
+            }
+            if (window.dtunesOfflineList) {
+                try {
+                    const nativeList = window.dtunesOfflineList() || [];
+                    const seen = new Set(downloads.map(d => String(d.id)));
+                    nativeList.forEach(item => {
+                        if (!seen.has(String(item.id))) {
+                            seen.add(String(item.id));
+                            downloads.push({
+                                id: String(item.id),
+                                name: item.name || "Unknown",
+                                artist: item.artist || "Unknown Artist",
+                                img: item.img || "",
+                                duration: item.duration || 0,
+                                url: window.dtunesOfflineUrl ? window.dtunesOfflineUrl(item.id) : "",
+                                isOffline: true
+                            });
+                        }
+                    });
+                } catch (_) {}
+            }
         }
 
         downloads.forEach(song => {
@@ -1040,9 +1871,16 @@ async function renderOfflineHome(container) {
 
         document.getElementById("section-trending")?.classList.add("hidden");
         document.getElementById("section-recent")?.classList.add("hidden");
-        document.getElementById("section-quick-picks")?.classList.add("hidden");
-        document.getElementById("section-for-you")?.classList.add("hidden");
-        document.getElementById("section-downloaded-songs")?.classList.add("hidden");
+        document.getElementById("home-filter-bar")?.classList.add("hidden");
+        document.getElementById("section-quick-access")?.classList.add("hidden");
+        document.getElementById("section-home-playlists")?.classList.add("hidden");
+        document.getElementById("wrapped-2026-banner")?.classList.add("hidden");
+
+        // Keep #offline-mode-banner and #section-downloaded-songs as the single
+        // owner of offline Home banner + Downloaded Songs shelf (managed by desktop.js).
+        if (typeof window.dtunesRenderDownloadedSongs === "function") {
+            try { window.dtunesRenderDownloadedSongs(); } catch (_) {}
+        }
 
         const cached = readDailyMixCache();
         const playlistSource = cached?.playlists || [];
@@ -1052,9 +1890,9 @@ async function renderOfflineHome(container) {
             todayKey: cached?.dateKey || localDateKey(),
             expiresAt: cached?.expiresAt || null,
             offline: true,
-            prependHtml: buildOfflineBanner(downloads) + buildDownloadsShelf(downloads) + buildRecentlyPlayedShelf() + buildLibraryShelf() + buildCachedTrendingShelf(),
+            prependHtml: buildRecentlyPlayedShelf() + buildLibraryShelf() + buildCachedTrendingShelf(),
             description: cached
-                ? "Your daily mixes, ready for offline listening."
+                ? "Downloaded mixes play offline. Other cached mixes require a connection."
                 : "Daily mixes appear here automatically after you open D-Tunes online.",
             emptyMessage: "Made For You is not saved on this device yet. Open D-Tunes with a connection once and today's mixes will be cached here automatically."
         });
@@ -1092,6 +1930,9 @@ async function renderOfflineHome(container) {
             return;
         }
 
+        syncHomeLayoutForAuth(true);
+        bindHomeDelegatedEvents();
+
         const userId = session.user.id;
         const todayKey = localDateKey();
 
@@ -1121,12 +1962,26 @@ async function renderOfflineHome(container) {
         // 2. Render skeletons while loading
         renderSkeletons(container);
 
+        const renderMixesRetry = () => {
+            if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                ui.renderInlineRetryState(container, {
+                    title: 'Daily Mixes unavailable',
+                    message: "We couldn't load your personalized Daily Mixes right now.",
+                    buttonLabel: 'Retry Mixes',
+                    onRetry: () => renderAIHome(true)
+                });
+            } else {
+                container.innerHTML = '';
+            }
+        };
+
         try {
             let playlists = null;
             const supabase = window.dverse?.supabase;
 
             // 3. First check Supabase for today's saved mixes
-            if (!forceRefresh && supabase) {
+            const effectiveForceRefresh = Boolean(forceRefresh || _pendingPostImportRefresh);
+            if (!effectiveForceRefresh && supabase) {
                 try {
                     const { data, error } = await supabase
                         .from('dtunes_daily_mixes')
@@ -1144,7 +1999,7 @@ async function renderOfflineHome(container) {
 
             // 4. If not generated for today, generate and hydrate
             if (!playlists || playlists.length === 0) {
-                playlists = await fetchDailyMixesFromApi(userId);
+                playlists = await fetchDailyMixesFromApi(userId, { forceRefresh: effectiveForceRefresh });
 
                 if (!playlists || playlists.length === 0) {
                     const history = state.playHistory || [];
@@ -1154,7 +2009,7 @@ async function renderOfflineHome(container) {
 
                     const generated = await window.ai.generateCustomPlaylists(history, liked, lib, disliked, forceRefresh);
                     if (!generated || generated.length === 0) {
-                        container.innerHTML = '';
+                        renderMixesRetry();
                         return;
                     }
 
@@ -1177,7 +2032,7 @@ async function renderOfflineHome(container) {
                 }
 
                 if (!playlists || playlists.length === 0) {
-                    container.innerHTML = '';
+                    renderMixesRetry();
                     return;
                 }
 
@@ -1198,7 +2053,7 @@ async function renderOfflineHome(container) {
             }
 
             if (!playlists || playlists.length === 0) {
-                container.innerHTML = '';
+                renderMixesRetry();
                 return;
             }
 
@@ -1218,7 +2073,7 @@ async function renderOfflineHome(container) {
             }
         } catch (err) {
             console.warn("[Daily Mixes] Render error:", err);
-            container.innerHTML = '';
+            renderMixesRetry();
         } finally {
             _isRenderingAIHome = false;
         }
@@ -1228,17 +2083,18 @@ async function renderOfflineHome(container) {
         const item = aiPlaylistsStore.get(playlistId);
         if (!item || !item.songs || item.songs.length === 0) return;
 
-        const firstSong = item.songs[0];
-        const remaining = item.songs.slice(1);
-
-        player.playDirect(firstSong);
-
-        state.queue = [...remaining];
-        state.idx = 0;
-        state.shuffledOrder = [];
-        state.shufflePointer = 0;
-
-        if (window.ui && ui.renderQueue) ui.renderQueue();
+        if (player.playCollection) {
+            player.playCollection(item.songs, 0, item.title || 'AI Mix', { clearUserQueue: true });
+        } else {
+            const firstSong = item.songs[0];
+            const remaining = item.songs.slice(1);
+            player.playDirect(firstSong);
+            state.queue = [...remaining];
+            state.idx = 0;
+            state.shuffledOrder = [];
+            state.shufflePointer = 0;
+            if (window.ui && ui.renderQueue) ui.renderQueue();
+        }
         if (window.ui?.showToast) ui.showToast(`Playing ${item.title}`);
     }
 
@@ -1264,6 +2120,18 @@ async function renderOfflineHome(container) {
         if (window.ui?.showToast) ui.showToast(`Saved "${name}" to your Library Playlists!`);
     }
 
+    function getMixById(playlistId) {
+        return aiPlaylistsStore.get(playlistId) || null;
+    }
+
+    function shareMix(playlistId) {
+        const item = aiPlaylistsStore.get(playlistId);
+        if (!item || !item.songs || item.songs.length === 0) return;
+        if (window.shareManager && typeof window.shareManager.shareDailyMix === 'function') {
+            window.shareManager.shareDailyMix(item);
+        }
+    }
+
     // Load Trending Hits
     async function loadTrendingHits() {
         const grid = document.getElementById('trending-grid');
@@ -1271,8 +2139,15 @@ async function renderOfflineHome(container) {
         if (!grid) return;
 
         const paint = (songs) => {
-            grid.innerHTML = songs.map(s => ui.createCard(s)).join('');
-            if (section) section.classList.remove('hidden');
+            const list = Array.isArray(songs) ? songs : [];
+            const collectionKey = (typeof ui !== 'undefined' && typeof ui.registerCollectionContext === 'function')
+                ? ui.registerCollectionContext('home:trending', list, 'Trending Right Now')
+                : 'home:trending';
+            grid.innerHTML = list.map((s, index) => ui.createCard(s, { key: collectionKey, index })).join('');
+            const activeFilter = getHomeFilter();
+            if (section && (activeFilter === 'all' || activeFilter === 'music')) {
+                section.classList.remove('hidden');
+            }
             if (window.updateMarquees) updateMarquees();
             if (window.setupShelfNavButtons) setupShelfNavButtons();
         };
@@ -1290,35 +2165,61 @@ async function renderOfflineHome(container) {
             paint(cached.songs);
             return;
         }
-        grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl glass-panel animate-pulse w-40 flex-shrink-0"></div>').join('');
+        grid.innerHTML = Array(12).fill('<div class="scroll-card h-[220px] rounded-xl dui-skeleton animate-pulse w-40 flex-shrink-0"></div>').join('');
+
+        const renderTrendingRetry = () => {
+            if (typeof ui !== 'undefined' && typeof ui.renderInlineRetryState === 'function') {
+                ui.renderInlineRetryState(grid, {
+                    title: 'Trending Right Now unavailable',
+                    message: "We couldn't load trending songs right now. Check your connection and try again.",
+                    buttonLabel: 'Retry',
+                    onRetry: () => loadTrendingHits()
+                });
+            } else {
+                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+            }
+        };
 
         try {
             let songs = [];
+            let isFallback = false;
             if (window.jiosaavnAPI && jiosaavnAPI.getTrending) {
                 songs = await jiosaavnAPI.getTrending(20);
+                if (songs && songs._trendingMeta && (songs._trendingMeta.source === 'fallback' || songs._trendingMeta.curated === false)) {
+                    isFallback = true;
+                }
             }
             if (!songs || songs.length === 0) {
                 if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
-                    songs = await jiosaavnAPI.searchSongs('Top Bollywood Hits 2026', 16);
+                    songs = await jiosaavnAPI.searchSongs('Top Global Hits', 16);
+                    isFallback = true;
                 }
             }
             if (songs && songs.length > 0) {
-                writeTrendingCache(songs);
+                writeTrendingCache(songs, { source: isFallback ? 'fallback' : 'curated' });
                 paint(songs);
             } else if (!cached?.songs?.length) {
-                grid.innerHTML = '<p class="text-neutral-500 pl-8 text-xs">Trending hits temporarily unavailable.</p>';
+                renderTrendingRetry();
             }
         } catch (e) {
             console.warn("[Trending] Error loading trending hits:", e);
-            if (isOfflineMode()) return;
+            if (isOfflineMode()) {
+                grid.innerHTML = '';
+                return;
+            }
+            let recovered = false;
             if (window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
                 try {
                     const fallback = await jiosaavnAPI.searchSongs('Top Hits', 16);
                     if (fallback && fallback.length) {
-                        writeTrendingCache(fallback);
+                        writeTrendingCache(fallback, { source: 'fallback' });
                         paint(fallback);
+                        recovered = true;
                     }
                 } catch (err) {}
+            }
+            if (!recovered && !cached?.songs?.length) {
+                renderTrendingRetry();
             }
         }
     }
@@ -1338,12 +2239,23 @@ async function renderOfflineHome(container) {
 
         if (!state.playHistory || state.playHistory.length === 0) {
             section.classList.add('hidden');
+            grid.innerHTML = '';
+            renderQuickAccessGrid();
             return;
         }
 
-        section.classList.remove('hidden');
-        const deduped = utils.deduplicateSongs(state.playHistory);
-        grid.innerHTML = deduped.slice(0, 16).map(s => ui.createCard(s)).join('');
+        const deduped = utils.deduplicateSongs(state.playHistory).slice(0, 16);
+        const collectionKey = (typeof ui !== 'undefined' && typeof ui.registerCollectionContext === 'function')
+            ? ui.registerCollectionContext('home:recent', deduped, 'Recently Played')
+            : 'home:recent';
+        grid.innerHTML = deduped.map((s, index) => ui.createCard(s, { key: collectionKey, index })).join('');
+        const activeFilter = getHomeFilter();
+        if (activeFilter === 'all' || activeFilter === 'music') {
+            section.classList.remove('hidden');
+        } else {
+            section.classList.add('hidden');
+        }
+        renderQuickAccessGrid();
         if (window.updateMarquees) updateMarquees();
         if (window.setupShelfNavButtons) setupShelfNavButtons();
     }
@@ -1356,30 +2268,75 @@ async function renderOfflineHome(container) {
         playEntirePlaylist,
         addPlaylistToQueue,
         savePlaylistToLibrary,
+        getMixById,
+        shareMix,
         loadTrendingHits,
         loadRecentlyPlayed,
+        renderQuickAccessGrid,
+        syncQuickAccessPlayState,
+        updateHomeImportStrip,
+        dismissHomeImportStrip,
+        playHomeShelfAll,
+        openHomeShelfAll,
+        setHomeFilter,
+        getHomeFilter,
+        applyHomeFilter,
+        syncHomeLayoutForAuth,
+        supportsOfflineDownloads,
+        bindHomeDelegatedEvents,
         searchTrackData,
         rateMix,
         openMixFeedback,
         submitMixFeedback,
         getMixRating,
-        refreshDailyMixesFromCloud
+        refreshDailyMixesFromCloud,
+        clearDailyMixCache,
+        invalidateDailyMixesForTasteChange,
+        loadYourMix,
+        toggleMixDownload,
+        cancelMixDownload,
+        retryMixDownload,
+        updateMixOfflineControls,
+        getOfflineMixKey
     };
+
+    const colFacadeForEvents = getCollectionOfflineFacade();
+    if (colFacadeForEvents && typeof colFacadeForEvents.onChange === 'function') {
+        colFacadeForEvents.onChange((changedKey) => {
+            if (!changedKey || String(changedKey).startsWith('mix:')) {
+                updateMixOfflineControls(changedKey || null);
+            }
+        });
+    }
+    if (window.offlineMedia && typeof window.offlineMedia.onChange === 'function') {
+        window.offlineMedia.onChange(() => {
+            updateMixOfflineControls();
+        });
+    }
 
     // Override homeView cleanly
     if (typeof homeView !== 'undefined') {
+        homeView.renderRecentlyPlayed = () => {
+            loadRecentlyPlayed();
+        };
+
         homeView.init = async () => {
             if (typeof stripTouchHoverClasses === 'function') stripTouchHoverClasses();
             if (ui.updateProfileUI) ui.updateProfileUI();
 
-            const preferredLanguageSelect = document.getElementById('preferred-language-select');
-            if (preferredLanguageSelect) preferredLanguageSelect.value = localStorage.getItem('preferredLanguage') || '';
             const audioQualitySelect = document.getElementById('setting-audio-quality');
             if (audioQualitySelect) audioQualitySelect.value = state.quality || 'high';
+            if (ui.syncAutoplayToggles) ui.syncAutoplayToggles();
+            if (ui.syncReducedMotionToggles) ui.syncReducedMotionToggles();
+            if (ui.syncKeyboardShortcutsToggles) ui.syncKeyboardShortcutsToggles();
 
             if (ui.renderEqualizerSettings) ui.renderEqualizerSettings();
             if (ui.renderPlaylists) ui.renderPlaylists();
             if (ui.renderLibraryLists) ui.renderLibraryLists();
+
+            bindHomeDelegatedEvents();
+            renderQuickAccessGrid();
+            applyHomeFilter();
 
             // 1. Render Daily Mixes
             renderAIHome();
@@ -1394,53 +2351,227 @@ async function renderOfflineHome(container) {
             if (window.setupShelfNavButtons) setupShelfNavButtons();
         };
 
-        // Continuous Autoplay
-        homeView.autoplayNextIntelligentTracks = async () => {
-            const currentTrack = state.currentTrack || (state.playHistory && state.playHistory[0]);
-            if (!currentTrack) return false;
+        const toAutoplayAppTrack = (track) => {
+            if (!track || typeof track !== 'object') return null;
+            const converted = (window.recommendationClient && typeof window.recommendationClient.toAppSong === 'function')
+                ? window.recommendationClient.toAppSong(track)
+                : track;
+            if (!converted || !(converted.id || converted.saavn_id)) return null;
+            return {
+                ...converted,
+                id: String(converted.id || converted.saavn_id),
+                saavn_id: String(converted.saavn_id || converted.id),
+                name: converted.name || converted.title || track.name || track.title || 'Unknown',
+                title: converted.title || converted.name || track.title || track.name || 'Unknown',
+                artist: converted.artist || converted.primary_artists || track.artist || track.primary_artists || 'Unknown',
+                primary_artists: converted.primary_artists || converted.artist || track.primary_artists || track.artist || 'Unknown',
+                url: converted.url || track.url || '',
+                img: converted.img || converted.artwork_url || track.img || track.artwork_url || ''
+            };
+        };
 
-            const trackTitle = currentTrack.name || currentTrack.title || '';
-            const trackArtist = currentTrack.artist || currentTrack.primary_artists || '';
-            if (!trackTitle) return false;
+        const normalizeCandidateTitle = (val) => String(val || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-            if (window.ui?.showToast) ui.showToast("Autoplay: Queuing next tracks...");
-            
+        const getTrackId = (t) => {
+            if (!t) return '';
+            if (typeof t === 'string') return t;
+            return String(t.id || t.saavn_id || t.saavnId || '');
+        };
+
+        const tracksMatch = (a, b) => {
+            if (!a || !b) return false;
+            const idA = getTrackId(a);
+            const idB = getTrackId(b);
+            if (idA && idB && idA === idB) return true;
+            if (typeof utils !== 'undefined' && typeof utils.areDuplicateTracks === 'function') {
+                return utils.areDuplicateTracks(a, b);
+            }
+            const titleA = normalizeCandidateTitle(a.name || a.title);
+            const titleB = normalizeCandidateTitle(b.name || b.title);
+            return Boolean(titleA && titleB && titleA === titleB);
+        };
+
+        const collectCachedDailyMixTracks = () => {
+            const cached = readDailyMixCache();
+            if (!cached || !Array.isArray(cached.playlists) || cached.playlists.length === 0) return [];
+            const buckets = cached.playlists
+                .map((pl) => (Array.isArray(pl?.songs) ? pl.songs : []))
+                .filter((songs) => songs.length > 0);
+            if (buckets.length === 0) return [];
+            const interleaved = [];
+            const maxLen = Math.max(...buckets.map((b) => b.length));
+            for (let i = 0; i < maxLen; i++) {
+                for (let b = 0; b < buckets.length; b++) {
+                    if (buckets[b][i]) interleaved.push(buckets[b][i]);
+                }
+            }
+            return interleaved;
+        };
+
+        const deduplicateCandidates = (list) => {
+            const cleaned = (Array.isArray(list) ? list : []).filter(Boolean);
+            if (typeof utils !== 'undefined' && typeof utils.deduplicateSongs === 'function') {
+                return utils.deduplicateSongs(cleaned);
+            }
+            const seenIds = new Set();
+            const out = [];
+            for (const item of cleaned) {
+                const id = getTrackId(item);
+                if (id && seenIds.has(id)) continue;
+                if (out.some((existing) => tracksMatch(existing, item))) continue;
+                if (id) seenIds.add(id);
+                out.push(item);
+            }
+            return out;
+        };
+
+        // Unified Autoplay candidate fetcher: blends cached Daily Mixes with /api/music/autoplay,
+        // without artist-hits fallback or Preferred Language filtering.
+        homeView.fetchAutoplayCandidates = async (options = {}) => {
+            const offline = isOfflineMode() || (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline());
+            if (offline) return [];
+
+            const seedTrack = options.seedTrack || state.currentTrack || (state.playHistory && state.playHistory[0]);
+            if (!seedTrack) return [];
+
+            const trackTitle = seedTrack.name || seedTrack.title || '';
+            const trackArtist = seedTrack.artist || seedTrack.primary_artists || '';
+            if (!trackTitle) return [];
+
+            const limit = Math.max(1, Math.min(20, Number(options.limit) || 8));
+            const disliked = Array.isArray(state.dislikedSongs) ? state.dislikedSongs : [];
+            const recentHistory = Array.isArray(state.playHistory) ? state.playHistory.slice(0, 50) : [];
+            const existingQueue = Array.isArray(state.queue) ? state.queue : [];
+            const existingUserQueue = Array.isArray(state.userQueue) ? state.userQueue : [];
+            const existingAutoplayQueue = Array.isArray(state.autoplayQueue) ? state.autoplayQueue : [];
+
+            const dislikedIds = new Set(disliked.map(getTrackId).filter(Boolean));
+            const dislikedTitles = new Set(
+                disliked
+                    .map((d) => normalizeCandidateTitle(typeof d === 'object' ? (d.name || d.title) : d))
+                    .filter(Boolean)
+            );
+            const dislikedObjects = disliked.filter((d) => d && typeof d === 'object');
+            const exclusionPool = [
+                seedTrack,
+                ...existingQueue,
+                ...existingUserQueue,
+                ...existingAutoplayQueue,
+                ...recentHistory
+            ].filter(Boolean);
+
+            const hasTrackMatchIndex = typeof utils !== 'undefined' && typeof utils.createTrackMatchIndex === 'function';
+            const exclusionIndex = hasTrackMatchIndex
+                ? utils.createTrackMatchIndex([...dislikedObjects, ...exclusionPool])
+                : null;
+            const fallbackExclusionIds = hasTrackMatchIndex
+                ? null
+                : new Set(exclusionPool.map(getTrackId).filter(Boolean));
+            const fallbackExclusionTitles = hasTrackMatchIndex
+                ? null
+                : new Set(
+                    [...dislikedObjects, ...exclusionPool]
+                        .map((t) => normalizeCandidateTitle(t.name || t.title))
+                        .filter(Boolean)
+                );
+
+            const isExcluded = (candidate) => {
+                if (!candidate) return true;
+                const cid = getTrackId(candidate);
+                if (!cid) return true;
+                if (dislikedIds.has(cid)) return true;
+                const cTitle = normalizeCandidateTitle(candidate.name || candidate.title);
+                if (cTitle && dislikedTitles.has(cTitle)) return true;
+                if (exclusionIndex) {
+                    return exclusionIndex.hasMatch(candidate);
+                }
+                if (fallbackExclusionIds.has(cid)) return true;
+                if (cTitle && fallbackExclusionTitles.has(cTitle)) return true;
+                return false;
+            };
+
+            const dailyMixRaw = collectCachedDailyMixTracks()
+                .map(toAutoplayAppTrack)
+                .filter((track) => track && !isExcluded(track));
+
+            let serverRaw = [];
             try {
-                const disliked = state.dislikedSongs || [];
-                let songList = [];
-                if (window.ai && window.ai.fetchServerAutoplay) {
-                    songList = await window.ai.fetchServerAutoplay({
-                        seedSongId: currentTrack.saavn_id || currentTrack.id,
+                if (window.ai && typeof window.ai.fetchServerAutoplay === 'function') {
+                    const serverFetched = await window.ai.fetchServerAutoplay({
+                        seedSongId: seedTrack.saavn_id || seedTrack.id,
                         seedTitle: trackTitle,
                         seedArtist: trackArtist,
-                        limit: 8,
-                        currentQueueIds: state.queue || [],
-                        excludedSongIds: disliked.map(d => typeof d === 'object' ? (d.id || d.saavn_id) : d).filter(Boolean),
-                        negativeTitles: disliked.map(d => typeof d === 'object' ? (d.name || d.title) : d).filter(Boolean)
+                        limit,
+                        currentQueueIds: [...existingQueue, ...existingUserQueue, ...existingAutoplayQueue],
+                        excludedSongIds: [
+                            ...disliked.map(getTrackId),
+                            ...recentHistory.map(getTrackId)
+                        ].filter(Boolean),
+                        negativeTitles: disliked.map((d) => (typeof d === 'object' ? (d.name || d.title) : d)).filter(Boolean),
+                        sessionHistory: recentHistory.slice(0, 20)
                     }) || [];
-                }
-
-                if (songList.length === 0 && window.jiosaavnAPI && jiosaavnAPI.searchSongs) {
-                    songList = await jiosaavnAPI.searchSongs(`${trackArtist} hits`, 8);
-                }
-
-                if (songList.length === 0 && window.ai && window.ai.generateQueueAutoplay) {
-                    songList = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, 8, disliked);
-                }
-
-                const hydrated = [];
-                for (const track of await hydrateApiSongs(songList)) {
-                    const appTrack = window.recommendationClient ? window.recommendationClient.toAppSong(track) : track;
-                    if (!state.queue.some(q => q.id === appTrack.id)) {
-                        hydrated.push(appTrack);
+                    if (Array.isArray(serverFetched) && serverFetched.length > 0) {
+                        const hydratedServer = await hydrateApiSongs(serverFetched);
+                        serverRaw = hydratedServer
+                            .map(toAutoplayAppTrack)
+                            .filter((track) => track && !isExcluded(track));
                     }
                 }
+            } catch (e) {
+                console.warn("[Autoplay] Server fetch failed:", e);
+            }
 
-                if (hydrated.length > 0) {
-                    state.queue.push(...hydrated);
-                    if (window.ui && ui.renderQueue) ui.renderQueue();
-                    if (window.ui?.showToast) ui.showToast(`Autoplay: Added ${hydrated.length} tracks to queue`);
-                    return true;
+            // Blend cached Daily Mix tracks and server recommendations (interleaved for variety)
+            const blended = [];
+            const maxBlendLen = Math.max(serverRaw.length, dailyMixRaw.length);
+            for (let i = 0; i < maxBlendLen; i++) {
+                if (serverRaw[i]) blended.push(serverRaw[i]);
+                if (dailyMixRaw[i]) blended.push(dailyMixRaw[i]);
+            }
+
+            let candidates = deduplicateCandidates(blended);
+
+            // Fallback to generateQueueAutoplay ONLY when both Daily Mixes and /api/music/autoplay return no candidates
+            if (candidates.length === 0 && window.ai && typeof window.ai.generateQueueAutoplay === 'function') {
+                try {
+                    const fallbackRaw = await window.ai.generateQueueAutoplay(trackTitle, trackArtist, limit, disliked) || [];
+                    if (Array.isArray(fallbackRaw) && fallbackRaw.length > 0) {
+                        const hydratedFallback = await hydrateApiSongs(fallbackRaw);
+                        candidates = deduplicateCandidates(
+                            hydratedFallback.map(toAutoplayAppTrack).filter((track) => track && !isExcluded(track))
+                        );
+                    }
+                } catch (e) {
+                    console.warn("[Autoplay] Fallback generation failed:", e);
+                }
+            }
+
+            return candidates.slice(0, limit);
+        };
+
+        // Continuous Autoplay (populates isolated state.autoplayQueue buffer)
+        homeView.autoplayNextIntelligentTracks = async (options = {}) => {
+            if (state.autoplayEnabled === false) return false;
+            const offline = isOfflineMode() || (typeof window !== 'undefined' && typeof window.__dtunesIsOffline === 'function' && window.__dtunesIsOffline());
+            if (offline) return false;
+
+            const silent = Boolean(options.silent);
+            if (!silent && window.ui?.showToast) ui.showToast("Autoplay: Finding next tracks...");
+
+            try {
+                const candidates = await homeView.fetchAutoplayCandidates(options);
+                if (state.autoplayEnabled === false) return false;
+                if (candidates.length > 0) {
+                    if (!Array.isArray(state.autoplayQueue)) state.autoplayQueue = [];
+                    const fresh = candidates.filter((track) =>
+                        !state.autoplayQueue.some((existing) => tracksMatch(existing, track))
+                    );
+                    if (fresh.length > 0) {
+                        state.autoplayQueue.push(...fresh);
+                        if (window.ui && ui.renderQueue) ui.renderQueue();
+                        if (!silent && window.ui?.showToast) ui.showToast(`Autoplay: Queued ${fresh.length} upcoming tracks`);
+                        return true;
+                    }
                 }
             } catch (e) {
                 console.warn("[Autoplay] Error:", e);
@@ -1459,10 +2590,16 @@ async function renderOfflineHome(container) {
         _lastConnectivityOffline = offline;
         if (!document.getElementById('ai-hub-container')) return;
         const refreshHome = async () => {
-            if (!offline && window.cloudLibrary?.init) {
-                try { await window.cloudLibrary.init(); } catch (_) {}
+            if (!offline) {
+                if (window.cloudLibrary && typeof window.cloudLibrary.handleReconnect === 'function') {
+                    try { await window.cloudLibrary.handleReconnect(); } catch (_) {}
+                } else if (window.cloudLibrary?.init) {
+                    try { await window.cloudLibrary.init(); } catch (_) {}
+                }
             }
             await renderAIHome();
+            renderQuickAccessGrid();
+            applyHomeFilter();
             loadTrendingHits();
             loadRecentlyPlayed();
         };

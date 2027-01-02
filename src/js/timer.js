@@ -37,9 +37,10 @@
                 ui.toggleSleepTimerModal(false);
             },
 
-            cancel: () => {
+            cancel: (options = {}) => {
+                const restoreVolume = options?.restoreVolume !== false;
                 if (sleepTimer.intervalId) clearInterval(sleepTimer.intervalId);
-                if (sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
+                if (restoreVolume && sleepTimer.isFading && typeof audio !== 'undefined' && audio) {
                     audio.volume = sleepTimer.originalVolume;
                 }
                 sleepTimer.intervalId = null;
@@ -87,16 +88,30 @@
             },
 
             finish: () => {
-                sleepTimer.cancel();
-                if (typeof player !== 'undefined' && player.pause) player.pause();
-                if (typeof audio !== 'undefined' && audio) audio.volume = sleepTimer.originalVolume;
+                const volumeToRestore = sleepTimer.originalVolume;
+                sleepTimer.cancel({ restoreVolume: false });
+                if (typeof player !== 'undefined' && typeof player.pause === 'function') {
+                    player.pause();
+                } else if (typeof audio !== 'undefined' && audio && typeof audio.pause === 'function') {
+                    audio.pause();
+                }
+                if (typeof audio !== 'undefined' && audio) audio.volume = volumeToRestore;
                 if (ui.showToast) ui.showToast('Sleep timer finished: Playback paused', 'info');
             },
 
             onTrackEnded: () => {
                 if (sleepTimer.mode === 'end-of-track') {
-                    sleepTimer.cancel();
-                    if (typeof player !== 'undefined' && player.pause) player.pause();
+                    const volumeToRestore = sleepTimer.originalVolume;
+                    const wasFading = sleepTimer.isFading;
+                    sleepTimer.cancel({ restoreVolume: false });
+                    if (typeof player !== 'undefined' && typeof player.pause === 'function') {
+                        player.pause();
+                    } else if (typeof audio !== 'undefined' && audio && typeof audio.pause === 'function') {
+                        audio.pause();
+                    }
+                    if (wasFading && typeof audio !== 'undefined' && audio) {
+                        audio.volume = volumeToRestore;
+                    }
                     if (ui.showToast) ui.showToast('Sleep timer finished: End of track reached', 'info');
                     return true;
                 }
@@ -108,10 +123,25 @@
                 const badgeText = document.getElementById('sleep-timer-badge-text');
                 const statusBox = document.getElementById('sleep-timer-status-box');
                 const statusText = document.getElementById('sleep-timer-status-text');
+                const barBtn = document.getElementById('btn-sleep-timer');
+                const fsBtn = document.getElementById('fs-btn-sleep-timer');
+                const fsLabel = document.getElementById('fs-sleep-timer-label');
+                const mobileBtn = document.getElementById('m-btn-sleep-timer');
 
                 if (sleepTimer.mode === 'off') {
                     if (badge) { badge.classList.add('hidden'); badge.classList.remove('flex'); }
                     if (statusBox) statusBox.classList.add('hidden');
+                    [barBtn, fsBtn, mobileBtn].forEach((btn) => {
+                        if (!btn) return;
+                        btn.classList.remove('active-state', 'is-active', 'text-amber-300');
+                        btn.setAttribute('aria-pressed', 'false');
+                        btn.title = 'Sleep Timer';
+                        btn.setAttribute('aria-label', 'Sleep Timer');
+                    });
+                    if (fsLabel) {
+                        fsLabel.textContent = '';
+                        fsLabel.classList.add('hidden');
+                    }
                     return;
                 }
 
@@ -134,6 +164,17 @@
                 if (statusBox) {
                     statusBox.classList.remove('hidden');
                     if (statusText) statusText.textContent = `${label} remaining`;
+                }
+                [barBtn, fsBtn, mobileBtn].forEach((btn) => {
+                    if (!btn) return;
+                    btn.classList.add('active-state', 'is-active', 'text-amber-300');
+                    btn.setAttribute('aria-pressed', 'true');
+                    btn.title = `Sleep Timer (${label})`;
+                    btn.setAttribute('aria-label', `Sleep Timer active: ${label} remaining`);
+                });
+                if (fsLabel) {
+                    fsLabel.textContent = label;
+                    fsLabel.classList.remove('hidden');
                 }
             }
         };

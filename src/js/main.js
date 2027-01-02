@@ -1,13 +1,40 @@
         // Custom Volume Slider Synchronization
         window.updateVolumeUI = function(val) {
-            const v = Math.max(0, Math.min(1, Number(val) || 0));
-            const volSlider = document.getElementById('volume-slider');
-            const volFill = document.getElementById('volume-fill');
-            const volEdge = document.getElementById('volume-edge-marker');
+            const parsed = Number(val);
+            const v = Math.max(0, Math.min(1, Number.isFinite(parsed) ? parsed : 0));
             const pct = (v * 100) + '%';
-            if (volFill) volFill.style.width = pct;
-            if (volEdge) volEdge.style.left = pct;
-            if (volSlider && document.activeElement !== volSlider) volSlider.value = String(v);
+            const syncPair = (sliderId, fillId, edgeId, muteId, iconSize) => {
+                const volSlider = document.getElementById(sliderId);
+                const volFill = document.getElementById(fillId);
+                const volEdge = document.getElementById(edgeId);
+                const muteBtn = document.getElementById(muteId);
+                if (volFill) volFill.style.width = pct;
+                if (volEdge) volEdge.style.left = pct;
+                if (volSlider && document.activeElement !== volSlider) volSlider.value = String(v);
+                if (muteBtn) {
+                    const isMuted = v <= 0.0001;
+                    const stateName = isMuted ? 'muted' : (v < 0.5 ? 'low' : 'high');
+                    muteBtn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+                    muteBtn.setAttribute('aria-label', isMuted ? 'Unmute' : 'Mute');
+                    muteBtn.title = isMuted ? 'Unmute (M)' : 'Mute (M)';
+                    muteBtn.classList.toggle('is-muted', isMuted);
+                    if (muteBtn.dataset.volumeState !== stateName) {
+                        muteBtn.dataset.volumeState = stateName;
+                        const speakerBase = '<path d="M11 4.5a1 1 0 0 0-1.62-.78L5.2 7.5H3a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2.2l4.18 3.78a1 1 0 0 0 1.62-.78V4.5z"/>';
+                        let waves = '';
+                        if (stateName === 'muted') {
+                            waves = '<path d="M22 9l-6 6M16 9l6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
+                        } else if (stateName === 'low') {
+                            waves = '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/>';
+                        } else {
+                            waves = '<path d="M15.5 8.5a1 1 0 0 1 1.41 0 5 5 0 0 1 0 7.07 1 1 0 0 1-1.41-1.41 3 3 0 0 0 0-4.25 1 1 0 0 1 0-1.41z"/><path d="M18.6 5.4a1 1 0 0 1 1.41 0 9.5 9.5 0 0 1 0 13.2 1 1 0 0 1-1.41-1.42 7.5 7.5 0 0 0 0-10.36 1 1 0 0 1 0-1.42z"/>';
+                        }
+                        muteBtn.innerHTML = `<svg width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="currentColor" data-volume-state="${stateName}" aria-hidden="true">${speakerBase}${waves}</svg>`;
+                    }
+                }
+            };
+            syncPair('volume-slider', 'volume-fill', 'volume-edge-marker', 'btn-volume-mute', 15);
+            syncPair('fs-volume-slider', 'fs-volume-fill', 'fs-volume-edge-marker', 'fs-btn-volume-mute', 17);
         };
 
         let _cachedSeekEdgeEl = null;
@@ -35,7 +62,7 @@
             if (pill.dataset.trackId !== String(nextTrack.id)) {
                 pill.dataset.trackId = String(nextTrack.id);
                 pill.className = 'np-pill';
-                pill.innerHTML = ui.createNowPlayingInner(nextTrack);
+                pill.innerHTML = ui.createNowPlayingInner(nextTrack, '', null, 'island', 'data-action="player.triggerUpNextHandoff"');
                 if (typeof updateMarquees === 'function') updateMarquees();
             }
             wrap.classList.add('preview-expanded');
@@ -88,7 +115,7 @@
 
             // Keep haptics user-driven by triggering only on direct pointer interactions.
             document.addEventListener('pointerdown', (e) => {
-                const control = e.target.closest('button, [onclick], #mobile-nav [data-nav], #app-logo');
+                const control = e.target.closest('button, [onclick], #mobile-nav [data-nav]');
                 if (!control) return;
                 if (control.tagName === 'BUTTON' && (control.disabled || control.classList.contains('disabled'))) return;
 
@@ -137,15 +164,38 @@
                 if (!dragging) persist.save();
             };
 
-                        const initVolSlider = document.getElementById('volume-slider');
+            const initVolSlider = document.getElementById('volume-slider');
             if (initVolSlider) {
                 initVolSlider.addEventListener('input', (e) => {
                     if (window.player && window.player.setVolume) {
                         player.setVolume(e.target.value);
                     }
                 });
-                window.updateVolumeUI(audio.volume || 1);
+                let initialVol = Number.isFinite(audio.volume) ? audio.volume : 1;
+                if (!Number.isFinite(window.dtunesVolume)) {
+                    try {
+                        const savedVolRaw = localStorage.getItem('dtunes_volume');
+                        if (savedVolRaw !== null && savedVolRaw !== '') {
+                            const parsedVol = Number(savedVolRaw);
+                            if (Number.isFinite(parsedVol) && parsedVol >= 0 && parsedVol <= 1) {
+                                initialVol = parsedVol;
+                            }
+                        }
+                    } catch (_) {}
+                    audio.volume = initialVol;
+                    if (initialVol > 0 && window.player) {
+                        window.player._lastNonZeroVolume = initialVol;
+                    }
+                } else {
+                    initialVol = window.dtunesVolume;
+                }
+                window.updateVolumeUI(initialVol);
             }
+            audio.addEventListener('volumechange', () => {
+                if (Number.isFinite(window.dtunesVolume)) return;
+                const nextVol = audio.muted ? 0 : (Number.isFinite(audio.volume) ? audio.volume : 1);
+                window.updateVolumeUI(nextVol);
+            });
 
             const nextBtn = document.getElementById('btn-next');
             if (nextBtn) {
@@ -234,13 +284,6 @@
             seekBar.addEventListener('pointerdown', () => setDragging(true));
             seekBar.addEventListener('touchstart', () => setDragging(true), { passive: true });
 
-            seekBar.addEventListener('mouseup', () => setDragging(false));
-            seekBar.addEventListener('pointerup', () => setDragging(false));
-            seekBar.addEventListener('pointercancel', () => setDragging(false));
-            seekBar.addEventListener('mouseleave', () => setDragging(false));
-            seekBar.addEventListener('touchend', () => setDragging(false), { passive: true });
-            seekBar.addEventListener('touchcancel', () => setDragging(false), { passive: true });
-
             const volContainer = document.getElementById('volume-slider-container');
             if (container) {
                 container.addEventListener('mousedown', () => container.classList.add('is-pressed'));
@@ -252,29 +295,34 @@
                 volContainer.addEventListener('pointerdown', () => volContainer.classList.add('is-pressed'));
                 volContainer.addEventListener('touchstart', () => volContainer.classList.add('is-pressed'), { passive: true });
             }
-            window.addEventListener('mouseup', () => {
+            const endDragging = () => {
+                if (state.isDragging) setDragging(false);
                 container?.classList.remove('is-pressed');
                 volContainer?.classList.remove('is-pressed');
-            });
-            window.addEventListener('pointerup', () => {
-                container?.classList.remove('is-pressed');
-                volContainer?.classList.remove('is-pressed');
-            });
-            window.addEventListener('touchend', () => {
-                container?.classList.remove('is-pressed');
-                volContainer?.classList.remove('is-pressed');
-            }, { passive: true });
-            window.addEventListener('touchcancel', () => {
-                container?.classList.remove('is-pressed');
-                volContainer?.classList.remove('is-pressed');
-            }, { passive: true });
+            };
+            window.addEventListener('mouseup', endDragging);
+            window.addEventListener('pointerup', endDragging);
+            window.addEventListener('pointercancel', endDragging);
+            window.addEventListener('touchend', endDragging, { passive: true });
+            window.addEventListener('touchcancel', endDragging, { passive: true });
+            window.addEventListener('blur', endDragging);
+
+            const currTimeEl = document.getElementById('seek-current-time');
+            const durTimeEl = document.getElementById('seek-duration-time');
+            const fsCurrEl = document.getElementById('fs-curr-time');
+            const fsDurEl = document.getElementById('fs-dur-time');
 
             seekBar.addEventListener('input', () => {
                 if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
-                paintPlayhead(nextTime / audio.duration);
                 audio.currentTime = nextTime;
+                if (typeof syncPlayheadAndTimes === 'function') {
+                    syncPlayheadAndTimes(nextTime, audio.duration, { syncInputs: true });
+                } else {
+                    paintPlayhead(nextTime / audio.duration);
+                    if (currTimeEl) currTimeEl.textContent = utils.formatTime(Math.floor(nextTime));
+                }
                 updateMediaPosition();
                 if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
                     lyricsManager.syncTime(nextTime, true);
@@ -287,8 +335,13 @@
                 const nextTime = parseFloat(seekBar.value);
                 if (!Number.isFinite(nextTime)) return;
                 audio.currentTime = nextTime;
+                if (typeof syncPlayheadAndTimes === 'function') {
+                    syncPlayheadAndTimes(nextTime, audio.duration, { syncInputs: true });
+                } else {
+                    if (currTimeEl) currTimeEl.textContent = utils.formatTime(Math.floor(nextTime));
+                    paintPlayhead(nextTime / audio.duration);
+                }
                 updateMediaPosition();
-                paintPlayhead(nextTime / audio.duration);
                 if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
                     lyricsManager.syncTime(nextTime, true);
                 }
@@ -296,18 +349,47 @@
                 setDragging(false);
             });
 
-            const currTimeEl = document.getElementById('seek-current-time');
-            const durTimeEl = document.getElementById('seek-duration-time');
-            const fsCurrEl = document.getElementById('fs-curr-time');
-            const fsDurEl = document.getElementById('fs-dur-time');
+            const fsSeekBar = document.getElementById('fs-seek-bar');
             const fsSeekEdgeEl = document.getElementById('fs-seek-edge-marker');
             const fsVisualizerEl = document.getElementById('fs-visualizer-canvas');
             const fsSeekOldEl = document.getElementById('fs-seek-progress');
             const queueWrapEl = document.getElementById('queue-wrapper');
 
+            if (fsSeekBar) {
+                const applyFsSeek = (commit) => {
+                    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                    const nextTime = parseFloat(fsSeekBar.value);
+                    if (!Number.isFinite(nextTime)) return;
+                    audio.currentTime = nextTime;
+                    if (typeof syncPlayheadAndTimes === 'function') {
+                        syncPlayheadAndTimes(nextTime, audio.duration, { syncInputs: true });
+                    } else {
+                        const pct = (nextTime / audio.duration) * 100;
+                        if (fsSeekEdgeEl) fsSeekEdgeEl.style.left = `${pct}%`;
+                        if (fsVisualizerEl) fsVisualizerEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+                        if (fsSeekOldEl) fsSeekOldEl.style.width = `${pct}%`;
+                        if (fsCurrEl) fsCurrEl.textContent = utils.formatTime(Math.floor(nextTime));
+                        paintPlayhead(nextTime / audio.duration);
+                        if (seekBar && document.activeElement !== seekBar) seekBar.value = nextTime;
+                    }
+                    updateMediaPosition();
+                    if (typeof lyricsManager !== 'undefined' && lyricsManager.syncTime) {
+                        lyricsManager.syncTime(nextTime, true);
+                    }
+                    if (typeof viz !== 'undefined') viz.start();
+                    if (commit) setDragging(false);
+                };
+                fsSeekBar.addEventListener('mousedown', () => setDragging(true));
+                fsSeekBar.addEventListener('pointerdown', () => setDragging(true));
+                fsSeekBar.addEventListener('touchstart', () => setDragging(true), { passive: true });
+                fsSeekBar.addEventListener('input', () => applyFsSeek(false));
+                fsSeekBar.addEventListener('change', () => applyFsSeek(true));
+            }
+
             const syncDurationDisplay = () => {
                 if (Number.isFinite(audio.duration) && audio.duration > 0) {
                     seekBar.max = audio.duration;
+                    if (fsSeekBar) fsSeekBar.max = audio.duration;
                     const formattedDur = utils.formatTime(audio.duration);
                     if (durTimeEl) durTimeEl.textContent = formattedDur;
                     if (fsDurEl) fsDurEl.textContent = formattedDur;
@@ -828,6 +910,7 @@
                     }
                     if (state.fullscreenMode) {
                         const pct = (audio.currentTime / audio.duration) * 100;
+                        if (fsSeekBar && document.activeElement !== fsSeekBar) fsSeekBar.value = audio.currentTime;
                         if (fsSeekEdgeEl) fsSeekEdgeEl.style.left = `${pct}%`;
                         if (fsVisualizerEl) fsVisualizerEl.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
                         if (fsSeekOldEl) fsSeekOldEl.style.width = `${pct}%`;
@@ -899,10 +982,162 @@
                 }
             });
 
+            // Unified Modal Lifecycle Registry (ordered top-to-bottom by stacking priority)
+            let _lastModalTriggerEl = null;
+            const MODAL_REGISTRY = [
+                { id: 'confirm-action-modal', close: () => { if (typeof ui.closeConfirmModal === 'function') ui.closeConfirmModal(false); else document.getElementById('confirm-action-modal')?.classList.add('hidden'); } },
+                { id: 'playlist-delete-confirm-modal', close: () => { if (typeof ui.cancelDeletePlaylistModal === 'function') ui.cancelDeletePlaylistModal(); else document.getElementById('playlist-delete-confirm-modal')?.classList.add('hidden'); } },
+                { id: 'ai-report-modal', close: () => { if (window.aiReportManager && typeof aiReportManager.closeReportModal === 'function') aiReportManager.closeReportModal(); else document.getElementById('ai-report-modal')?.classList.add('hidden'); } },
+                { id: 'review-submit-modal', close: () => { if (window.reviewsManager && typeof reviewsManager.closeSubmitModal === 'function') reviewsManager.closeSubmitModal(); else document.getElementById('review-submit-modal')?.classList.add('hidden'); } },
+                { id: 'equalizer-modal', close: () => ui.toggleEqualizerModal(false) },
+                { id: 'share-modal', close: () => { if (window.shareManager && typeof shareManager.closeModal === 'function') shareManager.closeModal(); else document.getElementById('share-modal')?.classList.add('hidden'); } },
+                { id: 'changelog-modal', close: () => ui.toggleChangelogModal(false) },
+                { id: 'ytmusic-modal', close: () => { if (typeof ui.toggleYtMusicModal === 'function') ui.toggleYtMusicModal(false); else document.getElementById('ytmusic-modal')?.classList.add('hidden'); } },
+                { id: 'spotify-modal', close: () => ui.toggleSpotifyModal(false) },
+                { id: 'playlist-editor-modal', close: () => ui.togglePlaylistEditorModal(false) },
+                { id: 'playlist-selector-modal', close: () => document.getElementById('playlist-selector-modal')?.classList.add('hidden') },
+                { id: 'playlist-modal', close: () => ui.toggleModal(false) },
+                { id: 'vibe-mix-modal', close: () => ui.toggleVibeMixModal(false) },
+                { id: 'sleep-timer-modal', close: () => ui.toggleSleepTimerModal(false) },
+                { id: 'profile-modal', close: () => ui.toggleProfileModal(false) }
+            ];
+
+            const getTopOpenModal = () => {
+                for (let i = 0; i < MODAL_REGISTRY.length; i++) {
+                    const entry = MODAL_REGISTRY[i];
+                    const el = document.getElementById(entry.id);
+                    if (el && !el.classList.contains('hidden')) return { entry, el };
+                }
+                return null;
+            };
+            const isAnyModalOpen = () => Boolean(getTopOpenModal());
+            const closeTopModal = () => {
+                const top = getTopOpenModal();
+                if (!top) return false;
+                try { top.entry.close(); } catch (_) { top.el.classList.add('hidden'); }
+                if (!isAnyModalOpen() && _lastModalTriggerEl && _lastModalTriggerEl.isConnected && typeof _lastModalTriggerEl.focus === 'function') {
+                    const restoreEl = _lastModalTriggerEl;
+                    _lastModalTriggerEl = null;
+                    try { restoreEl.focus({ preventScroll: true }); } catch (_) { try { restoreEl.focus(); } catch (__) {} }
+                }
+                return true;
+            };
+            document.addEventListener('click', (e) => {
+                if (!isAnyModalOpen() && e.target && typeof e.target.closest === 'function') {
+                    const trigger = e.target.closest('button, a[href], [role="button"], [tabindex]');
+                    if (trigger) _lastModalTriggerEl = trigger;
+                }
+            }, true);
+            window.DTUNES_MODAL_REGISTRY = MODAL_REGISTRY;
+            window.DTUNES_IS_ANY_MODAL_OPEN = isAnyModalOpen;
+            window.DTUNES_CLOSE_TOP_MODAL = closeTopModal;
+
+            // Single-Source Keyboard Shortcut Map (drives tooltips, Settings reference, and keydown dispatch)
+            const SHORTCUT_MAP = [
+                { id: 'play-pause', group: 'playback', label: 'Play / Pause', keys: ['Space', 'K'], tooltips: [{ id: 'btn-play', text: 'Play / Pause (Space / K)' }, { id: 'fs-btn-play', text: 'Play / Pause (Space / K)' }] },
+                { id: 'shuffle', group: 'playback', label: 'Shuffle', keys: ['S'], tooltips: [] },
+                { id: 'repeat', group: 'playback', label: 'Repeat', keys: ['R'], tooltips: [] },
+                { id: 'prev', group: 'playback', label: 'Previous Track', keys: ['Shift+A', 'Shift+←'], tooltips: [{ id: 'btn-prev', text: 'Previous Track (Shift+A)' }, { id: 'fs-btn-prev', text: 'Previous Track (Shift+A)' }] },
+                { id: 'next', group: 'playback', label: 'Next Track', keys: ['Shift+D', 'Shift+→'], tooltips: [{ id: 'btn-next', text: 'Next Track (Shift+D)' }, { id: 'fs-btn-next', text: 'Next Track (Shift+D)' }] },
+                { id: 'mute', group: 'playback', label: 'Mute / Unmute', keys: ['M'], tooltips: [{ id: 'btn-mute', text: 'Mute / Unmute (M)' }] },
+                { id: 'seek-5', group: 'navigation', label: 'Seek -5s / +5s', keys: ['A', 'D'], tooltips: [] },
+                { id: 'seek-10', group: 'navigation', label: 'Seek -10s / +10s', keys: ['J', 'Shift+L'], tooltips: [] },
+                { id: 'volume', group: 'navigation', label: 'Volume Up / Down', keys: ['↑', '↓'], tooltips: [] },
+                { id: 'overlays', group: 'navigation', label: 'Lyrics / Queue / EQ', keys: ['L', 'Q', 'E'], tooltips: [{ id: 'btn-lyrics', text: 'Lyrics (L)' }, { id: 'fs-btn-lyrics', text: 'Lyrics (L)' }, { id: 'btn-queue-desktop', text: 'Queue (Q)' }, { id: 'btn-equalizer', text: 'Equalizer (E)' }] },
+                { id: 'fs-search', group: 'navigation', label: 'Fullscreen / Search', keys: ['F', '/'], tooltips: [{ id: 'btn-fullscreen', text: 'Fullscreen Player (F)' }] },
+                { id: 'close-modal', group: 'navigation', label: 'Close any modal', keys: ['Esc'], tooltips: [] }
+            ];
+            window.DTUNES_SHORTCUT_MAP = SHORTCUT_MAP;
+
+            const hydrateShortcutUI = () => {
+                SHORTCUT_MAP.forEach((item) => {
+                    (item.tooltips || []).forEach(({ id, text }) => {
+                        const el = document.getElementById(id);
+                        if (el) el.title = text;
+                    });
+                });
+                const refEl = document.getElementById('settings-shortcuts-reference');
+                if (!refEl) return;
+                const renderGroup = (heading, items) => `
+                    <div class="space-y-2.5">
+                        <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-500">${heading}</div>
+                        <div class="space-y-2">
+                            ${items.map((item) => `
+                                <div class="flex items-center justify-between gap-3 py-1">
+                                    <span class="text-xs text-zinc-300 font-medium">${utils.escapeHtml(item.label)}</span>
+                                    <span class="flex items-center gap-1.5 flex-shrink-0">
+                                        ${item.keys.map((k) => `<kbd class="dt-keycap">${utils.escapeHtml(k)}</kbd>`).join('<span class="text-[10px] text-zinc-500">/</span>')}
+                                    </span>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+                const playbackItems = SHORTCUT_MAP.filter((s) => s.group === 'playback');
+                const navItems = SHORTCUT_MAP.filter((s) => s.group === 'navigation');
+                refEl.innerHTML = renderGroup('Playback', playbackItems) + renderGroup('Navigation & Overlays', navItems);
+            };
+
             // Global Cross-Platform Keyboard Shortcuts (Windows / macOS / Web)
+            const SPACE_BYPASS_SELECTOR = 'button, a[href], select, summary, input, textarea, [contenteditable], [role="button"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"]';
+            const ARROW_BYPASS_SELECTOR = 'select, input, textarea, [contenteditable], [role="slider"], [role="listbox"], [role="menu"], [role="radiogroup"], [role="tablist"], [role="combobox"]';
+            const PLAYER_SHORTCUTS = Object.freeze({
+                togglePlay: Object.freeze({ keys: [' ', 'k'], hint: 'Space / K', label: 'Play / Pause', buttonIds: ['btn-play', 'fs-btn-play'] }),
+                shuffle: Object.freeze({ keys: ['s'], hint: 'S', label: 'Shuffle', buttonIds: ['btn-shuffle', 'fs-btn-shuffle'] }),
+                repeat: Object.freeze({ keys: ['r'], hint: 'R', label: 'Repeat', buttonIds: ['btn-repeat', 'fs-btn-repeat'] }),
+                prev: Object.freeze({ keys: ['shift+arrowleft', 'shift+a'], hint: 'Shift+ArrowLeft', label: 'Previous Track', buttonIds: ['btn-prev', 'fs-btn-prev'] }),
+                next: Object.freeze({ keys: ['shift+arrowright', 'shift+d'], hint: 'Shift+ArrowRight', label: 'Next Track', buttonIds: ['btn-next', 'fs-btn-next'] }),
+                lyrics: Object.freeze({ keys: ['l'], hint: 'L', label: 'Lyrics', buttonIds: ['btn-lyrics'] }),
+                equalizer: Object.freeze({ keys: ['e'], hint: 'E', label: 'Studio Equalizer & Bass Control', buttonIds: ['btn-equalizer'] }),
+                queue: Object.freeze({ keys: ['q'], hint: 'Q', label: 'Queue', buttonIds: ['btn-queue-desktop'] }),
+                mute: Object.freeze({ keys: ['m'], hint: 'M', label: 'Mute', buttonIds: ['btn-volume-mute'] }),
+                fullscreen: Object.freeze({ keys: ['f'], hint: 'F', label: 'Full Screen', buttonIds: [] }),
+                search: Object.freeze({ keys: ['/'], hint: '/', label: 'Search', buttonIds: [] })
+            });
+            if (typeof window !== 'undefined') {
+                window.PLAYER_SHORTCUTS = PLAYER_SHORTCUTS;
+            }
+            const syncPlayerShortcutTooltips = () => {
+                Object.values(PLAYER_SHORTCUTS).forEach((entry) => {
+                    const title = `${entry.label} (${entry.hint})`;
+                    (entry.buttonIds || []).forEach((id) => {
+                        const el = document.getElementById(id);
+                        if (el) el.title = title;
+                    });
+                });
+            };
+            const SINGLE_CHAR_SHORTCUTS = new Set([' ', 'a', 'd', 'j', 'k', 'l', 'f', 'q', 'e', '/', 'm', 's', 'r']);
+            const MEDIA_KEYS = new Set(['mediaplaypause', 'mediatracknext', 'mediatrackprevious', 'mediastop']);
+
             document.addEventListener('keydown', (e) => {
-                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
-                const key = e.key.toLowerCase();
+                if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+                const key = String(e.key || '').toLowerCase();
+                // Block background single-key/arrow shortcuts while any modal dialog is open
+                if (key !== 'escape' && typeof isAnyModalOpen === 'function' && isAnyModalOpen() && !MEDIA_KEYS.has(key)) return;
+                const target = e.target;
+                const hasClosest = Boolean(target && typeof target.closest === 'function');
+                const tagName = target && target.tagName ? String(target.tagName).toUpperCase() : '';
+                if (
+                    key !== 'escape' &&
+                    target &&
+                    (tagName === 'INPUT' ||
+                        tagName === 'TEXTAREA' ||
+                        tagName === 'SELECT' ||
+                        target.isContentEditable ||
+                        (hasClosest && target.closest('input, textarea, select, [contenteditable]')))
+                ) {
+                    return;
+                }
+                if (key === ' ' && hasClosest && target.closest(SPACE_BYPASS_SELECTOR)) return;
+                if (
+                    (key === 'arrowup' || key === 'arrowdown' || key === 'arrowleft' || key === 'arrowright') &&
+                    hasClosest &&
+                    target.closest(ARROW_BYPASS_SELECTOR)
+                ) {
+                    return;
+                }
+                if (state.keyboardShortcutsEnabled === false && SINGLE_CHAR_SHORTCUTS.has(key)) return;
+
                 switch(key) {
                     case ' ':
                         e.preventDefault();
@@ -939,13 +1174,14 @@
                             ui.toggleSidebarLyrics();
                         }
                         break;
+                    case 's':
+                        if (player.toggleShuffle) player.toggleShuffle();
+                        break;
+                    case 'r':
+                        if (player.toggleRepeat) player.toggleRepeat();
+                        break;
                     case 'f':
                         ui.toggleFullscreenPlayer();
-                        break;
-                    case 'escape':
-                        if (state.fullscreenMode) {
-                            ui.toggleFullscreenPlayer(false);
-                        }
                         break;
                     case 'q':
                         ui.toggleQueueBarButton();
@@ -962,15 +1198,45 @@
                         }
                         break;
                     case 'm':
-                        player.setVolume((Number.isFinite(window.dtunesVolume) ? window.dtunesVolume : audio.volume) > 0 ? 0 : 0.8);
+                        player.toggleMute();
                         break;
-                    case 'escape':
-                        ui.toggleLyricsModal(false);
-                        ui.toggleEqualizerModal(false);
-                        if (document.body.classList.contains('mobile-player-open')) ui.toggleMobilePlayer(false);
+                    case 'escape': {
+                        const dd = typeof document !== 'undefined' && document.getElementById ? document.getElementById('profile-dropdown') : null;
+                        if (dd && dd.classList && !dd.classList.contains('hidden')) {
+                            if (typeof ui.closeProfileDropdown === 'function') ui.closeProfileDropdown();
+                            else dd.classList.add('hidden');
+                            const trigger = document.getElementById('btn-header-avatar');
+                            if (trigger && typeof trigger.focus === 'function') {
+                                try { trigger.focus({ preventScroll: true }); } catch (_) { try { trigger.focus(); } catch (__) {} }
+                            }
+                            return;
+                        }
+                        const deleteModal = document.getElementById('playlist-delete-confirm-modal');
+                        if (deleteModal && deleteModal.classList && !deleteModal.classList.contains('hidden')) {
+                            if (typeof ui.cancelDeletePlaylistModal === 'function') ui.cancelDeletePlaylistModal();
+                            else deleteModal.classList.add('hidden');
+                            return;
+                        }
+                        if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.dismissTop === 'function') {
+                            if (overlayStack.dismissTop({ fromEscape: true })) return;
+                        }
+                        if (typeof closeTopModal === 'function' && closeTopModal()) return;
+                        if (state.fullscreenMode) {
+                            ui.toggleFullscreenPlayer(false);
+                            return;
+                        }
+                        if (typeof closeTopModal !== 'function') {
+                            ui.toggleEqualizerModal(false);
+                        }
+                        if (typeof document !== 'undefined' && document.body && document.body.classList && document.body.classList.contains('mobile-player-open')) {
+                            ui.toggleMobilePlayer(false);
+                            return;
+                        }
+                        if (typeof ui.closeQueueRowMenu === 'function' && ui._queueRowMenuState && ui._queueRowMenuState.open) { ui.closeQueueRowMenu(true); return; }
                         if (state.songDetailsExpanded) { ui.toggleSongDetails(); return; }
                         if (state.queueExpanded && !deviceMode.isMobileUI()) ui.toggleQueue(false);
                         break;
+                    }
                     case 'mediaplaypause':
                         player.togglePlay();
                         break;
@@ -987,31 +1253,90 @@
             });
 
             // Android Hardware Back Button / Swipe-Back Navigation (popstate)
-            window.addEventListener('popstate', () => {
-                const lyricsModal = document.getElementById('lyrics-modal');
-                if (lyricsModal && !lyricsModal.classList.contains('hidden')) {
-                    ui.toggleLyricsModal(false);
-                    return;
+            // Register fallback DOM overlays on overlayStack so Escape closes any open modal top-down
+            // even if opened outside its toggle helper.
+            if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.registerFallback === 'function') {
+                const isModalOpen = (id) => {
+                    const el = document.getElementById(id);
+                    return Boolean(el && !el.classList.contains('hidden'));
+                };
+                const registerModalFallback = (id, closeFn, bodyClasses = []) => {
+                    overlayStack.registerFallback({
+                        id,
+                        bodyClasses,
+                        isOpen: () => isModalOpen(id),
+                        close: closeFn,
+                    });
+                };
+
+                registerModalFallback('confirm-action-modal', () => {
+                    if (typeof ui.closeConfirmModal === 'function') ui.closeConfirmModal(false);
+                    else document.getElementById('confirm-action-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('playlist-delete-confirm-modal', () => {
+                    if (typeof ui.cancelDeletePlaylistModal === 'function') ui.cancelDeletePlaylistModal();
+                    else document.getElementById('playlist-delete-confirm-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('context-menu', () => {
+                    if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.close === 'function') ctxMenu.close({ fromStack: true });
+                    else document.getElementById('context-menu')?.classList.add('hidden');
+                }, ['mobile-context-open']);
+                registerModalFallback('share-modal', () => {
+                    if (typeof shareManager !== 'undefined' && typeof shareManager.closeModal === 'function') shareManager.closeModal({ fromStack: true });
+                    else document.getElementById('share-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('ai-report-modal', () => {
+                    if (typeof aiReportManager !== 'undefined' && typeof aiReportManager.closeReportModal === 'function') aiReportManager.closeReportModal({ fromStack: true });
+                    else document.getElementById('ai-report-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('review-submit-modal', () => {
+                    if (typeof reviewsManager !== 'undefined' && typeof reviewsManager.closeSubmitModal === 'function') reviewsManager.closeSubmitModal({ fromStack: true });
+                    else document.getElementById('review-submit-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('sleep-timer-modal', () => ui.toggleSleepTimerModal(false, { fromStack: true }));
+                registerModalFallback('playlist-editor-modal', () => ui.togglePlaylistEditorModal(false, { fromStack: true }));
+                registerModalFallback('playlist-selector-modal', () => {
+                    if (typeof ctxMenu !== 'undefined' && typeof ctxMenu.closePlaylistSelector === 'function') ctxMenu.closePlaylistSelector({ fromStack: true });
+                    else document.getElementById('playlist-selector-modal')?.classList.add('hidden');
+                });
+                registerModalFallback('playlist-modal', () => ui.toggleModal(false, { fromStack: true }));
+                registerModalFallback('create-playlist-modal', () => document.getElementById('create-playlist-modal')?.classList.add('hidden'));
+                registerModalFallback('profile-modal', () => ui.toggleProfileModal(false, { fromStack: true }));
+                registerModalFallback('vibe-mix-modal', () => ui.toggleVibeMixModal(false, { fromStack: true }));
+                registerModalFallback('spotify-modal', () => ui.toggleSpotifyModal(false, { fromStack: true }));
+                registerModalFallback('ytmusic-modal', () => ui.toggleYtMusicModal(false, { fromStack: true }));
+                registerModalFallback('changelog-modal', () => ui.toggleChangelogModal(false, { fromStack: true }));
+                registerModalFallback('equalizer-modal', () => ui.toggleEqualizerModal(false, { fromStack: true }));
+                overlayStack.registerFallback({
+                    id: 'fullscreen-player',
+                    isOpen: () => Boolean(state.fullscreenMode),
+                    close: () => ui.toggleFullscreenPlayer(false, { fromStack: true }),
+                });
+                overlayStack.registerFallback({
+                    id: 'mobile-player',
+                    bodyClasses: ['mobile-player-open', 'mobile-player-closing'],
+                    isOpen: () => Boolean(document.body && document.body.classList.contains('mobile-player-open')),
+                    close: () => ui.toggleMobilePlayer(false, { fromStack: true }),
+                });
+                overlayStack.registerFallback({
+                    id: 'song-details',
+                    isOpen: () => Boolean(state.songDetailsExpanded),
+                    close: () => { if (state.songDetailsExpanded) ui.toggleSongDetails(null, { fromStack: true }); },
+                });
+                overlayStack.registerFallback({
+                    id: 'desktop-queue',
+                    isOpen: () => Boolean(state.queueExpanded && !(typeof deviceMode !== 'undefined' && deviceMode.isMobileUI && deviceMode.isMobileUI())),
+                    close: () => ui.toggleQueue(false, { fromStack: true }),
+                });
+            }
+
+            const dismissOpenOverlayOnPopstate = (event) => {
+                if (typeof overlayStack !== 'undefined' && overlayStack && typeof overlayStack.handlePopstate === 'function') {
+                    if (overlayStack.handlePopstate(event)) return true;
                 }
-                const eqModal = document.getElementById('equalizer-modal');
-                if (eqModal && !eqModal.classList.contains('hidden')) {
-                    ui.toggleEqualizerModal(false);
-                    return;
-                }
-                if (document.body.classList.contains('mobile-player-open')) {
-                    ui.toggleMobilePlayer(false);
-                    return;
-                }
-                if (state.queueExpanded && !deviceMode.isMobileUI()) {
-                    ui.toggleQueue(false, true);
-                    return;
-                }
-                const currentView = ui.getCurrentView();
-                if (currentView && currentView !== 'home') {
-                    ui.switchView('home');
-                    return;
-                }
-            });
+                if (closeTopModal()) return true;
+                return false;
+            };
 
             // Strict Scrolling Isolation: Bind wheel listener only on .horizontal-scroll elements
             // so vertical page scrolling on document remains 100% compositor-threaded.
@@ -1204,6 +1529,9 @@
                     card.classList.toggle('is-current', isCur);
                     card.classList.toggle('is-playing', isCur && !!state.playing);
                 });
+                if (window.aiHome && typeof window.aiHome.syncQuickAccessPlayState === 'function') {
+                    window.aiHome.syncQuickAccessPlayState();
+                }
             };
             const cardAudio = document.getElementById('audio-el');
             if (cardAudio) {
@@ -1220,50 +1548,67 @@
                 const iosBadge = document.getElementById('ios-quality-badge');
                 if (volWrap) volWrap.classList.add('hidden');
                 if (iosBadge) iosBadge.classList.remove('hidden');
+                if (typeof ui.syncQualityBadges === 'function') ui.syncQualityBadges(state.currentTrack);
             }
 
-            const unlockAudioContext = () => {
-                if (window.audioCtx && window.audioCtx.state === 'suspended') {
-                    window.audioCtx.resume().catch(() => {});
-                }
+            const detachAudioUnlockListeners = () => {
                 document.removeEventListener('touchstart', unlockAudioContext, { passive: true });
                 document.removeEventListener('pointerdown', unlockAudioContext, { passive: true });
             };
-            document.addEventListener('touchstart', unlockAudioContext, { passive: true });
-            document.addEventListener('pointerdown', unlockAudioContext, { passive: true });
+            const unlockAudioContext = () => {
+                const resumeFn = typeof resumeAudioContext === 'function'
+                    ? resumeAudioContext
+                    : (typeof window !== 'undefined' && typeof window.resumeAudioContext === 'function' ? window.resumeAudioContext : null);
+                if (!resumeFn) return;
+                Promise.resolve(resumeFn()).then((result) => {
+                    if (result && result.shouldDetach) {
+                        detachAudioUnlockListeners();
+                    }
+                }).catch(() => {});
+            };
+            if (typeof isMobileDevice === 'undefined' || !isMobileDevice) {
+                document.addEventListener('touchstart', unlockAudioContext, { passive: true });
+                document.addEventListener('pointerdown', unlockAudioContext, { passive: true });
+            }
 
             // Playlist Staging Search Logic
-            let plSearchDebounce;
-            document.getElementById('pl-song-search').addEventListener('input', (e) => {
-                clearTimeout(plSearchDebounce); const query = e.target.value.trim();
-                const resultsBox = document.getElementById('pl-search-results');
-                if (query.length < 2) { resultsBox.innerHTML = ''; return; }
-                plSearchDebounce = setTimeout(async () => {
-                    resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-400">Searching...</div>';
-                    const songs = await jiosaavnAPI.searchSongs(query, 5);
-                    if(songs.length === 0) { resultsBox.innerHTML = '<div class="p-2 text-xs text-gray-500">No results.</div>'; return; }
-                    resultsBox.innerHTML = songs.map(song => {
-                        const id = songStore.add(song);
-                        return `<div class="flex items-center gap-2 p-1.5 hover:bg-white/10 rounded cursor-pointer transition" onclick="window.stageSongForPlaylist('${id}')">
-                            <img src="${song.img}" class="w-8 h-8 rounded object-cover">
-                            <div class="flex-1 min-w-0"><p class="text-xs text-white truncate">${utils.escapeHtml(song.name)}</p><p class="text-[10px] text-gray-400 truncate">${utils.escapeHtml(song.artist)}</p></div>
-                            <svg class="w-4 h-4 text-[var(--accent-color)]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                        </div>`;
-                    }).join('');
-                }, 400);
-            });
+            // Shared Playlist Song Search Controllers (Create Modal, Edit Modal, Playlist Detail View)
+            if (typeof ui.bindPlaylistSongSearch === 'function') {
+                ui.bindPlaylistSongSearch({
+                    inputId: 'pl-song-search',
+                    resultsId: 'pl-search-results',
+                    actionName: 'stageSongForPlaylist',
+                    getExistingIds: () => (stagedPlaylistSongs || []).map((s) => s.id),
+                    requestGuard: (typeof utils !== 'undefined' && typeof utils.createRequestGuard === 'function') ? utils.createRequestGuard() : null,
+                    limit: 5
+                });
+                ui.bindPlaylistSongSearch({
+                    inputId: 'edit-pl-song-search',
+                    resultsId: 'edit-pl-search-results',
+                    actionName: 'ui.addEditorSearchSong',
+                    getExistingIds: () => (ui.editingPlaylistSongs || []).map((s) => s.id),
+                    limit: 5
+                });
+                ui.bindPlaylistSongSearch({
+                    inputId: 'playlist-inline-song-search',
+                    resultsId: 'playlist-inline-search-results',
+                    actionName: 'ui.addInlineSearchSong',
+                    getExistingIds: () => ((state.playlists && state.playlists[ui._activePlaylistName]) || []).map((s) => s.id),
+                    limit: 6
+                });
+            }
 
             window.stageSongForPlaylist = (storeId) => {
                 const song = songStore.get(storeId);
-                if(song && !stagedPlaylistSongs.find(s => s.id === song.id)) {
+                if (song && !stagedPlaylistSongs.find((s) => String(s.id) === String(song.id))) {
                     stagedPlaylistSongs.push(song);
                     ui.renderStagedSongs();
-                    document.getElementById('pl-song-search').value = '';
-                    document.getElementById('pl-search-results').innerHTML = '';
+                    const input = document.getElementById('pl-song-search');
+                    if (input && typeof input._refreshSongSearchResults === 'function') {
+                        input._refreshSongSearchResults();
+                    }
                 }
             };
-
-            spotifyManager.checkToken();
 
             window.player = player;
             window.ui = ui;
@@ -1271,10 +1616,125 @@
 
             // Delay Service Worker registration until window.load so startup bandwidth/CPU stay clear
             if ('serviceWorker' in navigator) {
+                const SW_IDLE_ACTIVATION_DELAY_MS = 1800;
+                let hadController = Boolean(navigator.serviceWorker.controller);
+                let refreshing = false;
+                let pendingWorker = null;
+                let activatedWorker = null;
+                let dismissedWorker = null;
+                let updatePromptDismissed = false;
+                let idleListenersBound = false;
+                let idleActivationTimer = null;
+
+                const isPlaybackActive = () => {
+                    const activePlayer = (typeof player !== 'undefined' && player) || window.player;
+                    if (activePlayer && typeof activePlayer.isPlaybackActive === 'function') {
+                        return Boolean(activePlayer.isPlaybackActive());
+                    }
+                    const audioEl = document.getElementById('audio-el');
+                    const audioPlaying = Boolean(audioEl && !audioEl.paused && !audioEl.ended);
+                    const statePlaying = Boolean(typeof state !== 'undefined' && state && state.playing);
+                    const stateLoading = Boolean(typeof state !== 'undefined' && state && state.loading);
+                    return statePlaying || stateLoading || audioPlaying;
+                };
+
+                const cancelIdleActivation = () => {
+                    if (idleActivationTimer !== null) {
+                        clearTimeout(idleActivationTimer);
+                        idleActivationTimer = null;
+                    }
+                };
+
+                const activateWaitingWorker = (worker) => {
+                    cancelIdleActivation();
+                    if (!worker || typeof worker.postMessage !== 'function') return;
+                    if (worker.state === 'redundant' || activatedWorker === worker) return;
+                    activatedWorker = worker;
+                    pendingWorker = null;
+                    if (window.ui && typeof ui.hideUpdatePrompt === 'function') {
+                        ui.hideUpdatePrompt();
+                    }
+                    worker.postMessage({ type: 'SKIP_WAITING' });
+                };
+
+                const checkIdleAndActivate = () => {
+                    if (!pendingWorker || updatePromptDismissed) return;
+                    cancelIdleActivation();
+                    idleActivationTimer = setTimeout(() => {
+                        idleActivationTimer = null;
+                        if (!pendingWorker || updatePromptDismissed || isPlaybackActive()) return;
+                        activateWaitingWorker(pendingWorker);
+                    }, SW_IDLE_ACTIVATION_DELAY_MS);
+                };
+
+                const bindIdleListeners = () => {
+                    if (idleListenersBound) return;
+                    const audioEl = document.getElementById('audio-el');
+                    if (!audioEl) return;
+                    idleListenersBound = true;
+                    audioEl.addEventListener('pause', checkIdleAndActivate);
+                    audioEl.addEventListener('ended', checkIdleAndActivate);
+                    audioEl.addEventListener('play', cancelIdleActivation);
+                    audioEl.addEventListener('playing', cancelIdleActivation);
+                    audioEl.addEventListener('loadstart', cancelIdleActivation);
+                };
+
+                const handleWaitingWorker = (worker) => {
+                    if (!worker || !navigator.serviceWorker.controller) return;
+                    if (updatePromptDismissed || dismissedWorker === worker) return;
+                    if (isPlaybackActive()) {
+                        pendingWorker = worker;
+                        bindIdleListeners();
+                        if (window.ui && typeof ui.showUpdatePrompt === 'function') {
+                            ui.showUpdatePrompt({
+                                onReload: () => activateWaitingWorker(pendingWorker || worker),
+                                onDismiss: () => {
+                                    dismissedWorker = pendingWorker || worker;
+                                    updatePromptDismissed = true;
+                                    pendingWorker = null;
+                                    cancelIdleActivation();
+                                }
+                            });
+                        }
+                    } else {
+                        activateWaitingWorker(worker);
+                    }
+                };
+
+                const trackInstallingWorker = (worker, registration) => {
+                    if (!worker) return;
+                    worker.addEventListener('statechange', () => {
+                        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                            handleWaitingWorker(registration.waiting || worker);
+                        }
+                    });
+                };
+
+                navigator.serviceWorker.addEventListener('controllerchange', () => {
+                    if (!hadController) {
+                        hadController = true;
+                        return;
+                    }
+                    if (refreshing) return;
+                    refreshing = true;
+                    window.location.reload();
+                });
+
                 const registerSw = () => {
                     const swUrl = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/sw.js' : '/sw.js';
                     const swScope = window.location.pathname.startsWith('/d-tunes') ? '/d-tunes/' : '/';
-                    navigator.serviceWorker.register(swUrl, { scope: swScope }).catch((e) => {
+                    navigator.serviceWorker.register(swUrl, { scope: swScope }).then((registration) => {
+                        if (!registration) return;
+                        if (registration.waiting && navigator.serviceWorker.controller) {
+                            handleWaitingWorker(registration.waiting);
+                        }
+                        if (registration.installing) {
+                            trackInstallingWorker(registration.installing, registration);
+                        }
+                        registration.addEventListener('updatefound', () => {
+                            trackInstallingWorker(registration.installing, registration);
+                        });
+                    }).catch((e) => {
                         console.warn('[DTunes] Service worker registration failed:', e && e.message);
                     });
                 };
@@ -1292,8 +1752,11 @@
             ui.renderQueue();
             ui.renderHistory();
             if (ui.updateAlbumCarouselPeeks) ui.updateAlbumCarouselPeeks();
+            syncPlayerShortcutTooltips();
             ui.updateRepeatBtn();
             ui.updateShuffleBtn();
+            hydrateShortcutUI();
+            if (typeof ui.syncQualityBadges === 'function') ui.syncQualityBadges(state.currentTrack);
 
             // Break startup await waterfall: start homeView.init() immediately while running
             // offlineStore.init() and cloudLibrary.init() concurrently.
@@ -1309,32 +1772,112 @@
                 })
             ]);
 
-            // Developer Reviews Access: strictly restricted to 9dhairy@gmail.com
-            if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                document.getElementById('profile-dropdown-reviews')?.classList.remove('hidden');
-            }
+            // Deep-link path & hash routing (/playlist/:token, /mix/:token, /song/:id, /album/:id, /artist/:id)
+            const parseEntityRoute = (rawPathname) => {
+                const pathname = String(rawPathname || '/').replace(/\/+$/, '') || '/';
+                const match = pathname.match(/^\/(playlist|mix|song|album|artist)\/([^/]+)$/);
+                if (!match) return null;
+                let id;
+                try { id = decodeURIComponent(match[2]); } catch (_) { return null; }
+                if (!id) return null;
+                return { type: match[1].toLowerCase(), id };
+            };
 
-            // Direct deep-link support (?view=reviews or #reviews)
-            try {
-                const urlParams = new URLSearchParams(window.location.search);
-                const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-                const requestedView = (urlParams.get('view') || (rawHash && !rawHash.includes('=') ? rawHash : '')).toLowerCase();
-                if (requestedView === 'reviews') {
-                    if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews');
+            const parseQueryEntityRoute = (rawSearch) => {
+                try {
+                    const params = new URLSearchParams(rawSearch || '');
+                    for (const type of ['song', 'playlist', 'mix', 'album', 'artist']) {
+                        const rawVal = params.get(type);
+                        const id = String(rawVal || '').trim();
+                        if (id) return { type, id };
                     }
-                } else if (['settings', 'library', 'stats'].includes(requestedView)) {
-                    ui.switchView(requestedView);
+                } catch (_) {}
+                return null;
+            };
+
+            const dispatchEntityRoute = async (route, navOptions = {}) => {
+                if (!route || !route.type || !route.id) return false;
+                if (route.type === 'playlist' && typeof ui.openSharedPlaylist === 'function') {
+                    await ui.openSharedPlaylist(route.id, navOptions);
+                    return true;
+                }
+                if (route.type === 'mix' && typeof ui.openSharedMix === 'function') {
+                    await ui.openSharedMix(route.id, navOptions);
+                    return true;
+                }
+                if (route.type === 'song' && typeof ui.openSharedSong === 'function') {
+                    await ui.openSharedSong(route.id, navOptions);
+                    return true;
+                }
+                if (route.type === 'album' && typeof ui.openAlbum === 'function') {
+                    await ui.openAlbum(route.id, navOptions);
+                    return true;
+                }
+                if (route.type === 'artist' && typeof ui.openArtist === 'function') {
+                    await ui.openArtist(route.id, '', navOptions);
+                    return true;
+                }
+                return false;
+            };
+
+            const navigateByPathname = async (rawPathname, options = {}) => {
+                const route = parseEntityRoute(rawPathname);
+                if (!route) {
+                    if (options.fromPopstate) {
+                        if (typeof ui !== 'undefined' && typeof ui.goBack === 'function' && Array.isArray(ui._navHistory) && ui._navHistory.length > 0) {
+                            ui.goBack('home');
+                        } else {
+                            ui.switchView('home', { skipHistory: true, fromBack: true });
+                        }
+                    }
+                    return false;
+                }
+                const navOpts = { skipHistory: true, skipNavHistory: true };
+                if (options.fromPopstate && typeof ui !== 'undefined' && Array.isArray(ui._navHistory) && ui._navHistory.length > 0) {
+                    const top = ui._navHistory[ui._navHistory.length - 1];
+                    const matchesTop = top && (
+                        (route.type === 'playlist' && top.view === 'playlist' && top.sharedToken === route.id) ||
+                        (route.type === 'mix' && top.view === 'playlist' && top.sharedToken === route.id) ||
+                        (route.type === 'song' && top.view === 'song' && top.songId === route.id) ||
+                        (route.type === 'album' && top.view === 'album' && top.albumId === route.id) ||
+                        (route.type === 'artist' && top.view === 'artist' && top.artistId === route.id)
+                    );
+                    if (matchesTop) ui._navHistory.pop();
+                }
+                return dispatchEntityRoute(route, navOpts);
+            };
+
+            const navigateByQuery = async (rawSearch) => {
+                const route = parseQueryEntityRoute(rawSearch);
+                if (!route) return false;
+                return dispatchEntityRoute(route, { replace: true });
+            };
+            window.dtunesRouter = { parseEntityRoute, parseQueryEntityRoute, navigateByPathname, navigateByQuery };
+
+            // Direct deep-link support (clean entity URLs, query-param entity URLs, ?view=..., or #...)
+            try {
+                let handledEntity = await navigateByPathname(window.location.pathname, { fromPopstate: false });
+                if (!handledEntity && window.location.search) {
+                    handledEntity = await navigateByQuery(window.location.search);
+                }
+                if (!handledEntity) {
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
+                    const requestedView = (urlParams.get('view') || (rawHash && !rawHash.includes('=') ? rawHash : '')).toLowerCase();
+                    if (['settings', 'library', 'stats'].includes(requestedView)) {
+                        ui.switchView(requestedView);
+                    }
                 }
             } catch (e) {}
 
+            window.addEventListener('popstate', () => {
+                if (dismissOpenOverlayOnPopstate()) return;
+                navigateByPathname(window.location.pathname, { fromPopstate: true }).catch(() => {});
+            });
+
             window.addEventListener('hashchange', () => {
                 const h = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-                if (h === 'reviews') {
-                    if (window.isAuthorizedDev && window.isAuthorizedDev()) {
-                        ui.switchView('reviews');
-                    }
-                } else if (['settings', 'library', 'stats', 'home'].includes(h)) {
+                if (['settings', 'library', 'stats', 'home'].includes(h)) {
                     ui.switchView(h);
                 }
             });
@@ -1344,7 +1887,22 @@
             }
             deviceMode.apply();
             setupShelfNavButtons();
-            if (window.msStoreManager && msStoreManager.init) msStoreManager.init();
+
+            if (typeof window.matchMedia === 'function') {
+                const narrowMq = window.matchMedia('(max-width: 767px)');
+                const onBreakpointChange = () => {
+                    deviceMode.apply();
+                    resizeCanvas();
+                    ui.updateMobileSearchPosition();
+                    updateMarquees();
+                    if (window.setupShelfNavButtons) setupShelfNavButtons();
+                };
+                if (typeof narrowMq.addEventListener === 'function') {
+                    narrowMq.addEventListener('change', onBreakpointChange);
+                } else if (typeof narrowMq.addListener === 'function') {
+                    narrowMq.addListener(onBreakpointChange);
+                }
+            }
 
             let resizeDebounceTimer = null;
             let resizeRafId = null;

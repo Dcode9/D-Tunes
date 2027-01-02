@@ -58,7 +58,7 @@
   window.haptic = fire;
 
   var SEL = 'button,a[href],summary,[role=button],[role=tab],[role=switch],[role=menuitem],input[type=checkbox],input[type=radio],input[type=range],select,[data-haptic]';
-  var OVERLAY_HOST_SEL = 'button,a[href],summary,[role=button],[role=tab],[role=switch],[role=menuitem],[data-haptic],[onclick]';
+  var OVERLAY_HOST_SEL = 'button,a[href],summary,[role=button],[role=tab],[role=switch],[role=menuitem],[data-haptic],[data-action],[onclick]';
 
   function kind(el) {
     var d = el.getAttribute('data-haptic'); if (d) return d;
@@ -72,37 +72,30 @@
     try { return el.matches(':disabled'); } catch (e) { return false; }
   }
 
-  function injectStyle() {
-    if (document.getElementById('dverse-haptic-style')) return;
-    var st = document.createElement('style');
-    st.id = 'dverse-haptic-style';
-    st.textContent =
-      '.dverse-haptic-host{position:relative !important;}' +
-      '.dverse-haptic-cover{' +
-        'position:absolute !important;' +
-        'inset:0 !important;' +
-        'width:100% !important;' +
-        'height:100% !important;' +
-        'margin:0 !important;' +
-        'padding:0 !important;' +
-        'opacity:0 !important;' +
-        'z-index:2147483647 !important;' +
-        'cursor:inherit !important;' +
-        'touch-action:manipulation !important;' +
-        '-webkit-tap-highlight-color:transparent !important;' +
-      '}' +
-      '.dverse-haptic-switch{' +
-        'position:absolute !important;' +
-        'width:1px !important;' +
-        'height:1px !important;' +
-        'margin:-1px !important;' +
-        'padding:0 !important;' +
-        'overflow:hidden !important;' +
-        'clip-path:inset(50%) !important;' +
-        'opacity:0 !important;' +
-        'pointer-events:none !important;' +
-      '}';
-    (document.head || document.documentElement).appendChild(st);
+  function applyCoverStyles(cover) {
+    cover.style.setProperty('position', 'absolute', 'important');
+    cover.style.setProperty('inset', '0', 'important');
+    cover.style.setProperty('width', '100%', 'important');
+    cover.style.setProperty('height', '100%', 'important');
+    cover.style.setProperty('margin', '0', 'important');
+    cover.style.setProperty('padding', '0', 'important');
+    cover.style.setProperty('opacity', '0', 'important');
+    cover.style.setProperty('z-index', '2147483647', 'important');
+    cover.style.setProperty('cursor', 'inherit', 'important');
+    cover.style.setProperty('touch-action', 'manipulation', 'important');
+    cover.style.setProperty('-webkit-tap-highlight-color', 'transparent', 'important');
+  }
+
+  function applySwitchStyles(sw) {
+    sw.style.setProperty('position', 'absolute', 'important');
+    sw.style.setProperty('width', '1px', 'important');
+    sw.style.setProperty('height', '1px', 'important');
+    sw.style.setProperty('margin', '-1px', 'important');
+    sw.style.setProperty('padding', '0', 'important');
+    sw.style.setProperty('overflow', 'hidden', 'important');
+    sw.style.setProperty('clip-path', 'inset(50%)', 'important');
+    sw.style.setProperty('opacity', '0', 'important');
+    sw.style.setProperty('pointer-events', 'none', 'important');
   }
 
   function isEligibleHost(el) {
@@ -129,6 +122,7 @@
       var pos = window.getComputedStyle(el).position;
       if (pos === 'static' || !pos) {
         el.classList.add('dverse-haptic-host');
+        el.style.setProperty('position', 'relative', 'important');
       }
     } catch (e) {}
 
@@ -136,12 +130,14 @@
     cover.setAttribute('data-haptic-cover', '');
     cover.setAttribute('aria-hidden', 'true');
     cover.className = 'dverse-haptic-cover';
+    applyCoverStyles(cover);
 
     var sw = document.createElement('input');
     sw.type = 'checkbox';
     sw.setAttribute('switch', '');
     sw.className = 'dverse-haptic-switch';
     sw.tabIndex = -1;
+    applySwitchStyles(sw);
 
     sw.addEventListener('click', stopEvent);
     sw.addEventListener('change', stopEvent);
@@ -172,7 +168,6 @@
   }
 
   if (isIOS) {
-    injectStyle();
     var startObserver = function () {
       if (!document.body) return;
       scanTree(document.body);

@@ -1,0 +1,149 @@
+/* ==========================================================================
+   D'Tunes Canonical Design Tokens — Single Source of Truth
+   Shared by main web player (dist/app.<hash>.min.css) and secondary brand
+   pages (src/css/brand.css). Preserves pitch-black #000 canvas, icy-blue
+   #7cc0ff accents, local Plus Jakarta Sans ('J'), Mezzotint glass, and
+   WCAG 2.2 SC 1.4.3 / 1.4.11 contrast ratios.
+   ========================================================================== */
+
+@font-face {
+    font-family: 'J';
+    src: url('/assets/jakarta.woff2') format('woff2');
+    font-weight: 200 800;
+    font-display: swap;
+}
+
+:root {
+    /* Typography */
+    --font-sans: 'J', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'J', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* RGB channels (for Tailwind CSS v3 opacity modifiers) */
+    --dt-bg-rgb: 0 0 0;
+    --dt-bg-elevated-rgb: 10 10 12;
+    --dt-surface-rgb: 18 18 22;
+    --dt-surface-raised-rgb: 24 24 30;
+    --dt-text-rgb: 255 255 255;
+    --dt-text-secondary-rgb: 212 212 216;
+    --dt-text-muted-rgb: 156 160 168;
+    --dt-text-soft-rgb: 138 146 163;
+    --dt-text-faint-rgb: 133 137 148;
+    --dt-accent-rgb: 124 192 255;
+    --dt-accent-strong-rgb: 90 169 247;
+    --dt-accent-ink-rgb: 4 18 31;
+    --dt-success-rgb: 52 211 153;
+    --dt-success-text-rgb: 110 231 183;
+    --dt-warning-rgb: 251 191 36;
+    --dt-warning-text-rgb: 252 211 77;
+    --dt-danger-rgb: 248 113 113;
+    --dt-danger-text-rgb: 252 165 165;
+    --dt-danger-strong-rgb: 239 68 68;
+    --dt-ai-rgb: 129 140 248;
+    --dt-ai-text-rgb: 165 180 252;
+
+    /* Canvas & Surfaces */
+    --dt-bg: #000000;
+    --dt-bg-elevated: #0a0a0c;
+    --dt-surface: #121216;
+    --dt-surface-raised: #18181e;
+    --dt-surface-faint: rgba(255, 255, 255, 0.02);
+    --dt-surface-subtle: rgba(255, 255, 255, 0.04);
+    --dt-surface-muted: rgba(255, 255, 255, 0.06);
+    --dt-surface-hover: rgba(255, 255, 255, 0.08);
+    --dt-surface-active: rgba(255, 255, 255, 0.14);
+    --dt-surface-strong: rgba(255, 255, 255, 0.20);
+    --dt-surface-bright: rgba(255, 255, 255, 0.30);
+
+    /* Scrims & Shadows */
+    --dt-scrim-light: rgba(0, 0, 0, 0.28);
+    --dt-scrim-soft: rgba(0, 0, 0, 0.45);
+    --dt-scrim: rgba(0, 0, 0, 0.65);
+    --dt-scrim-strong: rgba(0, 0, 0, 0.85);
+    --dt-scrim-deep: rgba(0, 0, 0, 0.92);
+    --dt-overlay-card: rgba(12, 12, 16, 0.94);
+
+    /* Text Hierarchy (WCAG 2.2 SC 1.4.3 >= 4.5:1 on dark surfaces) */
+    --dt-text: #ffffff;
+    --dt-text-high: rgba(255, 255, 255, 0.88);
+    --dt-text-secondary: #d4d4d8;
+    --dt-text-muted: #9ca0a8;
+    --dt-text-soft: #8a92a3;
+    --dt-text-faint: #858994;
+    --dt-text-inverse: #000000;
+
+    /* Borders */
+    --dt-border-subtle: rgba(255, 255, 255, 0.06);
+    --dt-border: rgba(255, 255, 255, 0.10);
+    --dt-border-medium: rgba(255, 255, 255, 0.16);
+    --dt-border-strong: rgba(255, 255, 255, 0.24);
+    --dt-border-bright: rgba(255, 255, 255, 0.35);
+
+    /* Brand Icy-Blue Accent & Selection */
+    --dt-accent: #7cc0ff;
+    --dt-accent-strong: #5aa9f7;
+    --dt-accent-ink: #04121f;
+    --dt-accent-soft: rgba(124, 192, 255, 0.16);
+    --dt-accent-border: rgba(124, 192, 255, 0.35);
+    --dt-accent-glow: rgba(120, 180, 255, 0.18);
+    --dt-selection-bg: rgba(120, 180, 255, 0.30);
+    --dt-focus: #8fc4ff;
+    --dt-grad-text: linear-gradient(100deg, #5d6068 0%, #8a8d94 30%, #ffffff 78%);
+
+    /* Semantic Status Colors */
+    --dt-success: #34d399;
+    --dt-success-text: #6ee7b7;
+    --dt-success-soft: rgba(16, 185, 129, 0.16);
+    --dt-success-border: rgba(16, 185, 129, 0.35);
+
+    --dt-warning: #fbbf24;
+    --dt-warning-text: #fcd34d;
+    --dt-warning-soft: rgba(245, 158, 11, 0.18);
+    --dt-warning-border: rgba(245, 158, 11, 0.30);
+
+    --dt-danger: #f87171;
+    --dt-danger-text: #fca5a5;
+    --dt-danger-strong: #ef4444;
+    --dt-danger-soft: rgba(239, 68, 68, 0.16);
+    --dt-danger-border: rgba(239, 68, 68, 0.35);
+
+    --dt-ai: #818cf8;
+    --dt-ai-text: #a5b4fc;
+    --dt-ai-soft: rgba(99, 102, 241, 0.16);
+    --dt-ai-border: rgba(99, 102, 241, 0.25);
+
+    /* WCAG 2.2 SC 1.4.11 Non-text Contrast Tokens (>= 3.0:1 against #000000 - #19191d) */
+    --dt-control-border: rgba(255, 255, 255, 0.45);
+    --dt-control-border-hover: rgba(255, 255, 255, 0.65);
+    --dt-control-focus: #7cc0ff;
+    --dt-control-focus-ring: rgba(124, 192, 255, 0.35);
+    --dt-control-selected-border: #7cc0ff;
+    --dt-control-selected-bg: rgba(120, 180, 255, 0.16);
+    --dt-slider-track: #787880;
+    --dt-slider-track-hover: #96969f;
+    --dt-switch-off-bg: rgba(255, 255, 255, 0.14);
+    --dt-switch-off-border: #787880;
+    --dt-switch-on-bg: #ffffff;
+    --dt-switch-on-border: #ffffff;
+    --dt-switch-on-thumb: #0a0a0c;
+
+    /* Mezzotint Optical Glass */
+    --dtunes-optical-diffusion: 8.5px;
+    --dtunes-grain-density: 0.70;
+    --dtunes-scatter: 55px;
+    --dtunes-optical-filter: blur(var(--dtunes-optical-diffusion));
+    --mezzotint-bg: rgba(12, 12, 16, 0.74);
+    --mezzotint-bg-card: rgba(10, 10, 14, 0.78);
+    --mezzotint-bg-hover: rgba(18, 18, 24, 0.82);
+    --mezzotint-border: rgba(255, 255, 255, 0.16);
+    --mezzotint-ridge: rgba(255, 255, 255, 0.32);
+    --mezzotint-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+    /* 6-Step Border Radius Scale */
+    --dt-radius-xs: 0.375rem;   /* 6px — badges, tooltips, focus outlines */
+    --dt-radius-sm: 0.75rem;    /* 12px — inputs, compact rows, small tiles */
+    --dt-radius-md: 1.25rem;    /* 20px — brand cards, mobile cards, dropdowns */
+    --dt-radius-lg: 1.5rem;     /* 24px — modals, panels, player sheets */
+    --dt-radius-xl: 1.75rem;    /* 28px — hero song cards, featured tiles */
+    --dt-radius-pill: 9999px;   /* pill buttons, search bars, nav docks */
+}

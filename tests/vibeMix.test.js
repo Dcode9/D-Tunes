@@ -470,4 +470,182 @@ test('buildVibeMix passes per-route AI budget under 5000ms and completes fallbac
   }
 });
 
+test('buildVibeMix with infuseTaste: false makes zero remote taste calls when AI supplies enough tracks and hydrates lazily on fallback', async () => {
+  let tasteCalls = 0;
+  const customStore = {
+    getMixFeedback: async () => [],
+    getRecommendationTasteData: async () => {
+      tasteCalls += 1;
+      return {
+        profile: { artist_scores_json: { 'Artist 1': 10 }, language_scores_json: { English: 5 } },
+        recentEvents: [],
+        userSongScores: [],
+      };
+    },
+    getTasteProfile: () => {
+      tasteCalls += 1;
+      return { artist_scores_json: { 'Artist 1': 10 } };
+    },
+  };
+
+  // Case 1: AI supplies enough playable tracks -> 0 taste calls
+  const fullAi = await buildVibeMix(
+    { userId: 'u-no-taste', prompt: 'Ambient study', limit: 8, infuseTaste: false },
+    {
+      saavn: createFakeSaavn(),
+      callAI: async () => ({
+        title: 'Ambient Study',
+        description: 'Pure focus.',
+        styleIndex: 2,
+        songs: Array.from({ length: 10 }, (_, i) => ({ title: `Track ${i + 1}`, artist: `Artist ${i + 1}` })),
+      }),
+      getRecommendations: async () => CATALOG.slice(0, 16),
+      store: customStore,
+    }
+  );
+  assert.equal(fullAi.songs.length, 8);
+  assert.equal(tasteCalls, 0, 'infuseTaste: false must make zero taste hydration calls when AI returns enough tracks');
+
+  // Case 2: AI returns empty -> lazy fallback hydrates taste for getRecommendations
+  const fallbackRes = await buildVibeMix(
+    { userId: 'u-no-taste-fallback', prompt: 'Ambient study', limit: 8, infuseTaste: false },
+    {
+      saavn: createFakeSaavn(),
+      callAI: async () => null,
+      getRecommendations: async () => CATALOG.slice(0, 16),
+      store: customStore,
+    }
+  );
+  assert.equal(fallbackRes.songs.length, 8);
+  assert.equal(tasteCalls, 1, 'infuseTaste: false should lazily hydrate taste only when engine fallback runs');
+});
+
+test('client window.ai.generateVibeMix routes through POST /api/music/vibe-mix via fetchWithAuth and never calls ai.d-verse.in', async () => {
+  const aiSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ai.js'), 'utf8');
+  const fetchCalls = [];
+  const authFetchCalls = [];
+  let online = true;
+  let nextStatus = 200;
+  let nextBody = {
+    title: 'Velvet Midnight',
+    description: 'Smooth nocturnal grooves.',
+    styleIndex: 4,
+    songs: [
+      {
+        saavn_id: 'srv-1',
+        title: 'Midnight Song',
+        primary_artists: 'Artist One',
+        play_url: 'https://c.saavncdn.com/audio/1.mp3',
+        image_url: 'https://c.saavncdn.com/art/1.jpg',
+        duration_seconds: 215,
+      },
+    ],
+  };
+
+  const sandbox = {
+    window: {
+      musicAuth: {
+        fetchWithAuth: async (url, init) => {
+          authFetchCalls.push({ url, init, body: JSON.parse(init.body) });
+          return {
+            ok: nextStatus >= 200 && nextStatus < 300,
+            status: nextStatus,
+            json: async () => nextBody,
+          };
+        },
+      },
+      recommendationClient: {
+        getUserId: () => 'user-vibe-1',
+        toAppSong: (s) => ({
+          id: s.saavn_id || s.id,
+          name: s.title || s.name,
+          artist: s.primary_artists || s.artist,
+          url: s.play_url || s.url,
+          img: s.image_url || s.img,
+          duration: s.duration_seconds || s.duration || 0,
+        }),
+      },
+      songStore: new Map(),
+    },
+    fetch: async (url) => {
+      fetchCalls.push(String(url));
+      throw new Error(`Unexpected direct fetch to ${url}`);
+    },
+    state: {
+      dislikedSongs: [{ id: 'bad-1', name: 'Bad Track', artist: 'Bad Artist' }],
+      queue: [{ id: 'q-1', name: 'Queued' }],
+      playHistory: [{ id: 'h-1', name: 'Recent Play', artist: 'Fav Artist' }],
+      artistPlayCounts: { 'Fav Artist': 12 },
+      likedIds: [{ id: 'l-1', name: 'Liked Track', artist: 'Fav Artist' }],
+      libraryIds: [],
+      playlists: { 'My Mix': [{ id: 'p-1', name: 'Saved Track', artist: 'Fav Artist' }] },
+    },
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    navigator: { get onLine() { return online; } },
+    AbortController,
+    console,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    Map,
+    Set,
+    Array,
+    Object,
+    JSON,
+    Promise,
+    Number,
+    String,
+    Boolean,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(aiSrc, sandbox, { filename: 'ai.js' });
+
+  const result = await sandbox.window.ai.generateVibeMix('Rainy lo-fi', {
+    isTimeCapsule: true,
+    infuseTaste: true,
+  });
+
+  assert.equal(fetchCalls.length, 0, 'must never call direct fetch or https://ai.d-verse.in/api/chat');
+  assert.equal(authFetchCalls.length, 1);
+  assert.equal(authFetchCalls[0].url, '/api/music/vibe-mix');
+  const sent = authFetchCalls[0].body;
+  assert.equal(sent.userId, 'user-vibe-1');
+  assert.equal(sent.prompt, 'Rainy lo-fi');
+  assert.equal(sent.isTimeCapsule, true);
+  assert.equal(sent.infuseTaste, true);
+  assert.deepEqual(sent.dislikedSongIds, ['bad-1']);
+  assert.deepEqual(sent.negativeTitles, ['Bad Track']);
+  assert.deepEqual(sent.currentQueueIds, ['q-1']);
+  assert.ok(sent.taste && Array.isArray(sent.taste.playlists) && sent.taste.playlists.length === 1);
+  assert.equal(validateVibeMixBody(sent).ok, true, 'payload must pass validateVibeMixBody');
+
+  assert.equal(result.title, 'Velvet Midnight');
+  assert.equal(result.songs.length, 1);
+  assert.equal(result.songs[0].id, 'srv-1');
+  assert.equal(result.songs[0].url, 'https://c.saavncdn.com/audio/1.mp3');
+
+  // 401 error must throw actionable error instead of hardcoded fallback tracks
+  nextStatus = 401;
+  await assert.rejects(
+    () => sandbox.window.ai.generateVibeMix('Chill'),
+    /Please sign in to curate a Vibe Mix/
+  );
+
+  // Offline must throw clear error
+  online = false;
+  await assert.rejects(
+    () => sandbox.window.ai.generateVibeMix('Chill'),
+    /Offline/
+  );
+});
+
+test('ui.js selectVibeChip preserves explicit isTimeCapsule and submitVibeMix reuses server-hydrated tracks without redundant searches', async () => {
+  const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'ui.js'), 'utf8');
+  assert.ok(uiSrc.includes('ui._vibeIsTimeCapsule = isTimeCapsule === true || isTimeCapsule === \'true\''));
+  assert.ok(uiSrc.includes('const isTimeCapsule = Boolean(ui._vibeIsTimeCapsule)'));
+  assert.ok(uiSrc.includes('needsClientSearch'));
+  assert.ok(uiSrc.includes('You are offline. Reconnect to curate a Vibe Mix.'));
+});
+
 

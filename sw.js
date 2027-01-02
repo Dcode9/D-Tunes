@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-1.8.2-80d69707';
+const VERSION = 'dtunes-shell-v1.8.2-e40cf0bd';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
@@ -20,12 +20,17 @@ const SHELL = [
   '/favicon.ico',
   '/assets/favicon.png',
   '/assets/apple-touch-icon.png',
+  '/assets/jakarta.woff2',
   '/assets/mezzotint-grain.png',
-  '/dist/app.min.css',
-  '/dist/glass-ios.min.css',
-  '/dist/app.min.js',
+  '/assets/mezzotint-grain.png?v=1.5.2',
+  '/assets/mezzotint-grain.png?v=1.8.1',
+  '/dist/app.d90574a8.min.css',
+  '/dist/glass-ios.02fa37a1.min.css',
+  '/dist/app.501e098f.min.js',
+  '/src/js/boot.js',
+  '/src/js/boot.js?v=1.5.6',
   '/wrapped/index.html',
-  '/dist/wrapped.min.css',
+  '/dist/wrapped.6b213d48.min.css',
   '/src/js/wrappedEngine.js',
   '/src/js/wrapped.js'
 ];
@@ -40,8 +45,76 @@ const CDN_HOSTS = /(^|\.)(jsdelivr\.net|cloudflare\.com|fonts\.googleapis\.com|f
 const FONT_HOSTS = /(^|\.)(fonts\.googleapis\.com|fonts\.gstatic\.com)$/i;
 // Audio streams: never cache (they are large and handled by the offline store).
 const NO_CACHE = /\.(m4a|mp3|aac|opus|webm|ogg|mp4|m4s|ts)(\?|$)/i;
-// Live data / API hosts: never cache.
-const NO_CACHE_HOSTS = /(saavn|jiosaavn|spotify|scdn|supabase\.co|groq|openai|vercel\.app)/i;
+// Live data / external API hosts: never cache (same-origin vercel.app previews still run SW caching).
+const NO_CACHE_HOSTS = /(saavn|jiosaavn|spotify|scdn|supabase\.co|groq|openai|jiosaavn-api-taupe-phi\.vercel\.app)/i;
+
+// Canonical per-route cache keys for allowed HTML navigation pages.
+const NAVIGATION_ROUTE_KEYS = new Map([
+  ['/', '/index.html'],
+  ['/index.html', '/index.html'],
+  ['/about', '/about/index.html'],
+  ['/about/', '/about/index.html'],
+  ['/about/index.html', '/about/index.html'],
+  ['/download', '/downloads/index.html'],
+  ['/downloads', '/downloads/index.html'],
+  ['/downloads/', '/downloads/index.html'],
+  ['/downloads/index.html', '/downloads/index.html'],
+  ['/wrapped', '/wrapped/index.html'],
+  ['/wrapped/', '/wrapped/index.html'],
+  ['/wrapped/index.html', '/wrapped/index.html'],
+]);
+
+function isBypassPath(pathname) {
+  return (
+    pathname === '/api' ||
+    pathname.startsWith('/api/') ||
+    pathname === '/auth' ||
+    pathname === '/auth/' ||
+    pathname === '/auth.html' ||
+    pathname.startsWith('/auth/') ||
+    pathname === '/sw.js'
+  );
+}
+
+const SPA_ENTITY_NAV_PATTERNS = [
+  /^\/playlist\/[A-Za-z0-9_-]{4,64}\/?$/,
+  /^\/mix\/[A-Za-z0-9_-]{4,64}\/?$/,
+  /^\/song\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+  /^\/album\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+  /^\/artist\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\/?$/,
+];
+
+function resolveNavigationCacheKey(url) {
+  if (!url || url.origin !== self.location.origin) return null;
+  if (isBypassPath(url.pathname)) return null;
+  const exact = NAVIGATION_ROUTE_KEYS.get(url.pathname);
+  if (exact) return exact;
+  if (!url.pathname.includes('..') && SPA_ENTITY_NAV_PATTERNS.some((re) => re.test(url.pathname))) {
+    return '/index.html';
+  }
+  return null;
+}
+
+function isHtmlResponse(response) {
+  if (!response || !response.ok) return false;
+  const contentType = response.headers && typeof response.headers.get === 'function'
+    ? (response.headers.get('content-type') || '')
+    : '';
+  return contentType.toLowerCase().includes('text/html');
+}
+
+function isCacheableResponse(response) {
+  if (!response) return false;
+  if (response.type === 'opaque') return true;
+  if (!response.ok) return false;
+  const cacheControl = response.headers && typeof response.headers.get === 'function'
+    ? (response.headers.get('cache-control') || '').toLowerCase()
+    : '';
+  if (cacheControl.includes('no-store') || cacheControl.includes('private')) {
+    return false;
+  }
+  return true;
+}
 
 async function precache() {
   const cache = await caches.open(VERSION);
@@ -49,7 +122,7 @@ async function precache() {
   await Promise.all(entries.map(async (entry) => {
     try {
       const response = await fetch(new Request(entry, { cache: 'reload' }));
-      if (response && (response.ok || response.type === 'opaque')) {
+      if (isCacheableResponse(response)) {
         await cache.put(entry, response);
       }
     } catch (err) {
@@ -59,7 +132,16 @@ async function precache() {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(precache().then(() => self.skipWaiting()));
+  event.waitUntil(precache());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    const skipping = self.skipWaiting();
+    if (typeof event.waitUntil === 'function') {
+      event.waitUntil(skipping);
+    }
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -68,17 +150,6 @@ self.addEventListener('activate', (event) => {
     const previousShells = keys.filter((key) => key.startsWith('dtunes-shell-') && key !== VERSION);
     await Promise.all(previousShells.map((key) => caches.delete(key)));
     await self.clients.claim();
-
-    if (previousShells.length > 0) {
-      const clients = await self.clients.matchAll({ type: 'window' });
-      await Promise.all(clients.map((client) => {
-        try {
-          return client.navigate(client.url).catch(() => null);
-        } catch (_) {
-          return null;
-        }
-      }));
-    }
   })());
 });
 
@@ -90,7 +161,12 @@ function isCacheableSaavnImage(url, request) {
 
 function shouldSkip(url, request) {
   if (NO_CACHE.test(url.pathname)) return true;
-  if (NO_CACHE_HOSTS.test(url.hostname)) {
+  if (request && (request.destination === 'audio' || request.destination === 'video')) return true;
+  if (request && request.headers && typeof request.headers.get === 'function' && request.headers.get('range')) {
+    return true;
+  }
+  if (url.origin === self.location.origin && isBypassPath(url.pathname)) return true;
+  if (url.origin !== self.location.origin && NO_CACHE_HOSTS.test(url.hostname)) {
     return !isCacheableSaavnImage(url, request);
   }
   return false;
@@ -114,7 +190,7 @@ async function cacheFirstBounded(request, cacheName, maxEntries) {
   if (cached) return cached;
   try {
     const fresh = await fetch(request);
-    if (fresh && (fresh.ok || fresh.type === 'opaque')) {
+    if (isCacheableResponse(fresh)) {
       cache.put(request, fresh.clone()).then(() => {
         if (maxEntries) trimCache(cacheName, maxEntries);
       }).catch(() => {});
@@ -125,19 +201,28 @@ async function cacheFirstBounded(request, cacheName, maxEntries) {
   }
 }
 
-async function networkFirst(request, fallbackKey) {
+async function matchNavigationFallback(cache, cacheKey) {
+  const exact = await cache.match(cacheKey);
+  if (exact) return exact;
+  if (cacheKey === '/index.html') {
+    return cache.match('/');
+  }
+  return null;
+}
+
+async function networkFirst(request, cacheKey) {
   const cache = await caches.open(VERSION);
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    const cached = (await cache.match(fallbackKey))
-      || (await cache.match('/index.html'))
-      || (await cache.match('/'));
+    const cached = await matchNavigationFallback(cache, cacheKey);
     if (cached) return cached;
   }
   // Navigation must not trust the browser's HTTP cache: after a deploy the
   // cached document is what pins a returning visitor to the previous shell for
   // a load. 'reload' forces a network revalidation and refreshes the entry.
   const network = fetch(request, { cache: 'reload' }).then((response) => {
-    if (response && response.ok) cache.put(fallbackKey, response.clone());
+    if (isHtmlResponse(response) && isCacheableResponse(response)) {
+      cache.put(cacheKey, response.clone()).catch(() => {});
+    }
     return response;
   });
   let timer;
@@ -147,9 +232,7 @@ async function networkFirst(request, fallbackKey) {
   try {
     return await Promise.race([network, timeout]);
   } catch (err) {
-    const cached = (await cache.match(fallbackKey))
-      || (await cache.match('/index.html'))
-      || (await cache.match('/'));
+    const cached = await matchNavigationFallback(cache, cacheKey);
     if (cached) {
       network.catch(() => {});
       return cached;
@@ -164,51 +247,12 @@ async function networkFirst(request, fallbackKey) {
   }
 }
 
-function urlHasSearch(url) {
-  return url.includes('?');
-}
-
-function unversionedUrl(url) {
-  return url.split('?')[0];
-}
-
-// Versioned shell assets (?v=...) must come from the network first. Serving the
-// cached copy first here meant every deploy cost every user one stale load: the
-// request for ?v=1.6.3 was answered from the cached ?v=1.6.1 entry, and the new
-// file only arrived on the next visit. The cache stays as the offline fallback.
-async function networkFirstAsset(request) {
-  const cache = await caches.open(VERSION);
-  try {
-    const fresh = await fetch(request);
-    if (fresh && (fresh.ok || fresh.type === 'opaque')) {
-      const writes = [cache.put(request, fresh.clone())];
-      // Keep the precached unversioned key in step, so an unversioned request
-      // can never shadow a newer bundle.
-      if (urlHasSearch(request.url)) {
-        writes.push(cache.put(unversionedUrl(request.url), fresh.clone()));
-      }
-      Promise.allSettled(writes).catch(() => {});
-    }
-    return fresh;
-  } catch (_) {
-    const cached = (await cache.match(request))
-      || (await cache.match(request, { ignoreSearch: true }));
-    if (cached) return cached;
-    return new Response('', { status: 504 });
-  }
-}
-
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(VERSION);
-  const cached = (await cache.match(request))
-    || (await cache.match(request, { ignoreSearch: true }));
+  const cached = await cache.match(request);
   const network = fetch(request).then((response) => {
-    if (response && (response.ok || response.type === 'opaque')) {
-      const writes = [cache.put(request, response.clone())];
-      if (urlHasSearch(request.url)) {
-        writes.push(cache.put(unversionedUrl(request.url), response.clone()));
-      }
-      Promise.allSettled(writes).catch(() => {});
+    if (isCacheableResponse(response)) {
+      cache.put(request, response.clone()).catch(() => {});
     }
     return response;
   }).catch(() => null);
@@ -229,7 +273,9 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request, '/index.html'));
+    const cacheKey = resolveNavigationCacheKey(url);
+    if (!cacheKey) return;
+    event.respondWith(networkFirst(request, cacheKey));
     return;
   }
 
@@ -237,10 +283,6 @@ self.addEventListener('fetch', (event) => {
 
   // Same-origin static assets & shell
   if (url.origin === self.location.origin) {
-    if (urlHasSearch(request.url)) {
-      event.respondWith(networkFirstAsset(request));
-      return;
-    }
     event.respondWith(staleWhileRevalidate(request));
     return;
   }

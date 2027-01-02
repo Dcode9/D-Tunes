@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, globalShortcut, Menu, session, proto
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
-const url = require('url');
+const { fileURLToPath } = require('url');
 const crypto = require('crypto');
 const winVolume = require('./winVolume');
 
@@ -16,6 +16,11 @@ const TRUSTED_AUTH_ORIGINS = new Set([
   'https://tunes.d-verse.in',
   'https://d-verse.in'
 ]);
+
+function getSingleSearchParam(searchParams, key) {
+  const values = searchParams.getAll(key);
+  return values.length === 1 ? values[0] : '';
+}
 
 let mainWindow = null;
 let isQuitting = false;
@@ -479,7 +484,14 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
       return;
     }
 
-    const parsedUrl = url.parse(req.url, true);
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
+    } catch (_) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
 
     if (req.method === 'GET' && (parsedUrl.pathname === '/callback' || parsedUrl.pathname.startsWith('/callback/'))) {
       let pathNonce = '';
@@ -490,7 +502,7 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
           pathNonce = '';
         }
       }
-      const queryNonce = typeof parsedUrl.query?.nonce === 'string' ? parsedUrl.query.nonce : '';
+      const queryNonce = getSingleSearchParam(parsedUrl.searchParams, 'nonce');
       const requestNonce = queryNonce || pathNonce;
 
       if (!isValidAuthNonce(requestNonce)) {
@@ -499,14 +511,18 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
         return;
       }
 
-      const queryCode = parsedUrl.query?.code;
-      const queryAccessToken = parsedUrl.query?.access_token;
-      const queryRefreshToken = parsedUrl.query?.refresh_token;
-      const queryState = parsedUrl.query?.state;
+      const queryCode = getSingleSearchParam(parsedUrl.searchParams, 'code');
+      const queryAccessToken = getSingleSearchParam(parsedUrl.searchParams, 'access_token');
+      const queryRefreshToken = getSingleSearchParam(parsedUrl.searchParams, 'refresh_token');
+      const stateValues = parsedUrl.searchParams.getAll('state');
+      const hasDuplicateState = stateValues.length > 1;
+      const queryState = stateValues.length === 1 ? stateValues[0] : '';
       let handledDirectly = false;
 
       if ((queryAccessToken && queryRefreshToken) || queryCode) {
-        const verification = queryState ? verifyAndConsumeDesktopAuthState(queryState) : { ok: true };
+        const verification = hasDuplicateState
+          ? { ok: false, reason: 'mismatch' }
+          : (queryState ? verifyAndConsumeDesktopAuthState(queryState) : { ok: true });
         if (verification.ok) {
           if (!queryState) pendingDesktopAuth = null;
           if (queryAccessToken && queryRefreshToken) {
@@ -662,7 +678,7 @@ function startAuthLoopbackServer(timeoutMs = AUTH_FLOW_TIMEOUT_MS) {
         try {
           const data = JSON.parse(body || '{}');
           const bodyNonce = typeof data?.nonce === 'string' ? data.nonce : '';
-          const queryNonce = typeof parsedUrl.query?.nonce === 'string' ? parsedUrl.query.nonce : '';
+          const queryNonce = getSingleSearchParam(parsedUrl.searchParams, 'nonce');
           const requestNonce = bodyNonce || queryNonce;
 
           if (!isValidAuthNonce(requestNonce)) {
@@ -743,8 +759,13 @@ function handleExternalGoogleAuth(customUrl) {
         u.searchParams.set('redirect_url', loopbackCallback);
         attached = true;
       }
-      if (!attached && !u.searchParams.has('state')) {
-        u.searchParams.set('state', authState);
+      if (!attached) {
+        if (!u.searchParams.has('state')) {
+          u.searchParams.set('state', authState);
+        }
+        if (!u.searchParams.has('nonce')) {
+          u.searchParams.set('nonce', nonce);
+        }
       }
       oauthUrl = u.toString();
     } catch (e) {
@@ -759,6 +780,447 @@ function handleExternalGoogleAuth(customUrl) {
 }
 
 // ============================================================
+// YOUTUBE MUSIC NATIVE ELECTRON LOOPBACK OAUTH (RFC 8252 PKCE)
+// Isolated from Supabase desktop login (AUTH_PORT 49200).
+// ============================================================
+const YTM_OAUTH_AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
+const YTM_OAUTH_TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
+const YTM_OAUTH_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
+const YTM_OAUTH_CALLBACK_PATH = '/ytm-callback';
+const YTM_OAUTH_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const YTM_OAUTH_CLIENT_ID_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}\.apps\.googleusercontent\.com$/;
+const LOCAL_INDEX_FILE_PATH = path.resolve(__dirname, 'index.html');
+
+function isTrustedYouTubeMusicAuthSender(senderUrl) {
+  if (typeof senderUrl !== 'string' || !senderUrl.trim()) return false;
+  let parsed;
+  try {
+    parsed = new URL(senderUrl.trim());
+  } catch (_) {
+    return false;
+  }
+
+  if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+    return isTrustedAuthOrigin(parsed.origin);
+  }
+
+  if (parsed.protocol === 'file:') {
+    if (parsed.username || parsed.password) return false;
+    try {
+      const resolvedFilePath = path.resolve(fileURLToPath(parsed));
+      if (process.platform === 'win32') {
+        return resolvedFilePath.toLowerCase() === LOCAL_INDEX_FILE_PATH.toLowerCase();
+      }
+      return resolvedFilePath === LOCAL_INDEX_FILE_PATH;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+function isValidYouTubeOAuthClientId(clientId) {
+  if (typeof clientId !== 'string') return false;
+  const trimmed = clientId.trim();
+  return trimmed.length > 0 && YTM_OAUTH_CLIENT_ID_REGEX.test(trimmed);
+}
+
+let activeYtmAuthSession = null;
+
+function base64UrlEncode(buffer) {
+  return Buffer.from(buffer)
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function generatePkcePair() {
+  // 48 random bytes -> 64 base64url chars (RFC 7636 requires 43..128 chars)
+  const codeVerifier = base64UrlEncode(crypto.randomBytes(48));
+  const codeChallenge = base64UrlEncode(
+    crypto.createHash('sha256').update(codeVerifier).digest()
+  );
+  return {
+    codeVerifier,
+    codeChallenge,
+    codeChallengeMethod: 'S256'
+  };
+}
+
+function generateYouTubeAuthState() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function verifyYouTubeAuthState(expectedState, receivedState) {
+  if (typeof expectedState !== 'string' || !expectedState) return false;
+  if (typeof receivedState !== 'string' || !receivedState) return false;
+  const expectedBuf = Buffer.from(expectedState, 'utf8');
+  const receivedBuf = Buffer.from(receivedState, 'utf8');
+  if (expectedBuf.length !== receivedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, receivedBuf);
+}
+
+function renderYouTubeCallbackHtml({ title, heading, message, ok }) {
+  const safeTitle = String(title || "D'Tunes - YouTube Music");
+  const safeHeading = String(heading || '');
+  const safeMessage = String(message || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const badgeColor = ok ? '#22d3ee' : '#f87171';
+  const badgeBg = ok ? 'rgba(34, 211, 238, 0.15)' : 'rgba(248, 113, 113, 0.15)';
+  const badgeGlyph = ok ? '&#10003;' : '&#10005;';
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${safeTitle}</title>
+  <style>
+    body {
+      background: #09090b;
+      color: #f4f4f5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+      text-align: center;
+    }
+    .card {
+      background: rgba(24, 24, 27, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      padding: 2.5rem 3rem;
+      border-radius: 1.5rem;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+      max-width: 400px;
+    }
+    .badge {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: ${badgeBg};
+      color: ${badgeColor};
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      margin-bottom: 1.25rem;
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 0.5rem; font-weight: 700; color: #fff; }
+    p { color: #a1a1aa; font-size: 0.95rem; margin: 0; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">${badgeGlyph}</div>
+    <h1>${safeHeading}</h1>
+    <p>${safeMessage}</p>
+  </div>
+  ${ok ? '<script>setTimeout(function(){ try { window.close(); } catch (_) {} }, 1200);</script>' : ''}
+</body>
+</html>`;
+}
+
+function stopYouTubeMusicAuthServer(reason = 'YouTube Music authorization was cancelled.') {
+  const session = activeYtmAuthSession;
+  if (!session) return;
+  activeYtmAuthSession = null;
+
+  if (session.timeout) {
+    clearTimeout(session.timeout);
+    session.timeout = null;
+  }
+
+  if (session.server) {
+    try {
+      session.server.close();
+      if (typeof session.server.closeIdleConnections === 'function') {
+        session.server.closeIdleConnections();
+      }
+    } catch (_) {}
+    session.server = null;
+  }
+
+  if (typeof session.settle === 'function') {
+    session.settle({ ok: false, error: reason });
+  }
+}
+
+function startYouTubeMusicAuth(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const clientId = typeof opts.clientId === 'string' ? opts.clientId.trim() : '';
+  if (!clientId) {
+    return Promise.resolve({ ok: false, error: 'YouTube OAuth client ID is not configured.' });
+  }
+
+  const scope = YTM_OAUTH_SCOPE;
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+    ? Number(opts.timeoutMs)
+    : YTM_OAUTH_TIMEOUT_MS;
+  const tokenEndpoint = YTM_OAUTH_TOKEN_ENDPOINT;
+  const fetchFn = typeof opts.fetchImpl === 'function'
+    ? opts.fetchImpl
+    : (net && typeof net.fetch === 'function' ? net.fetch.bind(net) : global.fetch);
+
+  // Clean up any previous in-flight YouTube Music OAuth session
+  if (activeYtmAuthSession) {
+    stopYouTubeMusicAuthServer('Superseded by a new YouTube Music authorization request.');
+  }
+
+  const { codeVerifier, codeChallenge, codeChallengeMethod } = generatePkcePair();
+  const expectedState = generateYouTubeAuthState();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let redirectUri = '';
+
+    const session = {
+      server: null,
+      timeout: null,
+      state: expectedState,
+      port: null,
+      settle: null
+    };
+
+    const cleanupServer = () => {
+      if (session.timeout) {
+        clearTimeout(session.timeout);
+        session.timeout = null;
+      }
+      if (activeYtmAuthSession === session) {
+        activeYtmAuthSession = null;
+      }
+      if (session.server) {
+        const srv = session.server;
+        session.server = null;
+        try {
+          srv.close();
+          if (typeof srv.closeIdleConnections === 'function') {
+            srv.closeIdleConnections();
+          }
+        } catch (_) {}
+      }
+    };
+
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      cleanupServer();
+      resolve(result);
+    };
+
+    session.settle = settle;
+    activeYtmAuthSession = session;
+
+    const server = http.createServer(async (req, res) => {
+      let parsed;
+      try {
+        parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      } catch (_) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Connection': 'close' });
+        res.end('Bad Request');
+        return;
+      }
+      if (req.method !== 'GET' || parsed.pathname !== YTM_OAUTH_CALLBACK_PATH) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Connection': 'close' });
+        res.end('Not Found');
+        return;
+      }
+
+      const receivedState = getSingleSearchParam(parsed.searchParams, 'state');
+      const oauthError = getSingleSearchParam(parsed.searchParams, 'error');
+      const oauthErrorDesc = getSingleSearchParam(parsed.searchParams, 'error_description');
+      const authCode = getSingleSearchParam(parsed.searchParams, 'code');
+
+      const finishHttp = (statusCode, html, result, shouldFocus = false) => {
+        res.writeHead(statusCode, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Connection': 'close'
+        });
+        res.on('finish', () => {
+          if (shouldFocus) bringWindowToFront();
+          settle(result);
+        });
+        res.end(html);
+      };
+
+      if (!verifyYouTubeAuthState(expectedState, receivedState)) {
+        const errMsg = 'Authorization failed due to a mismatched OAuth state. Please try again.';
+        finishHttp(
+          400,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - Authorization Failed",
+            heading: 'Authorization Failed',
+            message: errMsg,
+            ok: false
+          }),
+          { ok: false, error: errMsg },
+          false
+        );
+        return;
+      }
+
+      if (oauthError) {
+        const errMsg = oauthError === 'access_denied'
+          ? 'Google authorization was cancelled.'
+          : (oauthErrorDesc || `Google authorization failed (${oauthError}).`);
+        finishHttp(
+          400,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - Authorization Cancelled",
+            heading: 'Authorization Cancelled',
+            message: errMsg,
+            ok: false
+          }),
+          { ok: false, error: errMsg },
+          true
+        );
+        return;
+      }
+
+      if (!authCode) {
+        const errMsg = 'Google did not return an authorization code. Please try again.';
+        finishHttp(
+          400,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - Authorization Failed",
+            heading: 'Authorization Failed',
+            message: errMsg,
+            ok: false
+          }),
+          { ok: false, error: errMsg },
+          true
+        );
+        return;
+      }
+
+      try {
+        const bodyParams = new URLSearchParams({
+          code: authCode,
+          client_id: clientId,
+          code_verifier: codeVerifier,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code'
+        });
+
+        const tokenRes = await fetchFn(tokenEndpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Accept': 'application/json'
+          },
+          body: bodyParams.toString()
+        });
+
+        let tokenData = {};
+        try {
+          tokenData = await tokenRes.json();
+        } catch (_) {
+          tokenData = {};
+        }
+
+        if (!tokenRes.ok || !tokenData || typeof tokenData.access_token !== 'string' || !tokenData.access_token) {
+          const errMsg = tokenData?.error_description || tokenData?.error || `Failed to complete Google token exchange (HTTP ${tokenRes.status}).`;
+          finishHttp(
+            502,
+            renderYouTubeCallbackHtml({
+              title: "D'Tunes - Authorization Failed",
+              heading: 'Connection Failed',
+              message: errMsg,
+              ok: false
+            }),
+            { ok: false, error: errMsg },
+            true
+          );
+          return;
+        }
+
+        // Return ONLY the access token to renderer memory — never persist to disk or return refresh/ID tokens.
+        finishHttp(
+          200,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - YouTube Music Connected",
+            heading: 'YouTube Music Connected',
+            message: "You can close this tab and return to D'Tunes.",
+            ok: true
+          }),
+          { ok: true, accessToken: tokenData.access_token },
+          true
+        );
+      } catch (err) {
+        const errMsg = (err && err.message) ? `Token exchange error: ${err.message}` : 'Failed to exchange Google authorization code.';
+        finishHttp(
+          502,
+          renderYouTubeCallbackHtml({
+            title: "D'Tunes - Authorization Failed",
+            heading: 'Connection Failed',
+            message: errMsg,
+            ok: false
+          }),
+          { ok: false, error: errMsg },
+          true
+        );
+      }
+    });
+
+    session.server = server;
+
+    server.on('error', (err) => {
+      settle({ ok: false, error: `Could not start local OAuth listener: ${err.message}` });
+    });
+
+    server.listen(0, '127.0.0.1', () => {
+      if (settled) {
+        cleanupServer();
+        return;
+      }
+      const addr = server.address();
+      const port = addr && typeof addr === 'object' ? addr.port : 0;
+      if (!port) {
+        settle({ ok: false, error: 'Could not bind ephemeral loopback port for YouTube Music OAuth.' });
+        return;
+      }
+
+      session.port = port;
+      redirectUri = `http://127.0.0.1:${port}${YTM_OAUTH_CALLBACK_PATH}`;
+
+      const authUrl = new URL(YTM_OAUTH_AUTH_ENDPOINT);
+      authUrl.searchParams.set('client_id', clientId);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('scope', scope);
+      authUrl.searchParams.set('state', expectedState);
+      authUrl.searchParams.set('code_challenge', codeChallenge);
+      authUrl.searchParams.set('code_challenge_method', codeChallengeMethod);
+      authUrl.searchParams.set('prompt', 'select_account');
+
+      session.timeout = setTimeout(() => {
+        settle({ ok: false, error: 'YouTube Music authorization timed out. Please try again.' });
+      }, timeoutMs);
+      if (typeof session.timeout.unref === 'function') {
+        session.timeout.unref();
+      }
+
+      try {
+        const openResult = shell.openExternal(authUrl.toString());
+        if (openResult && typeof openResult.catch === 'function') {
+          openResult.catch((err) => {
+            settle({ ok: false, error: `Could not open system browser: ${err?.message || err}` });
+          });
+        }
+      } catch (err) {
+        settle({ ok: false, error: `Could not open system browser: ${err?.message || err}` });
+      }
+    });
+  });
+}
+
+// ============================================================
 // OFFLINE LIBRARY (AES-256-GCM, key protected by Windows DPAPI)
 // ============================================================
 const OFFLINE_DIR = path.join(app.getPath('userData'), 'offline_media');
@@ -768,6 +1230,9 @@ const OFFLINE_MAGIC = Buffer.from('DTUNE1');
 const OFFLINE_MASTER_SALT = Buffer.from('DTunes.Offline.MasterSecret.v1.4', 'utf8');
 const OFFLINE_TRACK_CACHE_MAX_BYTES = 32 * 1024 * 1024; // 32 MiB
 const OFFLINE_TRACK_CACHE_MAX_ITEMS = 3;
+const OFFLINE_MAX_TRACK_BYTES = 200 * 1024 * 1024; // 200 MiB
+const OFFLINE_AUDIO_FETCH_TIMEOUT_MS = 30000;
+const OFFLINE_ARTWORK_FETCH_TIMEOUT_MS = 10000;
 
 function offlineFileName(id) {
   return `${String(id).replace(/[^a-zA-Z0-9_-]/g, '_')}.dtune`;
@@ -791,7 +1256,7 @@ function extractArtworkUrl(data) {
 }
 
 function detectAudioMime(buf) {
-  if (!buf || buf.length < 8) return 'audio/mp4';
+  if (!buf || buf.length < 4) return null;
   if (buf.length >= 12 && buf.subarray(4, 8).toString('binary') === 'ftyp') {
     return 'audio/mp4';
   }
@@ -804,7 +1269,13 @@ function detectAudioMime(buf) {
   if (buf.subarray(0, 4).toString('binary') === 'fLaC') {
     return 'audio/flac';
   }
-  return 'audio/mp4';
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('binary') === 'RIFF' && buf.subarray(8, 12).toString('binary') === 'WAVE') {
+    return 'audio/wav';
+  }
+  if (buf[0] === 0x1A && buf[1] === 0x45 && buf[2] === 0xDF && buf[3] === 0xA3) {
+    return 'audio/webm';
+  }
+  return null;
 }
 
 function detectImageMime(buf) {
@@ -821,6 +1292,9 @@ function createOfflineManager(options = {}) {
   const offlineKeyFile = options.offlineKeyFile || OFFLINE_KEY_FILE;
   const maxCacheBytes = Number.isFinite(options.maxCacheBytes) ? options.maxCacheBytes : OFFLINE_TRACK_CACHE_MAX_BYTES;
   const maxCacheItems = Number.isFinite(options.maxCacheItems) ? options.maxCacheItems : OFFLINE_TRACK_CACHE_MAX_ITEMS;
+  const maxTrackBytes = Number.isFinite(options.maxTrackBytes) && options.maxTrackBytes > 0 ? options.maxTrackBytes : OFFLINE_MAX_TRACK_BYTES;
+  const audioFetchTimeoutMs = Number.isFinite(options.audioFetchTimeoutMs) && options.audioFetchTimeoutMs > 0 ? options.audioFetchTimeoutMs : OFFLINE_AUDIO_FETCH_TIMEOUT_MS;
+  const artworkFetchTimeoutMs = Number.isFinite(options.artworkFetchTimeoutMs) && options.artworkFetchTimeoutMs > 0 ? options.artworkFetchTimeoutMs : OFFLINE_ARTWORK_FETCH_TIMEOUT_MS;
   const fsMod = options.fs || fs;
   const safeStorageMod = options.safeStorage || safeStorage;
   const netMod = options.net || net;
@@ -1106,7 +1580,7 @@ function createOfflineManager(options = {}) {
     const loadPromise = (async () => {
       const encrypted = await fsMod.promises.readFile(filePath);
       const buffer = await decryptBuffer(encrypted);
-      const mime = detectAudioMime(buffer);
+      const mime = detectAudioMime(buffer) || 'audio/mp4';
       const record = { buffer, mime, mtimeMs };
       if (getTrackGeneration(id) === startGen) {
         setCachedTrack(id, record);
@@ -1153,46 +1627,430 @@ function createOfflineManager(options = {}) {
     return new Response(audio, { status: 200, headers });
   }
 
+  const activeDownloadControllers = new Map();
+
+  function handleCancelDownload(id) {
+    const trackId = String(id || '').trim();
+    if (!trackId) return { success: false, cancelled: false };
+    const controller = activeDownloadControllers.get(trackId);
+    if (!controller) return { success: false, cancelled: false };
+    try { controller.abort(); } catch (_) {}
+    return { success: true, cancelled: true };
+  }
+
+  function getResponseHeader(response, name) {
+    if (!response || !response.headers) return null;
+    if (typeof response.headers.get === 'function') {
+      return response.headers.get(name);
+    }
+    const lower = String(name).toLowerCase();
+    for (const [k, v] of Object.entries(response.headers)) {
+      if (String(k).toLowerCase() === lower) return v;
+    }
+    return null;
+  }
+
+  function isInvalidAudioContentType(contentType) {
+    if (!contentType || typeof contentType !== 'string') return false;
+    const mime = contentType.split(';')[0].trim().toLowerCase();
+    if (!mime) return false;
+    if (mime.startsWith('audio/') || mime === 'application/octet-stream' || mime === 'binary/octet-stream' || mime === 'video/mp4') {
+      return false;
+    }
+    return true;
+  }
+
+  function parseContentRangeHeader(headerValue) {
+    if (typeof headerValue !== 'string' || !headerValue.trim()) {
+      const err = new Error('Partial response is missing Content-Range header');
+      err.reason = 'invalid-content-range';
+      throw err;
+    }
+    const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(headerValue.trim());
+    if (!match) {
+      const err = new Error('Partial response returned a malformed Content-Range header');
+      err.reason = 'invalid-content-range';
+      throw err;
+    }
+    if (match[3] === '*') {
+      const err = new Error('Partial response has an unknown total track size');
+      err.reason = 'invalid-content-range';
+      throw err;
+    }
+    const start = Number.parseInt(match[1], 10);
+    const end = Number.parseInt(match[2], 10);
+    const total = Number.parseInt(match[3], 10);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(total) || start < 0 || end < start || total <= 0 || end >= total) {
+      const err = new Error('Partial response returned invalid Content-Range bounds');
+      err.reason = 'invalid-content-range';
+      throw err;
+    }
+    if (total > maxTrackBytes) {
+      const err = new Error('Track exceeds maximum offline size limit');
+      err.reason = 'track-too-large';
+      throw err;
+    }
+    return { start, end, total };
+  }
+
+  async function fetchWithBoundedTimeout(url, fetchOptions, timeoutMs, externalSignal) {
+    const controller = new AbortController();
+    let timedOut = false;
+    let externallyAborted = Boolean(externalSignal && externalSignal.aborted);
+    const onExternalAbort = () => {
+      externallyAborted = true;
+      try { controller.abort(); } catch (_) {}
+    };
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        try { controller.abort(); } catch (_) {}
+      } else if (typeof externalSignal.addEventListener === 'function') {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { controller.abort(); } catch (_) {}
+    }, timeoutMs);
+
+    const makeAbortOrTimeoutError = () => {
+      if (externallyAborted || (externalSignal && externalSignal.aborted)) {
+        const err = new Error('Download cancelled');
+        err.name = 'AbortError';
+        err.cancelled = true;
+        err.reason = 'cancelled';
+        err.status = 0;
+        return err;
+      }
+      const err = new Error(`Download timed out after ${timeoutMs}ms`);
+      err.reason = 'timeout';
+      err.status = 0;
+      return err;
+    };
+
+    const detachExternal = () => {
+      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        try { externalSignal.removeEventListener('abort', onExternalAbort); } catch (_) {}
+      }
+    };
+
+    try {
+      const response = await new Promise((resolve, reject) => {
+        const onAbort = () => reject(makeAbortOrTimeoutError());
+        if (controller.signal.aborted) {
+          onAbort();
+          return;
+        }
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+        Promise.resolve(netMod.fetch(url, { ...fetchOptions, signal: controller.signal }))
+          .then((res) => {
+            controller.signal.removeEventListener('abort', onAbort);
+            resolve(res);
+          })
+          .catch((err) => {
+            controller.signal.removeEventListener('abort', onAbort);
+            if (externallyAborted || (externalSignal && externalSignal.aborted) || timedOut || (err && err.name === 'AbortError')) {
+              reject(makeAbortOrTimeoutError());
+            } else {
+              reject(err);
+            }
+          });
+      });
+
+      const readArrayBuffer = async () => {
+        return new Promise((resolve, reject) => {
+          const onAbort = () => reject(makeAbortOrTimeoutError());
+          if (controller.signal.aborted) {
+            onAbort();
+            return;
+          }
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+          Promise.resolve(response.arrayBuffer())
+            .then((ab) => {
+              controller.signal.removeEventListener('abort', onAbort);
+              resolve(ab);
+            })
+            .catch((err) => {
+              controller.signal.removeEventListener('abort', onAbort);
+              if (externallyAborted || (externalSignal && externalSignal.aborted) || timedOut || (err && err.name === 'AbortError')) {
+                reject(makeAbortOrTimeoutError());
+              } else {
+                reject(err);
+              }
+            });
+        });
+      };
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        detachExternal();
+      };
+      return { response, readArrayBuffer, cleanup };
+    } catch (err) {
+      clearTimeout(timer);
+      detachExternal();
+      throw err;
+    }
+  }
+
+  async function writeFileAtomically(targetPath, data, encoding) {
+    await fsMod.promises.mkdir(path.dirname(targetPath), { recursive: true });
+    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    try {
+      if (encoding) {
+        await fsMod.promises.writeFile(tmpPath, data, encoding);
+      } else {
+        await fsMod.promises.writeFile(tmpPath, data);
+      }
+      await fsMod.promises.rename(tmpPath, targetPath);
+    } catch (err) {
+      try {
+        await fsMod.promises.unlink(tmpPath);
+      } catch (_) {}
+      throw err;
+    }
+  }
+
+  async function downloadValidatedAudioBuffer(streamUrl, externalSignal) {
+    const baseHeaders = {
+      'User-Agent': MODERN_CHROME_UA,
+      'Accept': '*/*',
+      'Referer': 'https://www.jiosaavn.com/'
+    };
+
+    const initialFetch = await fetchWithBoundedTimeout(streamUrl, { headers: baseHeaders }, audioFetchTimeoutMs, externalSignal);
+    let plain;
+    let finalStatus = 0;
+
+    try {
+      const response = initialFetch.response;
+      finalStatus = Number(response?.status) || 0;
+      if (!response || !response.ok) {
+        const err = new Error(`HTTP ${finalStatus || 'network error'}`);
+        err.status = finalStatus;
+        err.reason = 'http-error';
+        throw err;
+      }
+
+      const contentType = getResponseHeader(response, 'content-type');
+      if (isInvalidAudioContentType(contentType)) {
+        const err = new Error(`Unexpected Content-Type: ${contentType}`);
+        err.status = finalStatus;
+        err.reason = 'invalid-content-type';
+        throw err;
+      }
+
+      if (finalStatus === 206) {
+        const firstRange = parseContentRangeHeader(getResponseHeader(response, 'content-range'));
+        if (firstRange.start !== 0) {
+          const err = new Error('Initial partial response did not start at byte 0');
+          err.status = finalStatus;
+          err.reason = 'invalid-content-range';
+          throw err;
+        }
+        const total = firstRange.total;
+        const etag = getResponseHeader(response, 'etag');
+        const firstBuf = Buffer.from(await initialFetch.readArrayBuffer());
+        initialFetch.cleanup();
+
+        const expectedFirstLen = firstRange.end - firstRange.start + 1;
+        if (!firstBuf.length || firstBuf.length !== expectedFirstLen || firstBuf.length > total) {
+          const err = new Error('Partial response body length did not match Content-Range');
+          err.status = finalStatus;
+          err.reason = 'truncated-body';
+          throw err;
+        }
+
+        const segments = [firstBuf];
+        let nextOffset = firstBuf.length;
+
+        while (nextOffset < total) {
+          const chunkHeaders = { ...baseHeaders, Range: `bytes=${nextOffset}-` };
+          if (etag) chunkHeaders['If-Range'] = etag;
+          const chunkFetch = await fetchWithBoundedTimeout(streamUrl, { headers: chunkHeaders }, audioFetchTimeoutMs, externalSignal);
+          try {
+            const chunkRes = chunkFetch.response;
+            const chunkStatus = Number(chunkRes?.status) || 0;
+            if (!chunkRes || chunkStatus !== 206) {
+              const err = new Error(`Chunked download failed (HTTP ${chunkStatus || 'network error'})`);
+              err.status = chunkStatus;
+              err.reason = 'http-error';
+              throw err;
+            }
+            const chunkContentType = getResponseHeader(chunkRes, 'content-type');
+            if (isInvalidAudioContentType(chunkContentType)) {
+              const err = new Error(`Unexpected chunk Content-Type: ${chunkContentType}`);
+              err.status = chunkStatus;
+              err.reason = 'invalid-content-type';
+              throw err;
+            }
+            const chunkRange = parseContentRangeHeader(getResponseHeader(chunkRes, 'content-range'));
+            if (chunkRange.start !== nextOffset || chunkRange.total !== total) {
+              const err = new Error('Partial response returned mismatched byte range');
+              err.status = chunkStatus;
+              err.reason = 'invalid-content-range';
+              throw err;
+            }
+            const chunkBuf = Buffer.from(await chunkFetch.readArrayBuffer());
+            const expectedChunkLen = chunkRange.end - chunkRange.start + 1;
+            if (!chunkBuf.length || chunkBuf.length !== expectedChunkLen) {
+              const err = new Error('Partial response chunk was truncated');
+              err.status = chunkStatus;
+              err.reason = 'truncated-body';
+              throw err;
+            }
+            if (nextOffset + chunkBuf.length > total || nextOffset + chunkBuf.length > maxTrackBytes) {
+              const err = new Error('Partial response exceeded declared track size');
+              err.status = chunkStatus;
+              err.reason = 'track-too-large';
+              throw err;
+            }
+            segments.push(chunkBuf);
+            nextOffset += chunkBuf.length;
+          } finally {
+            chunkFetch.cleanup();
+          }
+        }
+
+        plain = Buffer.concat(segments, total);
+      } else {
+        const declaredLenRaw = getResponseHeader(response, 'content-length');
+        let declaredLen = null;
+        if (declaredLenRaw !== null && declaredLenRaw !== undefined && String(declaredLenRaw).trim() !== '') {
+          const parsedLen = Number.parseInt(String(declaredLenRaw).trim(), 10);
+          if (!Number.isSafeInteger(parsedLen) || parsedLen < 0) {
+            const err = new Error('Invalid Content-Length header');
+            err.status = finalStatus;
+            err.reason = 'invalid-content-length';
+            throw err;
+          }
+          if (parsedLen > maxTrackBytes) {
+            const err = new Error('Track exceeds maximum offline size limit');
+            err.status = finalStatus;
+            err.reason = 'track-too-large';
+            throw err;
+          }
+          declaredLen = parsedLen;
+        }
+
+        plain = Buffer.from(await initialFetch.readArrayBuffer());
+        if (!plain.length) {
+          const err = new Error('Empty audio data');
+          err.status = finalStatus;
+          err.reason = 'empty-body';
+          throw err;
+        }
+        if (plain.length > maxTrackBytes) {
+          const err = new Error('Track exceeds maximum offline size limit');
+          err.status = finalStatus;
+          err.reason = 'track-too-large';
+          throw err;
+        }
+        if (declaredLen !== null && plain.length !== declaredLen) {
+          const err = new Error(`Truncated audio response (received ${plain.length} of ${declaredLen} bytes)`);
+          err.status = finalStatus;
+          err.reason = 'truncated-body';
+          throw err;
+        }
+      }
+    } finally {
+      initialFetch.cleanup();
+    }
+
+    const detectedMime = detectAudioMime(plain);
+    if (!detectedMime) {
+      const err = new Error('Unrecognized audio data');
+      err.status = finalStatus;
+      err.reason = 'invalid-audio-data';
+      throw err;
+    }
+
+    return plain;
+  }
+
   async function handleDownloadTrack(data = {}) {
     const trackId = String(data.id || data.trackId || '').trim();
     const streamUrl = data.url || data.streamUrl || '';
-    if (!trackId) return { success: false, error: 'Missing track id' };
-    if (!streamUrl) return { success: false, error: 'Missing stream URL' };
+    if (!trackId) return { success: false, status: 0, reason: 'invalid-input', error: 'Missing track id' };
+    if (!streamUrl) return { success: false, status: 0, reason: 'invalid-input', error: 'Missing stream URL' };
+    const controller = new AbortController();
+    activeDownloadControllers.set(trackId, controller);
+    let writtenAudioFile = null;
+    let writtenArtFile = null;
+    let writtenLyricsFile = null;
+    const cleanupPartialFiles = async () => {
+      if (writtenAudioFile) await unlinkIfExists(path.join(offlineDir, writtenAudioFile));
+      if (writtenArtFile) await unlinkIfExists(path.join(offlineDir, writtenArtFile));
+      if (writtenLyricsFile) await unlinkIfExists(path.join(offlineDir, writtenLyricsFile));
+    };
     try {
-      const response = await netMod.fetch(streamUrl, {
-        headers: {
-          'User-Agent': MODERN_CHROME_UA,
-          'Accept': '*/*',
-          'Referer': 'https://www.jiosaavn.com/'
-        }
-      });
-      if (!response.ok) return { success: false, error: `HTTP ${response.status}` };
-      const plain = Buffer.from(await response.arrayBuffer());
-      if (!plain.length) return { success: false, error: 'Empty audio data' };
+      const plain = await downloadValidatedAudioBuffer(streamUrl, controller.signal);
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
+      }
 
       await fsMod.promises.mkdir(offlineDir, { recursive: true });
       const file = offlineFileName(trackId);
       const encrypted = await encryptBuffer(plain);
-      await fsMod.promises.writeFile(path.join(offlineDir, file), encrypted);
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
+      }
+      await writeFileAtomically(path.join(offlineDir, file), encrypted);
+      writtenAudioFile = file;
       evictCachedTrack(trackId);
 
       let artFile = null;
       const imgUrl = extractArtworkUrl(data);
-      if (imgUrl) {
+      if (imgUrl && !controller.signal.aborted) {
         try {
-          const artResp = await netMod.fetch(imgUrl, {
-            headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' }
-          });
-          if (artResp.ok) {
-            const artBuf = Buffer.from(await artResp.arrayBuffer());
-            if (artBuf.length > 0) {
-              artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
-              await fsMod.promises.writeFile(path.join(offlineDir, artFile), artBuf);
+          const artFetch = await fetchWithBoundedTimeout(
+            imgUrl,
+            { headers: { 'User-Agent': MODERN_CHROME_UA, 'Accept': 'image/*' } },
+            artworkFetchTimeoutMs,
+            controller.signal
+          );
+          try {
+            if (artFetch.response && artFetch.response.ok && !controller.signal.aborted) {
+              const artBuf = Buffer.from(await artFetch.readArrayBuffer());
+              if (artBuf.length > 0 && !controller.signal.aborted) {
+                artFile = `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.art`;
+                await writeFileAtomically(path.join(offlineDir, artFile), artBuf);
+                writtenArtFile = artFile;
+              }
             }
+          } finally {
+            artFetch.cleanup();
           }
         } catch (artErr) {
-          console.warn('[Offline] Could not cache track artwork:', artErr.message);
+          if (!controller.signal.aborted) {
+            console.warn('[Offline] Could not cache track artwork:', artErr.message);
+          }
         }
+      }
+
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
+      }
+
+      let lyricsFile = null;
+      const normalizedLyrics = sanitizeOfflineLyrics(data.lyrics);
+      if (normalizedLyrics) {
+        try {
+          lyricsFile = offlineLyricsFileName(trackId);
+          await writeFileAtomically(path.join(offlineDir, lyricsFile), JSON.stringify(normalizedLyrics), 'utf8');
+          writtenLyricsFile = lyricsFile;
+        } catch (lyricsErr) {
+          lyricsFile = null;
+          console.warn('[Offline] Could not cache track lyrics:', lyricsErr.message);
+        }
+      }
+
+      if (controller.signal.aborted) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
       }
 
       const trackName = data.name || data.title || 'Unknown Track';
@@ -1207,6 +2065,8 @@ function createOfflineManager(options = {}) {
         ? data.artistIds.map((v) => String(v || '').trim()).filter(Boolean)
         : (data.artistId ? [String(data.artistId).trim()].filter(Boolean) : []);
       const normalizedArtistId = String(data.artistId || normalizedArtistIds[0] || '').trim();
+      const normalizedLanguage = String(data.language || '').trim();
+      const normalizedYear = data.year !== undefined && data.year !== null ? String(data.year).trim() : '';
       await enqueueOfflineIndexWrite((index) => {
         index[trackId] = {
           id: trackId,
@@ -1216,8 +2076,11 @@ function createOfflineManager(options = {}) {
           albumId: normalizedAlbumId,
           artistId: normalizedArtistId,
           artistIds: normalizedArtistIds,
+          language: normalizedLanguage,
+          year: normalizedYear,
           img: artFile ? `dtunes-media://art/${trackId}` : (data.img || data.image || ''),
           artFile: artFile || undefined,
+          lyricsFile: lyricsFile || undefined,
           duration: Number(data.duration) || 0,
           file,
           size: plain.length,
@@ -1228,7 +2091,82 @@ function createOfflineManager(options = {}) {
       console.log(`[Offline] Encrypted "${trackName}" (${(plain.length / 1048576).toFixed(2)} MB)`);
       return { success: true, id: trackId, name: trackName, size: plain.length };
     } catch (err) {
+      if (controller.signal.aborted || (err && err.name === 'AbortError')) {
+        await cleanupPartialFiles();
+        return { success: false, cancelled: true };
+      }
       console.error('[Offline] Download failed:', err);
+      return {
+        success: false,
+        status: Number.isFinite(err?.status) ? err.status : 0,
+        reason: err?.reason || 'download-error',
+        error: err?.message || 'Download failed'
+      };
+    } finally {
+      if (activeDownloadControllers.get(trackId) === controller) {
+        activeDownloadControllers.delete(trackId);
+      }
+    }
+  }
+
+  function offlineLyricsFileName(trackId) {
+    return `${String(trackId).replace(/[^a-zA-Z0-9_-]/g, '_')}.lyrics.json`;
+  }
+
+  function sanitizeOfflineLyrics(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const syncedLyrics = typeof raw.syncedLyrics === 'string' && raw.syncedLyrics.trim() ? raw.syncedLyrics : null;
+    const plainLyrics = typeof raw.plainLyrics === 'string' && raw.plainLyrics.trim() ? raw.plainLyrics : null;
+    const instrumental = Boolean(raw.instrumental);
+    if (!syncedLyrics && !plainLyrics && !instrumental) return null;
+    const parsedLines = Array.isArray(raw.parsedLines)
+      ? raw.parsedLines
+        .filter((line) => line && Number.isFinite(Number(line.time)) && typeof line.text === 'string')
+        .map((line) => ({ time: Number(line.time), text: line.text }))
+      : null;
+    return {
+      track: typeof raw.track === 'string' ? raw.track : '',
+      artist: typeof raw.artist === 'string' ? raw.artist : '',
+      syncedLyrics,
+      plainLyrics,
+      instrumental,
+      parsedLines
+    };
+  }
+
+  async function handleGetOfflineLyrics(id) {
+    try {
+      const trackId = String(id || '').trim();
+      if (!trackId) return null;
+      const index = await readOfflineIndex();
+      const entry = index[trackId];
+      if (!entry || !entry.lyricsFile) return null;
+      const safeName = path.basename(entry.lyricsFile);
+      const raw = await fsMod.promises.readFile(path.join(offlineDir, safeName), 'utf8');
+      return sanitizeOfflineLyrics(JSON.parse(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function handleSaveOfflineLyrics(id, lyrics) {
+    try {
+      const trackId = String(id || '').trim();
+      if (!trackId) return { success: false, error: 'Missing track id' };
+      const normalized = sanitizeOfflineLyrics(lyrics);
+      if (!normalized) return { success: false, error: 'Invalid lyrics payload' };
+      const index = await readOfflineIndex();
+      if (!index[trackId]) return { success: false, error: 'Track not downloaded' };
+      await fsMod.promises.mkdir(offlineDir, { recursive: true });
+      const lyricsFile = offlineLyricsFileName(trackId);
+      await fsMod.promises.writeFile(path.join(offlineDir, lyricsFile), JSON.stringify(normalized), 'utf8');
+      await enqueueOfflineIndexWrite((idx) => {
+        if (idx[trackId]) {
+          idx[trackId].lyricsFile = lyricsFile;
+        }
+      });
+      return { success: true, lyricsFile };
+    } catch (err) {
       return { success: false, error: err.message };
     }
   }
@@ -1242,6 +2180,9 @@ function createOfflineManager(options = {}) {
         await unlinkIfExists(path.join(offlineDir, entry.file));
         if (entry.artFile) {
           await unlinkIfExists(path.join(offlineDir, entry.artFile));
+        }
+        if (entry.lyricsFile) {
+          await unlinkIfExists(path.join(offlineDir, path.basename(entry.lyricsFile)));
         }
         delete index[id];
       });
@@ -1323,7 +2264,10 @@ function createOfflineManager(options = {}) {
     writeOfflineIndex,
     enqueueOfflineIndexWrite,
     handleDownloadTrack,
+    handleCancelDownload,
     handleDeleteTrack,
+    handleGetOfflineLyrics,
+    handleSaveOfflineLyrics,
     handleProtocolRequest,
     evictCachedTrack,
     clearDecryptedTrackCache,
@@ -1779,6 +2723,33 @@ ipcMain.handle('app-start-google-login', (_event, customUrl) => {
   return { ok: true };
 });
 
+ipcMain.handle('app-start-youtube-music-auth', (event, options) => {
+  const senderUrl = event && event.senderFrame ? event.senderFrame.url : '';
+  if (!isTrustedYouTubeMusicAuthSender(senderUrl)) {
+    return Promise.resolve({
+      ok: false,
+      error: 'Unauthorized YouTube Music authorization request.'
+    });
+  }
+
+  const opts = options && typeof options === 'object' ? options : {};
+  const clientId = typeof opts.clientId === 'string' ? opts.clientId.trim() : '';
+  if (!clientId) {
+    return Promise.resolve({
+      ok: false,
+      error: 'YouTube OAuth client ID is not configured.'
+    });
+  }
+  if (!isValidYouTubeOAuthClientId(clientId)) {
+    return Promise.resolve({
+      ok: false,
+      error: 'Invalid YouTube OAuth client ID.'
+    });
+  }
+
+  return startYouTubeMusicAuth({ clientId });
+});
+
 ipcMain.handle('app-open-external-url', async (_event, targetUrl) => {
   try {
     if (targetUrl) {
@@ -1828,13 +2799,13 @@ ipcMain.handle('fetch-spotify-embed', async (_event, embedUrl) => {
 ipcMain.on('app-clear-storage-and-logout', async () => {
   try {
     const ses = session.fromPartition('persist:dtunes_main');
-    // Keep service workers + cache storage so the offline app shell survives sign-out.
+    // Keep service workers, cache storage, and IndexedDB (dtunes-offline) so offline downloads survive sign-out.
     await ses.clearStorageData({
-      storages: ['cookies', 'localstorage', 'indexdb', 'websql']
+      storages: ['cookies', 'localstorage', 'websql']
     });
     await ses.clearCache();
     await ses.clearAuthCache();
-    console.log('[App] Cleared all local storage, cookies, and cache on sign-out.');
+    console.log('[App] Cleared local storage, cookies, and cache on sign-out (preserved offline IndexedDB).');
   } catch (err) {
     console.warn('[App] Error clearing storage data:', err);
   }
@@ -1858,8 +2829,11 @@ ipcMain.on('media-state-update', (_event, state = {}) => {
 });
 
 ipcMain.handle('download-track', (_event, data) => handleDownloadTrack(data));
+ipcMain.handle('offline-cancel', (_event, id) => offlineManager.handleCancelDownload(id));
 ipcMain.handle('offline-list', async () => Object.values(await readOfflineIndex()));
 ipcMain.handle('offline-delete', (_event, id) => offlineManager.handleDeleteTrack(id));
+ipcMain.handle('offline-get-lyrics', (_event, id) => offlineManager.handleGetOfflineLyrics(id));
+ipcMain.handle('offline-save-lyrics', (_event, id, lyrics) => offlineManager.handleSaveOfflineLyrics(id, lyrics));
 
 ipcMain.on('system-volume-set', (_event, value) => winVolume.setVolume(value));
 ipcMain.handle('system-volume-get', () => winVolume.getVolume());
@@ -1903,6 +2877,7 @@ app.on('will-quit', () => {
   offlineManager.clearDecryptedTrackCache();
   globalShortcut.unregisterAll();
   stopAuthLoopbackServer();
+  stopYouTubeMusicAuthServer();
   winVolume.dispose();
 });
 
@@ -1919,6 +2894,20 @@ module.exports = {
   startAuthLoopbackServer,
   stopAuthLoopbackServer,
   handleExternalGoogleAuth,
+  generatePkcePair,
+  generateYouTubeAuthState,
+  verifyYouTubeAuthState,
+  isTrustedYouTubeMusicAuthSender,
+  isValidYouTubeOAuthClientId,
+  startYouTubeMusicAuth,
+  stopYouTubeMusicAuthServer,
+  _getYouTubeAuthState: () => ({
+    active: Boolean(activeYtmAuthSession),
+    server: activeYtmAuthSession ? activeYtmAuthSession.server : null,
+    state: activeYtmAuthSession ? activeYtmAuthSession.state : null,
+    port: activeYtmAuthSession ? activeYtmAuthSession.port : null,
+    hasTimeout: Boolean(activeYtmAuthSession && activeYtmAuthSession.timeout)
+  }),
   _getAuthServerState: () => ({
     authServer,
     activeAuthNonce,
