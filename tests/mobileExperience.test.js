@@ -111,9 +111,11 @@ test('Mobile JS & HTML: playlist cards, recent searches, lyrics tab sync, back b
     // The shell version is stamped from index.html's release version by
     // scripts/build-web.mjs, so the test checks they agree instead of matching a
     // hardcoded list that has to be edited by hand on every release.
-    const releaseVersion = (html.match(/[?&]v=(\d+\.\d+\.\d+)/) || [])[1];
-    assert.ok(releaseVersion, 'index.html must carry a ?v=<x.y.z> release version');
-    assert.ok(sw.includes(`dtunes-shell-v${releaseVersion}`), `Service worker shell cache version must match the release version (expected dtunes-shell-v${releaseVersion})`);
+    // The build stamps index.html with <release>-<content hash> and names the
+    // service-worker shell after it, so a rebuild can never ship under an old URL.
+    const assetVersion = (html.match(/[?&]v=(\d+\.\d+\.\d+-[0-9a-f]+)/) || [])[1];
+    assert.ok(assetVersion, 'index.html must carry a ?v=<release>-<hash> asset version');
+    assert.ok(sw.includes(`dtunes-shell-${assetVersion}`), `Service worker shell cache version must match the asset version (expected dtunes-shell-${assetVersion})`);
 });
 
 test('Mobile Motion & Search Cleanup: sliding dock pill, FLIP player morph & clean search header', () => {
