@@ -2034,6 +2034,9 @@
                 cloudLibrary.user = null;
                 cloudLibrary.profile = null;
                 cloudLibrary._loadedUserId = null;
+                // The auth listener bails out during sign-out, so drop the
+                // namespace here: the next account must not inherit this one.
+                if (window.userScope) window.userScope.setActiveUser(null, { signedIn: false });
 
                 // Reset UI elements
                 document.getElementById('queue-wrapper')?.classList.remove('queue-expanded', 'preview-expanded', 'track-swap-out');
@@ -2127,6 +2130,8 @@
 
                 window.dverse.onAuthStateChange(async (_event, session) => {
                     if (cloudLibrary._isSigningOut) return;
+                    // Per-identity client state: the namespace follows the session.
+                    if (window.userScope) window.userScope.setActiveUser(session?.user?.id ?? null, { signedIn: Boolean(session) });
                     cloudLibrary.session = session;
                     cloudLibrary.updateUI();
                     if (session) await triggerLoadOnce(_event, session);
@@ -2137,6 +2142,7 @@
                 });
                 try {
                     const session = await window.dverse.getSession();
+                    if (window.userScope) window.userScope.setActiveUser(session?.user?.id ?? null, { signedIn: Boolean(session) });
                     cloudLibrary.session = session;
                     cloudLibrary.updateUI();
                     if (session) await triggerLoadOnce('SESSION', session);
