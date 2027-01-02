@@ -5,7 +5,7 @@
  * boots instantaneously online and offline. Downloaded songs are handled separately
  * by src/js/offline.js. Bump VERSION to publish a new shell.
  */
-const VERSION = 'dtunes-shell-v1.8.1';
+const VERSION = 'dtunes-shell-1.8.2-80d69707';
 const IMAGE_CACHE = 'dtunes-images-v1';
 const FONT_CACHE = 'dtunes-fonts-v1';
 const MAX_CACHED_IMAGES = 150;
