@@ -188,7 +188,7 @@ rewriteFile('wrapped/index.html', (html) =>
 rewriteFile('sw.js', (sw) =>
   sw
     .replace(
-      /(const VERSION = 'dtunes-shell-v[0-9.]+(?:-[a-z0-9]+)?)(?:-[a-f0-9]{8})?(';)/,
+      /(const VERSION = 'dtunes-shell-v[0-9.]+)(?:-[a-f0-9]{8})*(';)/,
       `$1-${buildHash}$2`
     )
     .replace(/\/dist\/app(?:\.[a-f0-9]{8,})?\.min\.css/g, manifest.assets['app.min.css'])
